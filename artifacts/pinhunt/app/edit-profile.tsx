@@ -204,7 +204,7 @@ export default function EditProfileScreen() {
         style: 'destructive',
         onPress: async () => {
           setAvatarUrl(null);
-          await updateMyProfile({ avatarUrl: undefined });
+          await updateMyProfile({ avatarUrl: null });
           await refreshProfile();
         },
       });
@@ -329,7 +329,8 @@ export default function EditProfileScreen() {
       await updateMyProfile({
         username: username.trim().toLowerCase(),
         bio: textUpdate(bio, profile?.bio),
-        avatarUrl: avatarUrl ?? undefined,
+        // null clears a stored avatar; undefined would be skipped by the repository.
+        avatarUrl: avatarUrl ?? (profile?.avatarUrl ? null : undefined),
         tradingRegion: textUpdate(tradingRegion, profile?.tradingRegion),
         // Hidden settings are left out so saving never changes them (LP-7, #525).
         ...(FEATURES.internationalTrading ? { internationalTradingEnabled: intlTrading } : {}),
@@ -398,7 +399,7 @@ export default function EditProfileScreen() {
         >
           {/* Avatar picker */}
           <View style={styles.avatarSection}>
-            <TouchableOpacity onPress={handlePickAvatar} activeOpacity={0.8} style={styles.avatarWrap}>
+            <TouchableOpacity onPress={handlePickAvatar} activeOpacity={0.8} style={styles.avatarWrap} accessibilityRole="button" accessibilityLabel="Change profile photo">
               <Avatar uri={avatarUrl} name={username || 'Me'} size={90} />
               <View style={[styles.avatarEditBadge, { backgroundColor: colors.homeCoral, borderColor: colors.homeBackground }]}>
                 {uploadingAvatar

@@ -330,7 +330,7 @@ export function homeMarketFromCountry(country: string | null | undefined): HomeM
 export interface UpdateProfileInput {
   username?: string;
   displayName?: string;
-  avatarUrl?: string;
+  avatarUrl?: string | null;
   bio?: string;
   location?: string;
   tradingRegion?: string;

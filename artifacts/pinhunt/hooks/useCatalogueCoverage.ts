@@ -117,9 +117,13 @@ export function resetCoverageCache() {
 
 // Rows carry the caller's own photo status (myStatus), and the Home strip
 // answer is cached: forget both when the account signs out (security review, #784).
+// Also on an account switch (a sign-in as someone else without a sign-out first).
+let cacheUserId: string | null = null;
 if (isSupabaseConfigured && typeof supabase?.auth?.onAuthStateChange === 'function') {
-  supabase.auth.onAuthStateChange(event => {
-    if (event === 'SIGNED_OUT') resetCoverageCache();
+  supabase.auth.onAuthStateChange((event, session) => {
+    const userId = session?.user?.id ?? null;
+    if (event === 'SIGNED_OUT' || (cacheUserId !== null && userId !== null && userId !== cacheUserId)) resetCoverageCache();
+    cacheUserId = event === 'SIGNED_OUT' ? null : userId ?? cacheUserId;
   });
 }
 

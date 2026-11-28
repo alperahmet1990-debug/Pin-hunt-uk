@@ -10,9 +10,12 @@ let mockParams: Record<string, string> = {};
 let mockTrade: Record<string, unknown> = {};
 const mockCancelTrade = jest.fn();
 const mockMarkReceived = jest.fn();
+const mockDeclineTrade = jest.fn();
 const mockRepo = {
   getTrade: () => Promise.resolve(mockTrade),
   cancelTrade: (id: string) => { mockCancelTrade(id); return Promise.resolve({ ...mockTrade, status: 'cancelled' }); },
+  declineTrade: (id: string) => { mockDeclineTrade(id); return Promise.resolve({ ...mockTrade, status: 'declined' }); },
+  getProfileUsername: () => Promise.resolve('bea'),
   markTradeReceived: (id: string) => { mockMarkReceived(id); return Promise.resolve({ ...mockTrade }); },
   getPotentialTrades: () => Promise.resolve([]),
   getTraderRating: () => Promise.resolve(null),
@@ -59,7 +62,7 @@ const baseTrade = {
 };
 
 describe('Trade screen confirmations are in-app (WP1)', () => {
-  beforeEach(() => { mockParams = { id: 't1' }; mockCancelTrade.mockClear(); mockMarkReceived.mockClear(); });
+  beforeEach(() => { mockParams = { id: 't1' }; mockCancelTrade.mockClear(); mockMarkReceived.mockClear(); mockDeclineTrade.mockClear(); });
 
   it('Cancel Trade asks in an in-app dialog; No does nothing, Yes cancels', async () => {
     mockTrade = { ...baseTrade };
@@ -91,6 +94,35 @@ describe('Trade screen confirmations are in-app (WP1)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Yes, received' }));
     await settle();
     expect(mockMarkReceived).toHaveBeenCalledWith('t1');
+  }, 30_000);
+});
+
+describe('Decline asks first (#680)', () => {
+  it('Decline opens a dialog; Keep and the backdrop do nothing, Decline confirms', async () => {
+    mockParams = { id: 't1' };
+    mockTrade = { ...baseTrade, status: 'pending', initiatorId: 'u2', recipientId: 'u1' };
+    const TradeScreen = require('../app/trade/[id]').default;
+    await render(<TradeScreen />);
+    await settle();
+
+    await fireEvent.press(screen.getByText('Decline'));
+    expect(screen.getByRole('header', { name: 'Decline this trade?' })).toBeTruthy();
+    expect(screen.getByText('@bea will see it was declined.')).toBeTruthy();
+    expect(mockDeclineTrade).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.queryByRole('header', { name: 'Decline this trade?' })).toBeNull();
+
+    await fireEvent.press(screen.getByText('Decline'));
+    await fireEvent.press(screen.getByTestId('confirm-backdrop', { includeHiddenElements: true }));
+    expect(screen.queryByRole('header', { name: 'Decline this trade?' })).toBeNull();
+    expect(mockDeclineTrade).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText('Decline'));
+    const declineBtns = screen.getAllByRole('button', { name: 'Decline' });
+    await fireEvent.press(declineBtns[declineBtns.length - 1]);
+    await settle();
+    expect(mockDeclineTrade).toHaveBeenCalledWith('t1');
   }, 30_000);
 });
 

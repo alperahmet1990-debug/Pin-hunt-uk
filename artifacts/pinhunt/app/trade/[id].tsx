@@ -322,7 +322,7 @@ export default function TradeScreen() {
   const [reportOpen,     setReportOpen]     = useState(false);
   // In-app confirmations: Alert.alert callbacks don't run on Expo web
   // (memory: expo-web-action-confirmations).
-  const [confirmAction,  setConfirmAction]  = useState<'received' | 'cancel' | null>(null);
+  const [confirmAction,  setConfirmAction]  = useState<'received' | 'cancel' | 'decline' | null>(null);
   const [reportReason,   setReportReason]   = useState('');
   const [potentialPins,  setPotentialPins]  = useState<PotentialTradePin[]>([]);
   const [editPinsOpen,   setEditPinsOpen]   = useState(false);
@@ -741,7 +741,7 @@ export default function TradeScreen() {
                 {actions?.canAccept && (
                   <View style={styles.actionRow}>
                     <TouchableOpacity
-                      onPress={() => void runAction(() => repo!.declineTrade(trade.id))}
+                      onPress={() => setConfirmAction('decline')}
                       activeOpacity={0.85}
                       accessibilityRole="button"
                       style={[styles.actionBtn, { backgroundColor: colors.destructive + '18', borderColor: colors.destructive + '55' }]}
@@ -981,6 +981,19 @@ export default function TradeScreen() {
         onConfirm={() => {
           setConfirmAction(null);
           if (repo && trade) void runAction(() => repo.markTradeReceived(trade.id));
+        }}
+      />
+      <ConfirmDialog
+        visible={confirmAction === 'decline'}
+        title="Decline this trade?"
+        message={`${otherUsername ? `@${otherUsername}` : 'The other collector'} will see it was declined.`}
+        confirmLabel="Decline"
+        cancelLabel="Keep"
+        destructive
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          setConfirmAction(null);
+          if (repo && trade) void runAction(() => repo.declineTrade(trade.id));
         }}
       />
       <ConfirmDialog

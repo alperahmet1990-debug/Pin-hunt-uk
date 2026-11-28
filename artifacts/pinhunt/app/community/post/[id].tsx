@@ -31,6 +31,8 @@ import { withoutBlockedAuthors } from '@/utils/blockedUsers';
 import type { CommunityPost, PostComment } from '@workspace/pin-repository';
 import { PinImage } from '@/components/ui/PinImage';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useToast } from '@/components/ui/Toast';
+import { ReportContentSheet } from '@/components/ReportContentSheet';
 import { formatDate } from '@/utils/format';
 
 
@@ -230,7 +232,7 @@ function CommentRow({ comment, isMe, isAdmin, canReport, hasReported, onReport, 
           <Text style={[styles.commentAuthor, { color: colors.homeInk }]}>@{name}</Text>
           <Text style={[styles.commentTime, { color: colors.homeMuted }]}>{timeAgo(comment.createdAt)}</Text>
           {canReport && (
-            <TouchableOpacity onPress={onReport} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity onPress={onReport} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityRole="button" accessibilityLabel="Report comment" testID="report-comment-button">
               <Feather name="flag" size={13} color={hasReported ? colors.destructive : colors.homeMuted} />
             </TouchableOpacity>
           )}
@@ -275,6 +277,8 @@ export default function PostDetailScreen() {
   const [hasReported, setHasReported] = useState(false);
   const [reporting,   setReporting]   = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{ kind: 'post' } | { kind: 'comment'; commentId: string } | null>(null);
+  const [reportTarget, setReportTarget] = useState<{ kind: 'post' } | { kind: 'comment'; commentId: string } | null>(null);
+  const toast = useToast();
   const [reportedCommentIds, setReportedCommentIds] = useState<Set<string>>(new Set());
   const scrollRef = useRef<ScrollView>(null);
 
@@ -380,13 +384,12 @@ export default function PostDetailScreen() {
 
   const submitReport = async (reason: string) => {
     if (!repo || !userId || !post) return;
+    setReporting(true);
     try {
-      setReporting(true);
       await repo.reportCommunityPost(post.id, userId, reason);
       setHasReported(true);
-      Alert.alert('Report sent', 'Thanks — an admin will review this post.');
-    } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Could not report post.');
+      setReportTarget(null);
+      toast.show({ message: 'Report sent. An admin will review this post.' });
     } finally {
       setReporting(false);
     }
@@ -394,43 +397,20 @@ export default function PostDetailScreen() {
 
   const handleReport = () => {
     if (!userId) { Alert.alert('Sign in to report posts'); return; }
-    if (hasReported) {
-      Alert.alert('Already reported', 'You\'ve already reported this post. An admin will review it.');
-      return;
-    }
-    Alert.alert('Report post', 'Why are you reporting this post?', [
-      { text: 'Spam',          onPress: () => submitReport('Spam') },
-      { text: 'Inappropriate', onPress: () => submitReport('Inappropriate') },
-      { text: 'Scam or fraud', onPress: () => submitReport('Scam or fraud') },
-      { text: 'Other',         onPress: () => submitReport('Other') },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    setReportTarget({ kind: 'post' });
   };
 
   const submitCommentReport = async (commentId: string, reason: string) => {
     if (!repo || !userId) return;
-    try {
-      await repo.reportPostComment(commentId, userId, reason);
-      setReportedCommentIds(prev => new Set(prev).add(commentId));
-      Alert.alert('Report sent', 'Thanks — an admin will review this comment.');
-    } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Could not report comment.');
-    }
+    await repo.reportPostComment(commentId, userId, reason);
+    setReportedCommentIds(prev => new Set(prev).add(commentId));
+    setReportTarget(null);
+    toast.show({ message: 'Report sent. An admin will review this comment.' });
   };
 
   const handleReportComment = (comment: PostComment) => {
     if (!userId) { Alert.alert('Sign in to report comments'); return; }
-    if (reportedCommentIds.has(comment.id)) {
-      Alert.alert('Already reported', 'You\'ve already reported this comment. An admin will review it.');
-      return;
-    }
-    Alert.alert('Report comment', 'Why are you reporting this comment?', [
-      { text: 'Spam',          onPress: () => submitCommentReport(comment.id, 'Spam') },
-      { text: 'Inappropriate', onPress: () => submitCommentReport(comment.id, 'Inappropriate') },
-      { text: 'Scam or fraud', onPress: () => submitCommentReport(comment.id, 'Scam or fraud') },
-      { text: 'Other',         onPress: () => submitCommentReport(comment.id, 'Other') },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    setReportTarget({ kind: 'comment', commentId: comment.id });
   };
 
   const handleMessage = () => {
@@ -505,7 +485,7 @@ export default function PostDetailScreen() {
             ? () => (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   {!isAuthor && userId ? (
-                    <TouchableOpacity onPress={handleReport} disabled={reporting} style={{ padding: 8 }}>
+                    <TouchableOpacity onPress={handleReport} disabled={reporting} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Report post" testID="report-post-button">
                       {reporting
                         ? <ActivityIndicator size="small" color={colors.homeMuted} />
                         : <Feather name="flag" size={18} color={hasReported ? colors.destructive : colors.homeMuted} />
@@ -693,6 +673,19 @@ export default function PostDetailScreen() {
           </View>
         ) : null}
       </KeyboardAvoidingView>
+      <ReportContentSheet
+        visible={reportTarget !== null}
+        kind={reportTarget?.kind ?? 'post'}
+        alreadyReported={
+          reportTarget?.kind === 'comment' ? reportedCommentIds.has(reportTarget.commentId) : hasReported
+        }
+        onClose={() => setReportTarget(null)}
+        onSubmit={reason =>
+          reportTarget?.kind === 'comment'
+            ? submitCommentReport(reportTarget.commentId, reason)
+            : submitReport(reason)
+        }
+      />
       <ConfirmDialog
         visible={pendingDelete !== null}
         title={pendingDelete?.kind === 'comment' ? 'Delete comment?' : removingAsAdmin ? 'Remove post?' : 'Delete post?'}

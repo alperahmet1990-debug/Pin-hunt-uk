@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import EditProfileScreen from '../app/edit-profile';
 
 // Clearing a text field must clear it (UXR-17): `undefined` is skipped by the repository.
@@ -59,5 +59,33 @@ describe('Edit Profile: clearing text fields (UXR-17)', () => {
     await fireEvent.press(screen.getByText('Save Changes'));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
     expect(mockUpdate.mock.calls[0][0].bio).toBe('New bio');
+  });
+});
+
+describe('Edit Profile: Remove Photo (UXR-18)', () => {
+  beforeEach(() => mockUpdate.mockReset().mockResolvedValue({}));
+
+  async function removePhoto() {
+    const alertSpy = jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
+    await render(<EditProfileScreen />);
+    await fireEvent.press(screen.getByLabelText('Change profile photo'));
+    const buttons = alertSpy.mock.calls[0][2] as Array<{ text: string; onPress?: () => Promise<void> }>;
+    await act(async () => { await buttons.find((b) => b.text === 'Remove Photo')!.onPress!(); });
+    alertSpy.mockRestore();
+  }
+
+  it('Remove Photo calls updateMyProfile with avatarUrl: null', async () => {
+    mockProfile = { ...base, avatarUrl: 'https://example.com/a.png' };
+    await removePhoto();
+    expect(mockUpdate).toHaveBeenCalledWith({ avatarUrl: null });
+  });
+
+  it('Save after removing sends avatarUrl: null', async () => {
+    mockProfile = { ...base, avatarUrl: 'https://example.com/a.png' };
+    await removePhoto();
+    mockUpdate.mockClear();
+    await fireEvent.press(screen.getByText('Save Changes'));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
+    expect(mockUpdate.mock.calls[0][0].avatarUrl).toBeNull();
   });
 });

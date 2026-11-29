@@ -255,6 +255,8 @@ describe("listing lifecycle fields", () => {
     expect(imagesSignature([img("A"), img("B")])).toBe(imagesSignature([img("A", 1600), img("B", 225)]));
     expect(imagesSignature([img("A"), img("B")])).not.toBe(imagesSignature([img("B"), img("A")]));
     expect(summaryToItem(summary(8, { itemCreationDate: "nonsense" }), "S1").listed_at).toBeNull();
+    expect(summaryToItem(summary(9, { title: "Disneyland Paris Stitch Surfing LE 700 pin" }), "S1"))
+      .toMatchObject({ release_location: "Disneyland Paris", edition_size: 700, edition_type: "Limited Edition", pin_name: "Stitch Surfing", extractor_version: 1 });
   });
 });
 

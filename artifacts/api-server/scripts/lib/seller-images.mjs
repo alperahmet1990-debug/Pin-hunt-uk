@@ -20,6 +20,8 @@
 import { createHash } from "node:crypto";
 
 export const EXTRACTOR_VERSION = 1;
+/** Extracted attribute columns on seller_items (re-derivable from the stored originals). */
+export const ATTRIBUTE_KEYS = ["pin_name", "characters", "franchise", "release_year", "edition_type", "edition_size", "manufacturer", "release_location", "series", "set_name", "extractor_version"];
 export const PAGE_SIZE = 200;
 /** Browse search returns at most 10,000 items per query (offset 0–9,999). */
 export const RESULT_CAP = 10_000;
@@ -242,6 +244,9 @@ export function summaryToItem(summary, sellerId) {
     listed_at: isoOrNull(summary.itemCreationDate ?? summary.itemOriginDate),
     listing_state: "active",
     images_signature: imagesSignature(itemImageUrls(summary)),
+    // Title-only attributes, so a batch can be matched before `details` has run.
+    // (The repository keeps the richer details values once they exist.)
+    ...extractAttributes({ title: summary.title }),
   };
 }
 

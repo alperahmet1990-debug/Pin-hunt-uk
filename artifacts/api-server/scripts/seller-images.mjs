@@ -31,7 +31,7 @@ import sharp from "sharp";
 import { requireStaging } from "./lib/staging-guard.mjs";
 import { redact } from "./lib/catalogue-image-clean.mjs";
 import {
-  DEFAULT_CATEGORY, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
+  ATTRIBUTE_KEYS, DEFAULT_CATEGORY, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
   runProbe, runQueue, runStorePhotos, soldgraphSellerSupport,
 } from "./lib/seller-images.mjs";
 
@@ -91,10 +91,13 @@ async function fetchImage(url) {
 function repo(db) {
   return {
     async upsertItem(row) {
-      const existing = must(await db.from("seller_items").select("id")
+      const existing = must(await db.from("seller_items").select("id, details_fetched_at")
         .eq("seller_id", row.seller_id).eq("source", row.source).eq("external_id", row.external_id).maybeSingle(), "seller_items");
       if (existing) {
-        must(await db.from("seller_items").update({ ...row, last_seen_at: new Date().toISOString() }).eq("id", existing.id), "seller_items update");
+        // A re-discovery never replaces attributes that details already extracted.
+        const patch = { ...row, last_seen_at: new Date().toISOString() };
+        if (existing.details_fetched_at && row.source === "ebay_active") for (const k of ATTRIBUTE_KEYS) delete patch[k];
+        must(await db.from("seller_items").update(patch).eq("id", existing.id), "seller_items update");
         return { created: false, itemId: existing.id };
       }
       const inserted = must(await db.from("seller_items").insert(row).select("id").single(), "seller_items insert");

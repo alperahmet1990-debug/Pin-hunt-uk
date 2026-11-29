@@ -45,9 +45,10 @@ vi.mock("../pixian", () => ({
   normalizePinPhoto: async (b: Buffer) => { mem.pixianCalls++; return b; },
 }));
 vi.mock("./references", () => ({ fetchReferenceImage: async (url: string) => `data:image/jpeg;base64,${Buffer.from(url).toString("base64")}` }));
-vi.mock("../scanReferenceImages", () => ({
-  pinAndPopReferenceImages: async (ids: string[]) => new Map(ids.filter((i) => mem.refs.has(i)).map((i) => [i, mem.refs.get(i)!])),
-}));
+vi.mock("../scanReferenceImages", () => {
+  const lookup = async (ids: string[]) => new Map(ids.filter((i) => mem.refs.has(i)).map((i) => [i, mem.refs.get(i)!]));
+  return { pinAndPopReferenceImages: lookup, pinAndPopReferenceImagesOrThrow: lookup };
+});
 vi.mock("../contributed-images", () => ({
   publishContributedImage: async (image: { id: string }, _r: string, _d: unknown, opts: unknown) => {
     if (mem.failPublishOnce) { mem.failPublishOnce = false; throw new Error("network down"); }

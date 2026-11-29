@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SoldPriceCard } from '../components/SoldPriceCard';
-import { POLL_MS } from '../hooks/useSoldPrices';
+import { POLL_LIMIT_MS, POLL_MS } from '../hooks/useSoldPrices';
 import { setFormatMarket } from '../utils/format';
 import { resetPriceCurrencyForTests } from '../hooks/usePriceCurrency';
 
@@ -104,6 +104,33 @@ describe('SoldPriceCard', () => {
     await act(async () => { jest.advanceTimersByTime(POLL_MS); });
     expect(await screen.findByTestId('sold-price-priced')).toBeTruthy();
     expect(posts()).toHaveLength(1);
+  });
+
+  it('shows when the sold price was checked', async () => {
+    routes.valuations = { status: 200, body: { valuations: [UK] } };
+    await render(<SoldPriceCard pinId="PHUK-00000001" />);
+    expect(await screen.findByText('Checked 10 Nov 2026')).toBeTruthy();
+  });
+
+  it('leaves the checked date out when it is empty or invalid', async () => {
+    routes.valuations = { status: 200, body: { valuations: [{ ...UK, calculatedAt: 'not a date' }] } };
+    await render(<SoldPriceCard pinId="PHUK-00000001" />);
+    expect(await screen.findByTestId('sold-price-priced')).toBeTruthy();
+    expect(screen.queryByTestId('sold-price-checked')).toBeNull();
+  });
+
+  it('after the poll limit, says it is slow and keeps "Get a price" available', async () => {
+    jest.useFakeTimers();
+    await render(<SoldPriceCard pinId="PHUK-00000001" />);
+    await fireEvent.press(await screen.findByText('Get a price'));
+    expect(await screen.findByTestId('sold-price-pending')).toBeTruthy();
+    routes.status = { status: 200, body: { ...OPEN, state: 'pending' } };
+    for (let t = 0; t <= POLL_LIMIT_MS + POLL_MS; t += POLL_MS) {
+      await act(async () => { jest.advanceTimersByTime(POLL_MS); });
+    }
+    expect(screen.getByText('This is taking longer than usual. Check back in a few minutes.')).toBeTruthy();
+    expect(screen.getByText('Get a price')).toBeTruthy();
+    expect(screen.queryByTestId('sold-price-pending')).toBeNull();
   });
 
   it('names only the markets the server will search', async () => {

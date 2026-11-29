@@ -47,6 +47,8 @@ export type SoldPrices =
       valuations: SoldValuation[];
       request: RequestStatus;
       error: RequestError | null;
+      /** True when polling hit POLL_LIMIT_MS without an answer; cleared by the next request. */
+      timedOut: boolean;
       requestPrice: () => void;
     };
 
@@ -96,6 +98,7 @@ export function useSoldPrices(pinId: string | null): SoldPrices {
   const [valuations, setValuations] = useState<SoldValuation[] | null | 'off'>(null);
   const [request, setRequest] = useState<RequestStatus>(CLOSED);
   const [error, setError] = useState<RequestError | null>(null);
+  const [timedOut, setTimedOut] = useState(false);
   const pollStarted = useRef<number | null>(null);
   const alive = useRef(true);
 
@@ -132,6 +135,7 @@ export function useSoldPrices(pinId: string | null): SoldPrices {
     setValuations(null);
     setRequest(CLOSED);
     setError(null);
+    setTimedOut(false);
     if (!base || !token) {
       setValuations('off');
       return () => { alive.current = false; };
@@ -150,7 +154,10 @@ export function useSoldPrices(pinId: string | null): SoldPrices {
       if (pollStarted.current !== null && Date.now() - pollStarted.current > POLL_LIMIT_MS) {
         clearInterval(t);
         pollStarted.current = null;
-        if (alive.current) setRequest(r => ({ ...r, state: 'none' }));
+        if (alive.current) {
+          setRequest(r => ({ ...r, state: 'none' }));
+          setTimedOut(true);
+        }
         return;
       }
       const s = await loadStatus();
@@ -166,6 +173,7 @@ export function useSoldPrices(pinId: string | null): SoldPrices {
   const requestPrice = useCallback(async () => {
     if (!base) return;
     setError(null);
+    setTimedOut(false);
     setRequest(r => ({ ...r, state: 'pending' }));
     pollStarted.current = Date.now();
     try {
@@ -191,5 +199,5 @@ export function useSoldPrices(pinId: string | null): SoldPrices {
 
   if (valuations === null) return { status: 'loading' };
   if (valuations === 'off') return { status: 'off' };
-  return { status: 'ready', valuations, request, error, requestPrice: () => { void requestPrice(); } };
+  return { status: 'ready', valuations, request, error, timedOut, requestPrice: () => { void requestPrice(); } };
 }

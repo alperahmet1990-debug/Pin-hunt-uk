@@ -195,10 +195,10 @@ describe("Soldgraph spec check", () => {
 describe("discover", () => {
   it("only counts until the eBay API-terms review is recorded", async () => {
     const browse = fakeBrowse({ total: 450 });
-    const db = { upsertItem: vi.fn(), addPhotos: vi.fn() };
+    const db = { upsertItems: vi.fn(), addPhotos: vi.fn() };
     const stats = await runDiscover({ ebay: browse.client(10), db, seller: SELLER, marketplace: "EBAY_GB", categories: ["1"], apply: false });
     expect(stats).toMatchObject({ listings: 450, photosFound: 450, kept: false, callsUsed: 3 });
-    expect(db.upsertItem).not.toHaveBeenCalled();
+    expect(db.upsertItems).not.toHaveBeenCalled();
     await expect(runDiscover({ ebay: browse.client(10), db, seller: SELLER, marketplace: "EBAY_GB", categories: ["1"], apply: true }))
       .rejects.toThrow(/eBay API License Agreement/);
   });
@@ -210,12 +210,17 @@ describe("discover", () => {
     expect(pages.reduce((n, p) => n + p.page.itemSummaries.length, 0)).toBe(10_400);
     expect(new Set(pages.map((p) => p.categoryId))).toEqual(new Set(["10", "20"]));
 
-    const db = { upsertItem: vi.fn(async () => ({ created: true, itemId: "I" })), addPhotos: vi.fn(async (rows) => rows.length) };
+    const db = {
+      upsertItems: vi.fn(async (rows) => new Map(rows.map((r) => [r.external_id, { itemId: `I-${r.external_id}`, created: true }]))),
+      addPhotos: vi.fn(async (rows) => rows.length),
+    };
     const stats = await runDiscover({ ebay: fakeBrowse({ total: 1000 }).client(2), db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", categories: ["1"], apply: true });
     expect(stats).toMatchObject({ listings: 400, newListings: 400, kept: true, callsUsed: 2 });
     expect(stats.stoppedEarly).toMatch(/budget/);
     expect(db.addPhotos.mock.calls[0][0][0]).toMatchObject({ seller_id: "S1", position: 0, image_key: "ebay:K1", source_url: img("K1", 1600) });
-    expect(JSON.stringify(db.upsertItem.mock.calls[0][0])).not.toMatch(/9\.99|price/);
+    expect(db.upsertItems).toHaveBeenCalledTimes(2); // one save per page
+    expect(db.addPhotos).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(db.upsertItems.mock.calls[0][0])).not.toMatch(/9\.99|price/);
   });
 });
 

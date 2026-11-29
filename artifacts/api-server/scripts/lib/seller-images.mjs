@@ -664,6 +664,7 @@ export async function runDiscover({ ebay, db, seller, marketplace, categories, a
   try {
     for await (const { categoryId, total, page } of walkListings({ ebay, seller: seller.platform_username, marketplace, categories, log })) {
       stats.totals[categoryId] = total;
+      const fresh = [];
       for (const s of page.itemSummaries ?? []) {
         if (seen.has(s.itemId)) continue;
         seen.add(s.itemId);
@@ -671,11 +672,17 @@ export async function runDiscover({ ebay, db, seller, marketplace, categories, a
         if (looksLikeMultiPinListing(s.title)) stats.multiPinTitles++;
         const urls = itemImageUrls(s);
         stats.photosFound += urls.length;
-        if (keep) {
-          const { created, itemId } = await db.upsertItem(summaryToItem(s, seller.id));
-          if (created) stats.newListings++;
-          await db.addPhotos(urls.map((u, position) => ({ item_id: itemId, seller_id: seller.id, position, image_key: ebayImageKey(u), source_url: hiResUrl(u) })));
-        }
+        fresh.push({ s, urls });
+      }
+      if (keep && fresh.length) {
+        // One page (≤ 200 listings) is saved in a few requests, not one per listing.
+        const ids = await db.upsertItems(fresh.map(({ s }) => summaryToItem(s, seller.id)));
+        stats.newListings += [...ids.values()].filter((v) => v.created).length;
+        await db.addPhotos(fresh.flatMap(({ s, urls }) => {
+          const itemId = ids.get(String(s.itemId))?.itemId;
+          return itemId ? urls.map((u, position) => ({ item_id: itemId, seller_id: seller.id, position, image_key: ebayImageKey(u), source_url: hiResUrl(u) })) : [];
+        }));
+        log(`discover: ${stats.listings} listings saved`);
       }
     }
   } catch (err) {

@@ -103,6 +103,37 @@ function repo(db) {
       const inserted = must(await db.from("seller_items").insert(row).select("id").single(), "seller_items insert");
       return { created: true, itemId: inserted.id };
     },
+    /**
+     * Save one page of listings in a few requests. Returns external_id → { itemId, created }.
+     * A listing that details already filled keeps its extracted attributes.
+     */
+    async upsertItems(rows) {
+      if (!rows.length) return new Map();
+      const { seller_id, source } = rows[0];
+      const ids = rows.map((r) => r.external_id);
+      const existing = must(await db.from("seller_items").select("id, external_id, details_fetched_at")
+        .eq("seller_id", seller_id).eq("source", source).in("external_id", ids), "seller_items");
+      const byId = new Map(existing.map((e) => [e.external_id, e]));
+      const now = new Date().toISOString();
+      const detailed = [];
+      const plain = [];
+      for (const r of rows) {
+        const e = byId.get(r.external_id);
+        if (e?.details_fetched_at) {
+          const patch = { ...r, last_seen_at: now };
+          for (const k of ATTRIBUTE_KEYS) delete patch[k];
+          detailed.push(patch);
+        } else plain.push({ ...r, last_seen_at: now }); // same keys on every row of a bulk upsert
+      }
+      const out = new Map();
+      for (const group of [plain, detailed]) {
+        if (!group.length) continue;
+        const saved = must(await db.from("seller_items")
+          .upsert(group, { onConflict: "seller_id,source,external_id" }).select("id, external_id"), "seller_items upsert");
+        for (const row of saved) out.set(row.external_id, { itemId: row.id, created: !byId.has(row.external_id) });
+      }
+      return out;
+    },
     async updateItem(id, patch) {
       must(await db.from("seller_items").update(patch).eq("id", id), "seller_items update");
     },

@@ -15,6 +15,17 @@ This gets an authorised seller's photos and pin information into a private stagi
 
 Kept apart from valuation: no prices are kept, and nothing writes to `market_*`, `pin_market_estimates` or `ebay_listing_snapshots`. eBay calls share the app's Browse quota (5,000/day), so every command has a call budget (`--max-calls`, at most 1,000).
 
+## Probe results: disneypinlocators23 (29 Nov 2026)
+
+- **Active listings:** about 8,420–8,440 reachable through Browse (category 1, EBAY_GB). Under the 10,000 cap, so no category split is needed.
+- **`getItem`:** works. It returns several photos per listing (4 in the sample), item specifics (5 in the sample), `itemCreationDate`, and a near-empty description (16 characters). Titles and item specifics carry the information.
+- **`getItems`:** restricted for this app (403 `1100 Access denied`). `details` falls back to `getItem`: about 8,430 calls, spread over days under `--max-calls`, or ask eBay for `getItems` access (about 425 calls).
+- **Photo sizes:** summaries give 225 px thumbnails; photos are fetched at 1600 px.
+- **Soldgraph:** `sellerFilterSupported: false`. Seller-specific sold history isn't retrievable there, and no keyword workaround is built.
+- **Keys:** the probe needs production eBay keys. `.env.staging` sets `EBAY_ENVIRONMENT=sandbox`, so run eBay commands with `EBAY_ENVIRONMENT=production` in front, which doesn't change the file.
+
+**Still needed:** sold and historical photos must come from the seller (archive plus Seller Hub exports). Keeping anything from the eBay API needs the API-terms review recorded on the seller's row.
+
 ## What is retrievable, and what blocks it
 
 | Source | Retrievable? | Blocker |

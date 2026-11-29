@@ -577,6 +577,7 @@ export async function runProbe({ ebay, seller, categoryId = DEFAULT_CATEGORY, ma
       };
     } catch (err) {
       report.problems.push(`getItems: ${err.message}`);
+      if (err.status === 403) report.getItemsRestricted = true;
     }
     try {
       const one = await ebay.getItem(ids[0], mp);
@@ -595,7 +596,8 @@ export async function runProbe({ ebay, seller, categoryId = DEFAULT_CATEGORY, ma
   report.limits = {
     soldListings: "Not available: Browse returns active listings only; Soldgraph has no seller filter (see probe-soldgraph); seller-authorised Trading GetSellerList needs the seller's eBay sign-in and only reaches recently ended listings. Ask the seller for their archive.",
     discoverCallsNeeded: Math.ceil(Math.min(total, RESULT_CAP) / PAGE_SIZE),
-    detailCallsNeeded: Math.ceil(total / GET_ITEMS_MAX),
+    detailCallsNeeded: report.getItemsRestricted ? total : Math.ceil(total / GET_ITEMS_MAX),
+    ...(report.getItemsRestricted ? { detailNote: "getItems is restricted for this app (403), so details use getItem: one call per listing. Spread it over days with --max-calls, or ask eBay for getItems access." } : {}),
     browseDailyQuota: "5,000 calls/day per app, shared with valuation (services/ebay.ts)",
   };
   return report;
@@ -685,13 +687,39 @@ export async function runDetails({ ebay, db, seller, marketplace, apply, limit, 
   const pending = await db.itemsNeedingDetails(seller.id, limit ?? HARD_MAX_CALLS * GET_ITEMS_MAX);
   const stats = { pending: pending.length, updated: 0, photosAdded: 0, stoppedEarly: null };
   if (!apply) {
-    stats.callsNeeded = Math.ceil(pending.length / GET_ITEMS_MAX);
+    stats.callsNeeded = `${Math.ceil(pending.length / GET_ITEMS_MAX)} (getItems) or ${pending.length} (getItem, if getItems is restricted)`;
     return stats;
   }
+  // getItems (20 per call) is a restricted method; when eBay refuses it (403),
+  // the rest of the run uses getItem, one call per listing.
+  let single = false;
+  const fetchBatch = async (batch) => {
+    if (!single) {
+      try {
+        return (await ebay.getItems(batch.map((b) => b.external_id), marketplace)).items ?? [];
+      } catch (err) {
+        if (err.status !== 403) throw err;
+        single = true;
+        stats.usedGetItem = true;
+        log("details: getItems is restricted for this app; using getItem (one call per listing)");
+      }
+    }
+    const out = [];
+    for (const b of batch) {
+      try {
+        out.push(await ebay.getItem(b.external_id, marketplace));
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        stats.ended = (stats.ended ?? 0) + 1;
+        await db.updateItem(b.id, { listing_state: "ended", ended_at: new Date().toISOString() });
+      }
+    }
+    return out;
+  };
   try {
     for (let i = 0; i < pending.length; i += GET_ITEMS_MAX) {
       const batch = pending.slice(i, i + GET_ITEMS_MAX);
-      const got = (await ebay.getItems(batch.map((b) => b.external_id), marketplace)).items ?? [];
+      const got = await fetchBatch(batch);
       const byId = new Map(got.map((g) => [String(g.itemId), g]));
       for (const row of batch) {
         const it = byId.get(row.external_id);

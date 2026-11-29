@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import {
-  CallBudgetError, aspectsToSpecifics, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
+  CallBudgetError, aspectsToSpecifics, runDetails, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
   editionSizeFrom, extractAttributes, hamming, hiResUrl, htmlToText, itemImageUrls, looksLikeMultiPinListing,
   parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
   imagesSignature, soldgraphSellerSupport, summaryToItem, walkListings,
@@ -216,6 +216,34 @@ describe("discover", () => {
     expect(stats.stoppedEarly).toMatch(/budget/);
     expect(db.addPhotos.mock.calls[0][0][0]).toMatchObject({ seller_id: "S1", position: 0, image_key: "ebay:K1", source_url: img("K1", 1600) });
     expect(JSON.stringify(db.upsertItem.mock.calls[0][0])).not.toMatch(/9\.99|price/);
+  });
+});
+
+describe("details", () => {
+  it("falls back to getItem when getItems is restricted (403), and marks vanished listings ended", async () => {
+    const restricted = Object.assign(new Error("eBay /buy/browse/v1/item/ failed (HTTP 403). 1100 Access denied"), { status: 403 });
+    const gone = Object.assign(new Error("not found"), { status: 404 });
+    let calls = 0;
+    const ebay = {
+      get calls() { return calls; },
+      getItems: vi.fn(async () => { calls++; throw restricted; }),
+      getItem: vi.fn(async (id) => {
+        calls++;
+        if (id === "v1|3|0") throw gone;
+        return { itemId: id, title: "Stitch LE 500 DLP pin", image: { imageUrl: img(`G${id}`) }, localizedAspects: [{ name: "Character", value: "Stitch" }], description: "<p>x</p>", itemCreationDate: "2026-11-01T00:00:00Z" };
+      }),
+    };
+    const updates = [];
+    const db = {
+      itemsNeedingDetails: vi.fn(async () => [1, 2, 3].map((n) => ({ id: `I${n}`, external_id: `v1|${n}|0`, title: "t" }))),
+      updateItem: vi.fn(async (id, patch) => updates.push([id, patch])),
+      addPhotos: vi.fn(async (rows) => rows.length),
+    };
+    const stats = await runDetails({ ebay, db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", apply: true });
+    expect(stats).toMatchObject({ updated: 2, ended: 1, usedGetItem: true, callsUsed: 4 });
+    expect(ebay.getItems).toHaveBeenCalledTimes(1);
+    expect(updates.find(([id]) => id === "I1")[1]).toMatchObject({ characters: ["Stitch"], release_location: "Disneyland Paris", edition_size: 500, listed_at: "2026-11-01T00:00:00.000Z" });
+    expect(updates.find(([id]) => id === "I3")[1]).toMatchObject({ listing_state: "ended" });
   });
 });
 

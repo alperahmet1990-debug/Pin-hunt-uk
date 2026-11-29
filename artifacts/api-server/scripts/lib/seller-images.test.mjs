@@ -120,7 +120,7 @@ describe("listing helpers", () => {
     });
     expect(a).toMatchObject({
       characters: ["Stitch", "Lilo"], manufacturer: "Disney", release_year: 2018, set_name: "Summer Fun",
-      release_location: "Disneyland Paris", edition_type: "Limited Edition", edition_size: 500, extractor_version: 2,
+      release_location: "Disneyland Paris", edition_type: "Limited Edition", edition_size: 500, extractor_version: 3,
     });
     expect(a.pin_name).toBe("Stitch Surfing");
     expect(editionSizeFrom("Limited Edition of 1,500")).toBe(1500);
@@ -132,6 +132,9 @@ describe("listing helpers", () => {
       .toMatchObject({ pin_name: "Fantasia White Centaurette", release_year: 2005, edition_size: 250 });
     expect(extractAttributes({ title: "Disney 2026 DSSH Duos Little Mermaid LE 400 pin set" }))
       .toMatchObject({ release_location: "Disney Studio Store Hollywood", release_year: 2026, edition_size: 400 });
+    expect(extractAttributes({ title: "Disney DEC 2020 Mulan Portraits Mushu and Ancestors LE 250 pin" }))
+      .toMatchObject({ release_location: "Disney Employee Center", release_year: 2020, edition_size: 250, pin_name: "Mulan Portraits Mushu and Ancestors" });
+    expect(extractAttributes({ title: "Mickey Dec 2019 advent pin" }).release_location).toBeNull(); // "Dec" the month isn't DEC
   });
 
   it("recognises multi-pin listings", () => {
@@ -141,7 +144,7 @@ describe("listing helpers", () => {
 
   it("builds a matcher hint from the item", () => {
     expect(buildHint({ title: "T", characters: ["Stitch"], pin_name: "Stitch Surfing", edition_size: 500, release_location: "Disneyland Paris", set_name: "Summer", series: "Summer" }))
-      .toEqual({ title: "T", characters: ["Stitch"], keywords: ["Stitch Surfing", "LE 500", "Disneyland Paris"], sets: ["Summer"], terms: ["Stitch Surfing"], skipIfPinHasImage: true });
+      .toEqual({ title: "T", characters: ["Stitch"], keywords: ["Stitch Surfing", "LE 500", "Disneyland Paris"], sets: ["Summer"], terms: ["Stitch Surfing"], editionSize: 500, skipIfPinHasImage: true });
   });
 });
 
@@ -307,7 +310,7 @@ describe("listing lifecycle fields", () => {
     expect(imagesSignature([img("A"), img("B")])).not.toBe(imagesSignature([img("B"), img("A")]));
     expect(summaryToItem(summary(8, { itemCreationDate: "nonsense" }), "S1").listed_at).toBeNull();
     expect(summaryToItem(summary(9, { title: "Disneyland Paris Stitch Surfing LE 700 pin" }), "S1"))
-      .toMatchObject({ release_location: "Disneyland Paris", edition_size: 700, edition_type: "Limited Edition", pin_name: "Stitch Surfing", extractor_version: 2 });
+      .toMatchObject({ release_location: "Disneyland Paris", edition_size: 700, edition_type: "Limited Edition", pin_name: "Stitch Surfing", extractor_version: 3 });
   });
 });
 

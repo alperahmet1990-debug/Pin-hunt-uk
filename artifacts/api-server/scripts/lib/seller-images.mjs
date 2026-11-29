@@ -19,7 +19,7 @@
  */
 import { createHash } from "node:crypto";
 
-export const EXTRACTOR_VERSION = 2;
+export const EXTRACTOR_VERSION = 3;
 /** Extracted attribute columns on seller_items (re-derivable from the stored originals). */
 export const ATTRIBUTE_KEYS = ["pin_name", "characters", "franchise", "release_year", "edition_type", "edition_size", "manufacturer", "release_location", "series", "set_name", "extractor_version"];
 export const PAGE_SIZE = 200;
@@ -275,6 +275,7 @@ const LOCATIONS = [
   [/\b(shanghai\s+disney(land)?|shdl)\b/i, "Shanghai Disneyland"],
   [/\b(disney\s+soda\s+fountain|dsf)\b/i, "Disney Soda Fountain"],
   [/\b(disney\s+studio\s+store(\s+hollywood)?|dssh|el\s+capitan)\b/i, "Disney Studio Store Hollywood"],
+  [/\bDEC\b|\b[Dd]isney\s+[Ee]mployee\s+[Cc]enter\b/, "Disney Employee Center"],
   [/\b(disney\s+shopping|disneystore\.com|dsdc)\b/i, "Disney Store"],
   [/\bdisney\s*store\b/i, "Disney Store"],
   [/\bdisney\s+cruise(\s+line)?\b|\bdcl\b/i, "Disney Cruise Line"],
@@ -408,6 +409,8 @@ export function buildHint(item) {
     keywords: [...new Set(keywords)].slice(0, 6),
     sets: [...new Set(sets)].slice(0, 3),
     terms: item.pin_name ? [String(item.pin_name).slice(0, 120)] : [],
+    ...(item.edition_size ? { editionSize: item.edition_size } : {}),
+    ...(item.release_year ? { year: item.release_year } : {}),
     skipIfPinHasImage: true,
   };
 }

@@ -85,6 +85,9 @@ export interface MatchHint {
   sets?: string[];
   /** Search phrases taken from the listing (its cleaned pin name), searched on their own. */
   terms?: string[];
+  /** The listing's LE size and release year: they tell sibling pins in one series apart. */
+  editionSize?: number;
+  year?: number;
   /** Seller imports: set aside photos whose confident match already has a catalogue photo. */
   skipIfPinHasImage?: boolean;
 }
@@ -109,6 +112,8 @@ export function parseHint(v: unknown): MatchHint | undefined {
     keywords: hintList(o.keywords, 6),
     sets: hintList(o.sets, 3, 120),
     terms: hintList(o.terms, 2, 120),
+    ...(Number.isInteger(o.editionSize) && (o.editionSize as number) > 0 && (o.editionSize as number) < 1_000_000 ? { editionSize: o.editionSize as number } : {}),
+    ...(Number.isInteger(o.year) && (o.year as number) >= 1950 && (o.year as number) <= 2100 ? { year: o.year as number } : {}),
     ...(o.skipIfPinHasImage === true ? { skipIfPinHasImage: true } : {}),
   };
   return hint.title || hint.characters!.length || hint.keywords!.length || hint.sets!.length || hint.terms!.length || hint.skipIfPinHasImage
@@ -321,6 +326,7 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
       ...(sets.length ? { sets } : {}),
       // The listing's pin name, searched on its own: the best clue when no character is known.
       ...(hint?.terms?.length ? { terms: hint.terms } : {}),
+      ...(hint?.editionSize ? { listing: { editionSize: hint.editionSize, ...(hint.year ? { year: hint.year } : {}) } } : {}),
     },
   );
   if (result.problem) console.warn("[bulk-images] picture check:", result.problem);

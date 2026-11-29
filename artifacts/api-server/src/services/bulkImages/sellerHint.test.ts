@@ -65,3 +65,54 @@ describe("seller hint", () => {
     expect(isApprovedCatalogueImage("not a url")).toBe(false);
   });
 });
+
+// ── LE size and year tell sibling pins in one series apart ───────────────────
+import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
+import { matchPhoto } from "./match";
+import { buildCatalogueText } from "../pinRank";
+
+const sibling = (id: string, le: number, year: number): CataloguePin => ({
+  id, title: `Mulan Portraits ${id}`, brand: "Disney Employee Center", collection: "Mulan Portraits",
+  characters: ["Mulan"], categories: [], limitedEditionSize: le, releaseYear: year, edition: "Limited Edition",
+} as unknown as CataloguePin);
+
+describe("listing LE size and year", () => {
+  it("are shown to the ranking only when asked, so scans keep their prompt", () => {
+    const pins = [sibling("PHUK-1", 250, 2020)];
+    expect(buildCatalogueText(pins)).not.toContain("LE 250");
+    expect(buildCatalogueText(pins, { details: true })).toContain("| LE 250 | 2020");
+  });
+
+  it("point the ranking at the same-LE sibling and send it to the picture check", async () => {
+    const pins = [sibling("PHUK-1", 300, 2020), sibling("PHUK-2", 250, 2020), sibling("PHUK-3", 250, 2019), sibling("PHUK-4", 400, 2020)];
+    const prompts: string[] = [];
+    let call = 0;
+    const openai = {
+      chat: { completions: { create: vi.fn(async (body: { messages: Array<{ content: unknown }> }) => {
+        call++;
+        prompts.push(JSON.stringify(body.messages));
+        if (call === 1) return { choices: [{ message: { content: JSON.stringify({ characters: ["Mulan"], keywords: ["portrait"], text: "" }) } }] };
+        if (call === 2) return { choices: [{ message: { content: JSON.stringify({ matches: [
+          { pinId: "PHUK-1", confidence: 60, reasoning: "series" }, { pinId: "PHUK-4", confidence: 50, reasoning: "series" },
+          { pinId: "PHUK-3", confidence: 40, reasoning: "series" },
+        ] }) } }] };
+        return { choices: [{ message: { content: JSON.stringify({ matches: [{ pinId: "PHUK-2", confidence: 90, reasoning: "same art" }] }) } }] };
+      }) } },
+    } as never;
+    const repository = { searchPins: vi.fn(async () => pins), getPinsByIds: vi.fn(async () => []) } as unknown as PinRepository;
+    const refs = Object.fromEntries(pins.map((p) => [p.id, `https://ref.test/${p.id}.jpg`]));
+    const fetched: string[] = [];
+    await matchPhoto(await sharp({ create: { width: 40, height: 40, channels: 3, background: "#00f" } }).jpeg().toBuffer(), {
+      openai, model: "m", repository,
+      referenceImages: async () => refs,
+      fetchImage: async (url) => { fetched.push(url); return "data:image/jpeg;base64,AAAA"; },
+      hint: { title: "Disney DEC 2020 Mulan Portraits Mushu and Ancestors LE 250 pin", editionSize: 250, year: 2020, terms: ["Mulan Portraits Mushu and Ancestors"] },
+    });
+    expect(prompts[1]).toContain("LE 250, released 2020");
+    expect(prompts[1]).toContain("Candidates with that edition size: PHUK-2.");
+    expect(prompts[1]).toContain("| LE 250 | 2020");
+    // PHUK-2 (LE 250, 2020) wasn't ranked, but the picture check still saw it; PHUK-3 (2019) didn't qualify.
+    expect(fetched).toContain("https://ref.test/PHUK-2.jpg");
+    expect(repository.searchPins).toHaveBeenCalledWith("Mulan Portraits Mushu and Ancestors", expect.anything());
+  });
+});

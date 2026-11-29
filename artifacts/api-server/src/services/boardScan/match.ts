@@ -192,7 +192,8 @@ export async function matchCrop(
   deps: MatchDeps,
   usage: TokenUsage,
   /** terms: extra catalogue search phrases (e.g. a seller listing's cleaned pin name); none for board scans. */
-  opts: { sets?: string[]; context?: string; terms?: string[] } = {},
+  /** listing: what a seller listing says (LE size, year), used to tell siblings in one series apart. */
+  opts: { sets?: string[]; context?: string; terms?: string[]; listing?: { editionSize?: number; year?: number } } = {},
 ): Promise<CropMatch> {
   const timeout = deps.timeoutMs ?? 45_000;
   const textTerms = [...(detected.text ? [detected.text] : []), ...(opts.terms ?? [])];
@@ -226,12 +227,26 @@ export async function matchCrop(
     ? `\n\nOther pins on this board come from these sets: ${sets.map((s) => `"${s}"`).join(", ")}. Prefer a candidate from one of them when its title and character fit, but only if nothing else fits better.`
     : "");
 
+  // A seller listing's LE size (and year) usually picks one pin out of a series:
+  // tell the ranking which candidates have it, and send them to the picture check.
+  const listing = opts.listing;
+  const preferredIds = listing?.editionSize
+    ? catalogue.filter((p) => p.limitedEditionSize === listing.editionSize
+        && (!listing.year || !p.releaseYear || p.releaseYear === listing.year)).map((p) => p.id).slice(0, 3)
+    : [];
+  const listingHint = listing?.editionSize
+    ? `\n\nThe seller's listing says LE ${listing.editionSize}${listing.year ? `, released ${listing.year}` : ""}. ` +
+      (preferredIds.length
+        ? `Candidates with that edition size: ${preferredIds.join(", ")}. Strongly prefer one of them when the artwork fits; pins in the same series often look alike.`
+        : "No candidate lists that edition size; judge by the artwork.")
+    : "";
+
   const rankResp = await withScanReasoning((extra) => deps.openai.chat.completions.create({
     ...extra,
     model: deps.model,
     max_completion_tokens: 2048,
     messages: [
-      { role: "system", content: rankSystemPrompt(buildCatalogueText(catalogue), hint, opts.context ?? CROP_CONTEXT) },
+      { role: "system", content: rankSystemPrompt(buildCatalogueText(catalogue, { details: !!listing }), hint + listingHint, opts.context ?? CROP_CONTEXT) },
       {
         role: "user",
         content: [
@@ -248,7 +263,8 @@ export async function matchCrop(
   // the picture check too, so the pictures decide.
   const lookalikeSet = new Set(lookalikeIds.filter((id) => validIds.has(id)));
   const top3 = new Set(matches.slice(0, 3).map((m) => m.pinId));
-  const extra = [...lookalikeSet].filter((id) => !top3.has(id)).slice(0, LOOKALIKES_COMPARED);
+  const preferredExtra = preferredIds.filter((id) => !top3.has(id));
+  const extra = [...new Set([...preferredExtra, ...[...lookalikeSet].filter((id) => !top3.has(id)).slice(0, LOOKALIKES_COMPARED)])];
 
   let verified = false;
   let problem: string | null = null;
@@ -259,7 +275,11 @@ export async function matchCrop(
     const rest = matches.slice(3).filter((m) => !extra.includes(m.pinId));
     matches = [
       ...matches.slice(0, 3),
-      ...extra.map((pinId) => ({ pinId, confidence: 0, reasoning: "Looks like your pin in the picture index." })),
+      ...extra.map((pinId) => ({
+        pinId,
+        confidence: 0,
+        reasoning: preferredExtra.includes(pinId) ? "Same LE size as the listing." : "Looks like your pin in the picture index.",
+      })),
       ...rest,
     ];
   }

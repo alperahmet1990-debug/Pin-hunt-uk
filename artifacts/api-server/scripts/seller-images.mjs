@@ -175,7 +175,7 @@ function repo(db) {
     },
     async photosToQueue(sellerId, positions, limit, set) {
       let q = db.from("seller_photos")
-        .select("id, sha256, storage_path, position, item:seller_items!inner(source, external_id, title, category, item_specifics, description_text, extractor_version, characters, pin_name, franchise, edition_size, release_location, set_name, series)")
+        .select("id, sha256, storage_path, position, item:seller_items!inner(source, external_id, title, category, item_specifics, description_text, extractor_version, characters, pin_name, franchise, edition_size, release_year, release_location, set_name, series)")
         .eq("seller_id", sellerId).eq("status", "stored").in("position", positions)
         .order("created_at", { ascending: true }).limit(limit);
       if (set) q = q.or(`set_name.ilike.%${set.replace(/[%,()]/g, " ")}%,series.ilike.%${set.replace(/[%,()]/g, " ")}%`, { referencedTable: "seller_items" });

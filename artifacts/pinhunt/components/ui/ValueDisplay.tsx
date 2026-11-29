@@ -4,7 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import type { CommunityPrice, PriceCurrency } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { radius, spacing } from '@/constants/theme';
-import { MarketValueSection, ukEstimateOf, usePinMarketValue } from '@/components/MarketValueSection';
+import { MarketValueSection, formatUpdated, ukEstimateOf, usePinMarketValue } from '@/components/MarketValueSection';
 import { useCommunityPrice } from '@/hooks/useCommunityPrice';
 import { useSoldPrices } from '@/hooks/useSoldPrices';
 import { usePriceCurrency } from '@/hooks/usePriceCurrency';
@@ -117,7 +117,7 @@ function TwoPriceCard({
             amount={formatPrice(Math.round(marketMid!), uk.currency)}
             detail={formatPriceRange(uk.estimatedLow, uk.estimatedHigh, uk.currency)}
             step={marketStep}
-            basis={`${uk.comparableCount} eBay UK ${uk.comparableCount === 1 ? 'listing' : 'listings'}`}
+            basis={`${uk.comparableCount} eBay UK ${uk.comparableCount === 1 ? 'listing' : 'listings'}${formatUpdated(uk.calculatedAt) ? ` · ${formatUpdated(uk.calculatedAt)}` : ''}`}
           />
         ) : (
           <EmptyTile

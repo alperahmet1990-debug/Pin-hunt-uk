@@ -50,7 +50,7 @@ export function SoldPriceCard({ pinId }: { pinId: string }) {
   const data = useSoldPrices(pinId);
 
   if (data.status !== 'ready') return null;
-  const { valuations, request, error, requestPrice } = data;
+  const { valuations, request, error, timedOut, requestPrice } = data;
   const value = valuations.find(v => v.market === market) ?? null;
   const otherValue = value ? null : valuations.find(v => v.market !== market) ?? null;
   // Nothing to show and nothing to offer: keep the pin page as it was.
@@ -126,6 +126,11 @@ export function SoldPriceCard({ pinId }: { pinId: string }) {
               <Text style={[styles.ctaLabel, { color: colors.homeSurface }]}>Get a price</Text>
             </TouchableOpacity>
           )}
+          {timedOut && !error && (
+            <Text testID="sold-price-slow" accessibilityLiveRegion="polite" style={[styles.body, { color: colors.homeMuted }]}>
+              This is taking longer than usual. Check back in a few minutes.
+            </Text>
+          )}
           {error && <Text accessibilityRole="alert" style={[styles.body, { color: colors.homeSandInk }]}>{ERROR_TEXT[error]}</Text>}
         </View>
       )}
@@ -139,11 +144,12 @@ function Priced({ value }: { value: SoldValuation }) {
   const fair = formatPrice(Math.round(value.fair), value.currency);
   const low = value.low != null ? formatPrice(Math.round(value.low), value.currency) : null;
   const high = value.high != null ? formatPrice(Math.round(value.high), value.currency) : null;
+  const checked = shortDate(value.calculatedAt);
   return (
     <View
       testID="sold-price-priced"
       accessible
-      accessibilityLabel={`Typical sold price ${fair}.${low && high ? ` Low ${low}, high ${high}.` : ''} Based on ${sales} on ${MARKET_NAME[value.market]}.`}
+      accessibilityLabel={`Typical sold price ${fair}.${low && high ? ` Low ${low}, high ${high}.` : ''} Based on ${sales} on ${MARKET_NAME[value.market]}.${checked ? ` Checked ${checked}.` : ''}`}
       style={styles.block}
     >
       <View style={styles.row}>
@@ -154,6 +160,7 @@ function Priced({ value }: { value: SoldValuation }) {
       <Text style={[styles.body, { color: colors.homeInk }]}>
         Based on {sales} on {MARKET_NAME[value.market]}
       </Text>
+      {checked && <Text testID="sold-price-checked" style={[styles.body, { color: colors.homeMuted }]}>Checked {checked}</Text>}
       <Text style={[styles.note, { color: colors.homeMuted }]}>
         Sold prices from completed eBay sales by {value.market === 'US' ? 'US' : 'UK'} sellers, not asking prices.
       </Text>

@@ -56,8 +56,11 @@ function formatMoney(value: number, currency: string): string {
   return formatMoneyShared(value, currency, { whole: true });
 }
 
-function formatUpdated(iso: string): string {
+/** "updated 3 days ago"; empty when the date is missing or invalid. */
+export function formatUpdated(iso: string | null | undefined): string {
+  if (!iso) return '';
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
   const days = Math.floor((Date.now() - d.getTime()) / 86_400_000);
   if (days <= 0) return 'updated today';
   if (days === 1) return 'updated yesterday';
@@ -143,7 +146,7 @@ export function MarketValueSection({ pinId, embedded = false, data: given, showH
           <Text style={[styles.priceLabel, { color: colors.homeMuted }]}>Typical UK price</Text>
           <Text style={[styles.price, { color: colors.homeInk }]}>{range}</Text>
           <Text style={[styles.subText, { color: colors.homeMuted }]}>
-            eBay asking prices · {estimate.comparableCount} UK {estimate.comparableCount === 1 ? 'listing' : 'listings'} · {formatUpdated(estimate.calculatedAt)}
+            eBay asking prices · {estimate.comparableCount} UK {estimate.comparableCount === 1 ? 'listing' : 'listings'}{formatUpdated(estimate.calculatedAt) ? ` · ${formatUpdated(estimate.calculatedAt)}` : ''}
           </Text>
         </View>
       )}

@@ -169,6 +169,10 @@ export default function MySubmissionsScreen() {
   const router = useRouter();
   const { repo, userId } = useMarketplace();
   const { unseenIds, markAllSeen } = useSubmissionNotifications();
+  // Snapshot taken on first render: markAllSeen() empties the context's
+  // unseenIds on mount, which would otherwise clear the NEW highlight before
+  // the list has loaded.
+  const [unseenSnapshot] = useState<Set<string>>(() => new Set(unseenIds));
 
   const [submissions, setSubmissions] = useState<PinSubmission[]>([]);
   const [imageUrls, setImageUrls]     = useState<Record<string, string>>({});
@@ -414,7 +418,7 @@ export default function MySubmissionsScreen() {
                     ? () => router.push({ pathname: '/pin/[id]', params: { id: s.approvedPinhuntId! } })
                     : undefined
                 }
-                isUnseen={unseenIds.has(s.id)}
+                isUnseen={unseenSnapshot.has(s.id)}
                 onImageError={() => refreshImageUrl(s.id)}
               />
             ))}

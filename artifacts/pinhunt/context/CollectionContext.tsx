@@ -51,6 +51,13 @@ interface CollectionContextValue {
    * For prompts that must not act on a half-synced collection.
    */
   ready: boolean;
+  /** Changes not yet confirmed by the server (queued or in flight). */
+  pendingCount: number;
+  /**
+   * Try to push everything pending now. Resolves with how many changes are
+   * still unsynced afterwards (0 = safe to sign out).
+   */
+  flushPending: () => Promise<number>;
 }
 
 const isHeld = (status?: CollectionStatus) => status === 'owned' || status === 'for_trade';
@@ -117,6 +124,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
 
   const userId = user?.id;
   const pendingOwnerRef = useRef<string | null>(null);
+  const [pendingCount, setPendingCount] = useState(0);
 
   // ── Push helpers ────────────────────────────────────────────────────────────
   // Failed pushes are queued (per pin, last-write-wins) and retried after the
@@ -144,6 +152,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         return { error, failedKeys: failed.map(f => f.pinhunt_id) };
       },
       onPendingChange: pending => {
+        setPendingCount(Object.keys(pending).length);
         const ownerId = pendingOwnerRef.current;
         if (!ownerId) {
           AsyncStorage.removeItem(PENDING_KEY);
@@ -169,6 +178,14 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
 
   const flushPending = useCallback(() => {
     pushQueue.flush();
+  }, [pushQueue]);
+
+  // Awaitable flush for Sign Out: resolves with the number of changes that
+  // are still unsynced once in-flight pushes have settled.
+  const flushPendingAndCount = useCallback(async () => {
+    pushQueue.flush();
+    await pushQueue.waitForIdle();
+    return pushQueue.entries().length;
   }, [pushQueue]);
 
   // ── Pull & reconcile ────────────────────────────────────────────────────────
@@ -521,6 +538,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         estimatedValue,
         onPinsAdded,
         ready: !isSupabaseConfigured || !user || pulledUserId === user.id,
+        pendingCount,
+        flushPending: flushPendingAndCount,
       }}
     >
       {children}

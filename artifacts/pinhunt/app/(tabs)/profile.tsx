@@ -25,6 +25,7 @@ import { useTradesWaiting } from '@/hooks/useTradesWaiting';
 import { useFeature } from '@/hooks/useFeature';
 import { useCommunityPricesAvailable } from '@/hooks/useCommunityPricesAvailable';
 import { useCollection } from '@/context/CollectionContext';
+import { SignOutUnsyncedSheet } from '@/components/SignOutUnsyncedSheet';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import { buildCollectionExportText } from '@/utils/exportCollection';
 import { APPEARANCE_OPTIONS, appearanceLabel, useAppearancePreference } from '@/hooks/useAppearance';
@@ -160,7 +161,20 @@ export default function ProfileScreen() {
   // Trades where the next step is the collector's (migration 071).
   const { count: tradesWaiting } = useTradesWaiting();
 
-  const { collection } = useCollection();
+  const { collection, pendingCount, flushPending } = useCollection();
+  const [unsyncedCount, setUnsyncedCount] = React.useState<number | null>(null);
+
+  // Sign Out (#684): nothing pending → sign out as before. Otherwise try to
+  // push first, and only warn if something still hasn't synced.
+  const handleSignOut = async () => {
+    if (!pendingCount) {
+      signOut();
+      return;
+    }
+    const remaining = await flushPending();
+    if (remaining > 0) setUnsyncedCount(remaining);
+    else signOut();
+  };
   const { pins } = usePinCatalogue();
   const feedbackUrl = feedbackMailtoUrl();
   // Appearance (#224): System · Light Side · Dark Side, on its own settings screen.
@@ -380,7 +394,7 @@ export default function ProfileScreen() {
                 icon="log-out"
                 label="Sign Out"
                 destructive
-                onPress={() => signOut()}
+                onPress={handleSignOut}
               />
               <SettingsRow
                 icon="trash-2"
@@ -399,6 +413,15 @@ export default function ProfileScreen() {
           </>
         )}
       </ScrollView>
+      <SignOutUnsyncedSheet
+        count={unsyncedCount ?? 0}
+        visible={unsyncedCount !== null}
+        onKeep={() => setUnsyncedCount(null)}
+        onSignOut={() => {
+          setUnsyncedCount(null);
+          signOut();
+        }}
+      />
     </View>
   );
 }

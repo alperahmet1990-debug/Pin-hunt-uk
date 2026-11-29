@@ -12,7 +12,7 @@ import type { Trade } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { radius, spacing } from '@/constants/theme';
-import { groupTrades, tradeStatusLabel } from '@/utils/tradeActions';
+import { groupTrades, tradeStatusLabel, yourTurnLine } from '@/utils/tradeActions';
 import { formatDate } from '@/utils/format';
 
 const day = (iso: string) => formatDate(iso, 'numeric');
@@ -43,7 +43,7 @@ export default function MyTradesScreen() {
   // On focus, so a trade just cancelled or finished moves straight away.
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  const { active, past } = groupTrades(trades);
+  const { active, past } = groupTrades(trades, userId);
   const sections = [
     ...(active.length ? [{ title: 'Active', data: active }] : []),
     ...(past.length ? [{ title: 'Past', data: past }] : []),
@@ -65,10 +65,13 @@ export default function MyTradesScreen() {
           renderSectionHeader={({ section }) => (
             <Text accessibilityRole="header" style={[styles.heading, { color: colors.homeMuted }]}>{section.title}</Text>
           )}
-          renderItem={({ item }) => (
+          renderItem={({ item }) => {
+            const turn = yourTurnLine(item, userId);
+            return (
             <TouchableOpacity
               onPress={() => router.push(`/trade/${item.id}`)}
               accessibilityRole="link"
+              accessibilityLabel={turn ? `${item.otherUsername ? `@${item.otherUsername}` : 'Another collector'}. ${turn}` : undefined}
               style={[styles.row, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}
             >
               <View style={styles.rowText}>
@@ -78,12 +81,27 @@ export default function MyTradesScreen() {
                 <Text style={[styles.meta, { color: colors.homeMuted }]}>
                   {tradeStatusLabel(item.status)} · {day(item.updatedAt)}
                 </Text>
+                {turn && <Text style={[styles.turn, { color: colors.homeCoral }]}>{turn}</Text>}
               </View>
               <Feather name="chevron-right" size={18} color={colors.homeMuted} />
             </TouchableOpacity>
-          )}
+            );
+          }}
           ListEmptyComponent={
-            error ? null : <Text style={[styles.empty, { color: colors.homeMuted }]}>No trades yet.</Text>
+            error ? null : (
+              <View style={styles.emptyWrap}>
+                <Text style={[styles.empty, { color: colors.homeMuted }]}>
+                  No trades yet. Find collectors with pins you want, then propose a swap.
+                </Text>
+                <TouchableOpacity
+                  onPress={() => router.push('/find-trades')}
+                  accessibilityRole="button"
+                  style={[styles.findBtn, { backgroundColor: colors.homeCoral }]}
+                >
+                  <Text style={styles.findBtnText}>Find trades</Text>
+                </TouchableOpacity>
+              </View>
+            )
           }
         />
       )}
@@ -101,5 +119,9 @@ const styles = StyleSheet.create({
   name: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
   meta: { fontSize: 13, fontFamily: 'Inter_400Regular' },
   error: { padding: spacing.md, fontSize: 13, fontFamily: 'Inter_500Medium', textAlign: 'center' },
-  empty: { padding: 40, fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center' },
+  turn: { fontSize: 13, fontFamily: 'Inter_600SemiBold', marginTop: 2 },
+  emptyWrap: { alignItems: 'center', padding: 40, gap: spacing.md },
+  findBtn: { minHeight: 44, paddingHorizontal: spacing.lg, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  findBtnText: { color: '#fff', fontSize: 15, fontFamily: 'Inter_600SemiBold' },
+  empty: { padding: 0, fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center' },
 });

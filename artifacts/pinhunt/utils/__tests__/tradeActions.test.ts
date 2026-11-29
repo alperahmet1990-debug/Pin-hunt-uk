@@ -12,6 +12,7 @@ import {
   tradeActionsFor,
   tradeCardTitle,
   tradeStatusLabel,
+  yourTurnLine,
 } from '../tradeActions';
 
 const base: Trade = {
@@ -240,5 +241,39 @@ describe('getContactPreferences (#505)', () => {
     const rpc = jest.fn().mockResolvedValue({ data: null, error: { message: 'boom' } });
     const repo = createSupabaseUserRepository({ rpc } as never);
     await expect(repo.getContactPreferences('b')).rejects.toThrow('boom');
+  });
+});
+
+describe('yourTurnLine', () => {
+  it('asks the recipient to answer a pending proposal, not the initiator', () => {
+    expect(yourTurnLine(trade({}), 'b')).toBe('Your turn: accept or decline');
+    expect(yourTurnLine(trade({}), 'a')).toBeUndefined();
+  });
+  it('asks each side to post once accepted, until they have', () => {
+    const t = trade({ status: 'accepted' });
+    expect(yourTurnLine(t, 'a')).toBe('Your turn: post your pins');
+    expect(yourTurnLine(trade({ status: 'accepted', initiatorPostedAt: 'x' }), 'a')).toBeUndefined();
+    expect(yourTurnLine(trade({ status: 'accepted', initiatorPostedAt: 'x' }), 'b')).toBe('Your turn: post your pins');
+  });
+  it('asks for receipt once they posted, then stops', () => {
+    const t = trade({ status: 'accepted', initiatorPostedAt: 'x', recipientPostedAt: 'y' });
+    expect(yourTurnLine(t, 'a')).toBe('Your turn: confirm you received theirs');
+    expect(yourTurnLine({ ...t, initiatorReceivedAt: 'z' }, 'a')).toBeUndefined();
+  });
+  it('is empty for bystanders and finished or problem trades', () => {
+    expect(yourTurnLine(trade({}), 'c')).toBeUndefined();
+    for (const status of ['completed', 'rejected', 'cancelled', 'problem'] as const) {
+      expect(yourTurnLine(trade({ status }), 'b')).toBeUndefined();
+    }
+  });
+});
+
+describe('groupTrades ordering', () => {
+  it('lists your-turn trades first within active, keeping order otherwise', () => {
+    const waiting = trade({ id: 'w', initiatorId: 'x', recipientId: 'me' });
+    const mine = trade({ id: 'm', initiatorId: 'me', recipientId: 'y' });
+    const waiting2 = trade({ id: 'w2', initiatorId: 'z', recipientId: 'me' });
+    const { active } = groupTrades([mine, waiting, waiting2], 'me');
+    expect(active.map(t => t.id)).toEqual(['w', 'w2', 'm']);
   });
 });

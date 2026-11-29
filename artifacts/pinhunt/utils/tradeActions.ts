@@ -109,15 +109,33 @@ export function tradeStatusLabel(status: Trade['status']): string {
   return TRADE_STATUS_LABEL[status];
 }
 
+/**
+ * The line shown when the next step is this user's, or undefined. Mirrors
+ * trades_waiting_for_me() (migration 071), so the count of these rows matches
+ * the Profile badge.
+ */
+export function yourTurnLine(trade: Trade, userId: string | null | undefined): string | undefined {
+  const a = tradeActionsFor(trade, userId);
+  if (a.canAccept) return 'Your turn: accept or decline';
+  if (a.canMarkPosted) return 'Your turn: post your pins';
+  if (a.canMarkReceived) return 'Your turn: confirm you received theirs';
+  return undefined;
+}
+
 /** Trades still needing someone to act. Accepted and problem trades also hold account deletion. */
 export function isOpenTrade(status: Trade['status']): boolean {
   return status === 'pending' || status === 'accepted' || status === 'problem';
 }
 
-/** Active trades first, then past ones. Each group keeps its given order. */
-export function groupTrades(trades: Trade[]): { active: Trade[]; past: Trade[] } {
+/** Active trades first (your turn first), then past ones. Otherwise each group keeps its given order. */
+export function groupTrades(
+  trades: Trade[],
+  userId?: string | null,
+): { active: Trade[]; past: Trade[] } {
+  // "Your turn" trades first within Active (stable: Array.sort keeps order otherwise).
+  const turn = (t: Trade) => (yourTurnLine(t, userId) ? 0 : 1);
   return {
-    active: trades.filter(t => isOpenTrade(t.status)),
+    active: trades.filter(t => isOpenTrade(t.status)).sort((x, y) => turn(x) - turn(y)),
     past: trades.filter(t => !isOpenTrade(t.status)),
   };
 }

@@ -81,7 +81,21 @@ export default function PinDetailScreen() {
   // Set-mates and set progress need the whole set; the catalogue isn't
   // preloaded any more (#25).
   const pinSet = pin?.collection;
-  useEffect(() => { if (pinSet) ensureCollections([pinSet]).catch(() => {}); }, [pinSet, ensureCollections]);
+  // The "n/N" count and bar only render once the full set has loaded (#668);
+  // one retry on failure, after which the tiles show without a count.
+  const [setLoad, setSetLoad] = useState<{ name: string | undefined; state: 'pending' | 'loaded' | 'failed' }>(
+    { name: undefined, state: 'pending' },
+  );
+  useEffect(() => {
+    if (!pinSet) return;
+    let cancelled = false;
+    const settle = (state: 'loaded' | 'failed') => { if (!cancelled) setSetLoad({ name: pinSet, state }); };
+    ensureCollections([pinSet])
+      .catch(() => ensureCollections([pinSet]))
+      .then(() => settle('loaded'), () => settle('failed'));
+    return () => { cancelled = true; };
+  }, [pinSet, ensureCollections]);
+  const setCountReady = !!pinSet && setLoad.name === pinSet && setLoad.state === 'loaded';
   const entry = pin ? getEntry(pin.id) : undefined;
   const hasMyPrice = useHasMyPrice(pin?.id);
   const [manageSheetPin, setManageSheetPin] = useState<CataloguePin | null>(null);
@@ -491,13 +505,17 @@ export default function PinDetailScreen() {
               <View style={[styles.setCard, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
                 <View style={styles.setHeadRow}>
                   <Text numberOfLines={1} style={[styles.setName, { color: colors.homeInk }]}>{pin.collection}</Text>
-                  <Text style={[styles.setCount, { color: colors.homeCoralDeep }]}>{setOwnedCount}/{setTotal}</Text>
+                  {setCountReady && (
+                    <Text style={[styles.setCount, { color: colors.homeCoralDeep }]}>{setOwnedCount}/{setTotal}</Text>
+                  )}
                 </View>
-                <SetProgressBar
-                  progress={setOwnedCount / setTotal}
-                  trackColor={colors.homeLine}
-                  fillColor={colors.homeCoral}
-                />
+                {setCountReady && (
+                  <SetProgressBar
+                    progress={setOwnedCount / setTotal}
+                    trackColor={colors.homeLine}
+                    fillColor={colors.homeCoral}
+                  />
+                )}
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.setTiles}>
                   {setmates.slice(0, 12).map(p => (
                     <CompactPinTile

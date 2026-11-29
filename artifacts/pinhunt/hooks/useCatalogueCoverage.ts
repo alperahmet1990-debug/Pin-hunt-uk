@@ -4,7 +4,8 @@
  *
  * The catalogue is ~116k pins (Pin & Pop), so nothing here loads all of it:
  *  - useCoverageFor(ids): rows for specific pins — the pins on screen in
- *    Browse Catalogue, or the collector's own pins for photo gaps.
+ *    Browse Catalogue, or the collector's own pins for photo gaps — asked
+ *    for 240 at a time (the non-admin page cap, migration 089).
  *  - useCoveragePage(filters): the "Help build the catalogue" screen, filtered,
  *    counted and paged in the database (migration 077), 240 pins at a time.
  * Without 077 the repository answers the same calls from the old full list.
@@ -127,7 +128,9 @@ if (isSupabaseConfigured && typeof supabase?.auth?.onAuthStateChange === 'functi
   });
 }
 
-const ID_CHUNK = 1000;
+// Matches the database's page cap for non-admin callers (migration 089, #796):
+// a bigger chunk would come back cut short for contributors.
+const ID_CHUNK = 240;
 
 /** Coverage rows for these pins (in the given order; pins with no row are left out). */
 export function useCoverageFor(enabled: boolean, ids: string[]) {

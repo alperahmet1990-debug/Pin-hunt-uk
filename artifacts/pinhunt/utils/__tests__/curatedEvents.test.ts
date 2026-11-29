@@ -38,3 +38,32 @@ describe('selectUpcomingEvents with rumours (#352)', () => {
     expect(out.map((e: { id: string }) => e.id)).toEqual(['soon', 'later', 'rumour']);
   });
 });
+
+describe('selectUpcomingEvents with community posts (#697)', () => {
+  const { selectUpcomingEvents } = require('@/utils/events');
+  const now = Date.parse('2026-11-29T12:00:00Z');
+  const base = { description: '', eventType: '', badgeLabel: '', title: 't' };
+  const admin = { ...base, id: 'admin', sourceType: 'admin', hasScheduledDate: true, eventDate: '2026-12-20', createdAt: '' };
+  const post = (id: string, createdAt: string) => ({
+    ...base, id, sourceType: 'community', hasScheduledDate: false, eventDate: createdAt.slice(0, 10), createdAt,
+  });
+  const ids = (list: { id: string }[]) => list.map(e => e.id);
+
+  it('puts a future admin event before recent community posts', () => {
+    const out = selectUpcomingEvents(
+      [post('p1', '2026-11-27T10:00:00Z'), post('p2', '2026-11-28T10:00:00Z'), admin], now);
+    expect(ids(out)).toEqual(['admin', 'p2', 'p1']);
+  });
+
+  it('orders dated, then rumours, then community posts newest first', () => {
+    const rumour = { ...admin, id: 'rumour', rumour: true };
+    const out = selectUpcomingEvents(
+      [post('old', '2026-11-10T00:00:00Z'), rumour, post('new', '2026-11-20T00:00:00Z'), admin], now);
+    expect(ids(out)).toEqual(['admin', 'rumour', 'new', 'old']);
+  });
+
+  it('drops community posts older than 30 days', () => {
+    const out = selectUpcomingEvents([post('stale', '2026-09-30T10:00:00Z'), post('fresh', '2026-11-20T10:00:00Z')], now);
+    expect(ids(out)).toEqual(['fresh']);
+  });
+});

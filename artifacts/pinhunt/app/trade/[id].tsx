@@ -30,7 +30,7 @@ import {
   persistBannerDismissal,
   tradeBannerDismissalKey,
 } from '@/utils/tradeBannerDismissals';
-import { otherSideTracking, otherUserIdFor, sendFailureLine, tradeActionsFor } from '@/utils/tradeActions';
+import { otherSideTracking, otherUserIdFor, sendFailureLine, tradeActionsFor, tradeStatusLabel } from '@/utils/tradeActions';
 import { useBlockedUsers } from '@/context/BlockedUsersContext';
 import type { PotentialTradePin, Trade, TradeMessage, TradeStatus } from '@workspace/pin-repository';
 import { Avatar } from '@/components/Avatar';
@@ -49,14 +49,6 @@ import { formatDate } from '@/utils/format';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const STATUS_LABEL: Record<TradeStatus, string> = {
-  pending:   'Pending — awaiting response',
-  accepted:  'Accepted — arrange the trade',
-  rejected:  'Declined',
-  completed: 'Completed ✓',
-  cancelled: 'Cancelled',
-  problem:   'Problem reported',
-};
 function statusColor(status: TradeStatus, colors: ReturnType<typeof useColors>): string {
   switch (status) {
     case 'pending': return colors.homeSandInk;
@@ -611,7 +603,7 @@ export default function TradeScreen() {
             {/* Status banner */}
             <View style={[styles.statusBar, { backgroundColor: statusColor(trade.status, colors) + '18', borderBottomColor: statusColor(trade.status, colors) + '33' }]}>
               <Text style={[styles.statusText, { color: statusColor(trade.status, colors) }]}>
-                {STATUS_LABEL[trade.status]}
+                {tradeStatusLabel(trade.status)}
               </Text>
             </View>
 

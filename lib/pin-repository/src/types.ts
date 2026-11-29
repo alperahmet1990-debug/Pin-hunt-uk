@@ -1155,6 +1155,8 @@ export interface CatalogueBrowsePageQuery {
   year?: number;
   /** Exact edition_type, e.g. "Limited Edition". */
   edition?: string;
+  /** Any of these edition_type values (matches several stored spellings of one edition). */
+  editions?: string[];
   /** true: only pins with no set; false: only pins with a set; omitted: both. */
   uncategorised?: boolean;
   offset: number;

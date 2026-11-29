@@ -11,12 +11,14 @@
  *  - Pins with no set ("Uncategorised", ~4k) come after every named set
  *    rather than first (an empty set name would otherwise sort first).
  */
+import { editionStoredValues } from './editionLabel';
 import type { CatalogueBrowsePin, CatalogueBrowsePageQuery } from '@workspace/pin-repository';
 
 export interface BrowseFilters {
   query: string;
   setName: string | null;
   year: number | null;
+  /** An edition option key (see editionLabel.ts). */
   edition: string | null;
 }
 
@@ -42,11 +44,14 @@ export function splitYear(filters: BrowseFilters): BrowseFilters {
 }
 
 function base(f: BrowseFilters): Omit<CatalogueBrowsePageQuery, 'offset' | 'limit'> {
+  const stored = f.edition ? editionStoredValues(f.edition) : null;
   return {
     query: f.query.trim() || undefined,
     setName: f.setName ?? undefined,
     year: f.year ?? undefined,
-    edition: f.edition ?? undefined,
+    // A known option matches all its stored spellings; anything else stays an exact value.
+    editions: stored ?? undefined,
+    edition: stored ? undefined : (f.edition ?? undefined),
   };
 }
 

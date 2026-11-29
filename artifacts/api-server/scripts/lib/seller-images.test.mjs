@@ -371,6 +371,8 @@ describe("queue", () => {
     expect(bulk.createBatch.mock.calls[0][0]).toMatchObject({ supplier_name: "DisneyPinLocators23", permission_basis: "written_permission", permission_public_display: true });
     expect(added[0].row).toMatchObject({ original_filename: "eBay v1|1|0 · Stitch pin 1", original_sha256: "sha1", width: 2400, height: 1600 });
     expect(added[0].row.description.hint).toMatchObject({ title: "Stitch pin 1", characters: ["Stitch"], skipIfPinHasImage: true });
+    // Items from older extraction rules get fresh attributes at queue time.
+    expect(added[0].row.description.hint.terms).toEqual(["Stitch 1"]);
     expect(db.updatePhoto).toHaveBeenCalledWith("p1", { status: "queued", bulk_batch_id: "B1", bulk_item_id: "bi1" });
   });
 

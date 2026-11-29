@@ -896,6 +896,12 @@ export async function runQueue({ db, bulk, sharp, seller, positions, limit, set,
       if (!v.pin) { stats.skippedNotPins++; notPins.push({ id: c.id, reason: v.reason }); continue; }
     }
     if (!includeLots && looksLikeMultiPinListing(c.item.title)) { stats.skippedLots++; continue; }
+    // Older extraction rules: re-derive from the stored originals now, so `reextract` isn't a prerequisite.
+    if ((c.item.extractor_version ?? 0) < EXTRACTOR_VERSION) {
+      const fresh = extractAttributes({ title: c.item.title, specifics: c.item.item_specifics ?? {}, description: c.item.description_text ?? "" });
+      const kept = Object.fromEntries(Object.entries(fresh).filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && v.length === 0)));
+      c.item = { ...c.item, ...kept }; // a value found earlier is never replaced by "nothing found"
+    }
     chosen.push(c);
   }
   if (apply) for (const n of notPins) await db.updatePhoto(n.id, { status: "rejected", error: `not a pin: ${n.reason}`.slice(0, 300) });
@@ -938,7 +944,7 @@ export async function runQueue({ db, bulk, sharp, seller, positions, limit, set,
  * specifics, description) for items made by an older EXTRACTOR_VERSION. No
  * eBay calls. Photos queued after this get the new hints.
  */
-export async function runReextract({ db, seller, apply }) {
+export async function runReextract({ db, seller, apply, log = () => {} }) {
   assertEligible(seller, "upload");
   const stats = { checked: 0, updated: 0 };
   for (let page = 0; ; page++) {
@@ -949,6 +955,7 @@ export async function runReextract({ db, seller, apply }) {
       if (apply) {
         await db.updateItem(r.id, extractAttributes({ title: r.title, specifics: r.item_specifics ?? {}, description: r.description_text ?? "" }));
         stats.updated++;
+        if (stats.updated % 250 === 0) log(`reextract: ${stats.updated} updated`);
       }
     }
     if (!apply || rows.length < 500) break;

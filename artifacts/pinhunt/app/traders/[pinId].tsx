@@ -22,6 +22,8 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
+import { useCollection } from '@/context/CollectionContext';
+import { useToast } from '@/components/ui/Toast';
 import { Avatar } from '@/components/Avatar';
 import { getPinImageSource } from '@/utils/pinImage';
 import { radius, spacing } from '@/constants/theme';
@@ -130,6 +132,8 @@ export default function TradersScreen() {
   const router    = useRouter();
   const { repo, userId } = useMarketplace();
   const { pins, ensurePins } = usePinCatalogue();
+  const { collection, setStatus } = useCollection();
+  const toast = useToast();
 
   const pin = pins.find(p => p.id === pinId);
   // The catalogue isn't preloaded (#25): fetch this pin if it isn't loaded.
@@ -186,6 +190,19 @@ export default function TradersScreen() {
     return () => { cancelled = true; };
   }, [repo, userId, traders]);
 
+  // Empty-state next step (UXR-15): ISO and For Trade stay separate states.
+  const currentStatus = pinId ? collection[pinId]?.status : undefined;
+  const onIso = currentStatus === 'wanted';
+  const canAddToIso = !!pinId && (!currentStatus || currentStatus === 'none');
+  const addToIso = () => {
+    if (!pinId) return;
+    setStatus(pinId, 'wanted');
+    toast.show({
+      message: `Added ${pin?.title ?? 'this pin'} to your ISO`,
+      action: { label: 'Undo', onPress: () => setStatus(pinId, 'none') },
+    });
+  };
+
   const botPad = Platform.OS === 'web' ? 24 : insets.bottom + 16;
 
   return (
@@ -239,8 +256,35 @@ export default function TradersScreen() {
             <Feather name="users" size={36} color={colors.homeMuted} />
             <Text style={[styles.emptyTitle, { color: colors.homeInk }]}>No traders yet</Text>
             <Text style={[styles.emptySub, { color: colors.homeMuted }]}>
-              No one has this pin marked for trade at the moment.
+              {canAddToIso || onIso
+                ? "No one has this for trade yet. Add it to your ISO and we'll show it in Find Trades when someone lists it."
+                : 'No one has this for trade yet.'}
             </Text>
+            {canAddToIso ? (
+              <TouchableOpacity
+                testID="traders-add-to-iso"
+                onPress={addToIso}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                style={[styles.emptyPrimary, { backgroundColor: colors.homeCoral, borderRadius: radius.sm }]}
+              >
+                <Feather name="bookmark" size={14} color={colors.homeSurface} />
+                <Text style={[styles.primaryBtnLabel, { color: colors.homeSurface }]}>Add to your ISO</Text>
+              </TouchableOpacity>
+            ) : onIso ? (
+              <View testID="traders-on-iso" style={styles.emptyPrimary}>
+                <Feather name="bookmark" size={14} color={colors.homeMuted} />
+                <Text style={[styles.primaryBtnLabel, { color: colors.homeMuted }]}>On your ISO</Text>
+              </View>
+            ) : null}
+            <TouchableOpacity
+              testID="traders-see-for-trade-posts"
+              onPress={() => router.push({ pathname: '/(tabs)/community', params: { filter: 'for_trade' } })}
+              accessibilityRole="button"
+              style={styles.emptyLink}
+            >
+              <Text style={{ color: colors.homeCoral, fontFamily: 'Inter_600SemiBold', fontSize: 14 }}>See For Trade posts</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <>
@@ -284,6 +328,8 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', paddingTop: 60, gap: spacing.md },
   emptyTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold' },
   emptySub: { fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center', lineHeight: 20, maxWidth: 280 },
+  emptyPrimary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, paddingHorizontal: spacing.lg },
+  emptyLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg },
   pinHeader: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.md,
     padding: spacing.md, borderWidth: 1, borderRadius: radius.lg, marginBottom: spacing.lg,

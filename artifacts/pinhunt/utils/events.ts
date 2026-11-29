@@ -83,18 +83,30 @@ export function pinEventToEvent(event: PinEvent): PinHuntEvent {
   };
 }
 
-/** Upcoming-first ordering: featured pinned to the front, then chronological.
+/** Community Event posts have no event date, so they age out by when they were posted. */
+export const COMMUNITY_EVENT_MAX_AGE_DAYS = 30;
+
+/** Upcoming-first ordering: featured pinned to the front, then dated events
+ * chronologically, then rumours, then undated community posts newest first
+ * (#697 — community posts must not crowd out the curated events).
  * Events with a real schedule (hasScheduledDate) that have already fully
- * elapsed (endDate ?? eventDate < today) are dropped — so this list is safe
- * to call again once curated/admin events start coming from a live source. */
-export function selectUpcomingEvents(events: PinHuntEvent[]): PinHuntEvent[] {
-  const today = todayIso();
+ * elapsed (endDate ?? eventDate < today) are dropped, and so are community
+ * posts older than COMMUNITY_EVENT_MAX_AGE_DAYS. */
+export function selectUpcomingEvents(events: PinHuntEvent[], now: number = Date.now()): PinHuntEvent[] {
+  const today = new Date(now).toISOString().slice(0, 10);
+  const cutoff = now - COMMUNITY_EVENT_MAX_AGE_DAYS * 86400000;
+  const isUndatedCommunity = (e: PinHuntEvent) => e.sourceType === 'community' && !e.hasScheduledDate;
+  const rank = (e: PinHuntEvent) => (isUndatedCommunity(e) ? 2 : e.rumour ? 1 : 0);
   return events
-    .filter(event => !event.hasScheduledDate || (event.endDate ?? event.eventDate) >= today)
+    .filter(event => {
+      if (isUndatedCommunity(event)) return new Date(event.createdAt).getTime() >= cutoff;
+      return !event.hasScheduledDate || (event.endDate ?? event.eventDate) >= today;
+    })
     .sort((a, b) => {
       if (!!a.featured !== !!b.featured) return a.featured ? -1 : 1;
-      // Rumours go after everything with a confirmed date (#352).
-      if (!!a.rumour !== !!b.rumour) return a.rumour ? 1 : -1;
+      // Dated events, then rumours (#352), then community posts.
+      if (rank(a) !== rank(b)) return rank(a) - rank(b);
+      if (rank(a) === 2) return b.createdAt.localeCompare(a.createdAt);
       return a.eventDate.localeCompare(b.eventDate);
     });
 }

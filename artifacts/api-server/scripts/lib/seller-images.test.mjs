@@ -1,0 +1,277 @@
+// Authorised seller images. eBay, Supabase and storage are all fakes here:
+// nothing leaves the process.
+import { describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
+import {
+  CallBudgetError, aspectsToSpecifics, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
+  editionSizeFrom, extractAttributes, hamming, hiResUrl, htmlToText, itemImageUrls, looksLikeMultiPinListing,
+  parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
+  soldgraphSellerSupport, walkListings,
+} from "./seller-images.mjs";
+
+const SELLER = {
+  id: "S1", platform: "ebay", platform_username: "disneypinlocators23", display_name: "DisneyPinLocators23",
+  status: "active", revoked_at: null, permission_basis: "written_permission", permission_evidence: "eBay message, held by maintainer",
+  allow_public_display: true, allow_modification: true, ebay_api_storage_cleared: false,
+};
+
+const img = (key, size = 500) => `https://i.ebayimg.com/images/g/${key}/s-l${size}.jpg`;
+const summary = (n, extra = {}) => ({
+  itemId: `v1|${n}|0`, title: `Stitch pin ${n}`, itemWebUrl: `https://www.ebay.co.uk/itm/${n}`,
+  image: { imageUrl: img(`K${n}`) }, price: { value: "9.99", currency: "GBP" }, ...extra,
+});
+
+/** A fake Browse API: `total` listings in category "1", optionally split into child categories. */
+function fakeBrowse({ total, children = null }) {
+  const calls = [];
+  const all = Array.from({ length: total }, (_, i) => summary(i + 1));
+  const inCat = (cat) => (cat === "1" || !children ? all : all.filter((_, i) => children[i % children.length] === cat));
+  return {
+    calls,
+    get calls_() { return calls.length; },
+    client(maxCalls) {
+      let used = 0;
+      const spend = () => { if (used >= maxCalls) throw new CallBudgetError(maxCalls); used++; };
+      return {
+        get calls() { return used; },
+        async searchSeller({ categoryId, limit = 200, offset = 0, refinements }) {
+          spend(); calls.push({ categoryId, offset, limit });
+          const list = inCat(categoryId);
+          return {
+            total: list.length,
+            itemSummaries: list.slice(offset, offset + limit),
+            ...(refinements && children && categoryId === "1"
+              ? { refinement: { categoryDistributions: children.map((c) => ({ categoryId: c, categoryName: `Cat ${c}`, matchCount: inCat(c).length })) } }
+              : {}),
+          };
+        },
+        async getItems(ids) {
+          spend();
+          return { items: ids.map((id) => ({ itemId: id, title: "Stitch LE 500 Disneyland Paris pin", image: { imageUrl: img("A") }, additionalImages: [{ imageUrl: img("B") }, { imageUrl: img("A", 1600) }], localizedAspects: [{ name: "Character", value: "Stitch" }], description: "<p>Hi</p>" })) };
+        },
+        async getItem(id) { spend(); return { itemId: id, description: "<p>Lovely <b>pin</b></p>", image: { imageUrl: img("A") }, localizedAspects: [] }; },
+      };
+    },
+  };
+}
+
+describe("parseArgs", () => {
+  it("needs a seller, limits on writes, and rejects unknown options", () => {
+    expect(() => parseArgs(["probe"])).toThrow(/--seller/);
+    expect(parseArgs(["probe-soldgraph"]).command).toBe("probe-soldgraph");
+    expect(() => parseArgs(["queue", "--seller", "x"])).toThrow(/--limit/);
+    expect(() => parseArgs(["queue", "--seller", "x", "--limit", "501"])).toThrow(/at most 500/);
+    expect(() => parseArgs(["discover", "--seller", "x", "--max-calls", "5000"])).toThrow(/1 to 1000/);
+    expect(() => parseArgs(["status", "--seller", "x", "--bogus"])).toThrow(/Unknown option/);
+    expect(parseArgs(["queue", "--seller", "x", "--limit", "50", "--positions", "0,1", "--apply"]))
+      .toMatchObject({ limit: 50, positions: [0, 1], apply: true });
+    expect(() => parseArgs(["queue", "--seller", "x", "--limit", "5", "--positions", "-1"])).toThrow(/positions/);
+  });
+});
+
+describe("eBay client", () => {
+  it("stops at the call budget before calling eBay again, and never logs the secret", async () => {
+    const fetchImpl = vi.fn(async (url) => ({
+      ok: true, status: 200,
+      json: async () => (String(url).includes("oauth2") ? { access_token: "T", expires_in: 7200 } : { total: 0 }),
+    }));
+    const logs = [];
+    const ebay = createEbayClient({ clientId: "id", clientSecret: "SECRET", fetchImpl, maxCalls: 2, log: (m) => logs.push(m) });
+    await ebay.searchSeller({ seller: "s", marketplace: "EBAY_GB", categoryId: "1" });
+    await ebay.getItem("v1|1|0", "EBAY_GB");
+    await expect(ebay.getItems(["a"], "EBAY_GB")).rejects.toBeInstanceOf(CallBudgetError);
+    expect(fetchImpl).toHaveBeenCalledTimes(3); // token + 2 Browse calls
+    const searchUrl = new URL(fetchImpl.mock.calls[1][0]);
+    expect(searchUrl.pathname).toBe("/buy/browse/v1/item_summary/search");
+    expect(searchUrl.searchParams.get("filter")).toBe("sellers:{s}");
+    expect(searchUrl.searchParams.get("category_ids")).toBe("1");
+    expect(logs.join(" ")).not.toContain("SECRET");
+  });
+});
+
+describe("listing helpers", () => {
+  it("keys, sizes and de-duplicates eBay pictures", () => {
+    expect(ebayImageKey(img("abc"))).toBe("ebay:abc");
+    expect(ebayImageKey("https://x.test/a/s-l500.jpg")).toBe(ebayImageKey("https://x.test/a/s-l1600.jpg"));
+    expect(hiResUrl(img("abc"))).toBe(img("abc", 1600));
+    expect(itemImageUrls({ image: { imageUrl: img("A") }, additionalImages: [{ imageUrl: img("A", 1600) }, { imageUrl: img("B") }] }))
+      .toEqual([img("A"), img("B")]);
+    expect(aspectsToSpecifics([{ name: "Character", value: "Stitch" }, { name: "Character", value: "Stitch" }, { name: "", value: "x" }]))
+      .toEqual({ Character: ["Stitch"] });
+    expect(htmlToText("<style>x{}</style><p>Hello&nbsp;<b>pin</b></p><script>alert(1)</script>")).toBe("Hello pin");
+  });
+
+  it("extracts attributes from item specifics first, then the title", () => {
+    const a = extractAttributes({
+      title: "Disney DLP Stitch Surfing LE 500 Pin 2019",
+      specifics: { Character: ["Stitch, Lilo"], Brand: ["Disney"], "Year Manufactured": ["2018"], Set: ["Summer Fun"], Edition: ["N/A"] },
+    });
+    expect(a).toMatchObject({
+      characters: ["Stitch", "Lilo"], manufacturer: "Disney", release_year: 2018, set_name: "Summer Fun",
+      release_location: "Disneyland Paris", edition_type: "Limited Edition", edition_size: 500, extractor_version: 1,
+    });
+    expect(a.pin_name).toBe("Stitch Surfing");
+    expect(editionSizeFrom("Limited Edition of 1,500")).toBe(1500);
+    expect(editionSizeFrom("Mickey 3000 LE")).toBe(3000);
+    expect(editionSizeFrom("Mickey pin")).toBeNull();
+    expect(pinNameFromTitle("Walt Disney World WDW Hatbox Ghost LR pin")).toBe("Hatbox Ghost");
+  });
+
+  it("recognises multi-pin listings", () => {
+    for (const t of ["Job lot 20 Disney pins", "Choose your pin Stitch", "Set of 4 mystery pins", "Bundle x5"]) expect(looksLikeMultiPinListing(t)).toBe(true);
+    expect(looksLikeMultiPinListing("Stitch LE 500 pin")).toBe(false);
+  });
+
+  it("builds a matcher hint from the item", () => {
+    expect(buildHint({ title: "T", characters: ["Stitch"], pin_name: "Stitch Surfing", edition_size: 500, release_location: "Disneyland Paris", set_name: "Summer", series: "Summer" }))
+      .toEqual({ title: "T", characters: ["Stitch"], keywords: ["Stitch Surfing", "LE 500", "Disneyland Paris"], sets: ["Summer"], skipIfPinHasImage: true });
+  });
+});
+
+describe("hashing", () => {
+  it("gives the same photo resized a near-identical hash and a different photo a distant one", async () => {
+    const gradient = await sharp(Buffer.from(Array.from({ length: 64 * 64 * 3 }, (_, i) => (i % 192) + (Math.floor(i / 192) % 64))), { raw: { width: 64, height: 64, channels: 3 } }).jpeg().toBuffer();
+    const smaller = await sharp(gradient).resize(32, 32).jpeg({ quality: 60 }).toBuffer();
+    const other = await sharp(gradient).flop().jpeg().toBuffer();
+    const [a, b, c] = await Promise.all([dhash(gradient, sharp), dhash(smaller, sharp), dhash(other, sharp)]);
+    expect(a).toMatch(/^[0-9a-f]{16}$/);
+    expect(hamming(a, b)).toBeLessThanOrEqual(6);
+    expect(hamming(a, c)).toBeGreaterThan(6);
+  });
+});
+
+describe("permission gates", () => {
+  it("separates the seller's permission from eBay's API terms", () => {
+    expect(() => assertEligible(null, "upload")).toThrow(/register/);
+    expect(() => assertEligible({ ...SELLER, status: "suspended" }, "upload")).toThrow(/suspended/);
+    expect(() => assertEligible({ ...SELLER, revoked_at: "2026-11-01" }, "upload")).toThrow(/revoked/);
+    expect(() => assertEligible(SELLER, "ebay_store")).toThrow(/eBay API License Agreement/);
+    expect(() => assertEligible({ ...SELLER, ebay_api_storage_cleared: true }, "ebay_store")).not.toThrow();
+    expect(() => assertEligible(SELLER, "upload")).not.toThrow();
+    expect(() => assertEligible({ ...SELLER, allow_modification: false }, "queue")).toThrow(/modification/);
+  });
+});
+
+describe("probe", () => {
+  it("uses 4 Browse calls and reports totals, gallery and specifics without storing anything", async () => {
+    const browse = fakeBrowse({ total: 450 });
+    const report = await runProbe({ ebay: browse.client(5), seller: "disneypinlocators23" });
+    expect(report.callsUsed).toBe(4);
+    expect(report.marketplaces.EBAY_GB).toMatchObject({ total: 450, needsPartition: false });
+    expect(report.sample.summaries).toBe(200);
+    expect(report.sample.getItems).toMatchObject({ returned: 20, photosPerListing: { min: 2, max: 2 }, withItemSpecifics: 20, withDescription: 20 });
+    expect(report.sample.getItem.descriptionChars).toBe("Lovely pin".length);
+    expect(report.limits).toMatchObject({ discoverCallsNeeded: 3, detailCallsNeeded: 23 });
+    expect(report.limits.soldListings).toMatch(/active listings only/);
+  });
+});
+
+describe("Soldgraph spec check", () => {
+  it("reports whether any eBay route takes a seller parameter", () => {
+    const spec = {
+      paths: {
+        "/ebay/sold": { get: { parameters: [{ name: "q" }, { name: "country" }, { name: "item_location" }] } },
+        "/vinted/listings": { get: { parameters: [{ name: "seller" }] } },
+      },
+    };
+    expect(soldgraphSellerSupport(spec)).toMatchObject({ sellerFilterSupported: false, routes: [{ route: "GET /ebay/sold", sellerParams: [] }] });
+    spec.paths["/ebay/listings"] = { get: { parameters: [{ name: "q" }, { name: "seller_username" }] } };
+    expect(soldgraphSellerSupport(spec).sellerFilterSupported).toBe(true);
+  });
+});
+
+describe("discover", () => {
+  it("only counts until the eBay API-terms review is recorded", async () => {
+    const browse = fakeBrowse({ total: 450 });
+    const db = { upsertItem: vi.fn(), addPhotos: vi.fn() };
+    const stats = await runDiscover({ ebay: browse.client(10), db, seller: SELLER, marketplace: "EBAY_GB", categories: ["1"], apply: false });
+    expect(stats).toMatchObject({ listings: 450, photosFound: 450, kept: false, callsUsed: 3 });
+    expect(db.upsertItem).not.toHaveBeenCalled();
+    await expect(runDiscover({ ebay: browse.client(10), db, seller: SELLER, marketplace: "EBAY_GB", categories: ["1"], apply: true }))
+      .rejects.toThrow(/eBay API License Agreement/);
+  });
+
+  it("splits past eBay's 10,000-result cap by category and stops at the call budget", async () => {
+    const browse = fakeBrowse({ total: 10_400, children: ["10", "20"] });
+    const pages = [];
+    for await (const p of walkListings({ ebay: browse.client(200), seller: "s", marketplace: "EBAY_GB", categories: ["1"] })) pages.push(p);
+    expect(pages.reduce((n, p) => n + p.page.itemSummaries.length, 0)).toBe(10_400);
+    expect(new Set(pages.map((p) => p.categoryId))).toEqual(new Set(["10", "20"]));
+
+    const db = { upsertItem: vi.fn(async () => ({ created: true, itemId: "I" })), addPhotos: vi.fn(async (rows) => rows.length) };
+    const stats = await runDiscover({ ebay: fakeBrowse({ total: 1000 }).client(2), db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", categories: ["1"], apply: true });
+    expect(stats).toMatchObject({ listings: 400, newListings: 400, kept: true, callsUsed: 2 });
+    expect(stats.stoppedEarly).toMatch(/budget/);
+    expect(db.addPhotos.mock.calls[0][0][0]).toMatchObject({ seller_id: "S1", position: 0, image_key: "ebay:K1", source_url: img("K1", 1600) });
+    expect(JSON.stringify(db.upsertItem.mock.calls[0][0])).not.toMatch(/9\.99|price/);
+  });
+});
+
+describe("seller files", () => {
+  it("groups files by the manifest's listing id and keeps unknown columns as item specifics", () => {
+    const rows = parseCsv('File,Item number,Title,Character,Notes\r\n"a.jpg",111,"Stitch ""Surf"" LE 500",Stitch,\nb.jpg,111,,,second\nc.jpg,222,Hatbox Ghost,,\n');
+    expect(rows[0]).toMatchObject({ file: "a.jpg", "item number": "111", title: 'Stitch "Surf" LE 500' });
+    const plan = planFileImport(["a.jpg", "b.jpg", "c.jpg", "d.jpg"], rows);
+    expect(plan.unknownFiles).toEqual(["d.jpg"]);
+    const first = plan.items.find((i) => i.external_id === "111");
+    expect(first.photos.map((p) => p.position)).toEqual([0, 1]);
+    expect(first.item_specifics).toEqual({ character: ["Stitch"], notes: ["second"] });
+    expect(plan.items.find((i) => i.external_id === "d").title).toBeNull();
+  });
+
+  it("stores the seller's files, skipping exact and near duplicates", async () => {
+    const red = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#c00" } }).jpeg().toBuffer();
+    const half = Buffer.from(Array.from({ length: 40 * 40 * 3 }, (_, i) => (Math.floor(i / 3) % 40 < 20 ? 255 : 0)));
+    const split = await sharp(half, { raw: { width: 40, height: 40, channels: 3 } }).jpeg().toBuffer();
+    const files = { "a.jpg": red, "b.jpg": red, "c.jpg": split };
+    const photos = [];
+    const db = {
+      knownHashes: vi.fn(async () => []),
+      upsertItem: vi.fn(async (row) => ({ itemId: `item-${row.external_id}` })),
+      addPhotosReturning: vi.fn(async (rows) => rows.map((r) => { const p = { id: `p${photos.length}`, status: "discovered", ...r }; photos.push(p); return p; })),
+      updatePhoto: vi.fn(async (id, patch) => Object.assign(photos.find((p) => p.id === id), patch)),
+    };
+    const storage = { upload: vi.fn(async () => {}) };
+    const stats = await runImportFiles({ db, storage, sharp, seller: SELLER, files: Object.keys(files), readFile: async (f) => files[f], manifestRows: [], apply: true });
+    expect(stats).toMatchObject({ files: 3, items: 3, stored: 2, duplicate: 1, failed: 0 });
+    expect(photos.find((p) => p.status === "duplicate").duplicate_of).toBe("p0");
+    expect(storage.upload.mock.calls[0][0]).toBe("S1/p0.jpg");
+  });
+});
+
+describe("queue", () => {
+  const stored = (n, title = `Stitch ${n}`) => ({
+    id: `p${n}`, sha256: `sha${n}`, storage_path: `S1/p${n}.jpg`, position: 0,
+    item: { source: "ebay_active", external_id: `v1|${n}|0`, title, characters: ["Stitch"], pin_name: title },
+  });
+
+  it("creates one matcher batch of the chosen size, with hints, skipping lots and photos already in the matcher", async () => {
+    const photo = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: "#888" } }).png().toBuffer();
+    const db = {
+      photosToQueue: vi.fn(async () => [stored(1), stored(2, "Job lot 10 pins"), stored(3), stored(4), stored(5)]),
+      downloadPhoto: vi.fn(async () => photo),
+      updatePhoto: vi.fn(async () => {}),
+    };
+    const added = [];
+    const bulk = {
+      existingHashes: vi.fn(async () => new Set(["sha3"])),
+      createBatch: vi.fn(async () => "B1"),
+      addItem: vi.fn(async (batchId, row, bytes) => { added.push({ row, bytes }); return `bi${added.length}`; }),
+    };
+    const dry = await runQueue({ db, bulk, sharp, seller: SELLER, positions: [0], limit: 3, apply: false });
+    expect(dry).toMatchObject({ skippedLots: 1, alreadyInMatcher: 1, toQueue: 2, queued: 0 });
+    expect(bulk.createBatch).not.toHaveBeenCalled();
+
+    const stats = await runQueue({ db, bulk, sharp, seller: SELLER, positions: [0], limit: 3, apply: true });
+    expect(stats).toMatchObject({ queued: 2, batchId: "B1" });
+    expect(bulk.createBatch.mock.calls[0][0]).toMatchObject({ supplier_name: "DisneyPinLocators23", permission_basis: "written_permission", permission_public_display: true });
+    expect(added[0].row).toMatchObject({ original_filename: "eBay v1|1|0 · Stitch 1", original_sha256: "sha1", width: 2400, height: 1600 });
+    expect(added[0].row.description.hint).toMatchObject({ title: "Stitch 1", characters: ["Stitch"], skipIfPinHasImage: true });
+    expect(db.updatePhoto).toHaveBeenCalledWith("p1", { status: "queued", bulk_batch_id: "B1", bulk_item_id: "bi1" });
+  });
+
+  it("refuses a seller whose permission doesn't cover modification", async () => {
+    await expect(runQueue({ db: {}, bulk: {}, sharp, seller: { ...SELLER, allow_modification: false }, positions: [0], limit: 1, apply: true }))
+      .rejects.toThrow(/modification/);
+  });
+});

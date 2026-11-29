@@ -30,7 +30,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
-import type { BulkMatchResult, PinBox } from "./match";
+import { parseHint, type BulkMatchResult, type MatchHint, type PinBox } from "./match";
 import { batchSets } from "./batchStats";
 import { CALLS_PER_MATCH, reserveAiCalls, type Reservation } from "./aiBudget";
 
@@ -39,8 +39,8 @@ const STALE_CLAIM_MS = 10 * 60_000;
 
 export interface PipelineDeps {
   db: SupabaseClient;
-  /** Match one photo; `sets` are searched first (the batch's set hints). */
-  match: (photo: Buffer, ctx?: { sets?: string[]; original?: Buffer }) => Promise<BulkMatchResult>;
+  /** Match one photo; `sets` are searched first (the batch's set hints); `hint` is the photo's source hint. */
+  match: (photo: Buffer, ctx?: { sets?: string[]; original?: Buffer; hint?: MatchHint }) => Promise<BulkMatchResult>;
   /** Reserve a match's AI calls in the daily budget (default: migration 087's bulk_reserve_ai_calls). */
   reserve?: (calls: number) => Promise<Reservation>;
   clean: (photo: Buffer) => Promise<Buffer>;
@@ -148,8 +148,22 @@ async function countSince(db: SupabaseClient, column: string, sinceMs: number): 
   return count ?? 0;
 }
 
+/**
+ * A catalogue photo URL that counts as "already has a photo" for seller
+ * imports. Hotlinked eBay images (the old dry-run fallback) don't: they are
+ * temporary and carry no permission record, so a seller photo may replace them.
+ */
+export function isApprovedCatalogueImage(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    return !/(^|\.)ebayimg\.com$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export async function matchItem(
-  item: { id: string; original_path: string; match_attempts: number },
+  item: { id: string; original_path: string; match_attempts: number; description?: unknown },
   deps: PipelineDeps,
   sets: string[] = [],
 ): Promise<"suggested" | "unmatched" | "failed" | "skipped" | { limited: string }> {
@@ -178,12 +192,21 @@ export async function matchItem(
   try {
     const original = await download(deps.db, item.original_path);
     const photo = await forMatching(original);
-    const result = await deps.match(photo, { ...(sets.length ? { sets } : {}), original });
-    const status = result.band === "none" || result.candidates.length === 0 ? "unmatched" : "suggested";
+    // A source hint (seller import) is kept in description.hint, so re-matching uses it again.
+    const hint = parseHint((item.description as { hint?: unknown } | null | undefined)?.hint);
+    const result = await deps.match(photo, { ...(sets.length ? { sets } : {}), original, ...(hint ? { hint } : {}) });
+    const top = result.candidates[0];
+    // Seller imports only: a confident match to a pin that already has a
+    // catalogue photo is set aside (skipped, can be reopened), never replaced.
+    const setAside = !!hint?.skipIfPinHasImage && result.band === "confident" && isApprovedCatalogueImage(top?.imageUrl);
+    const status = setAside
+      ? "skipped"
+      : result.band === "none" || result.candidates.length === 0 ? "unmatched" : "suggested";
     const { error } = await deps.db.from("bulk_image_items").update({
       status,
       candidates: result.candidates,
-      description: result.description,
+      description: hint ? { ...result.description, hint } : result.description,
+      ...(setAside ? { review_notes: `Set aside: ${top!.pinhuntId} already has a catalogue photo.` } : {}),
       top_confidence: result.topConfidence,
       match_band: result.band,
       match_verified: result.verified,
@@ -279,7 +302,7 @@ type Stage = "match" | "clean";
 const STAGE = {
   match: {
     from: "uploaded",
-    select: "id, original_path, match_attempts",
+    select: "id, original_path, match_attempts, description",
     limitEnv: "BULK_MATCH_DAILY_LIMIT",
     limitDefault: 1500,
     countColumn: "matched_at",

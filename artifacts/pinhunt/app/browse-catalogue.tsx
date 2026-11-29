@@ -201,6 +201,7 @@ export default function BrowseCatalogueScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, total, hideHave, collection, columns]);
 
+  const openSet = (collectionName: string) => router.push({ pathname: '/set/[collection]', params: { collection: collectionName } });
   const openPin = (id: string) => router.push({ pathname: '/pin/[id]', params: { id } });
 
   const toggle = (id: string) => {
@@ -434,17 +435,27 @@ export default function BrowseCatalogueScreen() {
           const have = section.pins.length - selectable.length;
           return (
             <View style={styles.sectionHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.sectionTitle, { color: colors.homeInk }]} numberOfLines={2}>{section.title}</Text>
-                <Text style={[styles.sectionMeta, { color: colors.homeMuted }]}>
-                  {section.pins.length} {section.pins.length === 1 ? 'pin' : 'pins'}
-                  {have > 0 ? ` · you have ${have}` : ''}
-                </Text>
-              </View>
+              <TouchableOpacity
+                style={styles.sectionTitleHit}
+                onPress={section.title === 'Uncategorised' ? undefined : () => openSet(section.title)}
+                disabled={section.title === 'Uncategorised'}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={`Open set ${section.title}`}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.sectionTitle, { color: colors.homeInk }]} numberOfLines={2}>{section.title}</Text>
+                  <Text style={[styles.sectionMeta, { color: colors.homeMuted }]}>
+                    {section.pins.length} {section.pins.length === 1 ? 'pin' : 'pins'}
+                    {have > 0 ? ` · you have ${have}` : ''}
+                  </Text>
+                </View>
+                {section.title !== 'Uncategorised' && <Feather name="chevron-right" size={16} color={colors.homeMuted} />}
+              </TouchableOpacity>
               {selectable.length > 0 && (
                 <TouchableOpacity
                   onPress={() => toggleSet(section.pins)}
-                  hitSlop={8}
+                  hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
                   accessibilityRole="button"
                   accessibilityLabel={`${allSelected ? 'Deselect' : 'Select all'} in ${section.title}`}
                 >
@@ -709,6 +720,7 @@ const styles = StyleSheet.create({
   addPinLink: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12 },
   addPinLinkLabel: { flex: 1, fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.sm, gap: spacing.md },
+  sectionTitleHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44 },
   sectionTitle: { fontSize: 15, fontFamily: 'Inter_700Bold' },
   sectionMeta: { fontSize: 12, fontFamily: 'Inter_500Medium', marginTop: 2 },
   selectAll: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },

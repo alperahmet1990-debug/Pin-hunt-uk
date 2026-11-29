@@ -6,7 +6,7 @@ import {
   CallBudgetError, aspectsToSpecifics, runDetails, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
   editionSizeFrom, extractAttributes, hamming, hiResUrl, htmlToText, itemImageUrls, looksLikeMultiPinListing,
   parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
-  imagesSignature, soldgraphSellerSupport, summaryToItem, walkListings,
+  imagesSignature, pinVerdict, runStorePhotos, soldgraphSellerSupport, summaryToItem, walkListings,
 } from "./seller-images.mjs";
 
 const SELLER = {
@@ -120,23 +120,60 @@ describe("listing helpers", () => {
     });
     expect(a).toMatchObject({
       characters: ["Stitch", "Lilo"], manufacturer: "Disney", release_year: 2018, set_name: "Summer Fun",
-      release_location: "Disneyland Paris", edition_type: "Limited Edition", edition_size: 500, extractor_version: 1,
+      release_location: "Disneyland Paris", edition_type: "Limited Edition", edition_size: 500, extractor_version: 2,
     });
     expect(a.pin_name).toBe("Stitch Surfing");
     expect(editionSizeFrom("Limited Edition of 1,500")).toBe(1500);
     expect(editionSizeFrom("Mickey 3000 LE")).toBe(3000);
     expect(editionSizeFrom("Mickey pin")).toBeNull();
     expect(pinNameFromTitle("Walt Disney World WDW Hatbox Ghost LR pin")).toBe("Hatbox Ghost");
+    // The two pilot listings that matched badly.
+    expect(extractAttributes({ title: "Disney Auctions 2005 Fantasia White Centaurette LE 250 pin" }))
+      .toMatchObject({ pin_name: "Fantasia White Centaurette", release_year: 2005, edition_size: 250 });
+    expect(extractAttributes({ title: "Disney 2026 DSSH Duos Little Mermaid LE 400 pin set" }))
+      .toMatchObject({ release_location: "Disney Studio Store Hollywood", release_year: 2026, edition_size: 400 });
   });
 
   it("recognises multi-pin listings", () => {
-    for (const t of ["Job lot 20 Disney pins", "Choose your pin Stitch", "Set of 4 mystery pins", "Bundle x5"]) expect(looksLikeMultiPinListing(t)).toBe(true);
+    for (const t of ["Job lot 20 Disney pins", "Choose your pin Stitch", "Set of 4 mystery pins", "Bundle x5", "Disney 2026 DSSH Duos Little Mermaid LE 400 pin set"]) expect(looksLikeMultiPinListing(t)).toBe(true);
     expect(looksLikeMultiPinListing("Stitch LE 500 pin")).toBe(false);
   });
 
   it("builds a matcher hint from the item", () => {
     expect(buildHint({ title: "T", characters: ["Stitch"], pin_name: "Stitch Surfing", edition_size: 500, release_location: "Disneyland Paris", set_name: "Summer", series: "Summer" }))
-      .toEqual({ title: "T", characters: ["Stitch"], keywords: ["Stitch Surfing", "LE 500", "Disneyland Paris"], sets: ["Summer"], skipIfPinHasImage: true });
+      .toEqual({ title: "T", characters: ["Stitch"], keywords: ["Stitch Surfing", "LE 500", "Disneyland Paris"], sets: ["Summer"], terms: ["Stitch Surfing"], skipIfPinHasImage: true });
+  });
+});
+
+describe("pin filter", () => {
+  it("keeps pins and sets aside ornaments and other products", () => {
+    expect(pinVerdict({ title: "Disney Stitch LE 500 pin", category: "Pins" }).pin).toBe(true);
+    expect(pinVerdict({ title: "Christmas ornament pin Mickey", category: "Pins & Badges" }).pin).toBe(true); // a pin category wins
+    expect(pinVerdict({ title: "Disneyland Paris Mickey Christmas tree ornament", category: "Christmas" }).pin).toBe(false);
+    expect(pinVerdict({ title: "Mickey bauble decoration", category: "" }).pin).toBe(false);
+    expect(pinVerdict({ title: "Minnie Christmas pin 2019", category: "Christmas" }).pin).toBe(true); // pin title in a seasonal category
+    expect(pinVerdict({ title: "Stitch figurine with pin", category: "" }).pin).toBe(false);
+    expect(pinVerdict({ title: "Hatbox Ghost LR badge", category: null }).pin).toBe(true);
+    expect(pinVerdict({ title: "Haunted Mansion lanyard medal", category: "" })).toMatchObject({ pin: false, reason: "the title doesn't say pin" });
+  });
+
+  it("store-photos sets aside non-pins without downloading them, and still fills the limit", async () => {
+    const rows = [
+      { id: "a", source_url: img("A", 1600), position: 0, item: { title: "Mickey tree ornament", category: "Christmas" } },
+      { id: "b", source_url: img("B", 1600), position: 0, item: { title: "Stitch pin", category: "Pins" } },
+      { id: "c", source_url: img("C", 1600), position: 0, item: { title: "Goofy pin", category: "Pins" } },
+    ];
+    const updates = [];
+    const db = {
+      photosToStore: vi.fn(async () => rows),
+      knownHashes: vi.fn(async () => []),
+      updatePhoto: vi.fn(async (id, patch) => updates.push([id, patch])),
+    };
+    const fetchImage = vi.fn(async () => { throw new Error("offline"); });
+    const stats = await runStorePhotos({ db, storage: {}, sharp, fetchImage, seller: { ...SELLER, ebay_api_storage_cleared: true }, positions: [0], limit: 2, apply: true });
+    expect(stats).toMatchObject({ selected: 2, setAsideNotPins: 1, failed: 2 });
+    expect(fetchImage.mock.calls.map((c) => c[0])).toEqual([img("B", 1600), img("C", 1600)]);
+    expect(updates[0]).toEqual(["a", { status: "rejected", error: "not a pin: title names another product (ornament)" }]);
   });
 });
 
@@ -261,7 +298,7 @@ describe("listing lifecycle fields", () => {
     expect(imagesSignature([img("A"), img("B")])).not.toBe(imagesSignature([img("B"), img("A")]));
     expect(summaryToItem(summary(8, { itemCreationDate: "nonsense" }), "S1").listed_at).toBeNull();
     expect(summaryToItem(summary(9, { title: "Disneyland Paris Stitch Surfing LE 700 pin" }), "S1"))
-      .toMatchObject({ release_location: "Disneyland Paris", edition_size: 700, edition_type: "Limited Edition", pin_name: "Stitch Surfing", extractor_version: 1 });
+      .toMatchObject({ release_location: "Disneyland Paris", edition_size: 700, edition_type: "Limited Edition", pin_name: "Stitch Surfing", extractor_version: 2 });
   });
 });
 
@@ -298,7 +335,7 @@ describe("seller files", () => {
 });
 
 describe("queue", () => {
-  const stored = (n, title = `Stitch ${n}`) => ({
+  const stored = (n, title = `Stitch pin ${n}`) => ({
     id: `p${n}`, sha256: `sha${n}`, storage_path: `S1/p${n}.jpg`, position: 0,
     item: { source: "ebay_active", external_id: `v1|${n}|0`, title, characters: ["Stitch"], pin_name: title },
   });
@@ -323,8 +360,8 @@ describe("queue", () => {
     const stats = await runQueue({ db, bulk, sharp, seller: SELLER, positions: [0], limit: 3, apply: true });
     expect(stats).toMatchObject({ queued: 2, batchId: "B1" });
     expect(bulk.createBatch.mock.calls[0][0]).toMatchObject({ supplier_name: "DisneyPinLocators23", permission_basis: "written_permission", permission_public_display: true });
-    expect(added[0].row).toMatchObject({ original_filename: "eBay v1|1|0 · Stitch 1", original_sha256: "sha1", width: 2400, height: 1600 });
-    expect(added[0].row.description.hint).toMatchObject({ title: "Stitch 1", characters: ["Stitch"], skipIfPinHasImage: true });
+    expect(added[0].row).toMatchObject({ original_filename: "eBay v1|1|0 · Stitch pin 1", original_sha256: "sha1", width: 2400, height: 1600 });
+    expect(added[0].row.description.hint).toMatchObject({ title: "Stitch pin 1", characters: ["Stitch"], skipIfPinHasImage: true });
     expect(db.updatePhoto).toHaveBeenCalledWith("p1", { status: "queued", bulk_batch_id: "B1", bulk_item_id: "bi1" });
   });
 

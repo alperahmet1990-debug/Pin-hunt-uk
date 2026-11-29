@@ -83,6 +83,8 @@ export interface MatchHint {
   characters?: string[];
   keywords?: string[];
   sets?: string[];
+  /** Search phrases taken from the listing (its cleaned pin name), searched on their own. */
+  terms?: string[];
   /** Seller imports: set aside photos whose confident match already has a catalogue photo. */
   skipIfPinHasImage?: boolean;
 }
@@ -106,9 +108,10 @@ export function parseHint(v: unknown): MatchHint | undefined {
     characters: hintList(o.characters, 4),
     keywords: hintList(o.keywords, 6),
     sets: hintList(o.sets, 3, 120),
+    terms: hintList(o.terms, 2, 120),
     ...(o.skipIfPinHasImage === true ? { skipIfPinHasImage: true } : {}),
   };
-  return hint.title || hint.characters!.length || hint.keywords!.length || hint.sets!.length || hint.skipIfPinHasImage
+  return hint.title || hint.characters!.length || hint.keywords!.length || hint.sets!.length || hint.terms!.length || hint.skipIfPinHasImage
     ? hint
     : undefined;
 }
@@ -313,7 +316,12 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
       timeoutMs: timeout,
     },
     usage,
-    { context: SINGLE_PHOTO_CONTEXT + hintContext(hint), ...(sets.length ? { sets } : {}) },
+    {
+      context: SINGLE_PHOTO_CONTEXT + hintContext(hint),
+      ...(sets.length ? { sets } : {}),
+      // The listing's pin name, searched on its own: the best clue when no character is known.
+      ...(hint?.terms?.length ? { terms: hint.terms } : {}),
+    },
   );
   if (result.problem) console.warn("[bulk-images] picture check:", result.problem);
 

@@ -32,7 +32,7 @@ import { requireStaging } from "./lib/staging-guard.mjs";
 import { redact } from "./lib/catalogue-image-clean.mjs";
 import {
   ATTRIBUTE_KEYS, DEFAULT_CATEGORY, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
-  runProbe, runQueue, runStorePhotos, soldgraphSellerSupport,
+  runProbe, runQueue, runReextract, runStorePhotos, soldgraphSellerSupport,
 } from "./lib/seller-images.mjs";
 
 const ARCHIVE_BUCKET = "seller-archive";
@@ -134,6 +134,10 @@ function repo(db) {
       }
       return out;
     },
+    async itemsBelowExtractor(sellerId, version, limit) {
+      return must(await db.from("seller_items").select("id, title, item_specifics, description_text")
+        .eq("seller_id", sellerId).lt("extractor_version", version).order("created_at", { ascending: true }).limit(limit), "seller_items");
+    },
     async updateItem(id, patch) {
       must(await db.from("seller_items").update(patch).eq("id", id), "seller_items update");
     },
@@ -156,7 +160,7 @@ function repo(db) {
         .order("created_at", { ascending: true }).limit(limit), "seller_items");
     },
     async photosToStore(sellerId, positions, limit) {
-      return must(await db.from("seller_photos").select("id, source_url, position")
+      return must(await db.from("seller_photos").select("id, source_url, position, item:seller_items!inner(title, category)")
         .eq("seller_id", sellerId).eq("status", "discovered").in("position", positions).not("source_url", "is", null)
         .order("created_at", { ascending: true }).limit(limit), "seller_photos");
     },
@@ -171,7 +175,7 @@ function repo(db) {
     },
     async photosToQueue(sellerId, positions, limit, set) {
       let q = db.from("seller_photos")
-        .select("id, sha256, storage_path, position, item:seller_items!inner(source, external_id, title, characters, pin_name, franchise, edition_size, release_location, set_name, series)")
+        .select("id, sha256, storage_path, position, item:seller_items!inner(source, external_id, title, category, characters, pin_name, franchise, edition_size, release_location, set_name, series)")
         .eq("seller_id", sellerId).eq("status", "stored").in("position", positions)
         .order("created_at", { ascending: true }).limit(limit);
       if (set) q = q.or(`set_name.ilike.%${set.replace(/[%,()]/g, " ")}%,series.ilike.%${set.replace(/[%,()]/g, " ")}%`, { referencedTable: "seller_items" });
@@ -296,7 +300,7 @@ async function main() {
       return;
     case "store-photos":
       show("store-photos:", await runStorePhotos({
-        db: repo(db), sharp, fetchImage, seller, positions: opts.positions, limit: opts.limit, apply: opts.apply, log,
+        db: repo(db), sharp, fetchImage, seller, positions: opts.positions, limit: opts.limit, includeNonPins: opts.includeNonPins, apply: opts.apply, log,
         storage: { upload: async (p, bytes, type) => { const r = await db.storage.from(ARCHIVE_BUCKET).upload(p, bytes, { contentType: type, upsert: true }); if (r.error) throw new Error(r.error.message); } },
       }));
       log(dryNote);
@@ -319,10 +323,14 @@ async function main() {
       log(dryNote);
       return;
     }
+    case "reextract":
+      show("reextract:", await runReextract({ db: repo(db), seller, apply: opts.apply }));
+      log(dryNote);
+      return;
     case "queue": {
       const stats = await runQueue({
         db: repo(db), bulk: bulkMatcher(db), sharp, seller, positions: opts.positions, limit: opts.limit,
-        set: opts.set, includeLots: opts.includeLots, apply: opts.apply,
+        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, apply: opts.apply,
       });
       show("queue:", stats);
       if (stats.batchId) log(`Open Admin → Bulk Image Matcher → "${seller.display_name}" batch to start matching. Nothing is published without review.`);

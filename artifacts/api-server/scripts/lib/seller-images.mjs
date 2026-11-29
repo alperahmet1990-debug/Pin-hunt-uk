@@ -19,7 +19,7 @@
  */
 import { createHash } from "node:crypto";
 
-export const EXTRACTOR_VERSION = 1;
+export const EXTRACTOR_VERSION = 2;
 /** Extracted attribute columns on seller_items (re-derivable from the stored originals). */
 export const ATTRIBUTE_KEYS = ["pin_name", "characters", "franchise", "release_year", "edition_type", "edition_size", "manufacturer", "release_location", "series", "set_name", "extractor_version"];
 export const PAGE_SIZE = 200;
@@ -34,12 +34,12 @@ export const NEAR_DUPLICATE_BITS = 6;
 
 // ── Arguments ────────────────────────────────────────────────────────────────
 
-const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "store-photos", "import-files", "queue"];
+const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "store-photos", "import-files", "queue", "reextract"];
 
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   if (!COMMANDS.includes(command)) throw new Error(`Unknown command "${command ?? ""}". Use one of: ${COMMANDS.join(", ")}.`);
-  const o = { command, apply: false, positions: [0], includeLots: false };
+  const o = { command, apply: false, positions: [0], includeLots: false, includeNonPins: false };
   const take = (i, name) => {
     const v = rest[i + 1];
     if (v === undefined || v.startsWith("--")) throw new Error(`${name} needs a value`);
@@ -55,6 +55,7 @@ export function parseArgs(argv) {
     switch (a) {
       case "--apply": o.apply = true; break;
       case "--include-lots": o.includeLots = true; break;
+      case "--include-non-pins": o.includeNonPins = true; break;
       case "--seller": o.seller = take(i, a); i++; break;
       case "--marketplace": o.marketplace = take(i, a).toUpperCase(); i++; break;
       case "--category": o.categories = take(i, a).split(",").map((s) => s.trim()).filter(Boolean); i++; break;
@@ -273,6 +274,8 @@ const LOCATIONS = [
   [/\b(hong\s+kong\s+disneyland|hkdl)\b/i, "Hong Kong Disneyland"],
   [/\b(shanghai\s+disney(land)?|shdl)\b/i, "Shanghai Disneyland"],
   [/\b(disney\s+soda\s+fountain|dsf)\b/i, "Disney Soda Fountain"],
+  [/\b(disney\s+studio\s+store(\s+hollywood)?|dssh|el\s+capitan)\b/i, "Disney Studio Store Hollywood"],
+  [/\b(disney\s+shopping|disneystore\.com|dsdc)\b/i, "Disney Store"],
   [/\bdisney\s*store\b/i, "Disney Store"],
   [/\bdisney\s+cruise(\s+line)?\b|\bdcl\b/i, "Disney Cruise Line"],
 ];
@@ -288,7 +291,28 @@ const EDITIONS = [
   [/\bmystery\b/i, "Mystery"],
 ];
 
-const MULTI_PIN = /\b(lot|bundle|job\s*lot|bulk|set\s+of\s+\d+|\d+\s*(x\s*)?pins|choose|pick\s+(your|one|from)|you\s+choose|multiple|various|selection)\b/i;
+const MULTI_PIN = /\b(pin\s+set|boxed\s+set|lot|bundle|job\s*lot|bulk|set\s+of\s+\d+|\d+\s*(x\s*)?pins|choose|pick\s+(your|one|from)|you\s+choose|multiple|various|selection)\b/i;
+
+const PIN_CATEGORY = /\bpins?\b|\bbadges?\b/i;
+const NOT_PIN_CATEGORY = /ornament|christmas|decoration|figur|statue|plush|soft\s*toy|doll|\btoys?\b|mug|cup|glass|kitchen|poster|print|\bart\b|book|dvd|vhs|video|\bcards?\b|lanyard|key\s*(ring|chain)|magnet|snow\s*globe|cloth|t-?shirt|\bhats?\b|ears|\bbags?\b|watch|vinyl|funko|tsum|bobble/i;
+const PIN_TITLE = /\bpins?\b|\bbadges?\b|\bbrooch\b|\blapel\b/i;
+const NOT_PIN_TITLE = /ornament|bauble|tree\s+decoration|hanging\s+decoration|figurine|\bfigure\b|statue|plush|soft\s*toy|snow\s*globe|\bmug\b|key\s*(ring|chain)|\bmagnet\b|tsum\s*tsum|funko/i;
+
+/**
+ * Is this listing a pin? The eBay category decides when it's clearly a pins
+ * or badges category; otherwise the title must say pin/badge/brooch/lapel and
+ * not name another product (ornament, figurine, plush…). Returns a reason
+ * either way, so set-aside listings can be checked and brought back.
+ */
+export function pinVerdict({ title, category }) {
+  const t = String(title ?? "");
+  const c = String(category ?? "");
+  if (c && PIN_CATEGORY.test(c) && !NOT_PIN_CATEGORY.test(c)) return { pin: true, reason: `category: ${c}` };
+  if (NOT_PIN_TITLE.test(t)) return { pin: false, reason: `title names another product (${NOT_PIN_TITLE.exec(t)[0]})` };
+  if (c && NOT_PIN_CATEGORY.test(c) && !PIN_TITLE.test(t)) return { pin: false, reason: `category: ${c}` };
+  if (PIN_TITLE.test(t)) return { pin: true, reason: "title says pin" };
+  return { pin: false, reason: c ? `category ${c}, and the title doesn't say pin` : "the title doesn't say pin" };
+}
 
 /** A listing title that names several pins (lots, "choose your pin"): not queued by default. */
 export function looksLikeMultiPinListing(title) {
@@ -356,6 +380,7 @@ export function pinNameFromTitle(title) {
   for (const [re] of LOCATIONS) s = s.replace(new RegExp(re.source, "gi"), " ");
   return s
     .replace(/\b(?:LE|LR|limited\s+(?:edition|release))\s*(?:of\s*)?[-:#]?\s*\d[\d,]*\b/gi, " ")
+    .replace(/\bdisney\s+auctions?\b|\bauctions?\b|\b(DSSH|DSF|DLR|WDW|DLP|PTD|WDI|DEC|D23)\b/gi, " ")
     .replace(/\b(disney|official|authentic|genuine|trading|pins?|badge|brooch|new|rare|htf|bnwt|nwt|on\s+card|with\s+card|free\s+p&p|uk\s+seller|limited|edition|release|LE|LR|OE)\b/gi, " ")
     .replace(/\b(19[5-9]\d|20\d\d)\b/g, " ")
     .replace(/[|•·~*!]+/g, " ")
@@ -378,6 +403,7 @@ export function buildHint(item) {
     characters: (item.characters ?? []).slice(0, 4),
     keywords: [...new Set(keywords)].slice(0, 6),
     sets: [...new Set(sets)].slice(0, 3),
+    terms: item.pin_name ? [String(item.pin_name).slice(0, 120)] : [],
     skipIfPinHasImage: true,
   };
 }
@@ -782,11 +808,24 @@ async function keepPhoto({ db, storage, sharp, seller, photo, bytes, known }) {
 }
 
 /** store-photos: download discovered eBay photos (1600 px) into seller-archive. Needs the API-terms review. */
-export async function runStorePhotos({ db, storage, sharp, fetchImage, seller, positions, limit, apply, log = () => {} }) {
+export async function runStorePhotos({ db, storage, sharp, fetchImage, seller, positions, limit, includeNonPins = false, apply, log = () => {} }) {
   assertEligible(seller, "ebay_store");
-  const todo = await db.photosToStore(seller.id, positions, limit);
-  const stats = { selected: todo.length, stored: 0, duplicate: 0, failed: 0 };
-  if (!apply) return stats;
+  // Look further than `limit`, so set-aside non-pins don't leave the run short.
+  const candidates = await db.photosToStore(seller.id, positions, Math.min(limit * 3, limit + 3000));
+  const todo = [];
+  const notPins = [];
+  for (const p of candidates) {
+    if (todo.length >= limit) break;
+    const v = includeNonPins ? { pin: true } : pinVerdict(p.item ?? {});
+    if (v.pin) todo.push(p);
+    else notPins.push({ ...p, reason: v.reason });
+  }
+  const stats = { selected: todo.length, setAsideNotPins: notPins.length, stored: 0, duplicate: 0, failed: 0 };
+  if (!apply) {
+    stats.notPinExamples = notPins.slice(0, 10).map((p) => `${p.item?.title ?? "?"} (${p.reason})`);
+    return stats;
+  }
+  for (const p of notPins) await db.updatePhoto(p.id, { status: "rejected", error: `not a pin: ${p.reason}`.slice(0, 300) });
   const known = await db.knownHashes(seller.id);
   for (const photo of todo) {
     try {
@@ -840,16 +879,22 @@ export async function runImportFiles({ db, storage, sharp, seller, files, readFi
  * the listing's hint; matching starts when an App Creator opens the batch.
  * Nothing is matched, cleaned or published here.
  */
-export async function runQueue({ db, bulk, sharp, seller, positions, limit, set, includeLots, apply }) {
+export async function runQueue({ db, bulk, sharp, seller, positions, limit, set, includeLots, includeNonPins = false, apply }) {
   assertEligible(seller, "queue");
   const candidates = await db.photosToQueue(seller.id, positions, Math.min(limit * 3, QUEUE_MAX * 3), set);
-  const stats = { considered: candidates.length, queued: 0, skippedLots: 0, alreadyInMatcher: 0, batchId: null };
+  const stats = { considered: candidates.length, queued: 0, skippedLots: 0, skippedNotPins: 0, alreadyInMatcher: 0, batchId: null };
   const chosen = [];
+  const notPins = [];
   for (const c of candidates) {
     if (chosen.length >= limit) break;
+    if (!includeNonPins) {
+      const v = pinVerdict(c.item);
+      if (!v.pin) { stats.skippedNotPins++; notPins.push({ id: c.id, reason: v.reason }); continue; }
+    }
     if (!includeLots && looksLikeMultiPinListing(c.item.title)) { stats.skippedLots++; continue; }
     chosen.push(c);
   }
+  if (apply) for (const n of notPins) await db.updatePhoto(n.id, { status: "rejected", error: `not a pin: ${n.reason}`.slice(0, 300) });
   const inMatcher = await bulk.existingHashes(chosen.map((c) => c.sha256));
   const fresh = chosen.filter((c) => {
     if (inMatcher.has(c.sha256)) { stats.alreadyInMatcher++; return false; }
@@ -880,6 +925,29 @@ export async function runQueue({ db, bulk, sharp, seller, positions, limit, set,
     }, normalised.data);
     await db.updatePhoto(c.id, { status: "queued", bulk_batch_id: batchId, bulk_item_id: bulkItemId });
     stats.queued++;
+  }
+  return stats;
+}
+
+/**
+ * reextract: re-derive attributes from the stored originals (title, item
+ * specifics, description) for items made by an older EXTRACTOR_VERSION. No
+ * eBay calls. Photos queued after this get the new hints.
+ */
+export async function runReextract({ db, seller, apply }) {
+  assertEligible(seller, "upload");
+  const stats = { checked: 0, updated: 0 };
+  for (let page = 0; ; page++) {
+    const rows = await db.itemsBelowExtractor(seller.id, EXTRACTOR_VERSION, 500);
+    if (!rows.length) break;
+    for (const r of rows) {
+      stats.checked++;
+      if (apply) {
+        await db.updateItem(r.id, extractAttributes({ title: r.title, specifics: r.item_specifics ?? {}, description: r.description_text ?? "" }));
+        stats.updated++;
+      }
+    }
+    if (!apply || rows.length < 500) break;
   }
   return stats;
 }

@@ -191,10 +191,11 @@ export async function matchCrop(
   detected: Pick<DetectedPin, "characters" | "keywords" | "text">,
   deps: MatchDeps,
   usage: TokenUsage,
-  opts: { sets?: string[]; context?: string } = {},
+  /** terms: extra catalogue search phrases (e.g. a seller listing's cleaned pin name); none for board scans. */
+  opts: { sets?: string[]; context?: string; terms?: string[] } = {},
 ): Promise<CropMatch> {
   const timeout = deps.timeoutMs ?? 45_000;
-  const textTerms = detected.text ? [detected.text] : [];
+  const textTerms = [...(detected.text ? [detected.text] : []), ...(opts.terms ?? [])];
   const sets = opts.sets ?? [];
   // The picture index, alongside the text search: pins that look like the crop.
   let lookalikeIds: string[] = [];

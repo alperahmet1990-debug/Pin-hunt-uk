@@ -27,7 +27,7 @@ describe("seller hint", () => {
     expect(parseHint(null)).toBeUndefined();
     expect(parseHint({})).toBeUndefined();
     expect(parseHint({ title: 'Stitch "LE 500"\nDLP', characters: ["Stitch", 4, "stitch"], sets: "x" })).toEqual({
-      title: "Stitch LE 500 DLP", characters: ["Stitch", "stitch"], keywords: [], sets: [],
+      title: "Stitch LE 500 DLP", characters: ["Stitch", "stitch"], keywords: [], sets: [], terms: [],
     });
     expect(hintContext(undefined)).toBe("");
     expect(hintContext({ title: "Stitch" })).toContain('"Stitch"');

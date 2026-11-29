@@ -146,10 +146,15 @@ export function createEbayClient({ clientId, clientSecret, fetchImpl = fetch, ma
 
   return {
     get calls() { return calls; },
-    /** One page of a seller's active listings in a category (or with a keyword). */
-    searchSeller({ seller, marketplace, categoryId, q, limit = PAGE_SIZE, offset = 0, refinements = false }) {
+    /**
+     * One page of a seller's active listings in a category (or with a keyword).
+     * `startedFrom` (ISO time) + sort "newlyListed" are the incremental sync's
+     * seam: only listings started since a checkpoint (see INCREMENTAL-SYNC.md).
+     */
+    searchSeller({ seller, marketplace, categoryId, q, limit = PAGE_SIZE, offset = 0, refinements = false, startedFrom, sort }) {
       const params = {
-        filter: `sellers:{${seller}}`,
+        filter: [`sellers:{${seller}}`, ...(startedFrom ? [`itemStartDate:[${new Date(startedFrom).toISOString()}..]`] : [])].join(","),
+        ...(sort ? { sort } : {}),
         limit: String(limit),
         offset: String(offset),
         ...(categoryId ? { category_ids: categoryId } : {}),
@@ -218,6 +223,13 @@ export function htmlToText(html) {
     .slice(0, 20_000);
 }
 
+/** sha1 of the ordered picture keys: lets a later run notice a changed gallery without downloading. */
+export function imagesSignature(urls) {
+  return createHash("sha1").update(urls.map(ebayImageKey).join("\n")).digest("hex");
+}
+
+const isoOrNull = (v) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+
 /** A search summary → the seller_items row it starts (no prices kept). */
 export function summaryToItem(summary, sellerId) {
   return {
@@ -227,6 +239,9 @@ export function summaryToItem(summary, sellerId) {
     listing_url: summary.itemWebUrl ?? null,
     title: summary.title ?? null,
     category: summary.categories?.[0]?.categoryName ?? null,
+    listed_at: isoOrNull(summary.itemCreationDate ?? summary.itemOriginDate),
+    listing_state: "active",
+    images_signature: imagesSignature(itemImageUrls(summary)),
   };
 }
 
@@ -689,6 +704,8 @@ export async function runDetails({ ebay, db, seller, marketplace, apply, limit, 
           item_specifics: specifics,
           category: it.categoryPath ?? row.category ?? null,
           details_fetched_at: new Date().toISOString(),
+          images_signature: imagesSignature(itemImageUrls(it)),
+          ...(isoOrNull(it.itemCreationDate) ? { listed_at: isoOrNull(it.itemCreationDate) } : {}),
           ...extractAttributes({ title: it.title ?? row.title, specifics, description }),
         });
         const urls = itemImageUrls(it);

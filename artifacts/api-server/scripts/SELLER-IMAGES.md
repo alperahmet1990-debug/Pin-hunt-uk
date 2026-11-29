@@ -137,3 +137,7 @@ The original photo stays in the private `seller-archive` bucket, so attributes c
 ## Another seller
 
 Run `register` with the new seller, then 3a or 3b. No code changes. Non-eBay retailers use `--platform direct` and `import-files`.
+
+## Later: daily incremental sync
+
+Designed, not built: `docs/research/authorised-seller-images/INCREMENTAL-SYNC.md`. Migration 089 and this script already record what it needs (`listed_at`, `images_signature`, per-seller sync checkpoint and switch), so the first import doesn't have to be redone.

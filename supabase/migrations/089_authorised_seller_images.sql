@@ -69,6 +69,18 @@ create table if not exists authorised_sellers (
   ebay_api_storage_cleared    boolean     not null default false,
   ebay_api_clearance_notes    text,
 
+  -- Daily incremental sync (designed, not built: docs/research/authorised-seller-images/INCREMENTAL-SYNC.md).
+  -- Off per seller until switched on; the sync also needs ebay_api_storage_cleared.
+  sync_enabled                boolean     not null default false,
+  -- Newest listing start time fully processed; the next run searches from
+  -- (checkpoint - overlap). Only moved forward after a run completes.
+  sync_checkpoint             timestamptz,
+  last_sync_started_at        timestamptz,
+  last_sync_finished_at       timestamptz,
+  last_sync_status            text        check (last_sync_status in ('ok', 'partial', 'failed', 'blocked')),
+  last_sync_error             text,
+  last_reconciled_at          timestamptz,
+
   notes                       text,
   created_by                  uuid        references auth.users(id) on delete set null,
   created_at                  timestamptz not null default now(),
@@ -86,6 +98,18 @@ create table if not exists seller_items (
   -- eBay legacy item id, or the seller's own reference / file name stem.
   external_id         text        not null check (char_length(external_id) between 1 and 200),
   listing_url         text,
+  -- Listing lifecycle, for the incremental sync and weekly reconciliation.
+  listed_at           timestamptz,  -- eBay itemCreationDate / start time (null for seller files)
+  listing_state       text        not null default 'active' check (listing_state in ('active', 'ended', 'unknown')),
+  ended_at            timestamptz,
+  -- sha1 of the ordered picture keys: a changed gallery is noticed without downloading.
+  images_signature    text,
+  -- Free text pre-check against the catalogue (search_catalogue_pins, no AI):
+  -- decides queue priority before any AI or Pixian spend.
+  catalogue_check     text        not null default 'unchecked'
+                        check (catalogue_check in ('unchecked', 'missing_image', 'has_image', 'ambiguous', 'possible_new_pin', 'not_a_pin')),
+  catalogue_candidates jsonb      not null default '[]'::jsonb,  -- [{pinhuntId, hasImage, score}], PinHunt ids only
+  catalogue_checked_at timestamptz,
   -- Original permitted information, kept as received so it can be re-extracted.
   title               text,
   description_text    text,       -- plain text, at most 20,000 characters
@@ -112,6 +136,8 @@ create table if not exists seller_items (
 );
 
 create index if not exists seller_items_seller_idx on seller_items (seller_id, created_at);
+create index if not exists seller_items_listed_idx on seller_items (seller_id, listed_at desc);
+create index if not exists seller_items_check_idx on seller_items (seller_id, catalogue_check);
 
 create table if not exists seller_photos (
   id              uuid        primary key default gen_random_uuid(),
@@ -127,8 +153,9 @@ create table if not exists seller_photos (
   dhash           text,       -- 64-bit perceptual hash, 16 hex characters
   width           integer,
   height          integer,
+  -- 'removed': no longer on the listing at the weekly reconciliation (the stored copy is kept).
   status          text        not null default 'discovered'
-                    check (status in ('discovered', 'stored', 'duplicate', 'queued', 'rejected')),
+                    check (status in ('discovered', 'stored', 'duplicate', 'queued', 'rejected', 'removed')),
   duplicate_of    uuid        references seller_photos(id) on delete set null,
   bulk_batch_id   uuid        references bulk_image_batches(id) on delete set null,
   bulk_item_id    uuid        references bulk_image_items(id) on delete set null,

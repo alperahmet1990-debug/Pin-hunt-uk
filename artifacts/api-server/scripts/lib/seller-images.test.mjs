@@ -6,7 +6,7 @@ import {
   CallBudgetError, aspectsToSpecifics, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
   editionSizeFrom, extractAttributes, hamming, hiResUrl, htmlToText, itemImageUrls, looksLikeMultiPinListing,
   parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
-  soldgraphSellerSupport, walkListings,
+  imagesSignature, soldgraphSellerSupport, summaryToItem, walkListings,
 } from "./seller-images.mjs";
 
 const SELLER = {
@@ -86,6 +86,18 @@ describe("eBay client", () => {
     expect(searchUrl.searchParams.get("filter")).toBe("sellers:{s}");
     expect(searchUrl.searchParams.get("category_ids")).toBe("1");
     expect(logs.join(" ")).not.toContain("SECRET");
+  });
+
+  it("can search only listings started since a checkpoint, newest first (incremental sync seam)", async () => {
+    const fetchImpl = vi.fn(async (url) => ({
+      ok: true, status: 200,
+      json: async () => (String(url).includes("oauth2") ? { access_token: "T", expires_in: 7200 } : { total: 0 }),
+    }));
+    const ebay = createEbayClient({ clientId: "id", clientSecret: "s", fetchImpl, maxCalls: 1 });
+    await ebay.searchSeller({ seller: "s", marketplace: "EBAY_GB", categoryId: "1", startedFrom: "2026-11-28T00:00:00Z", sort: "newlyListed" });
+    const u = new URL(fetchImpl.mock.calls[1][0]);
+    expect(u.searchParams.get("filter")).toBe("sellers:{s},itemStartDate:[2026-11-28T00:00:00.000Z..]");
+    expect(u.searchParams.get("sort")).toBe("newlyListed");
   });
 });
 
@@ -204,6 +216,17 @@ describe("discover", () => {
     expect(stats.stoppedEarly).toMatch(/budget/);
     expect(db.addPhotos.mock.calls[0][0][0]).toMatchObject({ seller_id: "S1", position: 0, image_key: "ebay:K1", source_url: img("K1", 1600) });
     expect(JSON.stringify(db.upsertItem.mock.calls[0][0])).not.toMatch(/9\.99|price/);
+  });
+});
+
+describe("listing lifecycle fields", () => {
+  it("records when a listing started and a gallery signature that changes with its photos", () => {
+    const row = summaryToItem(summary(7, { itemCreationDate: "2026-11-20T10:00:00.000Z" }), "S1");
+    expect(row).toMatchObject({ listed_at: "2026-11-20T10:00:00.000Z", listing_state: "active" });
+    expect(row.images_signature).toBe(imagesSignature([img("K7")]));
+    expect(imagesSignature([img("A"), img("B")])).toBe(imagesSignature([img("A", 1600), img("B", 225)]));
+    expect(imagesSignature([img("A"), img("B")])).not.toBe(imagesSignature([img("B"), img("A")]));
+    expect(summaryToItem(summary(8, { itemCreationDate: "nonsense" }), "S1").listed_at).toBeNull();
   });
 });
 

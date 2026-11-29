@@ -296,7 +296,7 @@ const MULTI_PIN = /\b(pin\s+set|boxed\s+set|lot|bundle|job\s*lot|bulk|set\s+of\s
 const PIN_CATEGORY = /\bpins?\b|\bbadges?\b/i;
 const NOT_PIN_CATEGORY = /ornament|christmas|decoration|figur|statue|plush|soft\s*toy|doll|\btoys?\b|mug|cup|glass|kitchen|poster|print|\bart\b|book|dvd|vhs|video|\bcards?\b|lanyard|key\s*(ring|chain)|magnet|snow\s*globe|cloth|t-?shirt|\bhats?\b|ears|\bbags?\b|watch|vinyl|funko|tsum|bobble/i;
 const PIN_TITLE = /\bpins?\b|\bbadges?\b|\bbrooch\b|\blapel\b/i;
-const NOT_PIN_TITLE = /ornament|bauble|tree\s+decoration|hanging\s+decoration|figurine|\bfigure\b|statue|plush|soft\s*toy|snow\s*globe|\bmug\b|key\s*(ring|chain)|\bmagnet\b|tsum\s*tsum|funko/i;
+const NOT_PIN_TITLE = /\bpatch(es)?\b|ornament|bauble|tree\s+decoration|hanging\s+decoration|figurine|\bfigure\b|statue|plush|soft\s*toy|snow\s*globe|\bmug\b|key\s*(ring|chain)|\bmagnet\b|tsum\s*tsum|funko/i;
 
 /**
  * Is this listing a pin? The eBay category decides when it's clearly a pins
@@ -307,7 +307,11 @@ const NOT_PIN_TITLE = /ornament|bauble|tree\s+decoration|hanging\s+decoration|fi
 export function pinVerdict({ title, category }) {
   const t = String(title ?? "");
   const c = String(category ?? "");
-  if (c && PIN_CATEGORY.test(c) && !NOT_PIN_CATEGORY.test(c)) return { pin: true, reason: `category: ${c}` };
+  // A pins category ("Other Disney Pins & Patches") decides, unless the title names
+  // another product (a patch, an ornament) and never says pin.
+  if (c && PIN_CATEGORY.test(c) && !NOT_PIN_CATEGORY.test(c) && !(NOT_PIN_TITLE.test(t) && !PIN_TITLE.test(t))) {
+    return { pin: true, reason: `category: ${c}` };
+  }
   if (NOT_PIN_TITLE.test(t)) return { pin: false, reason: `title names another product (${NOT_PIN_TITLE.exec(t)[0]})` };
   if (c && NOT_PIN_CATEGORY.test(c) && !PIN_TITLE.test(t)) return { pin: false, reason: `category: ${c}` };
   if (PIN_TITLE.test(t)) return { pin: true, reason: "title says pin" };

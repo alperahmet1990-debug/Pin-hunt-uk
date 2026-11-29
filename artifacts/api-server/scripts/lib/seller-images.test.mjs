@@ -155,6 +155,15 @@ describe("pin filter", () => {
     expect(pinVerdict({ title: "Stitch figurine with pin", category: "" }).pin).toBe(false);
     expect(pinVerdict({ title: "Hatbox Ghost LR badge", category: null }).pin).toBe(true);
     expect(pinVerdict({ title: "Haunted Mansion lanyard medal", category: "" })).toMatchObject({ pin: false, reason: "the title doesn't say pin" });
+    // This seller's real categories (29 Nov 2026).
+    expect(pinVerdict({ title: "Disney Mickey embroidered iron on patch", category: "Other Disney Pins & Patches" }).pin).toBe(false);
+    expect(pinVerdict({ title: "Disney Hatbox Ghost LE 300", category: "Other Disney Pins & Patches" }).pin).toBe(true);
+    expect(pinVerdict({ title: "Jack Skellington LE 500 pin", category: "Nightmare Before Christmas" }).pin).toBe(true);
+    expect(pinVerdict({ title: "Jack Skellington figure", category: "Nightmare Before Christmas" }).pin).toBe(false);
+    expect(pinVerdict({ title: "Stitch Pin Trading Card", category: "Trading Card Singles" }).pin).toBe(true); // says pin, names nothing else: reviewer decides
+    expect(pinVerdict({ title: "Kingdom Hearts card holo", category: "Trading Card Singles" }).pin).toBe(false);
+    expect(pinVerdict({ title: "Stitch LE 1000 pin", category: "Lilo & Stitch" }).pin).toBe(true);
+    expect(pinVerdict({ title: "Mickey glass tree ornament", category: "Other Decorative Collectibles" }).pin).toBe(false);
   });
 
   it("store-photos sets aside non-pins without downloading them, and still fills the limit", async () => {

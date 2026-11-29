@@ -31,7 +31,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import type { BulkMatchResult, PinBox } from "./match";
-import { batchSets } from "./batchStats";
+import { addBatchTokens, batchSets } from "./batchStats";
 import { CALLS_PER_MATCH, reserveAiCalls, type Reservation } from "./aiBudget";
 
 export const BUCKET = "bulk-image-matcher";
@@ -152,6 +152,8 @@ export async function matchItem(
   item: { id: string; original_path: string; match_attempts: number },
   deps: PipelineDeps,
   sets: string[] = [],
+  /** Adds this photo's token use, so the stage can save one total per page. */
+  tokens?: { input: number; output: number },
 ): Promise<"suggested" | "unmatched" | "failed" | "skipped" | { limited: string }> {
   const now = deps.now ?? Date.now;
   const { data: claimed } = await deps.db.from("bulk_image_items")
@@ -190,6 +192,10 @@ export async function matchItem(
       matched_at: new Date(now()).toISOString(),
     }).eq("id", item.id).eq("status", "matching");
     if (error) throw new Error(error.message);
+    if (tokens) {
+      tokens.input += result.inputTokens ?? 0;
+      tokens.output += result.outputTokens ?? 0;
+    }
     return status;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -322,11 +328,16 @@ async function runStage(stage: Stage, batchId: string, deps: PipelineDeps): Prom
 
     // The batch's sets, read per page so a set learned meanwhile is used straight away.
     const sets = stage === "match" ? await batchSets(deps.db, batchId).catch(() => []) : [];
+    const tokens = { input: 0, output: 0 };
     type Outcome = Awaited<ReturnType<typeof matchItem>> | Awaited<ReturnType<typeof cleanItem>>;
     const results = await Promise.all(items.map((item) => limiters[stage].run<Outcome>(() =>
       stage === "match"
-        ? matchItem(item as Parameters<typeof matchItem>[0], deps, sets)
+        ? matchItem(item as Parameters<typeof matchItem>[0], deps, sets, tokens)
         : cleanItem(item as Parameters<typeof cleanItem>[0], deps))));
+    if (stage === "match") {
+      // One save per page; only this stage run writes the key (one run per batch).
+      await addBatchTokens(deps.db, batchId, tokens).catch((err) => console.warn("[bulk-images] token total not saved:", err instanceof Error ? err.message : err));
+    }
     const limited = results.find((r): r is { limited: string } => typeof r === "object" && r !== null && "limited" in r);
     if (limited) {
       paused.set(key, limited.limited);

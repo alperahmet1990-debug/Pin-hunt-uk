@@ -13,7 +13,7 @@ const result = (ids: string[]): BulkMatchResult => ({
     pinhuntId: id, title: `Pin ${id}`, collection: "c", brand: "b", edition: null, characters: [], imageUrl: null,
     confidence: 90 - n * 10, reasoning: "r",
   })),
-  description: { characters: [], keywords: [] }, topConfidence: 90, band: "possible", verified: false, aiCalls: 3,
+  description: { characters: [], keywords: [] }, topConfidence: 90, band: "possible", verified: false, aiCalls: 3, inputTokens: 0, outputTokens: 0,
 });
 
 describe("batch sets", () => {

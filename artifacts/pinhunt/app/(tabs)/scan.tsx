@@ -645,13 +645,20 @@ export default function ScanScreen() {
             </>
           )}
 
-          {scanState === 'captured' && !noMatchFound && !dailyLimit && (
-            <View style={styles.captureRow}>
-              <Button label="Retake" icon="refresh-cw" variant="secondary" onPress={handleScanPin} style={retryBlocked ? styles.identifyBtn : styles.retakeBtn} />
-              {!retryBlocked && (
-                <Button label="Identify Pin" icon="cpu" onPress={handleIdentify} disabled={coolingDown} style={styles.identifyBtn} />
-              )}
-            </View>
+          {/* A failure has its own Try again, so the row (and its second
+               Identify Pin) stays hidden; Retake sits under the error (#672). */}
+          {scanState === 'captured' && !noMatchFound && !failure && (
+            <>
+              <View style={styles.captureRow}>
+                <Button label="Retake" icon="refresh-cw" variant="secondary" onPress={handleScanPin} style={styles.retakeBtn} />
+                <Button label="Identify Pin" icon="cpu" onPress={handleIdentify} style={styles.identifyBtn} />
+              </View>
+              {/* The way round after "Not now" on the photo consent. */}
+              <Button label="Search by name instead" icon="search" variant="text" fullWidth onPress={() => router.push('/search')} />
+            </>
+          )}
+          {scanState === 'captured' && failure && !dailyLimit && (
+            <Button label="Retake" icon="refresh-cw" variant="text" fullWidth onPress={handleScanPin} />
           )}
 
           {/* The photo's overlay shows progress; Retake or stop at any point (UX-008a). */}

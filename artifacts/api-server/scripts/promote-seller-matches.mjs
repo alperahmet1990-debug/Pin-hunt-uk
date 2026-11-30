@@ -1,0 +1,207 @@
+#!/usr/bin/env node
+/**
+ * Promote authorised-seller photo matches confirmed in STAGING to PRODUCTION,
+ * without matching them again (#823). Runbook: scripts/SELLER-IMAGES.md,
+ * "Promote confirmed matches to production".
+ *
+ * Run by the maintainer on their own machine. Agents never run it.
+ *
+ *   export --out <dir> [--seller <username>]
+ *       STAGING settings file, read-only. Writes <dir>/manifest.json and the
+ *       ORIGINAL photo of every confirmed seller match (never the staging
+ *       cleaned file: staging cleans in Pixian test mode).
+ *   check --in <dir>
+ *       PRODUCTION settings file, read-only. What import would do, per photo.
+ *   import --in <dir> --confirmed-by <your production profile id> [--apply]
+ *       PRODUCTION settings file. Without --apply it is the same as check.
+ *       With --apply (and the production ref typed at the prompt) it creates
+ *       one bulk batch per seller with the photos already confirmed. Then
+ *       open Admin → Bulk Image Matcher → that batch: the photos are cleaned
+ *       with live Pixian and you publish them from the Publish tab.
+ *
+ * Usage (from artifacts/api-server, Node 22.18+):
+ *   node --env-file=<staging settings file>    scripts/promote-seller-matches.mjs export --out ~/pinhunt-promote
+ *   node --env-file=<production settings file> scripts/promote-seller-matches.mjs check  --in ~/pinhunt-promote
+ *   node --env-file=<production settings file> scripts/promote-seller-matches.mjs import --in ~/pinhunt-promote --confirmed-by <uuid> --apply
+ *
+ * Prints counts only. Never publishes, never replaces a pin's photo.
+ */
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRestClient, restHeaders } from "./lib/rest-client.mjs";
+import { assertProductionMarker, assertProductionTarget, confirmWrite } from "./lib/production-guard.mjs";
+import {
+  BULK_BUCKET, CONFIRMED_STATES, UUID_RE, readManifest, runCheck, runExport, runImport,
+} from "./lib/promote-seller-matches.mjs";
+
+const expand = (p) => path.resolve(String(p).replace(/^~(?=$|\/)/, os.homedir()));
+const must = ({ data, error }, what) => {
+  if (error) throw new Error(`${what}: ${error.message}`);
+  return data;
+};
+
+export function parseArgs(argv) {
+  const mode = argv[0];
+  if (!["export", "check", "import"].includes(mode)) throw new Error("mode must be export, check or import");
+  const opt = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+  const o = { mode, apply: argv.includes("--apply"), out: opt("--out"), in: opt("--in"), seller: opt("--seller"), confirmedBy: opt("--confirmed-by") };
+  if (mode === "export" && !o.out) throw new Error("export needs --out <dir>");
+  if (mode !== "export" && !o.in) throw new Error(`${mode} needs --in <dir> (the folder export wrote)`);
+  if (o.apply && mode !== "import") throw new Error("--apply only goes with import");
+  if (mode === "import" && o.apply && !UUID_RE.test(String(o.confirmedBy ?? ""))) throw new Error("import --apply needs --confirmed-by <your production profile id>");
+  return o;
+}
+
+// ── Staging (export) ─────────────────────────────────────────────────────────
+async function exportFromStaging(o, env, log, deps = {}) {
+  const { requireStaging } = await import("./lib/staging-guard.mjs");
+  const createClient = deps.createClient ?? (await import("@supabase/supabase-js")).createClient;
+  // Refuses production or an unidentified project before any request.
+  const target = await requireStaging(env, { createClient, ...(deps.exit ? { exit: deps.exit } : {}) });
+  const db = createClient(target.url, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const dir = expand(o.out);
+  await fs.mkdir(path.join(dir, "photos"), { recursive: true });
+  const repo = {
+    async confirmedSellerPhotos(seller) {
+      const out = [];
+      for (let from = 0; ; from += 500) {
+        let q = db.from("seller_photos")
+          .select("image_key, position, source_url, bulk_item:bulk_image_items!inner(id, batch_id, status, matched_pinhunt_id, match_method, confirmed_by, confirmed_at, original_path, original_sha256, original_filename, width, height), item:seller_items(*), seller:authorised_sellers!inner(platform, platform_username, display_name)")
+          .not("bulk_item_id", "is", null).in("bulk_item.status", CONFIRMED_STATES);
+        if (seller) q = q.ilike("seller.platform_username", seller.replace(/[%_]/g, "\\$&"));
+        const page = must(await q.order("created_at").range(from, from + 499), "seller_photos");
+        out.push(...page);
+        if (page.length < 500) return out;
+      }
+    },
+  };
+  const download = async (p) => {
+    const { data, error } = await db.storage.from(BULK_BUCKET).download(p);
+    if (error) throw new Error("download failed");
+    return Buffer.from(await data.arrayBuffer());
+  };
+  const writeFile = (name, bytes) => fs.writeFile(path.join(dir, name), bytes);
+  const { manifest, stats } = await runExport({ db: repo, download, writeFile, seller: o.seller ?? null, log });
+  await fs.writeFile(path.join(dir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+  log(`export: ${JSON.stringify(stats)}`);
+  log(`Saved to ${dir}. Next: check it against production (see the runbook).`);
+}
+
+// ── Production (check / import) ──────────────────────────────────────────────
+function productionRepo(db) {
+  return {
+    async pinsByPinhuntId(ids) {
+      const out = new Map();
+      for (let i = 0; i < ids.length; i += 100) {
+        for (const p of must(await db.from("pins").select("id,pinhunt_id,image_url").in("pinhunt_id", ids.slice(i, i + 100)), "pins")) out.set(p.pinhunt_id, p);
+      }
+      return out;
+    },
+    async sellersByUsername(platform, usernames) {
+      const rows = must(await db.from("authorised_sellers").select("*").eq("platform", platform), "authorised_sellers");
+      const want = new Set(usernames.map((u) => String(u).toLowerCase()));
+      return new Map(rows.filter((r) => want.has(String(r.platform_username).toLowerCase())).map((r) => [String(r.platform_username).toLowerCase(), r]));
+    },
+    async promotedHashes(shas) {
+      const out = new Set();
+      for (let i = 0; i < shas.length; i += 100) {
+        for (const r of must(await db.from("bulk_image_items").select("original_sha256").in("original_sha256", shas.slice(i, i + 100)), "bulk_image_items")) out.add(r.original_sha256);
+      }
+      return out;
+    },
+    async isAdmin(profileId) {
+      const rows = must(await db.from("profiles").select("id,is_admin").eq("id", profileId).limit(1), "profiles");
+      return !!rows[0]?.is_admin;
+    },
+    async sellerPhotosByKey(sellerId, keys) {
+      const out = new Map();
+      for (let i = 0; i < keys.length; i += 100) {
+        for (const r of must(await db.from("seller_photos").select("image_key,bulk_item_id,status").eq("seller_id", sellerId).in("image_key", keys.slice(i, i + 100)), "seller_photos")) out.set(r.image_key, r);
+      }
+      return out;
+    },
+    async createBatch(row) { must(await db.from("bulk_image_batches").insert(row), "bulk_image_batches"); },
+    async insertItem(row) { must(await db.from("bulk_image_items").insert(row), "bulk_image_items"); },
+    async deleteItem(id) { must(await db.from("bulk_image_items").delete().eq("id", id), "bulk_image_items delete"); },
+    /** Insert-if-absent: an existing listing row is reused as it is, never overwritten. */
+    async ensureListing(row) {
+      const find = async () => must(await db.from("seller_items").select("id").eq("seller_id", row.seller_id).eq("source", row.source).eq("external_id", row.external_id).limit(1), "seller_items")[0]?.id;
+      const existing = await find();
+      if (existing) return existing;
+      must(await db.from("seller_items").upsert([row], { onConflict: "seller_id,source,external_id", ignoreDuplicates: true }), "seller_items");
+      const id = await find();
+      if (!id) throw new Error("seller listing row not written");
+      return id;
+    },
+    /** Insert-if-absent; an existing row is usable only while it has no bulk item and hasn't moved past queued. */
+    async ensurePhoto(row) {
+      const find = async () => must(await db.from("seller_photos").select("id,bulk_item_id,status").eq("seller_id", row.seller_id).eq("image_key", row.image_key).limit(1), "seller_photos")[0];
+      let existing = await find();
+      if (!existing) {
+        must(await db.from("seller_photos").upsert([row], { onConflict: "seller_id,image_key", ignoreDuplicates: true }), "seller_photos");
+        existing = await find();
+      }
+      if (!existing || existing.bulk_item_id || !["discovered", "stored", "queued"].includes(existing.status)) return null;
+      return existing.id;
+    },
+    /** Links the photo row to the new bulk item, only while it has none. */
+    async linkPhoto(photoId, link) {
+      const rows = must(await db.from("seller_photos").update({ ...link, status: "queued" }).eq("id", photoId).is("bulk_item_id", null).select("id"), "seller_photos link");
+      return (rows?.length ?? 0) === 1;
+    },
+  };
+}
+
+function productionStorage(env, fetchImpl = fetch) {
+  const base = String(env.SUPABASE_URL).replace(/\/$/, "");
+  const headers = restHeaders(env.SUPABASE_SERVICE_ROLE_KEY);
+  const objectUrl = (p) => `${base}/storage/v1/object/${BULK_BUCKET}/${p.split("/").map(encodeURIComponent).join("/")}`;
+  return {
+    async upload(p, bytes) {
+      const res = await fetchImpl(objectUrl(p), { method: "POST", headers: { ...headers, "Content-Type": "image/jpeg", "x-upsert": "false" }, body: bytes, signal: AbortSignal.timeout(60_000) });
+      if (!res.ok) throw new Error(`storage upload failed (${res.status})`);
+    },
+    async remove(p) {
+      await fetchImpl(`${base}/storage/v1/object/${BULK_BUCKET}`, { method: "DELETE", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: [p] }), signal: AbortSignal.timeout(30_000) });
+    },
+  };
+}
+
+async function inProduction(o, env, log, confirm) {
+  const { ref } = assertProductionTarget(env, env.PRODUCTION_PROJECT_REF);
+  const db = createRestClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
+  await assertProductionMarker(db);
+  log("target confirmed: PRODUCTION (settings, address, database marker, no staging marker).");
+  const dir = expand(o.in);
+  const manifest = readManifest(await fs.readFile(path.join(dir, "manifest.json"), "utf8"));
+  const repo = productionRepo(db);
+  const { counts, plan } = await runCheck({ db: repo, manifest, readFile: (name) => fs.readFile(path.join(dir, name)) });
+  log(`check (${manifest.rows.length} confirmed photos in the manifest): ${JSON.stringify(counts)}`);
+  if (o.mode === "check" || !o.apply) {
+    log(o.mode === "check" ? "check only: nothing written." : "dry run: nothing written. Add --apply to import.");
+    return;
+  }
+  if (!counts.ready) { log("Nothing ready to import."); return; }
+  if (!(await repo.isAdmin(o.confirmedBy))) throw new Error("--confirmed-by must be an admin profile in production. Nothing was changed.");
+  await confirm(ref, `add ${counts.ready} confirmed seller photos to the Bulk Image Matcher (nothing is published)`);
+  const stats = await runImport({ db: repo, storage: productionStorage(env), plan, confirmedBy: o.confirmedBy, log });
+  log(`import: ${JSON.stringify({ batches: stats.batches, imported: stats.imported, failed: stats.failed, skippedPhotoTaken: stats.skippedPhotoTaken, undoFailed: stats.undoFailed })}`);
+  if (stats.undoFailed) {
+    // Ids only: delete these bulk items in production (Admin → Bulk Image Matcher, or SQL) before publishing.
+    log(`WARNING: ${stats.undoFailed} item(s) could not be undone after their seller photo link failed. Production bulk item ids: ${stats.undoFailedItemIds.join(", ")}`);
+    process.exitCode = 1;
+  }
+  log("Next: Admin → Bulk Image Matcher → the new \"promoted from staging\" batch. The photos are cleaned there; publish them from the Publish tab.");
+}
+
+export async function main(argv = process.argv.slice(2), env = process.env, { log = (m) => console.log(m), confirm = confirmWrite, createClient, exit } = {}) {
+  const o = parseArgs(argv);
+  if (o.mode === "export") return exportFromStaging(o, env, log, { createClient, exit });
+  return inProduction(o, env, log, confirm);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((e) => { console.error(`promote-seller-matches: ${e.message}`); process.exit(1); });
+}

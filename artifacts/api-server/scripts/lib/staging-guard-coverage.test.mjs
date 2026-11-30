@@ -29,6 +29,10 @@ const PRODUCTION_ALLOWED = new Set(["artifacts/api-server/scripts/market-price-b
 // check the database's own production marker before any write, and confirm each
 // write (docs/catalogue-sync/PRODUCTION-CATALOGUE-RESET.md, PINANDPOP.md).
 const PRODUCTION_ONLY = new Set(["artifacts/api-server/scripts/import-pinandpop-production.mjs"]);
+// Staging → production promotion (#823): reads staging only after requireStaging
+// (export), and writes production only after the production target, the
+// database marker and a typed confirmation (import), never with supabase-js.
+const PROMOTE = new Set(["artifacts/api-server/scripts/promote-seller-matches.mjs"]);
 
 const WRITES = /\.(insert|upsert|update|delete|upload|remove|rpc)\(|auth\.admin\.|\b(INSERT|UPDATE|DELETE)\b|\\copy/;
 // Connects itself: a Supabase client or a spawned psql (comments don't count).
@@ -77,6 +81,24 @@ describe("staging guard coverage", () => {
     for (const file of files) {
       const src = fs.readFileSync(path.join(ROOT, file), "utf8");
       const usesProd = /production-guard\.mjs|requireProduction\(/.test(src);
+      if (PROMOTE.has(file)) {
+        const staging = src.search(/await requireStaging\(/);
+        const stagingClient = src.search(/createClient\(target\.url/);
+        const target = src.search(/assertProductionTarget\(env, /);
+        const client = src.search(/createRestClient\(env\./);
+        const marker = src.search(/await assertProductionMarker\(db\)/);
+        const firstWrite = src.search(/await confirm\(ref, /);
+        const prodWrite = src.search(/await runImport\(/);
+        expect(staging).toBeGreaterThan(-1);
+        expect(staging).toBeLessThan(stagingClient);
+        expect(src.match(/createClient\(/g)).toHaveLength(1); // the staging export's client only
+        expect(target).toBeGreaterThan(-1);
+        expect(target).toBeLessThan(client);
+        expect(marker).toBeGreaterThan(client);
+        expect(marker).toBeLessThan(firstWrite);
+        expect(firstWrite).toBeLessThan(prodWrite);
+        continue;
+      }
       if (PRODUCTION_ONLY.has(file)) {
         const target = src.search(/assertProductionTarget\(env, /);
         const client = src.search(/createRestClient\(env\./);

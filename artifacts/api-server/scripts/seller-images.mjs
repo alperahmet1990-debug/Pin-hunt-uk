@@ -18,6 +18,10 @@
  *   import-files     the seller's own photos (+ optional CSV manifest): the route that needs no eBay API
  *   queue            send N stored photos to the Bulk Image Matcher as one new batch
  *   drafts           possible new pins (no catalogue match, enough detail) → pin submissions for admin review
+ *   sold-probe       1 Soldgraph page per country (dry run): how many sold listings, row field names
+ *   sold-sync        the seller's sold listings of the last ~90 days (Soldgraph) → the same repository;
+ *                    --mode backfill (resumable) | incremental; --all-enabled for the recurring sync
+ *   sold-pilot       small backfill + precheck + photo resolution sample → pilot report (--out report.json)
  *
  * Usage (from artifacts/api-server, Node 22.18+):
  *   node --env-file=.env.staging scripts/seller-images.mjs probe --seller disneypinlocators23 [--out probe.json]
@@ -31,6 +35,8 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { requireStaging } from "./lib/staging-guard.mjs";
+import { loadMarketRefresh } from "./lib/market-refresh-loader.mjs";
+import { DEFAULT_SOLD_COUNTRIES, assertSoldEligible, parseCountries, runSoldPilot, runSoldSync, soldSyncEnabled } from "./lib/seller-sold.mjs";
 import { redact } from "./lib/catalogue-image-clean.mjs";
 import {
   ATTRIBUTE_KEYS, DEFAULT_CATEGORY, characterLexicon, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
@@ -42,7 +48,9 @@ const BULK_BUCKET = "bulk-image-matcher";
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const IMAGE_FILE = /\.(jpe?g|png|webp)$/i;
 
-const SECRETS = [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.EBAY_CLIENT_ID, process.env.EBAY_CLIENT_SECRET];
+const SECRETS = [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.EBAY_CLIENT_ID, process.env.EBAY_CLIENT_SECRET, process.env.SOLDGRAPH_API_KEY];
+const API_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const SOLD_COMMANDS = new Set(["sold-probe", "sold-sync", "sold-pilot"]);
 const log = (msg) => console.log(redact(String(msg), SECRETS));
 const fail = (msg) => {
   console.error(redact(String(msg), SECRETS));
@@ -137,6 +145,53 @@ function repo(db) {
         for (const row of saved) out.set(row.external_id, { itemId: row.id, created: !byId.has(row.external_id) });
       }
       return out;
+    },
+    // ── Sold listings (Soldgraph, migration 093) ──────────────────────────────
+    /** The seller's items with these plain eBay item numbers, any source: item number → row. */
+    async itemsByEbayNumber(sellerId, numbers) {
+      const out = new Map();
+      for (let i = 0; i < numbers.length; i += 100) {
+        const rows = must(await db.from("seller_items").select("id, source, ebay_item_id, ended_at, sold_at, provenance")
+          .eq("seller_id", sellerId).in("ebay_item_id", numbers.slice(i, i + 100)), "seller_items");
+        // An active-listing row wins over a sold one for the same item.
+        for (const r of rows) if (!out.has(r.ebay_item_id) || r.source === "ebay_active") out.set(r.ebay_item_id, r);
+      }
+      return out;
+    },
+    async knownImageKeys(sellerId, keys) {
+      const out = new Set();
+      for (let i = 0; i < keys.length; i += 100) {
+        const rows = must(await db.from("seller_photos").select("image_key").eq("seller_id", sellerId).in("image_key", keys.slice(i, i + 100)), "seller_photos");
+        for (const r of rows) out.add(r.image_key);
+      }
+      return out;
+    },
+    /** New sold listings. Returns item number → seller_items id. */
+    async insertSoldItems(rows) {
+      if (!rows.length) return new Map();
+      const now = new Date().toISOString();
+      const saved = must(await db.from("seller_items")
+        .upsert(rows.map((r) => ({ ...r, last_seen_at: now })), { onConflict: "seller_id,source,external_id" }).select("id, external_id"), "seller_items upsert");
+      return new Map(saved.map((r) => [r.external_id, r.id]));
+    },
+    async saveSoldState(sellerId, state) {
+      must(await db.from("authorised_sellers").update({ sold_sync_state: state }).eq("id", sellerId), "authorised_sellers sold_sync_state");
+    },
+    /** Catalogue-check counts for sold listings this run touched. */
+    async soldItemChecks(sellerId, since) {
+      const rows = must(await db.from("seller_items").select("catalogue_check")
+        .eq("seller_id", sellerId).not("sold_at", "is", null).gte("updated_at", since).limit(20_000), "seller_items");
+      const out = { checked: 0 };
+      for (const r of rows) {
+        out[r.catalogue_check] = (out[r.catalogue_check] ?? 0) + 1;
+        if (r.catalogue_check !== "unchecked") out.checked++;
+      }
+      return out;
+    },
+    async soldPhotoUrls(sellerId, since, limit) {
+      const rows = must(await db.from("seller_photos").select("source_url, seller_items!inner(sold_at)")
+        .eq("seller_id", sellerId).gte("created_at", since).not("seller_items.sold_at", "is", null).limit(limit), "seller_photos");
+      return rows.map((r) => r.source_url).filter(Boolean);
     },
     async itemsBelowExtractor(sellerId, version, limit) {
       return must(await db.from("seller_items").select("id, title, item_specifics, description_text")
@@ -293,9 +348,59 @@ function bulkMatcher(db) {
   };
 }
 
-async function loadSeller(db) {
+async function loadSeller(db, username = opts.seller) {
   return must(await db.from("authorised_sellers").select("*")
-    .eq("platform", opts.platform ?? "ebay").ilike("platform_username", opts.seller.replace(/[%_]/g, "\\$&")).maybeSingle(), "authorised_sellers");
+    .eq("platform", opts.platform ?? "ebay").ilike("platform_username", username.replace(/[%_]/g, "\\$&")).maybeSingle(), "authorised_sellers");
+}
+
+/** Soldgraph client on the seller-images ledger (0 budget until provider_budgets has a row). */
+async function soldClient(db) {
+  if (!soldSyncEnabled()) fail("Sold-listing sync is off. Both SOLDGRAPH_ENABLED=true and SELLER_SOLD_SYNC_ENABLED=true are needed (kill switches).");
+  const mod = await loadMarketRefresh(path.join(API_ROOT, "src/services/soldgraph/seller-sold-entry.ts"));
+  return mod.createSellerSoldClient(db, { ratePerMinute: opts.rate ?? 30 });
+}
+
+async function soldCommand(db) {
+  let countries;
+  try { countries = opts.countries ? parseCountries(opts.countries) : DEFAULT_SOLD_COUNTRIES; } catch (err) { fail(err.message); }
+  if (opts.command === "sold-sync" && opts.allEnabled) {
+    const sellers = must(await db.from("authorised_sellers").select("*")
+      .eq("platform", "ebay").eq("status", "active").eq("sold_sync_enabled", true).order("platform_username"), "authorised_sellers");
+    if (!sellers.length) return log("No sellers have sold_sync_enabled = true.");
+    const client = await soldClient(db);
+    let left = opts.maxCredits;
+    for (const s of sellers) {
+      if (left <= 0) { log(`Credit cap reached before ${s.platform_username}.`); break; }
+      try { assertSoldEligible(s, { apply: opts.apply }); } catch (err) { log(`Skipping ${s.platform_username}: ${err.message}`); continue; }
+      const stats = await runSoldSync({ client, db: repo(db), seller: s, countries, mode: opts.mode ?? "incremental", maxCredits: left, maxPagesPerCountry: opts.maxPages, apply: opts.apply, log });
+      left -= stats.creditsUsed;
+      show(`sold-sync ${s.platform_username}:`, { ...stats, state: undefined });
+      if (stats.stoppedBy && stats.stoppedBy !== "credit_cap") break;
+    }
+    return;
+  }
+  const seller = await loadSeller(db);
+  if (!seller) fail(`Seller "${opts.seller}" is not registered. Run register first.`);
+  const client = await soldClient(db);
+  if (opts.command === "sold-probe") {
+    const stats = await runSoldSync({ client, db: repo(db), seller, countries, mode: "backfill", maxCredits: countries.length, maxPagesPerCountry: 1, apply: false, log });
+    show("sold-probe (dry run, 1 page per country, nothing stored):", { ...stats, state: undefined });
+    return;
+  }
+  if (opts.command === "sold-sync") {
+    const stats = await runSoldSync({ client, db: repo(db), seller, countries, mode: opts.mode ?? "incremental", maxCredits: opts.maxCredits, maxPagesPerCountry: opts.maxPages, apply: opts.apply, log });
+    show("sold-sync:", { ...stats, state: undefined });
+    log(opts.apply ? "Next: precheck, then store-photos and queue as for active listings." : "(dry run: nothing was written. Add --apply to write.)");
+    return;
+  }
+  // sold-pilot: writes to the staging repository only; no AI, no Pixian, nothing published.
+  const report = await runSoldPilot({
+    client, db: repo(db), seller, countries, maxCredits: opts.maxCredits, maxPagesPerCountry: opts.maxPages ?? 2, sample: opts.sample ?? 10,
+    precheck: () => runPrecheck({ db: repo(db), seller, limit: 5000, recheck: false, apply: true, log }),
+    fetchImage, sharp, log,
+  });
+  if (opts.out) await fs.writeFile(opts.out, JSON.stringify(report, null, 2) + "\n");
+  show("sold-pilot report:", { ...report, sync: undefined });
 }
 
 async function listFiles(dir) {
@@ -358,6 +463,8 @@ async function main() {
     else log(dryNote);
     return;
   }
+
+  if (SOLD_COMMANDS.has(opts.command)) return soldCommand(db);
 
   const seller = await loadSeller(db);
   if (!seller) fail(`Seller "${opts.seller}" is not registered. Run register first.`);

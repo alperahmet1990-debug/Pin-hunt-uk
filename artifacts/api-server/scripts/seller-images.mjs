@@ -199,15 +199,19 @@ function repo(db) {
       if (set) q = q.or(`set_name.ilike.%${set.replace(/[%,()]/g, " ")}%,series.ilike.%${set.replace(/[%,()]/g, " ")}%`, { referencedTable: "seller_items" });
       return must(await q, "seller_photos");
     },
-    /** Catalogue pins for the listing-first match (prematchItem). Words are [a-z0-9] only. */
-    async queryPins({ editionSize, years, anyWords, allWords }) {
-      let q = db.from("pins")
-        .select("pinhunt_id, title, collection, brand, origin, main_character, all_characters, release_year, limited_edition_size, image_url")
-        .eq("status", "active").limit(400);
+    /**
+     * Catalogue pins for the listing-first match (prematchItem): by LE size, or
+     * by words through the indexed catalogue search (migration 076's
+     * search_catalogue_pins: every word must appear in a catalogue field).
+     */
+    async queryPins({ editionSize, years, words }) {
+      const cols = "pinhunt_id, title, collection, brand, origin, main_character, all_characters, release_year, limited_edition_size, image_url, status";
+      let q = words?.length
+        ? db.rpc("search_catalogue_pins", { p_tokens: words, p_character: null }).select(cols)
+        : db.from("pins").select(cols);
+      q = q.eq("status", "active").limit(300);
       if (editionSize) q = q.eq("limited_edition_size", editionSize);
       if (years) q = q.gte("release_year", years[0]).lte("release_year", years[1]);
-      if (anyWords?.length) q = q.or(anyWords.map((w) => `title.ilike.*${w}*`).join(","));
-      for (const w of allWords ?? []) q = q.ilike("title", `%${w}%`);
       const { data, error } = await q;
       if (error) { console.warn(`catalogue query failed: ${error.message}`); return []; }
       return data ?? [];

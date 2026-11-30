@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { pinAndPopReferenceImages } from "./scanReferenceImages";
+import { pinAndPopReferenceImages, pinAndPopReferenceImagesOrThrow } from "./scanReferenceImages";
 
 type Result = { data: unknown; error: unknown } | Error;
 
@@ -64,5 +64,22 @@ describe("pinAndPopReferenceImages", () => {
     expect(noPins.from).toHaveBeenCalledTimes(1);
     expect((await pinAndPopReferenceImages(["PHUK-1"], fakeClient({ pins: { data: null, error: { message: "x" } } }).client)).size).toBe(0);
     expect((await pinAndPopReferenceImages(["PHUK-1"], fakeClient({ pins: PINS, pin_images: new Error("aborted") }).client)).size).toBe(0);
+  });
+});
+
+describe("pinAndPopReferenceImagesOrThrow", () => {
+  it("returns the same map as the best-effort lookup on success, including an empty one", async () => {
+    const rows = { pins: PINS, pin_images: { data: [{ pin_id: "uuid-1", image_url: "https://pinandpop.com/a.jpg" }], error: null } };
+    const out = await pinAndPopReferenceImagesOrThrow(["PHUK-10000001"], fakeClient(rows).client);
+    expect([...out]).toEqual([["PHUK-10000001", "https://pinandpop.com/a.jpg"]]);
+    expect((await pinAndPopReferenceImagesOrThrow(["PHUK-1"], fakeClient({ pins: { data: [], error: null } }).client)).size).toBe(0);
+    expect((await pinAndPopReferenceImagesOrThrow([], null)).size).toBe(0);
+  });
+
+  it("rejects on a Supabase error, a timeout/abort or a missing client", async () => {
+    await expect(pinAndPopReferenceImagesOrThrow(["PHUK-1"], fakeClient({ pins: { data: null, error: { message: "boom" } } }).client)).rejects.toThrow(/pins lookup failed/);
+    await expect(pinAndPopReferenceImagesOrThrow(["PHUK-1"], fakeClient({ pins: PINS, pin_images: { data: null, error: { message: "boom" } } }).client)).rejects.toThrow(/pin_images lookup failed/);
+    await expect(pinAndPopReferenceImagesOrThrow(["PHUK-1"], fakeClient({ pins: PINS, pin_images: new Error("aborted") }).client)).rejects.toThrow("aborted");
+    await expect(pinAndPopReferenceImagesOrThrow(["PHUK-1"], null)).rejects.toThrow(/unavailable/);
   });
 });

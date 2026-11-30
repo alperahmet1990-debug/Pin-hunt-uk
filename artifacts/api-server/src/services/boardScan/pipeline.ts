@@ -18,7 +18,7 @@ import { getOpenAIClient, isAiConfigured } from "@workspace/integrations-openai-
 import { normalizePinPhoto, pixianConfigured, PixianTimeoutError } from "../pixian";
 import { estimateTilt, rotatePinPhoto, straightenPinPhoto } from "./straighten";
 import { publishContributedImage } from "../contributed-images";
-import { pinAndPopReferenceImages } from "../scanReferenceImages";
+import { pinAndPopReferenceImagesOrThrow } from "../scanReferenceImages";
 import { detectPins, emptyUsage, type DetectedPin, type TokenUsage } from "./detect";
 import { describeCrop, matchCrop, type MatchDeps } from "./match";
 import { assessCrop, boxToPixels, cropBox, differenceHash, forAi, sha256, type Box } from "./quality";
@@ -251,7 +251,7 @@ export function matchDeps(): MatchDeps {
     model: scanModel(),
     repository: catalogueRepository(),
     // Pin & Pop reference images: recognition only (scripts/PINANDPOP.md).
-    referenceImages: async (ids) => Object.fromEntries(await pinAndPopReferenceImages(ids, undefined, 5_000)),
+    referenceImages: async (ids) => Object.fromEntries(await pinAndPopReferenceImagesOrThrow(ids, undefined, 5_000)),
     // The picture index (migration 085), when switched on.
     ...(pictureIndexConfigured() ? { pictureSearch: lookalikePins } : {}),
   };

@@ -383,7 +383,8 @@ function setChanges(stored, row) {
  *   the picture index (085, which cascades from pin_images) keeps every
  *   description whose picture didn't change;
  * - memberships move only when a pin's series changed, and only away from its
- *   old Pin & Pop set.
+ *   old Pin & Pop set; missing memberships and external ids are re-added;
+ * - a changed cover goes back to the status a new reference image gets.
  *
  * `fresh` (empty catalogue, first import) skips every read and inserts. Returns counts.
  */
@@ -449,7 +450,7 @@ export async function writePinAndPopBatch(supabase, records, { now = new Date().
       stats.pins += saved?.length ?? 0;
     }
 
-    // Memberships, external ids: only for new and changed pins.
+    // New and changed pins (a changed pin's series may have moved).
     const written = new Set([...newRows, ...changedRows].map((r) => r.pinhunt_id));
     const writtenRecs = part.filter((r) => written.has(pinhuntIdFor(r.id)));
 
@@ -470,17 +471,35 @@ export async function writePinAndPopBatch(supabase, records, { now = new Date().
         await must(supabase.from("pin_set_memberships").delete().eq("pin_id", pinId).eq("set_id", setId), "leave old set");
       }
     }
-    const memberships = writtenRecs
+    // Memberships and external ids: every pin in the batch should have its
+    // Pin & Pop set membership and its external id. Stored pins are checked
+    // (reads only) so rows an interrupted run left missing come back; only the
+    // missing ones are written.
+    const storedUuids = [...stored.values()].map((s) => s.id);
+    const haveMembership = new Set();
+    const haveExt = new Set();
+    if (storedUuids.length) {
+      for (const ids of chunk(storedUuids, IN_CHUNK)) {
+        const rows = await must(supabase.from("pin_set_memberships").select("pin_id, set_id").in("pin_id", ids), "read memberships");
+        for (const m of rows ?? []) haveMembership.add(`${m.pin_id}|${m.set_id}`);
+      }
+      const storedExtIds = part.filter((r) => stored.has(pinhuntIdFor(r.id))).map((r) => String(r.id));
+      for (const ids of chunk(storedExtIds, IN_CHUNK)) {
+        const rows = await must(supabase.from("pin_external_ids").select("external_id").eq("source", PINANDPOP_SOURCE).in("external_id", ids), "read external ids");
+        for (const e of rows ?? []) haveExt.add(e.external_id);
+      }
+    }
+    const memberships = part
       .filter((r) => r.seriesSlug && setIds.has(setKeyFor(r.seriesSlug)))
       .map((r) => ({ pin_id: uuidByPh.get(pinhuntIdFor(r.id)), set_id: setIds.get(setKeyFor(r.seriesSlug)) }))
-      .filter((m) => m.pin_id);
+      .filter((m) => m.pin_id && !haveMembership.has(`${m.pin_id}|${m.set_id}`));
     if (memberships.length) {
       await must(supabase.from("pin_set_memberships").upsert(memberships, { onConflict: "pin_id,set_id", ignoreDuplicates: true }), "insert memberships");
     }
     stats.memberships += memberships.length;
 
-    const ext = writtenRecs.map((r) => ({ pin_id: uuidByPh.get(pinhuntIdFor(r.id)), source: PINANDPOP_SOURCE, external_id: String(r.id) }))
-      .filter((e) => e.pin_id);
+    const ext = part.map((r) => ({ pin_id: uuidByPh.get(pinhuntIdFor(r.id)), source: PINANDPOP_SOURCE, external_id: String(r.id) }))
+      .filter((e) => e.pin_id && !haveExt.has(e.external_id));
     if (ext.length) await must(supabase.from("pin_external_ids").upsert(ext, { onConflict: "source,external_id", ignoreDuplicates: true }), "upsert external ids");
     stats.externalIds += ext.length;
 
@@ -504,7 +523,9 @@ export async function writePinAndPopBatch(supabase, records, { now = new Date().
       if (!have.length) { inserts.push(toReferenceImageRow(pinId, r)); continue; }
       removals.push(...have.slice(1).map((h) => h.id)); // older runs could leave a duplicate
       if (have[0].image_url !== r.coverImage) {
-        await must(supabase.from("pin_images").update({ image_url: r.coverImage }).eq("id", have[0].id), "update reference image");
+        // A new picture needs a fresh review: back to the status a new reference image gets.
+        const { status } = toReferenceImageRow(pinId, r);
+        await must(supabase.from("pin_images").update({ image_url: r.coverImage, status }).eq("id", have[0].id), "update reference image");
         stats.imagesUpdated++;
       }
     }

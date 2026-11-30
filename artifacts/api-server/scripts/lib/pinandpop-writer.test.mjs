@@ -102,14 +102,14 @@ describe("writePinAndPopBatch writes only what changed", () => {
     });
   });
 
-  it("updates a changed cover in place, so the reference image keeps its id", async () => {
+  it("updates a changed cover in place (same id) and sends it back for review", async () => {
     const db = await seeded([item(1)]);
     const before = db.tables.pin_images[0];
     Object.assign(before, { status: "rejected" });
     const s = await writePinAndPopBatch(db, [item(1, { cover_image: "https://cdn.example/1-v2.jpg" })]);
     expect(s).toMatchObject({ imagesUpdated: 1, images: 0, unchanged: 1 });
     expect(db.tables.pin_images).toHaveLength(1);
-    expect(db.tables.pin_images[0]).toMatchObject({ id: before.id, image_url: "https://cdn.example/1-v2.jpg", status: "rejected" });
+    expect(db.tables.pin_images[0]).toMatchObject({ id: before.id, image_url: "https://cdn.example/1-v2.jpg", status: "approved" });
     expect(db.writes.filter((w) => w.op === "delete")).toEqual([]);
   });
 
@@ -126,6 +126,16 @@ describe("writePinAndPopBatch writes only what changed", () => {
     const s = await writePinAndPopBatch(db, [item(1)]);
     expect(s).toMatchObject({ images: 1, pins: 0 });
     expect(db.tables.pin_images[0].image_url).toBe("https://cdn.example/1.jpg");
+  });
+
+  it("puts back memberships and external ids an interrupted run left missing", async () => {
+    const db = await seeded([item(1), item(2)]);
+    db.tables.pin_set_memberships.length = 0;
+    db.tables.pin_external_ids.splice(0, 1);
+    const s = await writePinAndPopBatch(db, [item(1), item(2)]);
+    expect(s).toMatchObject({ pins: 0, unchanged: 2, memberships: 2, externalIds: 1 });
+    expect(db.tables.pin_set_memberships).toHaveLength(2);
+    expect(db.tables.pin_external_ids.map((e) => e.external_id).sort()).toEqual(["1", "2"]);
   });
 
   it("moves a pin out of its old Pin & Pop set only, leaving other sets alone", async () => {

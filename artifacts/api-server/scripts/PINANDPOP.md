@@ -162,7 +162,9 @@ Safety:
   pictures are re-described.
 - Sets are updated only when their name, link or earliest year changes;
   memberships move only when a pin's series changes, and only away from its
-  old Pin & Pop set.
+  old Pin & Pop set. Memberships, external ids and reference images that an
+  interrupted run left missing are re-added on the next run. A changed cover
+  goes back to `approved`, the status new reference images get.
 
 After a run, the job's **Logs** show `sync:` and `full refresh:` with counts. A
 failed run shows a red **Failed** in the job's Events, and the next run tries

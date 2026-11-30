@@ -50,7 +50,7 @@ function NativeTabLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="scan">
         <NativeTabs.Trigger.Icon sf={{ default: 'camera', selected: 'camera.fill' }} />
-        <NativeTabs.Trigger.Label>Scan</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Find</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="collection">
         <NativeTabs.Trigger.Icon sf={{ default: 'heart', selected: 'heart.fill' }} />
@@ -152,7 +152,7 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="scan"
         options={{
-          title: 'Scan',
+          title: 'Find',
           tabBarIcon: ({ color }) => isIOS
             ? <SymbolView name="camera" tintColor={color} size={24} />
             : <Feather name="camera" size={22} color={color} />,

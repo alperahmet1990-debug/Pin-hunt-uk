@@ -55,7 +55,7 @@ function itemsTable() {
 }
 
 import app from "../app";
-import { summarise } from "./bulk-images";
+import { parsePinAndPopRef, summarise } from "./bulk-images";
 
 const create = (body: Record<string, unknown>) =>
   request(app).post("/api/admin/bulk-images/batches").set("Authorization", "Bearer t").send(body);
@@ -147,5 +147,18 @@ describe("summarise", () => {
       total: 9, awaitingMatching: 2, awaitingReview: 2, confirmed: 3, cleaned: 2, awaitingPublish: 1, published: 1,
       problems: 3, failedByStage: { match: 0, clean: 1, publish: 0 },
     });
+  });
+});
+
+describe("parsePinAndPopRef", () => {
+  it("reads a pasted Pin & Pop page or a short reference, and nothing else", () => {
+    expect(parsePinAndPopRef("https://pinandpop.com/pins/88806")).toBe("88806");
+    expect(parsePinAndPopRef("https://www.pinandpop.com/pins/88806/louis-ray-spinner?ref=x")).toBe("88806");
+    expect(parsePinAndPopRef("pinandpop.com/pins/12")).toBe("12");
+    expect(parsePinAndPopRef("P&P 88806")).toBe("88806");
+    expect(parsePinAndPopRef("pin & pop #88806")).toBe("88806");
+    expect(parsePinAndPopRef("Louis & Ray Spinner")).toBeNull();
+    expect(parsePinAndPopRef("PHUK-10088806")).toBeNull();
+    expect(parsePinAndPopRef("https://evil.example/pinandpop.com/pins/1")).toBeNull();
   });
 });

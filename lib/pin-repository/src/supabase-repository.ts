@@ -735,6 +735,24 @@ class SupabasePinRepository implements PinRepository {
     return row.attribution_text?.trim() || `Pin data · ${row.display_name}`;
   }
 
+  async getPhotoCredit(imageUrl: string): Promise<string | null> {
+    if (!imageUrl) return null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any)
+      .from('pin_images')
+      .select('attribution_text')
+      .eq('image_url', imageUrl)
+      .eq('status', 'approved')
+      .eq('public_display_allowed', true)
+      .not('attribution_text', 'is', null)
+      .limit(1)
+      .maybeSingle();
+    // Before migration 092 the column doesn't exist: no credit.
+    if (error || !data) return null;
+    const text = (data as { attribution_text: string | null }).attribution_text?.trim();
+    return text || null;
+  }
+
   // ── createPin ─────────────────────────────────────────────────────────
 
   async createPin(input: CreatePinInput): Promise<CataloguePin> {

@@ -505,7 +505,7 @@ export default function ScanScreen() {
             style={styles.fullSearch}
           >
             <Feather name="search" size={16} color="#fff" />
-            <Text style={styles.fullSearchText}>Search by name instead</Text>
+            <Text style={styles.fullSearchText}>Search by name</Text>
           </TouchableOpacity>
           {errorMsg && (
             <View style={[styles.errorBanner, styles.fullError, { backgroundColor: colors.homeSurface, borderColor: colors.destructive + '40' }]}>
@@ -606,7 +606,7 @@ export default function ScanScreen() {
             compact
             error={failure}
             onRetry={canRetry ? handleIdentify : undefined}
-            secondary={{ label: 'Search instead', icon: 'search', onPress: searchFromScan }}
+            secondary={{ label: 'Search by name', icon: 'search', onPress: searchFromScan }}
             style={styles.failure}
           />
         )}
@@ -641,17 +641,24 @@ export default function ScanScreen() {
               {/* With the live camera, its shutter is the scan button. */}
               {!LIVE_CAMERA && <Button label="Scan Pin" icon="camera" onPress={handleScanPin} />}
               <Button label="Choose Photo" icon="image" variant="secondary" onPress={handleChoosePhoto} />
-              <Button label="Manually Search" icon="search" variant="text" fullWidth onPress={() => router.push('/search')} />
+              <Button label="Search by name" icon="search" variant="text" fullWidth onPress={() => router.push('/search')} />
             </>
           )}
 
-          {scanState === 'captured' && !noMatchFound && !dailyLimit && (
-            <View style={styles.captureRow}>
-              <Button label="Retake" icon="refresh-cw" variant="secondary" onPress={handleScanPin} style={retryBlocked ? styles.identifyBtn : styles.retakeBtn} />
-              {!retryBlocked && (
-                <Button label="Identify Pin" icon="cpu" onPress={handleIdentify} disabled={coolingDown} style={styles.identifyBtn} />
-              )}
-            </View>
+          {/* A failure has its own Try again, so the row (and its second
+               Identify Pin) stays hidden; Retake sits under the error (#672). */}
+          {scanState === 'captured' && !noMatchFound && !failure && (
+            <>
+              <View style={styles.captureRow}>
+                <Button label="Retake" icon="refresh-cw" variant="secondary" onPress={handleScanPin} style={styles.retakeBtn} />
+                <Button label="Identify Pin" icon="cpu" onPress={handleIdentify} style={styles.identifyBtn} />
+              </View>
+              {/* The way round after "Not now" on the photo consent. */}
+              <Button label="Search by name" icon="search" variant="text" fullWidth onPress={() => router.push('/search')} />
+            </>
+          )}
+          {scanState === 'captured' && failure && !dailyLimit && (
+            <Button label="Retake" icon="refresh-cw" variant="text" fullWidth onPress={handleScanPin} />
           )}
 
           {/* The photo's overlay shows progress; Retake or stop at any point (UX-008a). */}

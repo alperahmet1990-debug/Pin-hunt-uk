@@ -16,7 +16,13 @@ the maintainer on 2026-10-13 (#108).
 | Light appearance | `light` | **Light Side** | "Light Mode" |
 | Dark appearance | `dark` | **Dark Side** | "Dark Mode" |
 | Follow the device's appearance | `system` | **System** | "Auto" |
-| Identifying a pin from a photo | `scan` tab | **Scan** (camera icon) | "Find" as the tab label |
+| Identifying a pin from a photo | `scan` tab | **Find** (camera icon) as the tab label (UXR-DEC-6, #737; supersedes #462) | "Scan" as the tab label |
+| Looking a pin up by typing | `/search` | **Search by name** | "Manually Search", "Search by name instead", "Search instead" |
+| Pin events (Home section, page, feed chip and post type) | `new_pickup` | **Events** | "Event", "What's Happening" |
+| The chat-style feed post type | `discussion` | **Discussion** | "Chat" as the feed chip |
+| A feed post asking for a pin | `in_search_of` | **ISO** | "In Search Of" as a badge (the ISO explainer still spells it out once) |
+| A collector's pin-submission list | `/my-submissions` | **My submissions** | "My Pin Submissions", "Submission updates" |
+| The action that proposes a new catalogue pin | `/add-pin` | **Submit a new pin** | "Add a New Pin" |
 | Every pin PinHunt knows | — | **Catalogue**; "Browse the catalogue" | "Pin Catalogue", "Entire Catalogue" |
 | A pin with no estimated value | — | **No value yet** | "Not yet catalogued" |
 
@@ -36,5 +42,5 @@ Notes:
 - The ISO action uses the **bookmark** icon, matching ISO badges. The heart
   is kept only for the Collection tab (#462).
 - "Find a Pin", "Find a Trade" and "Find Trades" stay as action names; only
-  the scan tab is called Scan.
+  the scan tab is called Find (UXR-DEC-6, #737). Camera actions still say "Scan a pin" / "Scan Pin".
 - `artifacts/pinhunt/__tests__/glossary.test.js` fails if a retired label comes back.

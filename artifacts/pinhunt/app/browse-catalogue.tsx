@@ -24,7 +24,6 @@ import {
   useWindowDimensions,
   Platform,
   RefreshControl,
-  ScrollView,
   SectionList,
   StyleSheet,
   Text,
@@ -339,12 +338,13 @@ export default function BrowseCatalogueScreen() {
           <Text style={[styles.metaText, { color: colors.homeMuted, flex: 1 }]}>No catalogue photo yet. Snap yours to help other collectors.</Text>
         </View>
       )}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      {/* Chips wrap instead of scrolling so no filter is ever hidden off-screen (#756) */}
+      <View style={styles.chips} testID="filter-chips">
         {chip(hideHave ? 'Hiding pins I have' : 'Hide pins I have', hideHave, () => setHideHave(v => !v), false)}
         {chip(setFilter ?? 'Set', !!setFilter, () => setOpenFilter('set'))}
         {chip(yearFilter ? String(yearFilter) : 'Year', !!yearFilter, () => setOpenFilter('year'))}
         {chip(editionFilter ? editionLabel(editionFilter) : 'Edition', !!editionFilter, () => setOpenFilter('edition'))}
-      </ScrollView>
+      </View>
       <View style={styles.metaRow}>
         <Text style={[styles.metaText, { color: colors.homeMuted }]}>
           {matchCount.toLocaleString()} {matchCount === 1 ? 'pin' : 'pins'}
@@ -697,7 +697,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   loadingText: { fontSize: 13, fontFamily: 'Inter_500Medium' },
   header: { padding: spacing.lg, gap: spacing.md },
-  chips: { flexDirection: 'row', gap: spacing.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 7, maxWidth: 220 },
   chipLabel: { fontSize: 13, fontFamily: 'Inter_500Medium', flexShrink: 1 },
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

@@ -49,6 +49,8 @@ Tap a picture to choose it, then **Use …**. The photo is confirmed as a manual
 
 AI calls per photo: 2, or 3 when a reference image exists. Never one call per catalogue record. Pixian: one call per confirmed photo.
 
+**Tokens.** Since the matcher moved to board scanning's matching, a photo sends up to 8 reference pictures at high detail and is prepared at 1280 px, so it uses several times the input tokens it did before (the code estimates about 765 input tokens per high-detail picture). Each batch's page shows "AI tokens used: N in / M out", summed over the photos that finished matching (a photo that failed before saving isn't counted). Typical tokens per photo: **to be filled in after the first staging batch** (divide the batch total by its matched photos). `BULK_MATCH_DAILY_LIMIT` counts photos, not tokens, so it doesn't cap spend by itself; `BULK_AI_DAILY_CALLS` counts calls, not tokens either.
+
 | Env var | Default | Meaning |
 |---|---|---|
 | `BULK_MATCH_CONCURRENCY` / `BULK_CLEAN_CONCURRENCY` | 2 / 2 | Parallel calls, server-wide |

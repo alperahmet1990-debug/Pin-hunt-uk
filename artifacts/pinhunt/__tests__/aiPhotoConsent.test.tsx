@@ -14,10 +14,11 @@ jest.setTimeout(30_000);
 let mockUserId = 'u1';
 let mockParams: Record<string, string> = {};
 const mockIdentify = jest.fn();
+const mockPush = jest.fn();
 
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
+  useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => mockParams,
   useFocusEffect: jest.fn(),
   Stack: { Screen: () => null },
@@ -109,6 +110,9 @@ describe('Scan', () => {
     await screen.findByRole('button', { name: 'Identify Pin' });
     expect(mockIdentify).not.toHaveBeenCalled();
     expect(await hasAiPhotoConsent('u1')).toBe(false);
+    // The way round: search by name (#672).
+    await fireEvent.press(screen.getByRole('button', { name: 'Search by name' }));
+    expect(mockPush).toHaveBeenCalledWith('/search');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Identify Pin' }));
     await sheetShown();

@@ -191,10 +191,15 @@ export async function matchCrop(
   detected: Pick<DetectedPin, "characters" | "keywords" | "text">,
   deps: MatchDeps,
   usage: TokenUsage,
-  opts: { sets?: string[]; context?: string } = {},
+  /** terms: extra catalogue search phrases (e.g. a seller listing's cleaned pin name); none for board scans. */
+  /** listing: what a seller listing says (LE size, year), used to tell siblings in one series apart. */
+  opts: {
+    sets?: string[]; context?: string; terms?: string[];
+    listing?: { editionSize?: number; year?: number; candidates?: string[]; strong?: boolean };
+  } = {},
 ): Promise<CropMatch> {
   const timeout = deps.timeoutMs ?? 45_000;
-  const textTerms = detected.text ? [detected.text] : [];
+  const textTerms = [...(detected.text ? [detected.text] : []), ...(opts.terms ?? [])];
   const sets = opts.sets ?? [];
   // The picture index, alongside the text search: pins that look like the crop.
   let lookalikeIds: string[] = [];
@@ -213,7 +218,17 @@ export async function matchCrop(
         return [] as CataloguePin[];
       })
     : undefined;
-  const catalogue = await findBoardCandidates(deps.repository, detected, textTerms, maxCandidates(), sets, lookalikes);
+  // Seller listings: the catalogue pins the listing's title, year and LE size
+  // point to (found without AI) always make the shortlist, first.
+  const listingIds = opts.listing?.candidates ?? [];
+  const seeded: Promise<CataloguePin[]> = listingIds.length
+    ? deps.repository.getPinsByIds(listingIds)
+      .then((pins) => pins.sort((a, b) => listingIds.indexOf(a.id) - listingIds.indexOf(b.id)))
+      .catch(() => [] as CataloguePin[])
+    : Promise.resolve([]);
+  const seedsAndLookalikes = Promise.all([seeded, lookalikes ?? Promise.resolve([] as CataloguePin[])])
+    .then(([a, b]) => [...a, ...b]);
+  const catalogue = await findBoardCandidates(deps.repository, detected, textTerms, maxCandidates(), sets, seedsAndLookalikes);
   if (catalogue.length === 0) return { status: "unmatched", candidates: [], verified: false };
 
   const byId = new Map<string, CataloguePin>(catalogue.map((p) => [p.id, p]));
@@ -225,12 +240,32 @@ export async function matchCrop(
     ? `\n\nOther pins on this board come from these sets: ${sets.map((s) => `"${s}"`).join(", ")}. Prefer a candidate from one of them when its title and character fit, but only if nothing else fits better.`
     : "");
 
+  // A seller listing's LE size (and year) usually picks one pin out of a series:
+  // tell the ranking which candidates have it, and send them to the picture check.
+  const listing = opts.listing;
+  const inList = new Set(catalogue.map((p) => p.id));
+  const textIds = listingIds.filter((id) => inList.has(id)).slice(0, 4);
+  const leIds = listing?.editionSize
+    ? catalogue.filter((p) => p.limitedEditionSize === listing.editionSize
+        && (!listing.year || !p.releaseYear || p.releaseYear === listing.year)).map((p) => p.id).slice(0, 3)
+    : [];
+  const preferredIds = [...new Set([...textIds, ...leIds])].slice(0, 5);
+  const listingHint = (listing?.editionSize
+    ? `\n\nThe seller's listing says LE ${listing.editionSize}${listing.year ? `, released ${listing.year}` : ""}. ` +
+      (leIds.length
+        ? `Candidates with that edition size: ${leIds.join(", ")}. Strongly prefer one of them when the artwork fits; pins in the same series often look alike.`
+        : "No candidate lists that edition size; judge by the artwork.")
+    : "") + (textIds.length
+    ? `\n\nThe seller's listing title describes this pin precisely, and matches these catalogue pins by title, year and LE size, best first: ${textIds.join(", ")}.` +
+      (listing?.strong ? ` ${textIds[0]} fits the listing clearly best: choose it unless the artwork plainly differs.` : " Prefer one of them when the artwork fits.")
+    : "");
+
   const rankResp = await withScanReasoning((extra) => deps.openai.chat.completions.create({
     ...extra,
     model: deps.model,
     max_completion_tokens: 2048,
     messages: [
-      { role: "system", content: rankSystemPrompt(buildCatalogueText(catalogue), hint, opts.context ?? CROP_CONTEXT) },
+      { role: "system", content: rankSystemPrompt(buildCatalogueText(catalogue, { details: !!listing }), hint + listingHint, opts.context ?? CROP_CONTEXT) },
       {
         role: "user",
         content: [
@@ -247,7 +282,8 @@ export async function matchCrop(
   // the picture check too, so the pictures decide.
   const lookalikeSet = new Set(lookalikeIds.filter((id) => validIds.has(id)));
   const top3 = new Set(matches.slice(0, 3).map((m) => m.pinId));
-  const extra = [...lookalikeSet].filter((id) => !top3.has(id)).slice(0, LOOKALIKES_COMPARED);
+  const preferredExtra = preferredIds.filter((id) => !top3.has(id));
+  const extra = [...new Set([...preferredExtra, ...[...lookalikeSet].filter((id) => !top3.has(id)).slice(0, LOOKALIKES_COMPARED)])];
 
   let verified = false;
   let problem: string | null = null;
@@ -258,7 +294,11 @@ export async function matchCrop(
     const rest = matches.slice(3).filter((m) => !extra.includes(m.pinId));
     matches = [
       ...matches.slice(0, 3),
-      ...extra.map((pinId) => ({ pinId, confidence: 0, reasoning: "Looks like your pin in the picture index." })),
+      ...extra.map((pinId) => ({
+        pinId,
+        confidence: 0,
+        reasoning: textIds.includes(pinId) ? "Matches the seller's listing." : leIds.includes(pinId) ? "Same LE size as the listing." : "Looks like your pin in the picture index.",
+      })),
       ...rest,
     ];
   }
@@ -278,7 +318,9 @@ export async function matchCrop(
       .filter((r): r is { m: PinMatch; url: string } => !!r.url)
       .slice(0, maxReferences());
     // Downloaded here, so one picture that can't be fetched is left out instead of failing the check.
-    const refs = (await Promise.all(wanted.map(async (r) => ({ m: r.m, url: await fetchImage(r.url) }))))
+    // One retry: a slow reference server shouldn't silently turn a picture check into a text guess.
+    const fetchOnce = async (url: string) => (await fetchImage(url)) ?? (await fetchImage(url));
+    const refs = (await Promise.all(wanted.map(async (r) => ({ m: r.m, url: await fetchOnce(r.url) }))))
       .filter((r): r is { m: PinMatch; url: string } => !!r.url);
     if (wanted.length === 0 && !problem) {
       problem = "No reference pictures were found for these candidates, so the match wasn't checked against a picture.";
@@ -296,7 +338,12 @@ export async function matchCrop(
         ];
         for (const r of refs) {
           const p = byId.get(r.m.pinId)!;
-          content.push({ type: "text", text: `Reference for ${p.id} — "${p.title}" (${p.collection}):` });
+          // Spinners, sliders, lenticular and reversible pins: the photo may show another face.
+          const moving = /spinner|spinning|slider|sliding|lenticular|reversible|flip|two[- ]sided|double[- ]sided|hinged|swivel/i
+            .test(`${p.title} ${p.collection}`);
+          content.push({ type: "text", text: `Reference for ${p.id} — "${p.title}" (${p.collection}):` + (moving
+            ? " This is a moving or two-sided pin (spinner, slider, lenticular or reversible): the user's photo may show a different face or position. Judge it by the frame, shape, border and format; a different centre picture alone is NOT a mismatch."
+            : "") });
           content.push({ type: "image_url", image_url: { url: r.url, detail: referenceDetail() } });
         }
         content.push({ type: "text", text: "Compare the user's pin to each reference image and re-rank ALL candidates as JSON." });

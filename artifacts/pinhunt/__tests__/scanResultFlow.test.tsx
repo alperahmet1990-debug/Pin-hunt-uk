@@ -220,6 +220,7 @@ describe('Scan result (UX-005)', () => {
     expect(await screen.findByRole('header', { name: 'Not in our catalogue yet' }, { timeout: 3000 })).toBeTruthy();
     // Not an error, and identifying the same photo again won't help.
     expect(screen.queryByRole('button', { name: 'Identify Pin' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search by name' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Search the catalogue' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retake the photo' })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Add this pin' }));
@@ -233,6 +234,12 @@ describe('Scan result (UX-005)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo from your library' }));
     expect(await screen.findByRole('alert', { name: "You're offline. Check your connection and try again." })).toBeTruthy();
     expect(screen.queryByText(/Network request failed/)).toBeNull();
+    // One Try again and one Retake: no second Identify Pin (#672).
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Retake' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Identify Pin' })).toBeNull();
+    // The error's own secondary action is the only Search by name (no second one underneath).
+    expect(screen.getAllByRole('button', { name: 'Search by name' })).toHaveLength(1);
     // Try again re-runs the identify with the same photo.
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('header', { name: 'Is this your pin?' });
@@ -257,7 +264,7 @@ describe('Scan limits (WP3)', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Identify Pin' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retake' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Search instead' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Search by name' })).toBeTruthy();
   });
 
   it('the cooldown offers Try again only once it has passed', async () => {
@@ -269,9 +276,10 @@ describe('Scan limits (WP3)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo from your library' }));
     await screen.findByRole('alert', { name: 'Ready again in a few seconds. One moment — please wait a few seconds between scans.' });
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Identify Pin' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Identify Pin' })).toBeNull();
     expect(await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Identify Pin' })).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Identify Pin' })).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('header', { name: 'Is this your pin?' });
     expect(mockIdentify).toHaveBeenCalledTimes(2);

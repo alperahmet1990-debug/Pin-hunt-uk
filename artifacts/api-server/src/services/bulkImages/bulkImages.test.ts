@@ -3,7 +3,7 @@ import sharp from "sharp";
 import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
 import { matchBand, matchPhoto, parseBox, type BulkMatchResult } from "./match";
 import { cleanItem, cropToBox, matchItem, processBatch, releaseStaleClaims, BUCKET } from "./pipeline";
-import { publishItem, PublishBlockedError } from "./publish";
+import { publishItem, PublishBlockedError, sellerCreditForBulkItem } from "./publish";
 import { createFakeDb } from "./fakeDb.test-helper";
 
 vi.mock("../watermark", () => ({ watermarkPinPhoto: async (b: Buffer) => b }));
@@ -157,7 +157,7 @@ const okMatch: BulkMatchResult = {
     pinhuntId: "PHUK-00000001", title: "t", collection: "c", brand: "b", edition: null, characters: [],
     imageUrl: null, confidence: 80, reasoning: "r",
   }],
-  description: { characters: [], keywords: [] }, topConfidence: 80, band: "possible", verified: false, aiCalls: 2,
+  description: { characters: [], keywords: [] }, topConfidence: 80, band: "possible", verified: false, aiCalls: 2, inputTokens: 0, outputTokens: 0,
 };
 
 describe("pipeline", () => {
@@ -296,6 +296,27 @@ describe("publishItem", () => {
     expect(again.pinImageId).toBe(first.pinImageId);
     expect(fake.tables.pin_images).toHaveLength(1);
   });
+
+  it("credits an authorised seller who allows public display (092)", async () => {
+    const { fake, pinRepo } = await setup(null);
+    fake.tables.seller_photos = [{
+      bulk_item_id: "item-1",
+      seller: { display_name: "DisneyPinLocators23", attribution_text: null, allow_public_display: true, status: "active" },
+    }];
+    await publishItem(item, permitted, "admin", {}, { db: fake.db, pinRepo });
+    expect(fake.tables.pin_images[0]).toMatchObject({ attribution_text: "DisneyPinLocators23", attribution_required: true });
+  });
+
+  it("gives no credit when the seller doesn't allow public display, or there's no seller", async () => {
+    const { fake, pinRepo } = await setup(null);
+    fake.tables.seller_photos = [{
+      bulk_item_id: "item-1",
+      seller: { display_name: "Quiet Seller", attribution_text: "Quiet", allow_public_display: false, status: "active" },
+    }];
+    await publishItem(item, permitted, "admin", {}, { db: fake.db, pinRepo });
+    expect(fake.tables.pin_images[0].attribution_text).toBeUndefined();
+    expect(fake.tables.pin_images[0].attribution_required).toBe(false);
+  });
 });
 
 // ── Cropping to the main pin (photos taken on a pin board) ───────────────────
@@ -359,5 +380,24 @@ describe("cropping to the main pin", () => {
     const clean = vi.fn(async (b: Buffer) => { sizes.push((await sharp(b).metadata()).width!); return b; });
     expect(await cleanItem({ ...fake.tables.bulk_image_items[0] } as never, { db: fake.db, match: vi.fn(), clean })).toBe("cleaned");
     expect(sizes).toEqual([1000]);
+  });
+
+});
+
+describe("sellerCreditForBulkItem", () => {
+  const dbReturning = (result: { data: unknown; error: unknown }) => ({
+    from: () => ({ select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => result }) }) }) }),
+  }) as unknown as Parameters<typeof sellerCreditForBulkItem>[0];
+
+  it("prefers the seller's attribution text, then the display name", async () => {
+    expect(await sellerCreditForBulkItem(dbReturning({ data: { seller: { display_name: "My-D Pins", attribution_text: "  My-D Pins (eBay)  ", allow_public_display: true, status: "active" } }, error: null }), "x"))
+      .toBe("My-D Pins (eBay)");
+    expect(await sellerCreditForBulkItem(dbReturning({ data: { seller: [{ display_name: "Dream499", attribution_text: "", allow_public_display: true, status: "active" }] }, error: null }), "x"))
+      .toBe("Dream499");
+  });
+
+  it("is null for a suspended seller, or when the seller tables aren't there (before 090)", async () => {
+    expect(await sellerCreditForBulkItem(dbReturning({ data: { seller: { display_name: "X", attribution_text: null, allow_public_display: true, status: "suspended" } }, error: null }), "x")).toBeNull();
+    expect(await sellerCreditForBulkItem(dbReturning({ data: null, error: { code: "42P01", message: "relation \"seller_photos\" does not exist" } }), "x")).toBeNull();
   });
 });

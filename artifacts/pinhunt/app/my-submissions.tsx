@@ -362,7 +362,7 @@ export default function MySubmissionsScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Submission updates' }} />
+      <Stack.Screen options={{ title: 'My submissions' }} />
       <ScrollView
         style={[styles.root, { backgroundColor: colors.homeBackground }]}
         contentContainerStyle={{ paddingBottom: botPad, paddingTop: spacing.lg, paddingHorizontal: spacing.lg }}
@@ -378,7 +378,7 @@ export default function MySubmissionsScreen() {
           style={[styles.addBtn, { backgroundColor: colors.homeCoral, shadowColor: colors.homeShadow }]}
         >
           <Feather name="plus" size={16} color={colors.homeSurface} />
-          <Text style={[styles.addBtnLabel, { color: colors.homeSurface }]}>Add a New Pin</Text>
+          <Text style={[styles.addBtnLabel, { color: colors.homeSurface }]}>Submit a new pin</Text>
         </TouchableOpacity>
 
         {loading ? (
@@ -397,7 +397,7 @@ export default function MySubmissionsScreen() {
             <Feather name="inbox" size={40} color={colors.homeMuted} />
             <Text style={[styles.emptyTitle, { color: colors.homeInk }]}>No submissions yet</Text>
             <Text style={[styles.emptySub, { color: colors.homeMuted }]}>
-              Found a pin that's not in the catalogue? Tap "Add a New Pin" above to contribute.
+              Found a pin that's not in the catalogue? Tap "Submit a new pin" above to contribute.
             </Text>
           </View>
         ) : (

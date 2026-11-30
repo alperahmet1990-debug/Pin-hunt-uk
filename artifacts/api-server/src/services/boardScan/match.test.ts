@@ -118,6 +118,22 @@ describe("matchCrop reference comparison", () => {
     expect(noPictures.problem).toMatch(/No reference pictures were found/);
   });
 
+  it("a failing real lookup reads as a lookup failure, an empty one as no pictures", async () => {
+    const { pinAndPopReferenceImagesOrThrow } = await import("../scanReferenceImages");
+    const crop = { characters: ["Woody"], keywords: [], text: "" };
+    const deps = (supabase: unknown) => ({
+      openai: fakeOpenAI(ranking).openai, model: "m", repository,
+      referenceImages: async (ids: string[]) => Object.fromEntries(await pinAndPopReferenceImagesOrThrow(ids, supabase as never)),
+    });
+    const failing = { from: () => { throw new Error("db down"); } };
+    expect((await matchCrop(Buffer.from("x"), crop, deps(failing), emptyUsage())).problem).toMatch(/Couldn't look up reference pictures/);
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "in", "eq", "abortSignal"]) q[m] = () => q;
+    q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
+    const empty = { from: () => q };
+    expect((await matchCrop(Buffer.from("x"), crop, deps(empty), emptyUsage())).problem).toMatch(/No reference pictures were found/);
+  });
+
   it("orders suggestions after the caps, so a checked match beats a capped unchecked one", async () => {
     // The comparison scores unpictured PHUK-5 at 88 and pictured PHUK-1 at 80.
     const answer = JSON.stringify([{ pinId: "PHUK-5", confidence: 88, reasoning: "no picture" }, { pinId: "PHUK-1", confidence: 80, reasoning: "same design", format_match: true }]);

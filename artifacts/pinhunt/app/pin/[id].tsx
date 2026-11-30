@@ -81,7 +81,21 @@ export default function PinDetailScreen() {
   // Set-mates and set progress need the whole set; the catalogue isn't
   // preloaded any more (#25).
   const pinSet = pin?.collection;
-  useEffect(() => { if (pinSet) ensureCollections([pinSet]).catch(() => {}); }, [pinSet, ensureCollections]);
+  // The "n/N" count and bar only render once the full set has loaded (#668);
+  // one retry on failure, after which the tiles show without a count.
+  const [setLoad, setSetLoad] = useState<{ name: string | undefined; state: 'pending' | 'loaded' | 'failed' }>(
+    { name: undefined, state: 'pending' },
+  );
+  useEffect(() => {
+    if (!pinSet) return;
+    let cancelled = false;
+    const settle = (state: 'loaded' | 'failed') => { if (!cancelled) setSetLoad({ name: pinSet, state }); };
+    ensureCollections([pinSet])
+      .catch(() => ensureCollections([pinSet]))
+      .then(() => settle('loaded'), () => settle('failed'));
+    return () => { cancelled = true; };
+  }, [pinSet, ensureCollections]);
+  const setCountReady = !!pinSet && setLoad.name === pinSet && setLoad.state === 'loaded';
   const entry = pin ? getEntry(pin.id) : undefined;
   const hasMyPrice = useHasMyPrice(pin?.id);
   const [manageSheetPin, setManageSheetPin] = useState<CataloguePin | null>(null);
@@ -124,6 +138,18 @@ export default function PinDetailScreen() {
       .then(setSourceDisplayName)
       .catch(() => setSourceDisplayName(null));
   }, [pin?.catalogueSource, repository]);
+
+  // Credit for the pin's catalogue photo (authorised sellers, migration 092).
+  const [photoCredit, setPhotoCredit] = useState<string | null>(null);
+  useEffect(() => {
+    setPhotoCredit(null);
+    if (!pin?.imageUrl || !repository?.getPhotoCredit) return;
+    let cancelled = false;
+    repository.getPhotoCredit(pin.imageUrl)
+      .then(c => { if (!cancelled) setPhotoCredit(c); })
+      .catch(() => { if (!cancelled) setPhotoCredit(null); });
+    return () => { cancelled = true; };
+  }, [pin?.imageUrl, repository]);
 
   // Boards that already contain this pin — custom boards only. Auto-suggested
   // "boards" (one per owned collection) aren't boards the collector created,
@@ -265,6 +291,12 @@ export default function PinDetailScreen() {
         </LinearGradient>
 
         <View style={styles.content}>
+          {/* The main photo's credit; hidden while another photo is showing. */}
+          {!!photoCredit && activeImage === 0 && (
+            <Text testID="photo-credit" style={[styles.photoCredit, { color: colors.homeMuted }]} numberOfLines={1}>
+              Photo: {photoCredit}
+            </Text>
+          )}
           {/* #383: a pin with a photo can be offered a better one. */}
           {!!pin.imageUrl && (
             <TouchableOpacity
@@ -491,13 +523,17 @@ export default function PinDetailScreen() {
               <View style={[styles.setCard, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
                 <View style={styles.setHeadRow}>
                   <Text numberOfLines={1} style={[styles.setName, { color: colors.homeInk }]}>{pin.collection}</Text>
-                  <Text style={[styles.setCount, { color: colors.homeCoralDeep }]}>{setOwnedCount}/{setTotal}</Text>
+                  {setCountReady && (
+                    <Text style={[styles.setCount, { color: colors.homeCoralDeep }]}>{setOwnedCount}/{setTotal}</Text>
+                  )}
                 </View>
-                <SetProgressBar
-                  progress={setOwnedCount / setTotal}
-                  trackColor={colors.homeLine}
-                  fillColor={colors.homeCoral}
-                />
+                {setCountReady && (
+                  <SetProgressBar
+                    progress={setOwnedCount / setTotal}
+                    trackColor={colors.homeLine}
+                    fillColor={colors.homeCoral}
+                  />
+                )}
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.setTiles}>
                   {setmates.slice(0, 12).map(p => (
                     <CompactPinTile
@@ -618,5 +654,6 @@ const styles = StyleSheet.create({
   setCount: { fontSize: 14, fontFamily: 'Inter_700Bold' },
   setTiles: { gap: spacing.md, paddingTop: spacing.md, paddingRight: spacing.xs },
   seeAllRow: { marginTop: spacing.xs },
+  photoCredit: { fontSize: 11, fontFamily: 'Inter_500Medium', textAlign: 'center', marginBottom: -spacing.xs },
   attribution: { fontSize: 11, fontFamily: 'Inter_400Regular', textAlign: 'center', marginTop: -spacing.sm },
 });

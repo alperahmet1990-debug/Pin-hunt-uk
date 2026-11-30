@@ -26,8 +26,8 @@ export function defaultAdapters(deps: DefaultAdapterDeps): MarketplaceAdapter[] 
     createSoldgraphVintedAdapter(deps.soldgraph, { country: "uk" }),
     createSoldgraphVintedAdapter(deps.soldgraph, { country: "fr" }),
     createSoldgraphWhatnotAdapter(deps.soldgraph),
-    createEbayBrowseAdapter({ marketplace: "EBAY_GB", search: deps.ebaySearch }),
-    createEbayBrowseAdapter({ marketplace: "EBAY_US", search: deps.ebaySearch }),
+    createEbayBrowseAdapter({ marketplace: "EBAY_GB", search: deps.ebaySearch, oneListingPerSeller: true }),
+    createEbayBrowseAdapter({ marketplace: "EBAY_US", search: deps.ebaySearch, oneListingPerSeller: true }),
   ];
 }
 

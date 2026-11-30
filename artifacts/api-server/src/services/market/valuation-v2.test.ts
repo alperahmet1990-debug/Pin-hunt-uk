@@ -7,6 +7,7 @@ import {
   VALUATION_V2_METHOD_VERSION,
   basisForCounts,
   computeMarketValuation,
+  offerAdjustedPrice,
   computePinValuations,
   primaryMarket,
   recencyWeight,
@@ -51,6 +52,11 @@ const possibleOffer = (price: number, age = 10, over: Partial<ValuationEvidence>
 /** An accepted Best Offer: the adapter stores no sale price for these. */
 const bestOffer = (over: Partial<ValuationEvidence> = {}) =>
   sold(null, 10, { priceKind: "sold_possible_offer", bestOfferAccepted: true, ...over });
+
+/** A live eBay Browse listing (UK); `offers` = accepts Best Offer. */
+function ebayLive(price: number, offers: boolean | null = false, over: Partial<ValuationEvidence> = {}): ValuationEvidence {
+  return active(price, { sourceId: "ebay_browse:ebay_gb_active", bestOfferEnabled: offers, ...over });
+}
 
 function active(price: number, over: Partial<ValuationEvidence> & { market?: M } = {}): ValuationEvidence {
   const market = over.market ?? "UK";
@@ -164,25 +170,78 @@ describe("sold plus Best Offer", () => {
     const v = value("UK", [
       bestOffer({ medianExcludingBestOffer: 9 }),
       bestOffer({ medianExcludingBestOffer: 9 }),
-      active(20),
-      active(22),
-      active(24),
+      ebayLive(20),
+      ebayLive(22),
+      ebayLive(24),
     ]);
-    expect(v.basis).toBe("listings");
+    expect(v.basis).toBe("listings_offer_adjusted");
     expect(v.soldCount).toBe(0);
     expect(v.fair).toBe(10.35); // 9 × 1.15
     expectConsistent(v);
   });
 });
 
-describe("active only", () => {
-  it("builds the range from listings, labelled as listings, band capped at low", () => {
-    const v = value("UK", [active(8), active(10), active(12)]);
-    expect(v).toMatchObject({ basis: "listings", low: 8.2, fair: 10, high: 11.8, soldCount: 0, activeCount: 3 });
+describe("live eBay listings with no sales (v2.2, #820)", () => {
+  it("counts Best Offer listings 15% lower and takes the mean", () => {
+    // 28 and 25 accept offers (23.80, 21.25); 22 is Buy It Now only (22.00).
+    const v = value("UK", [ebayLive(28, true), ebayLive(25, true), ebayLive(22, false)]);
+    expect(v).toMatchObject({ basis: "listings_offer_adjusted", fair: 22.35, low: null, high: null, soldCount: 0, activeCount: 3 });
     expect(v.confidence.band).toBe("low");
     expect(v.confidence.score).toBeLessThanOrEqual(44);
-    expect(v.sources).toEqual([{ source_id: "soldgraph:vinted_gb_active", count: 3, latest_date: daysAgo(1).slice(0, 10) }]);
+    expect(v.sources).toEqual([{ source_id: "ebay_browse:ebay_gb_active", count: 3, latest_date: daysAgo(1).slice(0, 10) }]);
     expectConsistent(v);
+  });
+
+  it("gives Low/High (min/max of the figures) from 4 listings", () => {
+    const v = value("UK", [ebayLive(28, true), ebayLive(25, true), ebayLive(22, false), ebayLive(30, true)]);
+    // 23.80, 21.25, 22.00, 25.50 → mean 23.1375
+    expect(v).toMatchObject({ fair: 23.14, low: 21.25, high: 25.5, activeCount: 4 });
+    expectConsistent(v);
+  });
+
+  it("counts listings with unknown buying options at their asking price", () => {
+    const v = value("UK", [ebayLive(20, null), ebayLive(30, null)]);
+    expect(v.fair).toBe(25);
+  });
+
+  it("needs only 2 listings for a value", () => {
+    const v = value("UK", [ebayLive(20, true), ebayLive(20, false)]);
+    expect(v).toMatchObject({ basis: "listings_offer_adjusted", fair: 18.5, activeCount: 2 });
+  });
+
+  it("two listings more than 3× apart give no value", () => {
+    const v = value("UK", [ebayLive(10), ebayLive(31)]);
+    expect(v).toMatchObject({ basis: "single_listing", fair: null, low: null, high: null, activeCount: 2 });
+    expect(v.confidence).toMatchObject({ score: 0, band: "insufficient" });
+  });
+
+  it("drops a 3–4 point outlier on the raw asking price, before any discount", () => {
+    const v = value("UK", [ebayLive(20), ebayLive(22), ebayLive(100, true)]);
+    expect(v.excluded).toEqual({ outlier: 1 });
+    expect(v).toMatchObject({ fair: 21, activeCount: 2 });
+  });
+
+  it("uses IQR trimming from 5 listings", () => {
+    const v = value("UK", [10, 11, 12, 13, 14, 100].map(p => ebayLive(p)));
+    expect(v.excluded).toEqual({ outlier: 1 });
+    expect(v.fair).toBe(12);
+  });
+
+  it("leaves out listings not seen for more than 7 days", () => {
+    const v = value("UK", [ebayLive(20), ebayLive(22), ebayLive(30, false, { seenAt: daysAgo(10) })]);
+    expect(v.excluded).toEqual({ stale_listing: 1 });
+    expect(v.fair).toBe(21);
+  });
+
+  it("never sets the figures from Vinted or Whatnot asking prices, but still summarises them", () => {
+    const v = value("UK", [active(8), active(10), active(12)]);
+    expect(v).toMatchObject({ basis: "none", fair: null, activeCount: 0 });
+    expect(v.sourceSummaries.map(s => s.source_id)).toEqual(["soldgraph:vinted_gb_active"]);
+  });
+
+  it("discounts only Best Offer listings (scope best_offer_only, #820)", () => {
+    expect(offerAdjustedPrice(20, false)).toBe(20);
+    expect(offerAdjustedPrice(20, true)).toBe(17);
   });
 });
 
@@ -239,10 +298,10 @@ describe("single listing", () => {
     expectConsistent(v);
   });
 
-  it("one listing: Fair only, based on listings", () => {
-    const v = value("UK", [active(15)]);
-    expect(v).toMatchObject({ basis: "listings", low: null, fair: 15, high: null, activeCount: 1 });
-    expect(v.confidence.band).toBe("low");
+  it("one eBay listing: no value, basis single_listing", () => {
+    const v = value("UK", [ebayLive(15, true)]);
+    expect(v).toMatchObject({ basis: "single_listing", low: null, fair: null, high: null, activeCount: 1 });
+    expect(v.confidence).toEqual({ score: 0, band: "insufficient", reasons: [{ code: "too_few_listings", points: 0, value: 1 }] });
   });
 });
 
@@ -352,7 +411,7 @@ describe("per-source summaries and freshness (SG-12, #446)", () => {
   });
 
   it("stamps the region-verified method version", () => {
-    expect(VALUATION_V2_METHOD_VERSION).toBe("v2.1");
+    expect(VALUATION_V2_METHOD_VERSION).toBe("v2.2");
     expect(value("UK", []).sourceSummaries).toEqual([]);
   });
 });

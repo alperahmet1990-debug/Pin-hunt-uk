@@ -100,7 +100,14 @@ export function toEvidence(c: CollectedListing): ValuationEvidence {
     locationFilter: c.listing.locationFilter ?? null,
     itemCountry: c.listing.itemCountry ?? null,
     priceIsConverted: c.listing.priceIsConverted ?? null,
+    bestOfferEnabled: bestOfferEnabledOf(c.listing.buyingOptions),
   };
+}
+
+/** true / false from reported eBay buying options; null when none were reported. */
+export function bestOfferEnabledOf(options: unknown): boolean | null {
+  if (!Array.isArray(options)) return null;
+  return options.includes("BEST_OFFER");
 }
 
 /**
@@ -174,7 +181,7 @@ export async function collectPinEvidence(
 // ─── Stored evidence (market_listings, service role) ─────────────────────────
 
 const SOURCE_COLUMNS = "id, market, currency, evidence_type, enabled";
-const LISTING_COLUMNS = "source_id, external_id, price, currency, sold_date, price_kind, best_offer_accepted, match_score, last_seen_at, location_filter, item_country, price_is_converted";
+const LISTING_COLUMNS = "source_id, external_id, price, currency, sold_date, price_kind, best_offer_accepted, match_score, last_seen_at, location_filter, item_country, price_is_converted, buying_options";
 const MARKETS = new Set<string>(MARKET_PRIORITY);
 const PRICE_KINDS = new Set<string>(["sold", "sold_possible_offer", "active"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -242,6 +249,7 @@ export async function loadStoredEvidence(db: SupabaseClient, pinUuid: string, no
       locationFilter: typeof r.location_filter === "string" ? r.location_filter : null,
       itemCountry: typeof r.item_country === "string" ? r.item_country : null,
       priceIsConverted: typeof r.price_is_converted === "boolean" ? r.price_is_converted : null,
+      bestOfferEnabled: bestOfferEnabledOf(r.buying_options),
     });
   }
   return out;

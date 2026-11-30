@@ -53,6 +53,8 @@ export interface MarketListingRow {
   item_country: string | null;
   displayed_currency: string | null;
   price_is_converted: boolean | null;
+  /** eBay buying options of an active row (095), e.g. ["FIXED_PRICE","BEST_OFFER"]; null when not reported. */
+  buying_options: string[] | null;
 }
 
 /** An accepted listing already stored, identified by (pin, source, item). */

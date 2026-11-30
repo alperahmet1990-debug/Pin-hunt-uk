@@ -21,6 +21,17 @@ export interface EbayListing {
   condition?: string;
   /** Seller item location country code, when eBay reports it. */
   sellerLocation?: string;
+  /**
+   * eBay `buyingOptions`, e.g. ["FIXED_PRICE", "BEST_OFFER"]. BEST_OFFER means
+   * the seller accepts offers (pricing design §3.1). Undefined when not reported.
+   */
+  buyingOptions?: string[];
+  /**
+   * The seller's eBay username, when reported. In memory only: used to keep one
+   * listing per seller in a search, never stored (market tables hold no seller
+   * details, 049/054).
+   */
+  sellerUsername?: string;
 }
 
 function getEnvironment(): "production" | "sandbox" {
@@ -132,6 +143,8 @@ export async function searchListings(
       price?: { value?: string; currency?: string };
       condition?: string;
       itemLocation?: { country?: string };
+      buyingOptions?: unknown;
+      seller?: { username?: unknown };
       shippingOptions?: Array<{
         shippingCost?: { value?: string; currency?: string };
       }>;
@@ -157,6 +170,10 @@ export async function searchListings(
       currency: item.price?.currency,
       condition: item.condition,
       sellerLocation: item.itemLocation?.country,
+      buyingOptions: Array.isArray(item.buyingOptions)
+        ? item.buyingOptions.filter((o): o is string => typeof o === "string")
+        : undefined,
+      sellerUsername: typeof item.seller?.username === "string" && item.seller.username ? item.seller.username : undefined,
     };
   });
 }

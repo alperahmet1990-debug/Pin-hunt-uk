@@ -20,6 +20,7 @@
  *   site, locationFilter, itemCountry, displayedCurrency, priceIsConverted
  *                       →  site, location_filter, item_country,
  *                          displayed_currency, price_is_converted (054)
+ *   buyingOptions       →  buying_options   (095)
  *
  * `listedPrice`, `bestOfferAcceptedCount`, `medianExcludingBestOffer` and
  * `condition` have no column in 049; they are kept in memory for the
@@ -100,6 +101,13 @@ export interface NormalisedListing {
   itemCountry?: string | null;
   displayedCurrency?: string | null;
   priceIsConverted?: boolean | null;
+  /**
+   * Active eBay Browse rows: eBay `buyingOptions` (e.g. ["FIXED_PRICE",
+   * "BEST_OFFER"]), column buying_options (095). Null or missing = not
+   * reported. Valuation v2.2 counts a listing with BEST_OFFER 15% below its
+   * asking price (pricing design §3.1, #820).
+   */
+  buyingOptions?: string[] | null;
 }
 
 /**
@@ -115,6 +123,7 @@ export const ADAPTER_REJECTION_REASONS = [
   "not_active",           // active-only source returned a sold/ended listing
   "not_buy_it_now",       // Buy-It-Now-only source returned an auction
   "duplicate",            // same external id twice in one search
+  "same_seller",          // another listing of the same seller in one search (the cheapest is kept)
   "invalid_row",          // not an object
 ] as const;
 export type AdapterRejectionReason = (typeof ADAPTER_REJECTION_REASONS)[number];

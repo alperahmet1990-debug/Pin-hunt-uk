@@ -263,9 +263,9 @@ describe("stored evidence and market_valuations writes", () => {
     expect(calls.findIndex(c => c.op === "insert")).toBeLessThan(calls.findIndex(c => c.op === "upsert"));
     const hist = inserts[0].args[0] as Array<Record<string, unknown>>;
     expect(hist.map(r => [r.market, r.fair, r.method_version, r.calculated_at])).toEqual([
-      ["UK", 12, "v2.1", new Date(NOW).toISOString()],
-      ["FR", null, "v2.1", new Date(NOW).toISOString()],
-      ["US", null, "v2.1", new Date(NOW).toISOString()],
+      ["UK", 12, "v2.2", new Date(NOW).toISOString()],
+      ["FR", null, "v2.2", new Date(NOW).toISOString()],
+      ["US", null, "v2.2", new Date(NOW).toISOString()],
     ]);
     expect(hist[0]).not.toHaveProperty("expires_at");
     expect(hist[0].source_summaries).toEqual([

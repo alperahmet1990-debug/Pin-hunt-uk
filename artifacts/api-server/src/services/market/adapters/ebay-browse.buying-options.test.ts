@@ -120,6 +120,32 @@ describe("Browse adapter with oneListingPerSeller", () => {
     expect(res.rejected).toEqual({});
   });
 
+  it("the default search (no injected function) asks eBay for the seller only when the rule is on", async () => {
+    vi.stubEnv("EBAY_CLIENT_ID", "test-app-id");
+    vi.stubEnv("EBAY_CLIENT_SECRET", "test-cert-id");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/oauth2/token")) {
+          return new Response(JSON.stringify({ access_token: "t", expires_in: 7200 }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          itemSummaries: [
+            { itemId: "v1|1|0", title: "A", price: { value: "20.00", currency: "GBP" }, seller: { username: "dealer1" } },
+            { itemId: "v1|2|0", title: "B", price: { value: "18.00", currency: "GBP" }, seller: { username: "Dealer1" } },
+          ],
+        }), { status: 200 });
+      }),
+    );
+    const on = await createEbayBrowseAdapter({ marketplace: "EBAY_GB", oneListingPerSeller: true }).search("hatbox ghost");
+    expect(on.listings.map(l => l.sellerKey)).toEqual([sellerKeyOf("dealer1"), sellerKeyOf("dealer1")]);
+    expect(JSON.stringify(on.listings)).not.toMatch(/dealer1/i);
+
+    const off = await createEbayBrowseAdapter({ marketplace: "EBAY_GB" }).search("hatbox ghost");
+    expect(off.listings.every(l => l.sellerKey === undefined)).toBe(true);
+  });
+
   it("sellerKeyOf is stable, case-insensitive and null without a username", () => {
     expect(sellerKeyOf("Dealer1")).toBe(sellerKeyOf("dealer1"));
     expect(sellerKeyOf(undefined)).toBeNull();

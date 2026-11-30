@@ -67,7 +67,11 @@ export function sellerKeyOf(username: string | undefined): string | null {
 
 export interface EbayBrowseAdapterOptions {
   marketplace: EbayMarketplace;
-  /** Defaults to services/ebay.ts searchListings (v1 limit of 50). */
+  /**
+   * Defaults to services/ebay.ts searchListings (v1 limit of 50), asking for the
+   * seller only when `oneListingPerSeller` is on. An injected search (tests) must
+   * return `sellerUsername` itself for the per-seller rule to apply.
+   */
   search?: EbayBrowseSearch;
   /** Tag listings with a seller key so valuation keeps one accepted listing per seller (pricing design §2.2). Default false. */
   oneListingPerSeller?: boolean;

@@ -43,7 +43,7 @@ Per pin, per market (UK → GBP; US → USD; FR is never searched, #411). Curren
 |---|---|---|---|---|
 | **A** | Soldgraph eBay sold (`soldgraph:ebay_gb_sold`), region-verified, Best Offer-accepted rows excluded | ≥3 usable sold rows | v2 as today: Fair = weighted median, Low/High = p20/p80 | `sold` |
 | **B** | 1–2 usable sold rows | — | Fair = sold median. Live listings only narrow or cap, as today. No Low/High. | `sold` (few) |
-| **C** | eBay live listings (Browse, `ebay_browse:ebay_gb_active`, plus the authorised-seller live listings once in `market_listings`) | 0 sold, **≥2** usable listings | **Offer-adjusted** = trimmed mean of item prices, Best Offer listings first reduced by 15% (§3.1) | `listings_offer_adjusted` |
+| **C** | eBay live listings (Browse, `ebay_browse:ebay_gb_active`, plus the authorised-seller live listings once in `market_listings`) | 0 sold, **≥2** usable listings | **Offer-adjusted** = mean of the listings left after the outlier rules (§2.2), each Best Offer listing first reduced by 15% (§3.1) | `listings_offer_adjusted` |
 | **D** | One live listing, or 2 that fail the outlier rule (§2.2) | 0 sold | No value. Show the asking price(s), e.g. "1 listing on eBay at £X (asking)", with no discount applied. | `single_listing` |
 | **E** | PinHunt members' price (community price, 065) | No eBay evidence | Community median, at "confident" step only; at "early", show the totals 065 already allows | `members` |
 | — | Nothing | — | "Not enough data" (and "Get a price" where enabled) | `none` |
@@ -104,7 +104,7 @@ On top of these, per seller: **one row per seller** in tier C (their lowest-pric
 - **Not** to a single listing (tier D).
 - **Not** to Vinted / Whatnot asking prices. Vinted offers and Whatnot auctions behave differently. They stay secondary "asking" evidence, unused for the headline.
 - **Not** to members' prices.
-- **Applied to the mean** (as the maintainer asked), after the outlier rules in §2.2. The mean is used rather than the median here because it matches how the maintainer prices by eye. The −15% factor absorbs most of the skew a mean picks up.
+- **Applied to the mean** (as the maintainer asked, #820). Outliers are removed first (§2.2); the mean is then taken of the listings that remain. Removing outliers first matters more for a mean than for a median, because one extreme price moves a mean a lot.
 - **Configurable, not hard-coded.**
   - The discount is stored as `offer_discount`, default `0.15`, in the proposed pricing settings (§6, 096). It can be changed without a release, like `community_price_confident_min()`.
   - Every valuation records the discount it used, so values computed under different settings can be told apart.
@@ -112,7 +112,7 @@ On top of these, per seller: **one row per seller** in tier C (their lowest-pric
 **Decided (maintainer, 30 Nov 2026, #820): Best Offer listings only, using the mean.** Browse returns `buyingOptions` per item:
 - A listing with `BEST_OFFER` enabled counts at its asking price × (1 − 0.15).
 - A listing without Best Offer counts at its asking price, unchanged: the price can't be negotiated.
-- The tier C value is the trimmed mean of these per-listing figures. Outlier rules (§2.2) run on the raw asking prices, before any discount, so the discount can't push a listing in or out.
+- The tier C value is worked out in two steps. First, the outlier rules (§2.2) remove listings, judged on their raw asking prices before any discount, so the discount can't push a listing in or out. Then the value is the mean of the per-listing figures for the listings that remain.
 - Tier C still needs ≥2 listings from different sellers, whether or not they have Best Offer. A tier C value with no Best Offer listings is a plain average of asking prices, and its label says so (§3.4).
 - `buying_options` is stored per row (095). `offer_discount_scope` in the settings (096) defaults to `best_offer_only`, and `all` stays available if the calibration (§3.2) argues for it.
 

@@ -53,6 +53,13 @@ export interface CropMatch {
   verified: boolean;
   /** Why the picture check didn't run or failed, for the reviewer (null when it worked or wasn't needed). */
   problem?: string | null;
+  /**
+   * What kind of trouble: "lookup" (reference pictures couldn't be looked up),
+   * "download" (none could be downloaded), "compare" (the comparison call
+   * failed) are temporary and worth a retry; "none_found" means the
+   * candidates simply have no reference picture.
+   */
+  problemKind?: "lookup" | "download" | "compare" | "none_found" | null;
 }
 
 /** Candidates kept per pin: shown as the suggestion plus alternatives. */
@@ -228,7 +235,9 @@ export async function matchCrop(
     : Promise.resolve([]);
   const seedsAndLookalikes = Promise.all([seeded, lookalikes ?? Promise.resolve([] as CataloguePin[])])
     .then(([a, b]) => [...a, ...b]);
-  const catalogue = await findBoardCandidates(deps.repository, detected, textTerms, maxCandidates(), sets, seedsAndLookalikes);
+  // A clear listing match already names the shortlist: skip the broad photo-led searches (database load).
+  const catalogue = await findBoardCandidates(deps.repository, detected, textTerms, maxCandidates(), sets, seedsAndLookalikes,
+    { narrow: !!opts.listing?.strong && listingIds.length > 0 });
   if (catalogue.length === 0) return { status: "unmatched", candidates: [], verified: false };
 
   const byId = new Map<string, CataloguePin>(catalogue.map((p) => [p.id, p]));
@@ -287,6 +296,7 @@ export async function matchCrop(
 
   let verified = false;
   let problem: string | null = null;
+  let problemKind: CropMatch["problemKind"] = null;
   /** Candidates whose own picture the comparison was shown. */
   let pictured = new Set<string>();
   const decision = verifyDecision(matches);
@@ -309,6 +319,7 @@ export async function matchCrop(
         internal = await deps.referenceImages(matches.map((m) => m.pinId));
       } catch (err) {
         problem = "Couldn't look up reference pictures, so the match wasn't checked against a picture.";
+        problemKind = "lookup";
         console.warn("[board-scan] reference lookup failed:", err instanceof Error ? err.message : err);
       }
     }
@@ -324,8 +335,10 @@ export async function matchCrop(
       .filter((r): r is { m: PinMatch; url: string } => !!r.url);
     if (wanted.length === 0 && !problem) {
       problem = "No reference pictures were found for these candidates, so the match wasn't checked against a picture.";
+      problemKind = "none_found";
     } else if (wanted.length > 0 && refs.length === 0) {
       problem = "The reference pictures couldn't be downloaded, so the match wasn't checked against a picture.";
+      problemKind = "download";
     }
     if (refs.length > 0) {
       try {
@@ -379,6 +392,7 @@ export async function matchCrop(
       } catch (err) {
         // The match still stands on its ranking, but the reviewer is told why it wasn't checked.
         problem = `The picture check failed (${err instanceof Error ? err.message.slice(0, 120) : "error"}), so the match wasn't checked against a picture.`;
+        problemKind = "compare";
         console.warn("[board-scan] reference comparison failed, using ranking:", err instanceof Error ? err.message : err);
       }
     }
@@ -407,5 +421,5 @@ export async function matchCrop(
     .sort((a, b) => b.confidence - a.confidence || Number(b.verified) - Number(a.verified));
   const top = candidates[0]?.confidence ?? 0;
   const min = candidates[0]?.verified ? MATCH_VERIFIED_MIN : MATCH_PLAUSIBLE_MIN;
-  return { status: top >= min ? "suggested" : "unmatched", candidates, verified, problem };
+  return { status: top >= min ? "suggested" : "unmatched", candidates, verified, problem, problemKind };
 }

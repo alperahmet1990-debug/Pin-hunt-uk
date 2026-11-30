@@ -141,3 +141,40 @@ describe("stored candidates", () => {
     expect(seriesOf([{ collection: "Unknown Series", score: 1 }, { collection: "Tangled", score: 0.7 }])).toEqual(["Tangled"]);
   });
 });
+
+describe("database trouble", () => {
+  it("a failed catalogue query leaves the listing unchecked: never skipped, drafted or called strong", async () => {
+    const rows = [pin("PHUK-10020206", "Rapunzel Stained Glass", "Tangled", "Disney Studio Store Hollywood / Soda Fountain", 2010, 300)];
+    let n = 0;
+    const flaky = async (q) => { n++; if (n === 1) throw new Error("canceling statement due to statement timeout"); return fakeQuery(rows)(q); };
+    const r = await prematchItem(item("Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin"), flaky, { lexicon });
+    expect(r).toMatchObject({ check: "unchecked", strong: false, failedQueries: 1 });
+    expect(r.candidates[0].pinhuntId).toBe("PHUK-10020206"); // still useful as a matcher hint
+  });
+
+  it("a skipped search (null: words too short for the index) with nothing found is unchecked, not a new pin", async () => {
+    const r = await prematchItem(item("Disney Dug Up Pin"), async () => null, { lexicon });
+    expect(r).toMatchObject({ check: "unchecked", strong: false });
+    expect(r.skippedQueries).toBeGreaterThan(0);
+  });
+
+  it("a skipped search doesn't hide a clear match found by the other searches", async () => {
+    const rows = [pin("PHUK-10020206", "Rapunzel Stained Glass", "Tangled", "Disney Studio Store Hollywood / Soda Fountain", 2010, 300)];
+    const partial = async (q) => (q.editionSize ? fakeQuery(rows)(q) : null);
+    const r = await prematchItem(item("Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin"), partial, { lexicon });
+    expect(r.check).not.toBe("possible_new_pin");
+    expect(r.candidates[0].pinhuntId).toBe("PHUK-10020206");
+  });
+});
+
+describe("pin accessories", () => {
+  it("are not pins, even in a pins category or when the title says pin", async () => {
+    const { pinVerdict } = await import("./seller-images.mjs");
+    for (const title of ["Disney PINFOLIO mini board Haunted Mansion", "Pin trading board Mickey", "Disney pin display case", "Ita bag pin bag Stitch", "Cork board with 10 pins"]) {
+      expect(pinVerdict({ title, category: "Other Disney Pins & Patches" }).pin).toBe(false);
+    }
+    // But a pin of a board or a book is still a pin.
+    expect(pinVerdict({ title: "Disney Stitch surfboard LE 500 pin", category: "Other Disney Pins & Patches" }).pin).toBe(true);
+    expect(pinVerdict({ title: "Belle reading a book pin", category: "Other Disney Pins & Patches" }).pin).toBe(true);
+  });
+});

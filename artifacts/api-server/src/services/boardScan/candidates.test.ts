@@ -129,3 +129,14 @@ describe("findBoardCandidates", () => {
     expect(ids.filter((id) => id.startsWith("G-")).length).toBeGreaterThan(0);
   });
 });
+
+describe("narrow search (a clear seller listing match)", () => {
+  it("skips the broad character × keyword and fallback searches but keeps the given pins and sets", async () => {
+    const calls: Array<[string, unknown]> = [];
+    const r = { searchPins: async (q: string, f: unknown) => { calls.push([q, f]); return []; } } as never;
+    const seed = { id: "PHUK-1", title: "Rapunzel Stained Glass", collection: "Tangled", characters: [], categories: [] } as never;
+    const out = await findBoardCandidates(r, { characters: ["Rapunzel"], keywords: ["lantern", "stained glass"] }, [], 150, [], [seed], { narrow: true });
+    expect(out.map((p: { id: string }) => p.id)).toEqual(["PHUK-1"]);
+    expect(calls).toEqual([]);
+  });
+});

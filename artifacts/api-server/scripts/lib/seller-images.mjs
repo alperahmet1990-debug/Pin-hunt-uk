@@ -337,9 +337,13 @@ const NOT_PIN_TITLE = /\bpatch(es)?\b|ornament|bauble|tree\s+decoration|hanging\
  * not name another product (ornament, figurine, plush…). Returns a reason
  * either way, so set-aside listings can be checked and brought back.
  */
+/** Pin accessories: boards, folios, bags, display cases. Never a catalogue pin, even when the title says "pin". */
+const PIN_ACCESSORY = /\bpin\s*folios?\b|\bpinfolios?\b|\bpin\s*(?:trading\s*)?(?:boards?|display|bags?|books?|binders?|cases?|banners?|towers?|stands?)\b|\bcork\s*boards?\b|\bmini\s*boards?\b|\bdisplay\s*(?:frames?|cases?|boards?)\b|\bshadow\s*box\b/i;
+
 export function pinVerdict({ title, category }) {
   const t = String(title ?? "");
   const c = String(category ?? "");
+  if (PIN_ACCESSORY.test(t)) return { pin: false, reason: `a pin accessory (${PIN_ACCESSORY.exec(t)[0]})` };
   // A pins category ("Other Disney Pins & Patches") decides, unless the title names
   // another product (a patch, an ornament) and never says pin.
   if (c && PIN_CATEGORY.test(c) && !NOT_PIN_CATEGORY.test(c) && !(NOT_PIN_TITLE.test(t) && !PIN_TITLE.test(t))) {
@@ -720,9 +724,9 @@ export async function precheckItem(db, item) {
 export async function runPrecheck({ db, seller, limit, recheck = false, apply, log = () => {} }) {
   assertEligible(seller, "upload");
   const started = new Date().toISOString();
-  const stats = { checked: 0, missing_image: 0, has_image: 0, ambiguous: 0, possible_new_pin: 0, not_a_pin: 0, examples: [] };
+  const stats = { checked: 0, missing_image: 0, has_image: 0, ambiguous: 0, possible_new_pin: 0, not_a_pin: 0, unchecked: 0, examples: [] };
   while (stats.checked < limit) {
-    const rows = await db.itemsToPrecheck(seller.id, Math.min(200, limit - stats.checked), recheck ? started : null);
+    const rows = await db.itemsToPrecheck(seller.id, Math.min(200, limit - stats.checked), recheck ? started : null, started);
     if (!rows.length) break;
     for (const item of rows) {
       const { check, candidates } = await precheckItem(db, item);
@@ -1414,7 +1418,17 @@ export async function prematchItem(item, queryPins, { keep = 8, lexicon = null }
   if (key.editionSize) queries.push(queryPins({ editionSize: key.editionSize, years }));
   if (!key.editionSize && !years && words.length === 1) queries.push(queryPins({ words }));
   const pins = new Map();
-  for (const list of await Promise.all(queries)) for (const p of list ?? []) pins.set(p.pinhunt_id, p);
+  // A query that failed (e.g. a database timeout) is not "nothing found".
+  let failed = 0;
+  const lists = await Promise.all(queries.map((q) => Promise.resolve(q).catch((err) => {
+    failed++;
+    console.warn(String(err?.message ?? err).slice(0, 200));
+    return [];
+  })));
+  // A query the database layer chose not to run (null, e.g. words too short for
+  // the index) means the catalogue wasn't fully searched either.
+  const skipped = lists.filter((l) => l === null).length;
+  for (const list of lists) for (const p of list ?? []) pins.set(p.pinhunt_id, p);
   const ranked = [...pins.values()]
     .map((p) => ({ pinhuntId: p.pinhunt_id, ...scoreDetail(key, p), hasImage: approvedImage(p.image_url), collection: p.collection || null, v: PREMATCH_VERSION }))
     .sort((a, b) => b.score - a.score || b.coverage - a.coverage)
@@ -1423,13 +1437,19 @@ export async function prematchItem(item, queryPins, { keep = 8, lexicon = null }
   const second = ranked[1];
   const lead = top ? top.score - (second?.score ?? 0) : 0;
   // Clear: well ahead, or the only candidate with every distinctive word of the title.
-  const strong = !!top && top.score >= TEXT_STRONG
+  // With a failed query the picture is incomplete: keep what was found as
+  // matcher candidates, but claim nothing ("unchecked": never skipped,
+  // never drafted as a new pin, checked again by the next precheck).
+  const strong = !failed && !!top && top.score >= TEXT_STRONG
     && (lead >= TEXT_LEAD - 1e-9 || (top.coverage === 1 && (second?.coverage ?? 0) < 1 && lead > 0));
   for (const r of ranked) delete r.coverage;
-  const check = !top || top.score < TEXT_WEAK
-    ? "possible_new_pin"
-    : strong ? (top.hasImage ? "has_image" : "missing_image") : "ambiguous";
-  return { candidates: ranked, check, strong, sets: seriesOf(ranked) };
+  const check = failed
+    ? "unchecked"
+    : !top || top.score < TEXT_WEAK
+      // Nothing found, but a search was skipped: not checked, so never a "new pin".
+      ? (skipped ? "unchecked" : "possible_new_pin")
+      : strong ? (top.hasImage ? "has_image" : "missing_image") : "ambiguous";
+  return { candidates: ranked, check, strong, sets: seriesOf(ranked), ...(failed ? { failedQueries: failed } : {}), ...(skipped ? { skippedQueries: skipped } : {}) };
 }
 
 /**

@@ -48,6 +48,10 @@ import { BUCKET, cropToBox, download, forMatching, isRunning, pausedReasons, pro
 import { parseBox } from "../services/bulkImages/match";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { pinAndPopReferenceImagesOrThrow } from "../services/scanReferenceImages";
+import { createReferenceCache } from "../services/bulkImages/referenceCache";
+
+/** Reference pictures for the picture check: cached across photos, one longer retry (services/bulkImages/referenceCache.ts). */
+const referenceImagesCached = createReferenceCache((ids, ms) => pinAndPopReferenceImagesOrThrow(ids, undefined, ms));
 import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
@@ -150,7 +154,7 @@ function pipelineDeps(): PipelineDeps {
       model: SCAN_MODEL(),
       repository,
       // Pin & Pop reference images for the picture check, as board scanning gets them (5 s limit).
-      referenceImages: async (ids) => Object.fromEntries(await pinAndPopReferenceImagesOrThrow(ids, undefined, 5_000)),
+      referenceImages: referenceImagesCached,
       // The picture index (migration 085), when switched on: pins that look like the photo.
       ...(pictureIndexConfigured() ? { pictureSearch: lookalikePins } : {}),
     }),

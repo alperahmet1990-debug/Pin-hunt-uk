@@ -122,7 +122,7 @@ describe("listing helpers", () => {
     });
     expect(a).toMatchObject({
       characters: ["Stitch", "Lilo"], manufacturer: "Disney", release_year: 2018, set_name: "Summer Fun",
-      release_location: "Disneyland Paris", edition_type: "Limited Edition", edition_size: 500, extractor_version: 3,
+      release_location: "Disneyland Paris", edition_type: "Limited Edition", edition_size: 500, extractor_version: 4,
     });
     expect(a.pin_name).toBe("Stitch Surfing");
     expect(editionSizeFrom("Limited Edition of 1,500")).toBe(1500);
@@ -312,7 +312,7 @@ describe("listing lifecycle fields", () => {
     expect(imagesSignature([img("A"), img("B")])).not.toBe(imagesSignature([img("B"), img("A")]));
     expect(summaryToItem(summary(8, { itemCreationDate: "nonsense" }), "S1").listed_at).toBeNull();
     expect(summaryToItem(summary(9, { title: "Disneyland Paris Stitch Surfing LE 700 pin" }), "S1"))
-      .toMatchObject({ release_location: "Disneyland Paris", edition_size: 700, edition_type: "Limited Edition", pin_name: "Stitch Surfing", extractor_version: 3 });
+      .toMatchObject({ release_location: "Disneyland Paris", edition_size: 700, edition_type: "Limited Edition", pin_name: "Stitch Surfing", extractor_version: 4 });
   });
 });
 
@@ -530,6 +530,29 @@ describe("listing-first catalogue match", () => {
     (!editionSize || p.limited_edition_size === editionSize)
     && (!years || (p.release_year != null && p.release_year >= years[0] && p.release_year <= years[1]))
     && (!words || words.every((w) => `${p.title} ${p.collection} ${p.brand}`.toLowerCase().includes(w))));
+
+  it("shortlists the series for a listing worded by release source and film (staging: Stitch Invasion)", async () => {
+    const listing = item("Disney Auctions 2004 Stitch Invasion Evil Queen Snow White 1000 pin");
+    expect(listing).toMatchObject({ edition_size: 1000, release_year: 2004 });
+    const key = listingKey(listing);
+    expect(key.tokens.find((t) => t.word === "auctions")?.alternatives).toContain("disney auctions");
+    const catalogue = [
+      pin("PHUK-00000030", "Snow White and the Seven Dwarfs", { collection: "Stitch Invasion", release_year: 2006, limited_edition_size: 100 }),
+      pin("PHUK-00000031", "Evil Queen and Snow White Spinner", { collection: "Snow White and the Seven Dwarfs 75th Anniversary", release_year: 2012 }),
+    ];
+    const asked = [];
+    const query = fakeQuery(catalogue);
+    const r = await prematchItem(listing, async (q) => { asked.push(q); return query(q); });
+    expect(asked.flatMap((q) => q.words ?? [])).not.toContain("auctions"); // a release source is never a search word
+    expect(r.candidates.map((c) => c.pinhuntId)).toContain("PHUK-00000030");
+    expect(r.strong).toBe(false); // year and LE differ: shortlisted, not confident
+  });
+
+  it("reads a bare edition size before \"pin\", but not a year", () => {
+    expect(editionSizeFrom("Disney Auctions 2004 Stitch Invasion Evil Queen Snow White 1000 pin")).toBe(1000);
+    expect(editionSizeFrom("Disney 2005 pin")).toBeNull();
+    expect(editionSizeFrom("Mickey LE 300 pin")).toBe(300);
+  });
 
   it("reads the identifying parts of a title, with codes' spelled-out forms", () => {
     const key = listingKey(item("Disney WDI D23 2019 Sidekicks Series Snow White and Dopey LE 300 pin"));

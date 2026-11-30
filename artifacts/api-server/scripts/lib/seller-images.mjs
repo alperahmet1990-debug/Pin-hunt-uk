@@ -19,7 +19,7 @@
  */
 import { createHash } from "node:crypto";
 
-export const EXTRACTOR_VERSION = 3;
+export const EXTRACTOR_VERSION = 4; // 4: bare edition size before "pin" (#813)
 /** Extracted attribute columns on seller_items (re-derivable from the stored originals). */
 export const ATTRIBUTE_KEYS = ["pin_name", "characters", "franchise", "release_year", "edition_type", "edition_size", "manufacturer", "release_location", "series", "set_name", "extractor_version"];
 export const PAGE_SIZE = 200;
@@ -365,7 +365,12 @@ export function yearFrom(text) {
 export function editionSizeFrom(text) {
   const s = String(text ?? "");
   const m = /\b(?:LE|LR|limited\s+edition(?:\s+of)?|limited\s+release(?:\s+of)?|edition\s+size)\s*[-:#]?\s*(\d{1,3}(?:,\d{3})|\d{2,5})\b/i.exec(s)
-    ?? /\b(\d{2,5})\s*(?:LE|limited\s+edition)\b/i.exec(s);
+    ?? /\b(\d{2,5})\s*(?:LE|limited\s+edition)\b/i.exec(s)
+    // A bare edition size before "pin" ("… Snow White 1000 pin"), unless it's a year.
+    ?? (() => {
+      const bare = /\b(\d{3,5})\s+pin\b/i.exec(s);
+      return bare && !/^(19[5-9]\d|20\d\d)$/.test(bare[1]) ? bare : null;
+    })();
   if (!m) return null;
   const n = Number(m[1].replace(/,/g, ""));
   return n > 0 && n < 1_000_000 ? n : null;
@@ -1206,6 +1211,10 @@ const CODE_SYNONYMS = {
   dlr: ["disneyland resort", "disneyland"], dca: ["california adventure"], tdr: ["tokyo disney"], hkdl: ["hong kong"],
   shdl: ["shanghai"], d23: ["d23"], ptd: ["pin trading"], cm: ["cast member"], ap: ["artist proof"], pp: ["pre-production", "pre production"],
   le: [], lr: [],
+  // Release sources: scored (they help tell pins apart) but never searched on
+  // their own, since the catalogue rarely has the word in a searchable field.
+  auctions: ["disney auctions"], auction: ["disney auctions"], expo: ["d23 expo", "expo"],
+  cast: ["cast member"], member: ["cast member"], employee: ["employee center", "employee centre"],
 };
 const LISTING_STOPWORDS = new Set([
   "disney", "pin", "pins", "badge", "limited", "edition", "release", "series", "and", "the", "with", "of", "a", "an",
@@ -1277,8 +1286,9 @@ export async function prematchItem(item, queryPins, { keep = 6 } = {}) {
   const queries = [];
   // 1. Same LE size (and year ±1): usually a short list that holds the pin and its siblings.
   if (key.editionSize) queries.push(queryPins({ editionSize: key.editionSize, years }));
-  // 2. The two most distinctive words together (indexed catalogue search), year ±1 when known.
-  if (words.length >= 2) queries.push(queryPins({ words: words.slice(0, 2), years }));
+  // 2. The two most distinctive words together (indexed catalogue search).
+  // No year filter here: a series can be catalogued a year or two off the listing; scoring weighs the year.
+  if (words.length >= 2) queries.push(queryPins({ words: words.slice(0, 2) }));
   // 3. The single most distinctive word in that exact year (catches titles worded differently).
   if (words.length >= 1 && key.year) queries.push(queryPins({ words: words.slice(0, 1), years: [key.year, key.year] }));
   if (words.length === 1 && !key.year && !key.editionSize) queries.push(queryPins({ words }));

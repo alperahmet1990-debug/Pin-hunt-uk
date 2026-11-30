@@ -149,9 +149,20 @@ Safety:
   `PINHUNT_UNATTENDED_CONFIRM` and is refused for anything but `sync`.
 - The full refresh archives pins Pin & Pop removed, never deletes them, and
   archives nothing if the API returns under 90% of stored pins.
-- Re-reading a pin that's already stored never touches its photo
-  (`image_url` / `needs_front_image`). Linked Collectible PinTrader photos and
-  approved contributed photos survive every refresh.
+- The re-read writes only what changed (since 30 Nov 2026). A stored pin is
+  rewritten only when what Pin & Pop says about it (`raw_import_data`)
+  changed, and even then its photo (`image_url` / `needs_front_image`),
+  visibility, verification and archive state stay as they are. Linked
+  Collectible PinTrader photos and approved contributed photos survive every
+  refresh, and a pin an admin archived or hid stays that way.
+- Pin & Pop reference images are updated in place when their URL changes,
+  never deleted and re-inserted. The picture index (085) cascades from
+  `pin_images`, so before this change each Sunday re-read wiped the whole
+  index and the server then re-described ~117k pictures. Now only changed
+  pictures are re-described.
+- Sets are updated only when their name, link or earliest year changes;
+  memberships move only when a pin's series changes, and only away from its
+  old Pin & Pop set.
 
 After a run, the job's **Logs** show `sync:` and `full refresh:` with counts. A
 failed run shows a red **Failed** in the job's Events, and the next run tries
@@ -162,6 +173,11 @@ has, `written` what this run saved, and `noLongerReturned` the pins Pin & Pop no
 longer lists (archived by the Sunday re-read, never deleted; nothing is archived
 if that's over 10% of stored pins). Pin & Pop adds roughly 50–180 pins a day, so
 daily is enough.
+
+On the re-read, `written` counts new and changed pins only; `unchanged` is
+the rest (usually nearly all of them), `setsUpdated`, `imagesAdded` and
+`imagesUpdated` what else was written, and `archivedStillListed` archived pins
+Pin & Pop still lists (left archived; restore by hand if that's wrong).
 
 After new pins arrive:
 - run `vacuum analyze pins;` in the production SQL editor now and then (the

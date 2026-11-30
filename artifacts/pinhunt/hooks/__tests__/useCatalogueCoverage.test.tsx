@@ -30,6 +30,15 @@ beforeEach(() => {
 });
 
 describe('useCoverageFor', () => {
+  it('asks for many pins 240 at a time, the non-admin page cap (migration 089)', async () => {
+    mockRepo.getCatalogueCoveragePage.mockImplementation(async (q: CoveragePageQuery) => ({ rows: (q.ids ?? []).map(id => row(id)), total: q.ids?.length ?? 0 }));
+    const ids = Array.from({ length: 500 }, (_, i) => `PHUK-${10000000 + i}`);
+    const { result } = await renderHook(() => useCoverageFor(true, ids));
+    await waitFor(() => expect(result.current.rows).toHaveLength(500));
+    const calls = mockRepo.getCatalogueCoveragePage.mock.calls.map(([q]: [CoveragePageQuery]) => [q.ids?.length, q.limit]);
+    expect(calls).toEqual([[240, 240], [240, 240], [20, 240]]);
+  });
+
   it('asks only for the given pins, once, and keeps them in the shared cache', async () => {
     mockRepo.getCatalogueCoveragePage.mockImplementation(async (q: CoveragePageQuery) => ({ rows: (q.ids ?? []).map(id => row(id)), total: q.ids?.length ?? 0 }));
     let ids = ['PHUK-1', 'PHUK-2'];

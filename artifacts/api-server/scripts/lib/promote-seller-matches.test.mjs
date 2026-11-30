@@ -14,7 +14,7 @@ function stagingRow(n, over = {}) {
     image_key: `KEY${n}`, position: 0, source_url: `https://i.ebayimg.com/images/g/KEY${n}/s-l1600.jpg`,
     bulk_item: {
       id: `11111111-1111-4111-8111-00000000000${n}`, batch_id: "B1", status: "confirmed", matched_pinhunt_id: `PHUK-1010000${n}`,
-      match_method: "suggested_top", confirmed_at: "2026-11-30T19:00:00Z", original_path: `B1/${n}/original.jpg`, cleaned_path: `B1/${n}/cleaned-1.jpg`,
+      match_method: "suggested_top", confirmed_by: "44444444-4444-4444-8444-444444444444", confirmed_at: "2026-11-30T19:00:00Z", original_path: `B1/${n}/original.jpg`, cleaned_path: `B1/${n}/cleaned-1.jpg`,
       original_sha256: `sha-${n}`, original_filename: `listing ${n}`, width: 1600, height: 1600, ...(over.bulk_item ?? {}),
     },
     item: { source: "ebay_active", external_id: `v1|22700000000${n}|0`, title: `Pin ${n} LE 500`, edition_size: 500, ...(over.item ?? {}) },
@@ -39,17 +39,35 @@ const PROD_SELLER = {
   allow_public_display: true, allow_modification: true, ebay_api_storage_cleared: true, permission_basis: "written_permission", permission_evidence: "eBay message",
 };
 
-function prodDb({ pins = {}, sellers = [PROD_SELLER], promoted = [] } = {}) {
+function prodDb({ pins = {}, sellers = [PROD_SELLER], promoted = [], photos = [], listings = [] } = {}) {
   const db = {
-    batches: [], items: [], listings: [], photos: [], deleted: [],
+    batches: [], items: [], listings: [...listings], photos: [...photos], deleted: [], listingWrites: 0,
     pinsByPinhuntId: async (ids) => new Map(ids.filter((id) => id in pins).map((id) => [id, pins[id]])),
     sellersByUsername: async (_p, names) => new Map(sellers.filter((s) => names.map((n) => n.toLowerCase()).includes(s.platform_username.toLowerCase())).map((s) => [s.platform_username.toLowerCase(), s])),
     promotedHashes: async (shas) => new Set([...promoted, ...db.items.map((i) => i.original_sha256)].filter((s) => shas.includes(s))),
     createBatch: async (row) => { db.batches.push(row); },
     insertItem: async (row) => { db.items.push(row); },
     deleteItem: async (id) => { db.deleted.push(id); db.items = db.items.filter((i) => i.id !== id); },
-    upsertListing: async (row) => { db.listings.push(row); return `L-${row.external_id}`; },
-    upsertPhoto: async (row) => { db.photos.push(row); },
+    sellerPhotosByKey: async (sellerId, keys) => new Map(db.photos.filter((p) => p.seller_id === sellerId && keys.includes(p.image_key)).map((p) => [p.image_key, p])),
+    ensureListing: async (row) => {
+      const found = db.listings.find((l) => l.seller_id === row.seller_id && l.source === row.source && l.external_id === row.external_id);
+      if (found) return found.id; // never overwritten
+      db.listingWrites++;
+      const id = `L-${row.external_id}`;
+      db.listings.push({ ...row, id });
+      return id;
+    },
+    ensurePhoto: async (row) => {
+      let found = db.photos.find((p) => p.seller_id === row.seller_id && p.image_key === row.image_key);
+      if (!found) { found = { ...row, id: `PH-${row.image_key}`, bulk_item_id: null }; db.photos.push(found); }
+      return found.bulk_item_id || !["discovered", "stored", "queued"].includes(found.status) ? null : found.id;
+    },
+    linkPhoto: async (id, link) => {
+      const p = db.photos.find((x) => x.id === id && !x.bulk_item_id);
+      if (!p) return false;
+      Object.assign(p, link, { status: "queued" });
+      return true;
+    },
   };
   return db;
 }
@@ -77,7 +95,7 @@ describe("export (staging)", () => {
     expect(downloaded).toEqual(["B1/1/original.jpg", "B1/2/original.jpg"]);
     expect(downloaded.some((p) => p.includes("cleaned"))).toBe(false);
     const r = manifest.rows[0];
-    expect(r).toMatchObject({ pinhuntId: "PHUK-10100001", originalSha256: "sha-1", matchMethod: "suggested_top", seller: { username: "qualitypins4u" } });
+    expect(r).toMatchObject({ pinhuntId: "PHUK-10100001", originalSha256: "sha-1", matchMethod: "suggested_top", stagingConfirmedBy: "44444444-4444-4444-8444-444444444444", seller: { username: "qualitypins4u" } });
     expect(r.listing).toMatchObject({ source: "ebay_active", externalId: "v1|227000000001|0", title: "Pin 1 LE 500", edition_size: 500 });
     expect(files.get(r.file)).toEqual(ORIGINAL(1));
     expect(r.bytesSha256).toBe(sha256(ORIGINAL(1)));
@@ -108,6 +126,19 @@ describe("check (production, read-only)", () => {
     expect(plan.find((p) => p.result === "ready").row.pinhuntId).toBe("PHUK-10100001");
   });
 
+  it("reports a production seller photo that is already taken", async () => {
+    const { manifest, files } = await exportOf([stagingRow(1), stagingRow(2)]);
+    const db = prodDb({
+      pins: { "PHUK-10100001": { id: "P1", image_url: null }, "PHUK-10100002": { id: "P2", image_url: null } },
+      photos: [
+        { id: "PH1", seller_id: "S1", image_key: "KEY1", status: "queued", bulk_item_id: "other-item" },
+        { id: "PH2", seller_id: "S1", image_key: "KEY2", status: "rejected", bulk_item_id: null },
+      ],
+    });
+    const { counts } = await runCheck({ db, manifest, readFile: async (n) => files.get(n) });
+    expect(counts).toMatchObject({ ready: 0, seller_photo_exists: 2 });
+  });
+
   it("refuses sellers that aren't registered, active or cleared in production", async () => {
     expect(sellerProblem(null, "ebay_active")).toBe("seller_not_registered");
     expect(sellerProblem({ ...PROD_SELLER, revoked_at: "2026-11-01" }, "ebay_active")).toBe("seller_not_active");
@@ -135,7 +166,7 @@ describe("import (production)", () => {
     expect(db.batches[0]).toMatchObject({ supplier_name: "QualityPins4U", permission_public_display: true, permission_basis: "written_permission" });
     expect(db.items.map((i) => i.status)).toEqual(["confirmed", "confirmed"]);
     expect(db.items[0]).toMatchObject({ matched_pinhunt_id: "PHUK-10100001", confirmed_by: ADMIN, original_sha256: "sha-1" });
-    expect(db.items[0].review_notes).toMatch(/Promoted from staging bulk item .* Not re-matched/);
+    expect(db.items[0].review_notes).toMatch(/Promoted from staging bulk item .*by staging profile 44444444-4444-4444-8444-444444444444.* Not re-matched/);
     expect(db.items.some((i) => "cleaned_path" in i || "published_at" in i)).toBe(false);
     expect([...storage.uploaded.values()]).toEqual([ORIGINAL(1), ORIGINAL(2)]);
     expect(db.photos[0]).toMatchObject({ seller_id: "S1", image_key: "KEY1", bulk_item_id: db.items[0].id, status: "queued" });
@@ -151,14 +182,51 @@ describe("import (production)", () => {
     await expect(runImport({ db, storage: fakeStorage(), plan: await plan(db), confirmedBy: "me" })).rejects.toThrow(/confirmed-by/);
   });
 
-  it("undoes a photo whose seller row can't be written, so nothing publishes without its credit", async () => {
+  it("writes seller rows first: if they fail, nothing is uploaded or inserted", async () => {
     const db = prodDb({ pins: PINS });
-    db.upsertPhoto = async () => { throw new Error("unique"); };
+    db.ensurePhoto = async () => { throw new Error("unique"); };
     const storage = fakeStorage();
     const stats = await runImport({ db, storage, plan: await plan(db), confirmedBy: ADMIN, newId });
-    expect(stats).toMatchObject({ imported: 0, failed: 2 });
+    expect(stats).toMatchObject({ imported: 0, failed: 2, undoFailed: 0 });
     expect(db.items).toHaveLength(0);
     expect(storage.uploaded.size).toBe(0);
+  });
+
+  it("undoes the item when the credit link fails, and counts and names an undo that fails", async () => {
+    const db = prodDb({ pins: PINS });
+    db.linkPhoto = async () => false;
+    const storage = fakeStorage();
+    let stats = await runImport({ db, storage, plan: await plan(db), confirmedBy: ADMIN, newId });
+    expect(stats).toMatchObject({ imported: 0, failed: 2, undoFailed: 0 });
+    expect(db.items).toHaveLength(0);
+    expect(storage.uploaded.size).toBe(0);
+
+    const db2 = prodDb({ pins: PINS });
+    db2.linkPhoto = async () => { throw new Error("down"); };
+    db2.deleteItem = async () => { throw new Error("down"); };
+    stats = await runImport({ db: db2, storage: fakeStorage(), plan: await plan(db2), confirmedBy: ADMIN, newId });
+    expect(stats.undoFailed).toBe(2);
+    expect(stats.undoFailedItemIds).toEqual(db2.items.map((i) => i.id));
+  });
+
+  it("never overwrites an existing listing and only fills a free photo row", async () => {
+    const existingListing = { id: "L-OLD", seller_id: "S1", source: "ebay_active", external_id: "v1|227000000001|0", title: "Seller's own title" };
+    const freePhoto = { id: "PH-FREE", seller_id: "S1", image_key: "KEY1", status: "stored", bulk_item_id: null, item_id: "L-OLD" };
+    const db = prodDb({ pins: PINS, listings: [existingListing], photos: [freePhoto] });
+    const stats = await runImport({ db, storage: fakeStorage(), plan: await plan(db), confirmedBy: ADMIN, newId });
+    expect(stats.imported).toBe(2);
+    expect(db.listings.find((l) => l.id === "L-OLD")).toEqual(existingListing);
+    expect(db.listingWrites).toBe(1); // only the second listing was new
+    expect(db.photos.find((p) => p.id === "PH-FREE")).toMatchObject({ bulk_item_id: db.items[0].id, status: "queued" });
+  });
+
+  it("refuses a seller with an unknown permission basis", async () => {
+    const db = prodDb({ pins: PINS, sellers: [{ ...PROD_SELLER, permission_basis: "verbal" }] });
+    const p = await plan(db);
+    expect(p.every((x) => x.result === "seller_unknown_permission_basis")).toBe(true);
+    const forced = p.map((x) => ({ ...x, result: "ready" }));
+    await expect(runImport({ db, storage: fakeStorage(), plan: forced, confirmedBy: ADMIN, newId })).rejects.toThrow(/permission basis/);
+    expect(db.batches).toHaveLength(0);
   });
 });
 
@@ -170,6 +238,18 @@ describe("command line and guards", () => {
     expect(() => parseArgs(["check", "--in", "x", "--apply"])).toThrow(/only goes with import/);
     expect(() => parseArgs(["import", "--in", "x", "--apply"])).toThrow(/confirmed-by/);
     expect(parseArgs(["import", "--in", "x", "--apply", "--confirmed-by", ADMIN])).toMatchObject({ apply: true, confirmedBy: ADMIN });
+  });
+
+  it("refuses a production (or unidentified) project as the staging source before any request", async () => {
+    const calls = [];
+    const createClient = (...a) => { calls.push(a); throw new Error("no client may be created"); };
+    const prodRef = "a".repeat(20);
+    const prod = { PINHUNT_ENV: "production", PRODUCTION_PROJECT_REF: prodRef, STAGING_PROJECT_REF: "b".repeat(20), SUPABASE_URL: `https://${prodRef}.supabase.co`, SUPABASE_SERVICE_ROLE_KEY: "x" };
+    let exited = null;
+    await expect(main(["export", "--out", "/nowhere"], prod, { createClient, exit: (c) => { exited = c; } })).rejects.toThrow(/PINHUNT_ENV/);
+    await expect(main(["export", "--out", "/nowhere"], {}, { createClient, exit: () => {} })).rejects.toThrow();
+    expect(exited).toBe(1);
+    expect(calls).toHaveLength(0);
   });
 
   it("refuses a staging (or unidentified) project as the production target before any request", async () => {

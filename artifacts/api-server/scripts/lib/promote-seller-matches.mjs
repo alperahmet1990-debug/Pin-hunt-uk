@@ -34,7 +34,8 @@ const one = (v) => (Array.isArray(v) ? v[0] : v) ?? null;
 /** Admin-facing note on the production item: where the confirmation came from. */
 export function promotionNote(row) {
   const when = row.confirmedAt ? String(row.confirmedAt).slice(0, 10) : "unknown date";
-  return `Promoted from staging bulk item ${row.stagingItemId} (confirmed in staging on ${when}; method ${row.matchMethod ?? "unknown"}). Not re-matched.`.slice(0, 2000);
+  const by = row.stagingConfirmedBy ? `by staging profile ${row.stagingConfirmedBy}` : "by an unknown staging reviewer";
+  return `Promoted from staging bulk item ${row.stagingItemId} (confirmed in staging ${by} on ${when}; method ${row.matchMethod ?? "unknown"}). Not re-matched.`.slice(0, 2000);
 }
 
 /**
@@ -75,6 +76,7 @@ export async function runExport({ db, download, writeFile, seller = null, now = 
       pinhuntId: item.matched_pinhunt_id,
       matchMethod: item.match_method ?? null,
       confirmedAt: item.confirmed_at ?? null,
+      stagingConfirmedBy: UUID_RE.test(String(item.confirmed_by ?? "")) ? item.confirmed_by : null, // staging profile uuid only: no names or emails
       originalSha256: item.original_sha256,
       bytesSha256: bytesSha,
       file,
@@ -110,17 +112,22 @@ export function sellerProblem(seller, listingSource) {
   if (seller.status !== "active" || seller.revoked_at) return "seller_not_active";
   if (!seller.allow_public_display || !seller.allow_modification) return "seller_no_display_permission";
   if (String(listingSource).startsWith("ebay_") && !seller.ebay_api_storage_cleared) return "seller_not_ebay_cleared";
+  if (!["written_permission", "licence", "other"].includes(seller.permission_basis)) return "seller_unknown_permission_basis";
   return null;
 }
 
 export const CHECK_RESULTS = ["ready", "file_problem", "pin_missing", "pin_has_photo", "seller_not_registered", "seller_not_active",
-  "seller_no_display_permission", "seller_not_ebay_cleared", "already_promoted", "duplicate_pin_in_manifest"];
+  "seller_no_display_permission", "seller_not_ebay_cleared", "seller_unknown_permission_basis", "seller_photo_exists", "already_promoted",
+  "duplicate_pin_in_manifest"];
+/** A production seller photo row in these states, with no bulk item, can take a promoted photo. */
+export const PHOTO_TAKEABLE = ["discovered", "stored", "queued"];
 
 /**
  * check: what import would do with each manifest row, against production.
  * `db` reads production: pinsByPinhuntId(ids) → Map(id → {id, image_url}),
  * sellersByUsername(platform, usernames) → Map(lowercase username → seller row),
- * promotedHashes(shas) → Set of original_sha256 already in production bulk items.
+ * promotedHashes(shas) → Set of original_sha256 already in production bulk items,
+ * sellerPhotosByKey(sellerId, keys) → Map(image_key → {bulk_item_id, status}).
  * `readFile(name)` returns the saved bytes (or throws).
  */
 export async function runCheck({ db, manifest, readFile }) {
@@ -132,6 +139,11 @@ export async function runCheck({ db, manifest, readFile }) {
     for (const [k, v] of found) sellers.set(`${platform}:${k}`, v);
   }
   const promoted = await db.promotedHashes(rows.map((r) => r.originalSha256));
+  const photosBySeller = new Map();
+  for (const seller of new Set([...sellers.values()])) {
+    const keys = rows.filter((r) => sellers.get(`${r.seller.platform}:${String(r.seller.username).toLowerCase()}`) === seller).map((r) => r.photo.imageKey);
+    photosBySeller.set(seller.id, await db.sellerPhotosByKey(seller.id, [...new Set(keys)]));
+  }
   const counts = Object.fromEntries(CHECK_RESULTS.map((k) => [k, 0]));
   const takenPins = new Set();
   const plan = [];
@@ -152,6 +164,10 @@ export async function runCheck({ db, manifest, readFile }) {
         if (!pin) result = "pin_missing";
         else if (pin.image_url) result = "pin_has_photo"; // never replaced by a promotion
         else result = sellerProblem(seller, r.listing.source) ?? (takenPins.has(r.pinhuntId) ? "duplicate_pin_in_manifest" : "ready");
+        if (result === "ready") {
+          const existing = photosBySeller.get(seller.id)?.get(r.photo.imageKey);
+          if (existing && (existing.bulk_item_id || !PHOTO_TAKEABLE.includes(existing.status))) result = "seller_photo_exists";
+        }
       }
     }
     if (result === "ready") takenPins.add(r.pinhuntId);
@@ -169,10 +185,34 @@ export async function runCheck({ db, manifest, readFile }) {
  * `db` writes production: createBatch(row), insertItem(row), upsertListing(row) → id,
  * upsertPhoto(row), deleteItem(id); `storage` has upload(path, bytes) and remove(path).
  */
+/** Batch permission basis for a seller's basis, or null when it isn't a known value (authorised_sellers check: 090). */
+export function batchPermissionBasis(basis) {
+  return ["written_permission", "licence", "other"].includes(basis) ? basis : null;
+}
+
+/**
+ * import: write the ready rows to production. Per seller, one new batch;
+ * per photo, in this order:
+ *   1. the seller listing and photo rows, insert-if-absent (an existing row's
+ *      fields are never overwritten);
+ *   2. the original into the bulk bucket;
+ *   3. the `confirmed` bulk item carrying the staging confirmation;
+ *   4. the photo row linked to that item (only while it has no bulk item),
+ *      which is how publishing finds the seller credit.
+ * If 4 fails, 3 and 2 are undone; an undo that fails is counted and its
+ * item ids reported. No AI, no Pixian, no publishing.
+ * `db` writes production: createBatch(row), ensureListing(row) → id,
+ * ensurePhoto(row) → id | null (null: the row exists and is taken), insertItem(row),
+ * linkPhoto(photoId, {bulk_batch_id, bulk_item_id}) → boolean, deleteItem(id);
+ * `storage` has upload(path, bytes) and remove(path).
+ */
 export async function runImport({ db, storage, plan, confirmedBy, now = () => new Date().toISOString(), newId = randomUUID, log = () => {} }) {
   if (!UUID_RE.test(String(confirmedBy ?? ""))) throw new Error("--confirmed-by <your production profile id> is required.");
   const ready = plan.filter((p) => p.result === "ready");
-  const stats = { batches: 0, imported: 0, failed: 0, batchIds: [] };
+  for (const p of ready) {
+    if (!batchPermissionBasis(p.seller?.permission_basis)) throw new Error("a seller has no known permission basis in production. Nothing was changed.");
+  }
+  const stats = { batches: 0, imported: 0, failed: 0, skippedPhotoTaken: 0, undoFailed: 0, undoFailedItemIds: [], batchIds: [] };
   const bySeller = new Map();
   for (const p of ready) {
     const key = p.seller.id;
@@ -188,7 +228,7 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
       created_by: confirmedBy,
       title: `${seller.display_name} · promoted from staging ${day} (${group.length})`.slice(0, 120),
       supplier_name: String(seller.display_name).slice(0, 200),
-      permission_basis: seller.permission_basis === "licence" ? "licence" : seller.permission_basis === "other" ? "other" : "written_permission",
+      permission_basis: batchPermissionBasis(seller.permission_basis),
       permission_public_display: !!seller.allow_public_display,
       permission_notes: `Authorised seller ${seller.platform}:${seller.platform_username} (authorised_sellers ${seller.id}). Evidence: ${seller.permission_evidence ?? ""}. Matches confirmed in staging and promoted (#823).`.slice(0, 2000),
       permission_recorded_by: confirmedBy,
@@ -200,6 +240,26 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
       const itemId = newId();
       const path = `${batchId}/${itemId}/original.jpg`;
       try {
+        // 1. Seller rows first (insert-if-absent): nothing to undo if they fail.
+        const listingId = await db.ensureListing({
+          seller_id: seller.id,
+          source: r.listing.source,
+          external_id: r.listing.externalId,
+          ...Object.fromEntries(LISTING_FIELDS.filter((k) => r.listing[k] !== undefined).map((k) => [k, r.listing[k]])),
+        });
+        const photoId = await db.ensurePhoto({
+          item_id: listingId,
+          seller_id: seller.id,
+          position: r.photo.position ?? 0,
+          image_key: r.photo.imageKey,
+          source_url: r.photo.sourceUrl,
+          sha256: r.originalSha256,
+          width: r.width,
+          height: r.height,
+          status: "queued",
+        });
+        if (!photoId) { stats.skippedPhotoTaken++; continue; }
+        // 2-3. The original, then the confirmed bulk item.
         await storage.upload(path, p.bytes);
         try {
           await db.insertItem({
@@ -222,31 +282,22 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
           await storage.remove(path).catch(() => {});
           throw err;
         }
+        // 4. Link the photo row (the seller credit). Without it the item must not stay.
+        let linked = false;
         try {
-        const listingId = await db.upsertListing({
-          seller_id: seller.id,
-          source: r.listing.source,
-          external_id: r.listing.externalId,
-          ...Object.fromEntries(LISTING_FIELDS.filter((k) => r.listing[k] !== undefined).map((k) => [k, r.listing[k]])),
-        });
-        await db.upsertPhoto({
-          item_id: listingId,
-          seller_id: seller.id,
-          position: r.photo.position ?? 0,
-          image_key: r.photo.imageKey,
-          source_url: r.photo.sourceUrl,
-          sha256: r.originalSha256,
-          width: r.width,
-          height: r.height,
-          status: "queued",
-          bulk_batch_id: batchId,
-          bulk_item_id: itemId,
-        });
-        } catch (err) {
-          // Without its seller photo row the item would publish with no credit: undo it.
-          await db.deleteItem(itemId).catch(() => {});
-          await storage.remove(path).catch(() => {});
-          throw err;
+          linked = await db.linkPhoto(photoId, { bulk_batch_id: batchId, bulk_item_id: itemId });
+        } catch {
+          linked = false;
+        }
+        if (!linked) {
+          try {
+            await db.deleteItem(itemId);
+            await storage.remove(path);
+          } catch {
+            stats.undoFailed++;
+            stats.undoFailedItemIds.push(itemId);
+          }
+          throw new Error("photo link failed");
         }
         stats.imported++;
       } catch {

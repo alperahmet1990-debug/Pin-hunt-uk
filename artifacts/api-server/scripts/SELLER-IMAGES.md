@@ -322,12 +322,15 @@ What `check` reports, per photo:
 | `ready` | imported by step 3 |
 | `pin_has_photo` | the pin already has a catalogue photo in production: skipped, never replaced |
 | `pin_missing` | the pin isn't in production's catalogue (run the Pin & Pop sync, then check again) |
-| `seller_not_registered`, `seller_not_active`, `seller_no_display_permission`, `seller_not_ebay_cleared` | fix the seller's production row first |
+| `seller_not_registered`, `seller_not_active`, `seller_no_display_permission`, `seller_not_ebay_cleared`, `seller_unknown_permission_basis` | fix the seller's production row first (`permission_basis` must be `written_permission`, `licence` or `other`) |
+| `seller_photo_exists` | production already has this seller photo linked to a matcher item, or rejected/removed: skipped |
 | `already_promoted` | imported before (same original photo): re-running is safe |
 | `duplicate_pin_in_manifest` | a second photo for a pin already being imported: only the first goes |
 | `file_problem` | the saved photo is missing or changed: export again |
 
-- `--confirmed-by` must be an admin profile in production. The production items record you as the confirmer, and their review notes name the staging item and date.
+- `--confirmed-by` must be an admin profile in production. The production items record you as the confirmer, and their review notes name the staging item, the staging reviewer's profile id and the date.
+- Production seller rows are insert-if-absent: an existing listing is never overwritten, and an existing photo row is only linked while it has no matcher item.
+- If linking a photo's seller row fails, its item and upload are undone. If that undo fails too, the run ends with a WARNING listing the production bulk item ids: delete those items before publishing.
 - Then open **Admin → Bulk Image Matcher → the "promoted from staging" batch**. Cleaning starts when the batch is opened; publish from the Publish tab.
 - Every run prints counts only.
 

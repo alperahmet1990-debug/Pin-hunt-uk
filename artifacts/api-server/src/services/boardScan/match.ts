@@ -193,7 +193,10 @@ export async function matchCrop(
   usage: TokenUsage,
   /** terms: extra catalogue search phrases (e.g. a seller listing's cleaned pin name); none for board scans. */
   /** listing: what a seller listing says (LE size, year), used to tell siblings in one series apart. */
-  opts: { sets?: string[]; context?: string; terms?: string[]; listing?: { editionSize?: number; year?: number } } = {},
+  opts: {
+    sets?: string[]; context?: string; terms?: string[];
+    listing?: { editionSize?: number; year?: number; candidates?: string[]; strong?: boolean };
+  } = {},
 ): Promise<CropMatch> {
   const timeout = deps.timeoutMs ?? 45_000;
   const textTerms = [...(detected.text ? [detected.text] : []), ...(opts.terms ?? [])];
@@ -215,7 +218,17 @@ export async function matchCrop(
         return [] as CataloguePin[];
       })
     : undefined;
-  const catalogue = await findBoardCandidates(deps.repository, detected, textTerms, maxCandidates(), sets, lookalikes);
+  // Seller listings: the catalogue pins the listing's title, year and LE size
+  // point to (found without AI) always make the shortlist, first.
+  const listingIds = opts.listing?.candidates ?? [];
+  const seeded: Promise<CataloguePin[]> = listingIds.length
+    ? deps.repository.getPinsByIds(listingIds)
+      .then((pins) => pins.sort((a, b) => listingIds.indexOf(a.id) - listingIds.indexOf(b.id)))
+      .catch(() => [] as CataloguePin[])
+    : Promise.resolve([]);
+  const seedsAndLookalikes = Promise.all([seeded, lookalikes ?? Promise.resolve([] as CataloguePin[])])
+    .then(([a, b]) => [...a, ...b]);
+  const catalogue = await findBoardCandidates(deps.repository, detected, textTerms, maxCandidates(), sets, seedsAndLookalikes);
   if (catalogue.length === 0) return { status: "unmatched", candidates: [], verified: false };
 
   const byId = new Map<string, CataloguePin>(catalogue.map((p) => [p.id, p]));
@@ -230,16 +243,22 @@ export async function matchCrop(
   // A seller listing's LE size (and year) usually picks one pin out of a series:
   // tell the ranking which candidates have it, and send them to the picture check.
   const listing = opts.listing;
-  const preferredIds = listing?.editionSize
+  const inList = new Set(catalogue.map((p) => p.id));
+  const textIds = listingIds.filter((id) => inList.has(id)).slice(0, 4);
+  const leIds = listing?.editionSize
     ? catalogue.filter((p) => p.limitedEditionSize === listing.editionSize
         && (!listing.year || !p.releaseYear || p.releaseYear === listing.year)).map((p) => p.id).slice(0, 3)
     : [];
-  const listingHint = listing?.editionSize
+  const preferredIds = [...new Set([...textIds, ...leIds])].slice(0, 5);
+  const listingHint = (listing?.editionSize
     ? `\n\nThe seller's listing says LE ${listing.editionSize}${listing.year ? `, released ${listing.year}` : ""}. ` +
-      (preferredIds.length
-        ? `Candidates with that edition size: ${preferredIds.join(", ")}. Strongly prefer one of them when the artwork fits; pins in the same series often look alike.`
+      (leIds.length
+        ? `Candidates with that edition size: ${leIds.join(", ")}. Strongly prefer one of them when the artwork fits; pins in the same series often look alike.`
         : "No candidate lists that edition size; judge by the artwork.")
-    : "";
+    : "") + (textIds.length
+    ? `\n\nThe seller's listing title describes this pin precisely, and matches these catalogue pins by title, year and LE size, best first: ${textIds.join(", ")}.` +
+      (listing?.strong ? ` ${textIds[0]} fits the listing clearly best: choose it unless the artwork plainly differs.` : " Prefer one of them when the artwork fits.")
+    : "");
 
   const rankResp = await withScanReasoning((extra) => deps.openai.chat.completions.create({
     ...extra,
@@ -278,7 +297,7 @@ export async function matchCrop(
       ...extra.map((pinId) => ({
         pinId,
         confidence: 0,
-        reasoning: preferredExtra.includes(pinId) ? "Same LE size as the listing." : "Looks like your pin in the picture index.",
+        reasoning: textIds.includes(pinId) ? "Matches the seller's listing." : leIds.includes(pinId) ? "Same LE size as the listing." : "Looks like your pin in the picture index.",
       })),
       ...rest,
     ];

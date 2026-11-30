@@ -71,6 +71,7 @@ export function parseArgs(argv) {
       case "--include-non-pins": o.includeNonPins = true; break;
       case "--include-imaged": o.includeImaged = true; break;
       case "--recheck": o.recheck = true; break;
+      case "--include-has-image": o.includeImaged = true; break; // older name
       case "--seller": o.seller = take(i, a); i++; break;
       case "--marketplace": o.marketplace = take(i, a).toUpperCase(); i++; break;
       case "--category": o.categories = take(i, a).split(",").map((s) => s.trim()).filter(Boolean); i++; break;
@@ -414,7 +415,7 @@ export function pinNameFromTitle(title) {
 }
 
 /** The matcher hint for one repository item (services/bulkImages/match.ts MatchHint). */
-export function buildHint(item) {
+export function buildHint(item, prematch = null) {
   const keywords = [
     item.pin_name,
     item.edition_size ? `LE ${item.edition_size}` : null,
@@ -430,6 +431,9 @@ export function buildHint(item) {
     terms: item.pin_name ? [String(item.pin_name).slice(0, 120)] : [],
     ...(item.edition_size ? { editionSize: item.edition_size } : {}),
     ...(item.release_year ? { year: item.release_year } : {}),
+    // Listing-first catalogue candidates (prematchItem), best first.
+    ...(prematch?.candidates?.length ? { candidates: prematch.candidates.filter((c) => c.score >= 0.3).map((c) => c.pinhuntId).slice(0, 6) } : {}),
+    ...(prematch?.strong ? { textStrong: true } : {}),
     skipIfPinHasImage: true,
   };
 }
@@ -669,6 +673,27 @@ export function skippedByPrecheck(check, { includeImaged = false, includeNonPins
 }
 
 /**
+ * One listing's catalogue check. Not a pin → "not_a_pin". Otherwise, with
+ * db.queryPins (the CLI), the listing-first match (prematchItem): LE size and
+ * year tell series siblings apart, candidates carry scores, and "has_image" /
+ * "missing_image" mean a strong match only. Without it, the word search and
+ * classifyCatalogueMatch.
+ */
+export async function precheckItem(db, item) {
+  if (!pinVerdict(item).pin) return { check: "not_a_pin", candidates: [] };
+  if (db.queryPins) {
+    const { check, candidates } = await prematchItem(item, db.queryPins);
+    return { check, candidates };
+  }
+  const tokens = precheckTokens(item);
+  if (!tokens.length) return { check: "ambiguous", candidates: [] };
+  let pins = await db.searchCatalogue(tokens, PRECHECK_MAX_CANDIDATES + 1);
+  // Too specific (the title adds words the catalogue doesn't use): try the first two words.
+  if (pins.length === 0 && tokens.length > 2) pins = await db.searchCatalogue(tokens.slice(0, 2), PRECHECK_MAX_CANDIDATES + 1);
+  return classifyCatalogueMatch(item, pins);
+}
+
+/**
  * precheck: search the catalogue by each listing's words (search_catalogue_pins,
  * the database's own text search) and record the result on seller_items.
  * No AI, no eBay, no Pixian, no downloads. Run it after discover/details and
@@ -683,13 +708,7 @@ export async function runPrecheck({ db, seller, limit, recheck = false, apply, l
     const rows = await db.itemsToPrecheck(seller.id, Math.min(200, limit - stats.checked), recheck ? started : null);
     if (!rows.length) break;
     for (const item of rows) {
-      const tokens = precheckTokens(item);
-      let pins = tokens.length ? await db.searchCatalogue(tokens, PRECHECK_MAX_CANDIDATES + 1) : [];
-      // Too specific (the title adds words the catalogue doesn't use): try the first two words.
-      if (pins.length === 0 && tokens.length > 2) pins = await db.searchCatalogue(tokens.slice(0, 2), PRECHECK_MAX_CANDIDATES + 1);
-      const { check, candidates } = tokens.length || !pinVerdict(item).pin
-        ? classifyCatalogueMatch(item, pins)
-        : { check: "ambiguous", candidates: [] };
+      const { check, candidates } = await precheckItem(db, item);
       stats.checked++;
       stats[check]++;
       if (stats.examples.length < 10) stats.examples.push(`${check}: ${item.title ?? item.external_id}${candidates.length ? ` → ${candidates.map((c) => c.pinhuntId).join(", ")}` : ""}`);
@@ -1089,10 +1108,36 @@ export async function runQueue({ db, bulk, sharp, seller, positions, limit, set,
   }
   if (apply) for (const n of notPins) await db.updatePhoto(n.id, { status: "rejected", error: `not a pin: ${n.reason}`.slice(0, 300) });
   const inMatcher = await bulk.existingHashes(chosen.map((c) => c.sha256));
-  const fresh = chosen.filter((c) => {
+  let fresh = chosen.filter((c) => {
     if (inMatcher.has(c.sha256)) { stats.alreadyInMatcher++; return false; }
     return true;
   });
+  // Listing-first catalogue candidates for the matcher (database only, no AI).
+  // A listing precheck already scored reuses its stored candidates; one it
+  // hasn't seen is scored here, and a strong match to a pin that already has a
+  // photo is then skipped before any AI is spent.
+  Object.assign(stats, { textStrong: 0, textAmbiguous: 0, possibleNewPins: 0 });
+  const kept = [];
+  for (const c of fresh) {
+    const check = c.item.catalogue_check;
+    const stored = Array.isArray(c.item.catalogue_candidates) ? c.item.catalogue_candidates : [];
+    if (check && check !== "unchecked") {
+      // Older precheck rows carry no scores: no candidates for the hint then.
+      const scored = stored.filter((x) => typeof x?.score === "number");
+      c.prematch = { candidates: scored, check, strong: check === "has_image" || check === "missing_image" };
+    } else if (db.queryPins) {
+      c.prematch = await prematchItem(c.item, db.queryPins);
+      if (apply && c.item.id) {
+        await db.updateItem(c.item.id, { catalogue_check: c.prematch.check, catalogue_candidates: c.prematch.candidates, catalogue_checked_at: new Date().toISOString() });
+      }
+      if (c.prematch.check === "has_image" && !includeImaged) { stats.skippedPinHasImage++; continue; }
+    }
+    if (c.prematch?.check === "possible_new_pin") stats.possibleNewPins++;
+    else if (c.prematch?.strong) stats.textStrong++;
+    else if (c.prematch) stats.textAmbiguous++;
+    kept.push(c);
+  }
+  fresh = kept;
   stats.toQueue = fresh.length;
   if (!apply || fresh.length === 0) return stats;
 
@@ -1114,7 +1159,7 @@ export async function runQueue({ db, bulk, sharp, seller, positions, limit, set,
       original_sha256: c.sha256,
       width: normalised.info.width,
       height: normalised.info.height,
-      description: { hint: buildHint(c.item) },
+      description: { hint: buildHint(c.item, c.prematch) },
     }, normalised.data);
     await db.updatePhoto(c.id, { status: "queued", bulk_batch_id: batchId, bulk_item_id: bulkItemId });
     stats.queued++;
@@ -1144,4 +1189,108 @@ export async function runReextract({ db, seller, apply, log = () => {} }) {
     if (!apply || rows.length < 500) break;
   }
   return stats;
+}
+
+// ── Listing-first catalogue match (no AI) ────────────────────────────────────
+//
+// A seller listing title ("Disney WDI D23 2019 Sidekicks Series Snow White and
+// Dopey LE 300 pin") is close to a catalogue key: origin, year, series,
+// characters and LE size. So the catalogue candidates come from the title and
+// the structured fields first; the photo then only has to confirm which one.
+
+/** Codes in listing titles and the words the catalogue may use for them instead. */
+const CODE_SYNONYMS = {
+  wdi: ["imagineering"], dec: ["employee center", "employee centre"], dssh: ["studio store hollywood", "el capitan"],
+  dsf: ["soda fountain"], dlp: ["disneyland paris", "paris"], dlrp: ["disneyland paris"], wdw: ["walt disney world"],
+  dlr: ["disneyland resort", "disneyland"], dca: ["california adventure"], tdr: ["tokyo disney"], hkdl: ["hong kong"],
+  shdl: ["shanghai"], d23: ["d23"], ptd: ["pin trading"], cm: ["cast member"], ap: ["artist proof"], pp: ["pre-production", "pre production"],
+  le: [], lr: [],
+};
+const LISTING_STOPWORDS = new Set([
+  "disney", "pin", "pins", "badge", "limited", "edition", "release", "series", "and", "the", "with", "of", "a", "an",
+  "in", "on", "w", "new", "rare", "htf", "official", "authentic", "genuine", "set", "collection", "exclusive",
+  "for", "from", "by", "le", "lr", "oe", "card", "on-card", "nwt", "bnwt", "trading", "free", "uk", "seller", "jumbo",
+]);
+
+/** Lower-case words, "&" as "and", punctuation removed. */
+export function normaliseWords(text) {
+  return String(text ?? "").toLowerCase().replace(/&/g, " and ").replace(/['’]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+/**
+ * The parts of a listing that identify the pin: distinctive words (each with
+ * synonyms for codes), plus year and LE size from the extracted attributes.
+ */
+export function listingKey(item) {
+  const nums = new Set([item.release_year, item.edition_size].filter(Boolean).map(String));
+  const seen = new Set();
+  const tokens = [];
+  for (const w of normaliseWords(item.title)) {
+    if (seen.has(w) || nums.has(w) || /^\d+$/.test(w) || (LISTING_STOPWORDS.has(w) && !CODE_SYNONYMS[w]?.length)) continue;
+    if (w.length < 3 && !CODE_SYNONYMS[w]) continue;
+    seen.add(w);
+    tokens.push({ word: w, alternatives: [w, ...(CODE_SYNONYMS[w] ?? [])] });
+  }
+  return { tokens, year: item.release_year ?? null, editionSize: item.edition_size ?? null };
+}
+
+/** How well one catalogue pin fits the listing (≈ 0–1.6, higher is better). */
+export function scoreCandidate(key, pin) {
+  return scoreDetail(key, pin).score;
+}
+
+function scoreDetail(key, pin) {
+  const text = ` ${normaliseWords([pin.title, pin.collection, pin.brand, pin.origin, pin.main_character, pin.all_characters].filter(Boolean).join(" ")).join(" ")} `;
+  const hit = (t) => t.alternatives.some((a) => text.includes(` ${normaliseWords(a).join(" ")} `));
+  const coverage = key.tokens.length ? key.tokens.filter(hit).length / key.tokens.length : 0;
+  let score = coverage;
+  if (key.editionSize && pin.limited_edition_size) score += pin.limited_edition_size === key.editionSize ? 0.35 : -0.5;
+  if (key.year && pin.release_year) {
+    const d = Math.abs(pin.release_year - key.year);
+    score += d === 0 ? 0.15 : d === 1 ? 0 : -0.25;
+  }
+  return { score: Math.round(score * 1000) / 1000, coverage };
+}
+
+/** A catalogue photo that counts as approved (hotlinked eBay fallbacks don't), as in bulkImages/pipeline.ts. */
+function approvedImage(url) {
+  try { return !!url && !/(^|\.)ebayimg\.com$/i.test(new URL(url).hostname); } catch { return false; }
+}
+
+export const TEXT_STRONG = 0.9;
+export const TEXT_LEAD = 0.2;
+export const TEXT_WEAK = 0.45;
+
+/**
+ * Catalogue candidates for one listing. `queryPins` runs the database queries
+ * (see the CLI): pins with the LE size (and year ±1), and pins of the year
+ * (or, without one, with the two most distinctive words) whose titles hold
+ * the listing's words.
+ */
+export async function prematchItem(item, queryPins, { keep = 6 } = {}) {
+  const key = listingKey(item);
+  const words = [...key.tokens].sort((a, b) => b.word.length - a.word.length).map((t) => t.word).filter((w) => w.length >= 4);
+  const years = key.year ? [key.year - 1, key.year + 1] : null;
+  const queries = [];
+  if (key.editionSize) queries.push(queryPins({ editionSize: key.editionSize, years }));
+  if (words.length && key.year) queries.push(queryPins({ anyWords: words.slice(0, 5), years: [key.year, key.year] }));
+  if (words.length >= 2 && !key.year) queries.push(queryPins({ allWords: words.slice(0, 2) }));
+  if (words.length === 1 && !key.year && !key.editionSize) queries.push(queryPins({ allWords: words.slice(0, 1) }));
+  const pins = new Map();
+  for (const list of await Promise.all(queries)) for (const p of list ?? []) pins.set(p.pinhunt_id, p);
+  const ranked = [...pins.values()]
+    .map((p) => ({ pinhuntId: p.pinhunt_id, ...scoreDetail(key, p), hasImage: approvedImage(p.image_url) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, keep);
+  const top = ranked[0];
+  const second = ranked[1];
+  const lead = top ? top.score - (second?.score ?? 0) : 0;
+  // Clear: well ahead, or the only candidate with every distinctive word of the title.
+  const strong = !!top && top.score >= TEXT_STRONG
+    && (lead >= TEXT_LEAD || (top.coverage === 1 && (second?.coverage ?? 0) < 1 && lead > 0));
+  for (const r of ranked) delete r.coverage;
+  const check = !top || top.score < TEXT_WEAK
+    ? "possible_new_pin"
+    : strong ? (top.hasImage ? "has_image" : "missing_image") : "ambiguous";
+  return { candidates: ranked, check, strong };
 }

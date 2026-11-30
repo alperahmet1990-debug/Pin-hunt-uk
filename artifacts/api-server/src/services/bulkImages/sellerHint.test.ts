@@ -116,3 +116,35 @@ describe("listing LE size and year", () => {
     expect(repository.searchPins).toHaveBeenCalledWith("Mulan Portraits Mushu and Ancestors", expect.anything());
   });
 });
+
+describe("listing-first candidates in the matcher", () => {
+  it("always shortlists them, tells the ranking, and sends them to the picture check", async () => {
+    const right = { ...sibling("PHUK-00000001", 300, 2019), title: "WDI D23 Expo 2019 Sidekicks - Snow White & Dopey" } as CataloguePin;
+    const wrong = { ...sibling("PHUK-00000003", 3000, 2022), title: "Dopey and Sneezy Dancing with Snow White" } as CataloguePin;
+    const prompts: string[] = [];
+    let call = 0;
+    const openai = { chat: { completions: { create: vi.fn(async (body: { messages: unknown }) => {
+      call++;
+      prompts.push(JSON.stringify(body.messages));
+      if (call === 1) return { choices: [{ message: { content: JSON.stringify({ characters: ["Snow White", "Dopey"], keywords: [], text: "" }) } }] };
+      if (call === 2) return { choices: [{ message: { content: JSON.stringify({ matches: [{ pinId: "PHUK-00000003", confidence: 40, reasoning: "x" }] }) } }] };
+      return { choices: [{ message: { content: JSON.stringify({ matches: [{ pinId: "PHUK-00000001", confidence: 92, reasoning: "same" }] }) } }] };
+    }) } } } as never;
+    // The text search only finds the wrong pin; the listing candidate comes from getPinsByIds.
+    const repository = {
+      searchPins: vi.fn(async () => [wrong]),
+      getPinsByIds: vi.fn(async (ids: string[]) => (ids.includes("PHUK-00000001") ? [right] : [])),
+    } as unknown as PinRepository;
+    const fetched: string[] = [];
+    const result = await matchPhoto(await sharp({ create: { width: 40, height: 40, channels: 3, background: "#0f0" } }).jpeg().toBuffer(), {
+      openai, model: "m", repository,
+      referenceImages: async (ids) => Object.fromEntries(ids.map((id) => [id, `https://ref.test/${id}.jpg`])),
+      fetchImage: async (url) => { fetched.push(url); return "data:image/jpeg;base64,AAAA"; },
+      hint: { title: "Disney WDI D23 2019 Sidekicks Series Snow White and Dopey LE 300 pin", editionSize: 300, year: 2019, candidates: ["PHUK-00000001"], textStrong: true },
+    });
+    expect(prompts[1]).toContain("PHUK-00000001");
+    expect(prompts[1]).toContain("fits the listing clearly best");
+    expect(fetched).toContain("https://ref.test/PHUK-00000001.jpg");
+    expect(result.candidates[0].pinhuntId).toBe("PHUK-00000001");
+  });
+});

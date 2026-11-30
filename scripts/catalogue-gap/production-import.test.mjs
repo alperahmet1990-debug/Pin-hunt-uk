@@ -163,6 +163,23 @@ test("production migration copies differ from the originals only in the guard, a
   }
 });
 
+test("coverage rollback files restore the previous migration's catalogue_coverage_page exactly", () => {
+  const root = new URL("../../", import.meta.url);
+  const read = (rel) => fs.readFileSync(new URL(rel, root), "utf8");
+  // The function definition, from "create or replace function public.catalogue_coverage_page(" to its "$fn$;".
+  const fn = (sql) => {
+    const start = sql.indexOf("create or replace function public.catalogue_coverage_page(");
+    assert.notEqual(start, -1, "no catalogue_coverage_page definition");
+    return sql.slice(start, sql.indexOf("$fn$;", start) + 5);
+  };
+  for (const [rollback, previous] of [
+    ["supabase/verify/088_rollback.sql", "supabase/migrations/077_catalogue_coverage_paged.sql"],
+    ["supabase/verify/089_rollback.sql", "supabase/migrations/088_coverage_newest_sort.sql"],
+  ]) {
+    assert.equal(fn(read(rollback)), fn(read(previous)), `${rollback} must restore ${previous}'s function exactly`);
+  }
+});
+
 /** A fake Pin & Pop API client: serves the given items in pages of 2. */
 function fakePinAndPop(items) {
   return () => ({

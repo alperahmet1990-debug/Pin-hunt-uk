@@ -3,8 +3,9 @@
 --
 -- Never applied by an agent. Run in the SQL editor of the project where 089
 -- was applied (staging first). Restores 088's catalogue_coverage_page exactly
--- (copied from 088: 1000-row cap for everyone, 077's search_path) with 088's
--- grants, in one transaction. Same signature, so a plain replace.
+-- (copied from 088: 1000-row cap for everyone) with 088's grants, in one
+-- transaction. Same signature, so a plain replace. Exactness is checked by
+-- scripts/catalogue-gap/production-import.test.mjs.
 -- ============================================================
 
 begin;

@@ -15,13 +15,10 @@
 --     size (Contribute pictures pages 240, the Home strip asks for 24, and
 --     id look-ups are chunked to 240 from this release). Admins (profiles.is_admin)
 --     and the service role keep 1000.
---   - search_path narrowed from 077's "public, pinhunt_private, extensions,
---     pg_temp" to "pg_catalog, pinhunt_private, pg_temp" (security review on
---     #784). Every reference in the body is schema-qualified
---     (pinhunt_private.*, public.is_admin, auth.role), and coverage_where,
---     which builds the WHERE clause, has its own search_path.
---   - Body, gate (coverage_allowed), filters, p_sort, returned columns and
---     grants are 088's, unchanged.
+--   - Everything else is 088's, unchanged: body, gate (coverage_allowed),
+--     filters, p_sort, returned columns, search_path and grants. Only the
+--     maximum p_limit differs. (Narrowing search_path is a separate change,
+--     suggested on #784's review; not part of #796.)
 --
 -- No table, column, row or policy changes. RLS is untouched.
 -- ============================================================
@@ -54,7 +51,7 @@ returns table (
   missing_fields text[], total bigint
 )
 language plpgsql stable security definer
-set search_path = pg_catalog, pinhunt_private, pg_temp
+set search_path = public, pinhunt_private, extensions, pg_temp
 as $fn$
 declare
   -- Admins and the service role page up to 1000 rows; everyone else up to 240.
@@ -89,13 +86,14 @@ notify pgrst, 'reload schema';
 commit;
 
 -- ── Verification ──────────────────────────────────────────────────────────────
---   select proconfig from pg_proc where proname = 'catalogue_coverage_page';
---     -- {"search_path=pg_catalog, pinhunt_private, pg_temp"}
 --   select has_function_privilege('anon', 'public.catalogue_coverage_page(text[], text, text, integer, text, text, text, integer, integer, text)', 'execute');
 --     -- false
 --   As a contributor (app or a contributor's JWT) and as an admin, call with
 --   p_limit = 1000 and p_filter = 'all': the contributor gets 240 rows, the
 --   admin up to 1000; both report the same `total`.
+--   Then, as a contributor, check the app still works: Contribute pictures
+--   with a search, each filter chip, a year/park/character/set facet and
+--   Newest; Home "New to the catalogue"; Browse Catalogue photo badges.
 -- ============================================================
 -- End of migration 089.
 -- ============================================================

@@ -34,7 +34,7 @@ export const NEAR_DUPLICATE_BITS = 6;
 
 // ── Arguments ────────────────────────────────────────────────────────────────
 
-const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "precheck", "store-photos", "import-files", "queue", "drafts", "reextract"];
+const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "precheck", "store-photos", "import-files", "queue", "drafts", "reextract", "sold-probe", "sold-sync", "sold-pilot"];
 
 /**
  * An eBay username as eBay's \`sellers:{…}\` filter needs it: no spaces, and
@@ -96,12 +96,23 @@ export function parseArgs(argv) {
       case "--platform": o.platform = take(i, a); i++; break;
       case "--public-display": o.publicDisplay = true; break;
       case "--allow-modification": o.allowModification = true; break;
+      // Sold listings (Soldgraph, migration 093)
+      case "--countries": o.countries = take(i, a); i++; break;
+      case "--mode": o.mode = take(i, a); i++; break;
+      case "--max-credits": o.maxCredits = int(take(i, a), a, 2000); i++; break;
+      case "--max-pages": o.maxPages = int(take(i, a), a, 100); i++; break;
+      case "--rate": o.rate = int(take(i, a), a, 60); i++; break;
+      case "--sample": o.sample = int(take(i, a), a, 50); i++; break;
+      case "--all-enabled": o.allEnabled = true; break;
       default: throw new Error(`Unknown option ${a}`);
     }
   }
-  if (command !== "probe-soldgraph" && !o.seller) throw new Error("--seller <eBay username> is required");
+  const sellerOptional = command === "probe-soldgraph" || (command === "sold-sync" && o.allEnabled);
+  if (!sellerOptional && !o.seller) throw new Error("--seller <eBay username> is required");
+  if (["sold-sync", "sold-pilot"].includes(command) && !o.maxCredits) throw new Error(`${command} needs --max-credits N (1 Soldgraph credit per page of 200 sold listings)`);
+  if (o.mode && !["backfill", "incremental"].includes(o.mode)) throw new Error("--mode is backfill or incremental");
   if (["store-photos", "queue", "precheck", "drafts"].includes(command) && !o.limit) throw new Error(`${command} needs --limit N`);
-  if (command !== "probe-soldgraph" && (o.platform ?? "ebay") === "ebay") {
+  if (o.seller && (o.platform ?? "ebay") === "ebay") {
     const problem = ebayUsernameProblem(o.seller);
     if (problem) throw new Error(problem);
   }

@@ -170,3 +170,30 @@ describe("SupabaseUsageStore", () => {
     ).toBeInstanceOf(SupabaseUsageStore);
   });
 });
+
+describe("SupabaseUsageStore ledgers", () => {
+  it("writes and reads only its own provider's rows", async () => {
+    const { db, rpc, filters } = mockDb({
+      rpc: (fn) =>
+        fn === "reserve_provider_credit"
+          ? { data: [{ allowed: false, used_credits: 0, limit_credits: 0, hard_stop: true }], error: null }
+          : { data: [{ credits: 0, requests: 0 }], error: null },
+    });
+    const store = new SupabaseUsageStore(db, "soldgraph_seller_images");
+    await store.recordUsage({ provider: "soldgraph", route: "ebay/sold", requestId: null, idempotencyKey: "k", status: "complete", credits: 1, occurredAt: "2026-11-30T10:00:00.000Z" });
+    await store.getMonthUsage("2026-11");
+    await store.getBudget("2026-11");
+    await store.reserveCredit({
+      provider: "soldgraph",
+      month: "2026-11",
+      route: "ebay/sold",
+      idempotencyKey: "k2",
+      credits: 1,
+      occurredAt: "2026-11-30T10:00:00.000Z",
+      defaultBudget: { limitCredits: 0, hardStop: true },
+    });
+    expect(rpc).toHaveBeenCalledTimes(3);
+    for (const [, args] of rpc.mock.calls) expect(args.p_provider).toBe("soldgraph_seller_images");
+    expect(filters).toContainEqual(["provider", "soldgraph_seller_images"]);
+  });
+});

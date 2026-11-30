@@ -120,6 +120,12 @@ export interface SoldgraphSearchResult<T = unknown> {
   pages: number;
   /** True when the provider reported more pages than the page cap allowed. */
   truncated: boolean;
+  /**
+   * When truncated: the token for the next page (pass it back as `page` or
+   * `cursor` to resume). Lets a caller page one request at a time and save its
+   * position, e.g. the seller sold-history backfill.
+   */
+  next?: { cursor?: string; page?: string };
   requestIds: string[];
   /** Key names (never values) of the first page's response and its `result`, for diagnosing an empty search. */
   responseKeys?: { body: string[]; result: string[] };
@@ -500,6 +506,7 @@ export function createSoldgraphClient(options: SoldgraphClientOptions): Soldgrap
       let truncated = false;
       let query = base;
       let responseKeys: SoldgraphSearchResult["responseKeys"];
+      let next: SoldgraphSearchResult["next"];
       for (;;) {
         const page = await runPage(cleanRoute, query, key, { pinId: opts.pinId, deadlineAt, maxAttempts });
         pages += 1;
@@ -509,6 +516,7 @@ export function createSoldgraphClient(options: SoldgraphClientOptions): Soldgrap
         if (!page.next) break;
         if (pages >= maxPages) {
           truncated = true;
+          next = { ...page.next };
           break;
         }
         query = new URLSearchParams(base);
@@ -516,7 +524,7 @@ export function createSoldgraphClient(options: SoldgraphClientOptions): Soldgrap
         else if (page.next.page !== undefined) query.set("page", page.next.page);
       }
       log.info({ route: cleanRoute, pages, rows: rows.length, truncated }, "soldgraph search complete");
-      return { rows, pages, truncated, requestIds, ...(responseKeys ? { responseKeys } : {}) };
+      return { rows, pages, truncated, requestIds, ...(next ? { next } : {}), ...(responseKeys ? { responseKeys } : {}) };
     },
   };
 }

@@ -180,7 +180,7 @@ test("coverage rollback files restore the previous migration's catalogue_coverag
   }
 });
 
-test("090 changes only the search_path of the coverage functions, and its rollback restores them exactly", () => {
+test("091 changes only the search_path of the coverage functions, and its rollback restores them exactly", () => {
   const root = new URL("../../", import.meta.url);
   const read = (rel) => fs.readFileSync(new URL(rel, root), "utf8");
   const fn = (sql, name) => {
@@ -190,8 +190,8 @@ test("090 changes only the search_path of the coverage functions, and its rollba
   };
   const OLD = "set search_path = public, pinhunt_private, extensions, pg_temp";
   const NEW = "set search_path = pg_catalog, pinhunt_private, pg_temp";
-  const mig = read("supabase/migrations/090_coverage_search_path.sql");
-  const rollback = read("supabase/verify/090_rollback.sql");
+  const mig = read("supabase/migrations/091_coverage_search_path.sql");
+  const rollback = read("supabase/verify/091_rollback.sql");
   const previous = {
     catalogue_coverage_page: read("supabase/migrations/089_coverage_page_limit.sql"),
     catalogue_coverage_summary: read("supabase/migrations/077_catalogue_coverage_paged.sql"),
@@ -200,8 +200,8 @@ test("090 changes only the search_path of the coverage functions, and its rollba
   for (const [name, prevSql] of Object.entries(previous)) {
     const before = fn(prevSql, name);
     assert.equal(before.split(OLD).length - 1, 1, `${name}: previous definition should have the wide search_path once`);
-    assert.equal(fn(mig, name), before.replace(OLD, NEW), `${name}: 090 may change only the search_path line`);
-    assert.equal(fn(rollback, name), before, `${name}: 090_rollback.sql must restore the previous definition exactly`);
+    assert.equal(fn(mig, name), before.replace(OLD, NEW), `${name}: 091 may change only the search_path line`);
+    assert.equal(fn(rollback, name), before, `${name}: 091_rollback.sql must restore the previous definition exactly`);
   }
 });
 

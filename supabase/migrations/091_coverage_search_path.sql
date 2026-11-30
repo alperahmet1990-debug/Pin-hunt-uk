@@ -1,10 +1,10 @@
 -- ============================================================
--- Migration 090: narrow search_path on the catalogue coverage functions
+-- Migration 091: narrow search_path on the catalogue coverage functions
 --
 -- Never applied by an agent. Apply in the STAGING Supabase SQL editor first,
 -- then the production copy (supabase/verify/production-rollout/
--- 090_coverage_search_path.PRODUCTION.sql). Run AFTER 089.
--- Rollback: supabase/verify/090_rollback.sql (restores 089/077 exactly).
+-- 091_coverage_search_path.PRODUCTION.sql). Run AFTER 089.
+-- Rollback: supabase/verify/091_rollback.sql (restores 089/077 exactly).
 --
 -- Why: catalogue_coverage_page (089), catalogue_coverage_summary and
 -- catalogue_coverage_set_totals (077) are SECURITY DEFINER with
@@ -183,5 +183,5 @@ commit;
 --   (year, park, character, set) with its counts, set totals in the section
 --   headers, Newest, "only my pins"; Home "New to the catalogue".
 -- ============================================================
--- End of migration 090.
+-- End of migration 091.
 -- ============================================================

@@ -22,9 +22,9 @@ The maintainer has confirmed photography permission for each seller below. A sel
 | Seller (as named) | Platform | eBay username | Permission | Route | State (30 Nov 2026) |
 |---|---|---|---|---|---|
 | DisneyPinLocators23 | eBay | `disneypinlocators23` (probe-verified 29 Nov) | Written, via eBay message | eBay (3a) once the API-terms review is recorded; otherwise archive (3b) | ~8,420–8,440 active listings (probe) |
-| Dream499 | eBay | `dream499pins` (probe-verified 30 Nov; `dream499` is not a username) | Photography permission granted; record where the evidence is held at `register` | as above | verified; count not yet recorded |
-| My-D Pins | eBay | `mydpins` (probe-verified 30 Nov; "My-D Pins" is the store name) | as above | as above | verified; count not yet recorded |
-| QualityPins4U | eBay | `qualitypins4u` (probe-verified 30 Nov) | as above | as above | 2,296 active listings (probe, category 1) |
+| Dream499 | eBay | `dream499pins` (probe-verified 30 Nov; `dream499` is not a username) | Photography permission granted; record where the evidence is held at `register` | as above | registered in staging 30 Nov (active); count not yet recorded |
+| My-D Pins | eBay | `mydpins` (probe-verified 30 Nov; "My-D Pins" is the store name) | as above | as above | registered in staging 30 Nov (active); count not yet recorded |
+| QualityPins4U | eBay | `qualitypins4u` (probe-verified 30 Nov) | as above | as above | registered in staging 30 Nov (active); 2,296 active listings (probe, category 1) |
 | **BALELE** | **direct (not eBay)** | n/a | Supplying original photography directly | **3b only** (`--platform direct`, `import-files`) | waiting for their files |
 
 **BALELE is kept separate on purpose.** They supply their own original photographs, so they are registered with `--platform direct` and only use `import-files`. Their photos carry their own permission row and go in their own matcher batches. Don't register them under an eBay username or mix their photos into an eBay seller's batch.

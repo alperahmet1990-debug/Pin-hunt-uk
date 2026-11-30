@@ -382,6 +382,7 @@ async function soldCommand(db) {
   const seller = await loadSeller(db);
   if (!seller) fail(`Seller "${opts.seller}" is not registered. Run register first.`);
   const client = await soldClient(db);
+  if (!opts.apply || opts.command === "sold-probe") log("Note: dry runs still call Soldgraph and are billed (1 credit per page) to the soldgraph_seller_images budget. Nothing is written.");
   if (opts.command === "sold-probe") {
     // Always the first page of each country: ignore any saved backfill position.
     const stats = await runSoldSync({ client, db: repo(db), seller: { ...seller, sold_sync_state: {} }, countries, mode: "backfill", maxCredits: countries.length, maxPagesPerCountry: 1, apply: false, log });

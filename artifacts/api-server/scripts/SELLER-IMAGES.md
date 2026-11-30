@@ -329,7 +329,7 @@ SOLDGRAPH_ENABLED=true SELLER_SOLD_SYNC_ENABLED=true node --env-file=<staging en
 SOLDGRAPH_ENABLED=true SELLER_SOLD_SYNC_ENABLED=true node --env-file=<staging env file> scripts/seller-images.mjs sold-pilot --seller qualitypins4u --countries uk,us --max-pages 2 --max-credits 4 --out sold-pilot-qualitypins4u.json
 ```
 
-- `sold-probe`: 1 page per country, nothing stored. It prints row counts, how many are the seller's, and the row field names (`rowKeys`), which confirm Soldgraph's row shape.
+- `sold-probe`: 1 page per country, nothing stored. Like every dry run, it still calls Soldgraph and is billed (1 credit per page). It prints row counts, how many are the seller's, and the row field names (`rowKeys`), which confirm Soldgraph's row shape.
 - `sold-pilot`: a small backfill into staging (here 2 pages per country, at most 4 credits), then precheck, then a sample of 10 photos for resolution. The report has:
   - **listings:** rows, seller rows, other-seller rows dropped, lots;
   - **images:** share with a photo, resolution sample;

@@ -271,3 +271,33 @@ describe("upstream values", () => {
   });
 });
 
+describe("logs", () => {
+  it("names no other seller when the seller filter wasn't applied", () => {
+    const rows = [parseSoldRow(row(1, { seller_username: "someoneelse99" }))];
+    let err;
+    try { filterSellerRows(rows, "qualitypins4u"); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(SoldSellerMismatchError);
+    expect(err.message).not.toContain("someoneelse99");
+    expect(err.message).toMatch(/1 listing\(s\) from other sellers/);
+  });
+});
+
+describe("sold rows reach the existing pipeline", () => {
+  // precheck, store-photos and queue select by seller and status, never by source or
+  // listing state, so 'ebay_ended' rows flow through them like active ones. Only
+  // `details` (eBay getItem) is limited to active listings.
+  it("the repository queries for precheck, store-photos and queue don't filter on source or listing state", async () => {
+    const fs = await import("node:fs");
+    const cli = fs.readFileSync(new URL("../seller-images.mjs", import.meta.url), "utf8");
+    const body = (name) => {
+      const start = cli.indexOf(`async ${name}(`);
+      expect(start, name).toBeGreaterThan(-1);
+      return cli.slice(start, cli.indexOf("\n    },", start));
+    };
+    for (const name of ["itemsToPrecheck", "photosToStore", "photosToQueue"]) {
+      expect(body(name), name).not.toMatch(/"source"|listing_state/);
+    }
+    expect(body("itemsNeedingDetails")).toMatch(/eq\("source", "ebay_active"\)/);
+  });
+});
+

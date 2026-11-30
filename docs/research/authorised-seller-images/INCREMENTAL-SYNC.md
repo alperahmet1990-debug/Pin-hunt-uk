@@ -3,7 +3,7 @@
 **Status:** designed, **not built**. Build it only after the first seller import is validated: probe, then staging import, then a pilot batch through the Bulk Image Matcher (`artifacts/api-server/scripts/SELLER-IMAGES.md`).
 
 **Already in place, so the build needs no schema rework:**
-- **Migration 089 (draft)** holds the per-seller sync switch and checkpoint, the listing lifecycle fields (`listed_at`, `listing_state`, `ended_at`), a gallery signature, and the free text pre-check fields (`catalogue_check`, `catalogue_candidates`).
+- **Migration 090 (draft)** holds the per-seller sync switch and checkpoint, the listing lifecycle fields (`listed_at`, `listing_state`, `ended_at`), a gallery signature, and the free text pre-check fields (`catalogue_check`, `catalogue_candidates`).
 - **The first import already fills these:**
   - `listed_at` (from eBay's `itemCreationDate`);
   - `images_signature` (sha1 of the ordered picture keys).
@@ -122,7 +122,7 @@ Once a week per seller (`last_reconciled_at` older than 7 days):
 | Reuse the existing logic | `walkListings`/`searchSeller`, `runDetails`, `keepPhoto`, `extractAttributes`, `assertEligible`, `runQueue`. These live in `scripts/lib/seller-images.mjs` today. When the sync is built, move them to `src/services/sellerImages/` as plain (type-strippable) TypeScript, so the server and the CLI share one copy. That is a file move, not a rewrite |
 | A `catalogue_check` step using `search_catalogue_pins` | The only genuinely new logic |
 | Tests with the same fakes as `seller-images.test.mjs` | Tests |
-| Migration | None beyond 089, unless the run log needs history beyond `last_sync_*` |
+| Migration | None beyond 090, unless the run log needs history beyond `last_sync_*` |
 
 ## Verify on the probe before building
 

@@ -8,7 +8,7 @@ This gets an authorised seller's photos and pin information into a private stagi
 
 | Piece | Where |
 |---|---|
-| Repository tables + private bucket | `supabase/migrations/089_authorised_seller_images.sql` (draft, staging, applied by hand) |
+| Repository tables + private bucket | `supabase/migrations/090_authorised_seller_images.sql` (draft, staging, applied by hand) |
 | CLI | `scripts/seller-images.mjs` |
 | Logic + tests | `scripts/lib/seller-images.mjs`, `scripts/lib/seller-images.test.mjs` |
 | Matcher hint (listing title + attributes) | `src/services/bulkImages/match.ts` (`MatchHint`), `pipeline.ts` |
@@ -26,6 +26,14 @@ The maintainer has confirmed photography permission for each seller below. A sel
 | My-D Pins | eBay | `mydpins` (probe-verified 30 Nov; "My-D Pins" is the store name) | as above | as above | registered in staging 30 Nov (active); count not yet recorded |
 | QualityPins4U | eBay | `qualitypins4u` (probe-verified 30 Nov) | as above | as above | registered in staging 30 Nov (active); 2,296 active listings (probe, category 1) |
 | **BALELE** | **direct (not eBay)** | n/a | Supplying original photography directly | **3b only** (`--platform direct`, `import-files`) | waiting for their files |
+
+**Decision, 30 Nov 2026 (maintainer): use the eBay API route** for Dream499 (`dream499pins`), My-D Pins (`mydpins`) and QualityPins4U (`qualitypins4u`).
+- **Basis:** each seller's permission covers using their listing photos retrieved through the API.
+- **Recording it:** the maintainer sets `ebay_api_storage_cleared = true` and `ebay_api_clearance_notes` on each seller's `authorised_sellers` row ("Clearing a seller for the eBay route" below). `discover`, `details` and `store-photos` then keep data for that seller.
+- **Unchanged:**
+  - every other gate: staging only, call budgets, the seller check on every page;
+  - the precheck skip;
+  - the requirement that you approve each photo in the matcher before anything is published.
 
 **BALELE is kept separate on purpose.** They supply their own original photographs, so they are registered with `--platform direct` and only use `import-files`. Their photos carry their own permission row and go in their own matcher batches. Don't register them under an eBay username or mix their photos into an eBay seller's batch.
 
@@ -57,6 +65,20 @@ Run from `artifacts/api-server`, with `EBAY_ENVIRONMENT=production` in front of 
    1. `discover`;
    2. `precheck` before anything is spent (step 3c);
    3. `store-photos` and `queue`.
+
+### Clearing a seller for the eBay route
+
+Run in the **staging** SQL editor, once per seller, with notes saying who decided and on what basis:
+
+```sql
+update authorised_sellers
+   set ebay_api_storage_cleared = true,
+       ebay_api_clearance_notes = 'Maintainer decision 30 Nov 2026: seller permission covers use of their listing images via the eBay API.'
+ where platform = 'ebay' and platform_username in ('dream499pins', 'mydpins', 'qualitypins4u')
+returning platform_username, ebay_api_storage_cleared;
+```
+
+To undo it for a seller, set `ebay_api_storage_cleared = false`. Everything already stored stays in the private bucket until you delete it.
 
 ### BALELE (direct supplier)
 
@@ -240,4 +262,4 @@ No code changes needed:
 
 ## Later: daily incremental sync
 
-Designed, not built: `docs/research/authorised-seller-images/INCREMENTAL-SYNC.md`. Migration 089 and this script already record what it needs (`listed_at`, `images_signature`, per-seller sync checkpoint and switch), so the first import doesn't have to be redone.
+Designed, not built: `docs/research/authorised-seller-images/INCREMENTAL-SYNC.md`. Migration 090 and this script already record what it needs (`listed_at`, `images_signature`, per-seller sync checkpoint and switch), so the first import doesn't have to be redone.

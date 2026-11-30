@@ -1,5 +1,5 @@
 -- ============================================================
--- Migration 089: Authorised seller image repository (staging first)
+-- Migration 090: Authorised seller image repository (staging first)
 --
 -- DRAFT. Never applied by an agent. Apply in the STAGING Supabase SQL
 -- editor, then: notify pgrst, 'reload schema';  Production is a separate,
@@ -28,7 +28,10 @@
 -- id). seller_photos.bulk_item_id links that item back to its listing,
 -- seller and permission.
 --
--- Purely additive: three new tables, one private bucket. Run AFTER 088.
+-- Purely additive: three new tables, one private bucket. Run AFTER 089.
+-- Renumbered from 089 (taken by 089_coverage_page_limit.sql, PR #815).
+-- Already applied to STAGING on 30 Nov 2026 under the old number; every
+-- statement is idempotent, so re-running it there is harmless.
 --
 -- Rollback (safe — nothing else references these):
 --   drop table if exists seller_photos;
@@ -199,5 +202,5 @@ on conflict (id) do nothing;
 --    where table_name in ('authorised_sellers', 'seller_items', 'seller_photos');   -- 3
 --   select public from storage.buckets where id = 'seller-archive';                  -- false
 -- ============================================================
--- End of migration 089.
+-- End of migration 090.
 -- ============================================================

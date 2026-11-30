@@ -1,6 +1,6 @@
 /**
  * Authorised seller images: acquire an authorised seller's photographs and
- * listing information into the private staging repository (migration 089),
+ * listing information into the private staging repository (migration 090),
  * then queue chosen batches into the existing Bulk Image Matcher (076).
  *
  * Everything with side effects is injected (eBay client, database, storage,

@@ -1,6 +1,6 @@
 # Authorised seller image import: technical assessment
 
-> **Superseded for implementation (29 Nov 2026)** by the simplified workflow in `artifacts/api-server/scripts/SELLER-IMAGES.md` (migration 089: three tables instead of four; publishing reuses the bulk matcher's own provenance). The terms analysis in §6 still applies.
+> **Superseded for implementation (29 Nov 2026)** by the simplified workflow in `artifacts/api-server/scripts/SELLER-IMAGES.md` (migration 090: three tables instead of four; publishing reuses the bulk matcher's own provenance). The terms analysis in §6 still applies.
 
 **Status:** read-only assessment, 29 Nov 2026. No production change, no migration, no API calls to eBay or Soldgraph, no downloads.
 **First seller:** eBay store `disneypinlocators23`, about 8,500 active listings. Written permission was given through eBay messaging. A request for their historical photo archive is still open.

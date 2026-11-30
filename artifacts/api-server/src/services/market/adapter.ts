@@ -187,7 +187,6 @@ export function normaliseQueryKey(query: string): string {
   return query.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-/** Increment a rejection counter. */
 /**
  * Keep each seller's cheapest item (first one on a tie), in the original
  * order. Items with no seller are all kept. Pure.
@@ -212,6 +211,7 @@ export function keepOneListingPerSeller<T>(
   return { kept, dropped: rows.length - kept.length };
 }
 
+/** Increment a rejection counter. */
 export function countRejection(counts: AdapterRejectionCounts, reason: AdapterRejectionReason): void {
   counts[reason] = (counts[reason] ?? 0) + 1;
 }

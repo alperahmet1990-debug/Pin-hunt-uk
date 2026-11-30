@@ -1,5 +1,5 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { render, waitFor } from '@testing-library/react-native';
 import PinDetailScreen from '../pin/[id]';
 
 // UXR-01 (#667): an uncached pin is fetched by id; hook order must stay stable.
@@ -21,7 +21,7 @@ jest.mock('@/components/ui', () => {
   const Stub = ({ children }: { children?: React.ReactNode }) => <View>{children}</View>;
   return {
     ScreenContainer: Stub, Chip: Stub, MetaRow: Stub, ValueDisplay: Stub, PrimaryActionBar: Stub,
-    SetProgressBar: Stub, CompactPinTile: Stub, __esModule: true, Text,
+    SetProgressBar: () => <View testID="set-progress-bar" />, CompactPinTile: Stub, __esModule: true, Text,
   };
 });
 jest.mock('@/components/QuickAddSheet', () => ({ QuickAddSheet: () => null }));
@@ -34,8 +34,10 @@ jest.mock('@/components/ui/PinImage', () => ({ PinImage: () => null }));
 jest.mock('@/lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: false }));
 
 let mockRepo: { getPinById: jest.Mock };
+let mockPins: unknown[] = [];
+let mockEnsure: jest.Mock = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/context/PinCatalogueContext', () => ({
-  usePinCatalogue: () => ({ pins: [], repository: mockRepo, ensureCollections: jest.fn().mockResolvedValue(undefined) }),
+  usePinCatalogue: () => ({ pins: mockPins, repository: mockRepo, ensureCollections: mockEnsure }),
 }));
 
 const pin = { id: 'p1', title: 'Test Pin Title', collection: undefined, characters: [], tags: [] };
@@ -63,5 +65,44 @@ describe('Pin detail: uncached pin', () => {
     expect(queryByText('Pin not found.')).toBeNull();
     resolve(null);
     expect(await findByText('Pin not found.')).toBeTruthy();
+  });
+});
+
+// UXR-02 (#668): set progress waits for the whole set to load.
+describe('Pin detail: set progress', () => {
+  const setPin = { id: 'p1', title: 'Set Pin', collection: 'Big Set', characters: [], tags: [] };
+  const mate = { id: 'p2', title: 'Mate', collection: 'Big Set', characters: [], tags: [] };
+  beforeEach(() => {
+    mockRepo = { getPinById: jest.fn() };
+    mockPins = [setPin, mate];
+  });
+  afterEach(() => { mockPins = []; mockEnsure = jest.fn().mockResolvedValue(undefined); });
+
+  it('hides the count and bar while ensureCollections is pending, then shows them', async () => {
+    let resolve!: () => void;
+    mockEnsure = jest.fn(() => new Promise<void>(r => { resolve = r; }));
+    const { queryByText, findByText, queryByTestId } = await render(<PinDetailScreen />);
+    expect(queryByText('MORE FROM THIS SET')).toBeTruthy();
+    expect(queryByText('0/2')).toBeNull();
+    expect(queryByTestId('set-progress-bar')).toBeNull();
+    resolve();
+    expect(await findByText('0/2')).toBeTruthy();
+    expect(queryByTestId('set-progress-bar')).toBeTruthy();
+  });
+
+  it('retries once, then renders no count when it still fails', async () => {
+    mockEnsure = jest.fn().mockRejectedValue(new Error('boom'));
+    const { queryByText, queryByTestId } = await render(<PinDetailScreen />);
+    await waitFor(() => expect(mockEnsure).toHaveBeenCalledTimes(2));
+    await new Promise(r => setTimeout(r, 0));
+    expect(queryByText('0/2')).toBeNull();
+    expect(queryByTestId('set-progress-bar')).toBeNull();
+    expect(queryByText('MORE FROM THIS SET')).toBeTruthy();
+  });
+
+  it('succeeds when the retry resolves', async () => {
+    mockEnsure = jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
+    const { findByText } = await render(<PinDetailScreen />);
+    expect(await findByText('0/2')).toBeTruthy();
   });
 });

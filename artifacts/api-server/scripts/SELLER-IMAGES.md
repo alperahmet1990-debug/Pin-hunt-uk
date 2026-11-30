@@ -22,8 +22,8 @@ The maintainer has confirmed photography permission for each seller below. A sel
 | Seller (as named) | Platform | eBay username | Permission | Route | State (30 Nov 2026) |
 |---|---|---|---|---|---|
 | DisneyPinLocators23 | eBay | `disneypinlocators23` (probe-verified 29 Nov) | Written, via eBay message | eBay (3a) once the API-terms review is recorded; otherwise archive (3b) | ~8,420–8,440 active listings (probe) |
-| Dream499 | eBay | **to verify:** `dream499pins` (from the maintainer; `dream499` is not a username, and eBay ignored the filter) | Photography permission granted; record where the evidence is held at `register` | as above | not yet probed |
-| My-D Pins | eBay | **to verify**. The name has a space, so it's a store name, not the username. Read "Seller: …" on one of their listings | as above | as above | not yet probed |
+| Dream499 | eBay | `dream499pins` (probe-verified 30 Nov; `dream499` is not a username) | Photography permission granted; record where the evidence is held at `register` | as above | verified; count not yet recorded |
+| My-D Pins | eBay | `mydpins` (probe-verified 30 Nov; "My-D Pins" is the store name) | as above | as above | verified; count not yet recorded |
 | QualityPins4U | eBay | `qualitypins4u` (probe-verified 30 Nov) | as above | as above | 2,296 active listings (probe, category 1) |
 | **BALELE** | **direct (not eBay)** | n/a | Supplying original photography directly | **3b only** (`--platform direct`, `import-files`) | waiting for their files |
 
@@ -37,7 +37,7 @@ Run from `artifacts/api-server`, with `EBAY_ENVIRONMENT=production` in front of 
 
    ```
    EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller dream499pins --out /tmp/probe-dream499pins.json
-   EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller <My-D Pins username> --out /tmp/probe-mydpins.json
+   EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller mydpins --out /tmp/probe-mydpins.json
    EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller qualitypins4u --out /tmp/probe-qualitypins4u.json
    ```
 

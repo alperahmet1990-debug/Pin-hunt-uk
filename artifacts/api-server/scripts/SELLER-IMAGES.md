@@ -352,6 +352,52 @@ SOLDGRAPH_ENABLED=true SELLER_SOLD_SYNC_ENABLED=true node --env-file=<staging en
 - **`--all-enabled`** covers every active eBay seller with `sold_sync_enabled = true`, sharing one `--max-credits`. Adding a seller needs no code change: `update authorised_sellers set sold_sync_enabled = true where …`.
 - **Schedule:** run it with the same command from a scheduled job (for example weekly; Soldgraph holds about 90 days). No schedule is set up by this change.
 
+## Promote confirmed matches to production
+
+`scripts/promote-seller-matches.mjs` (#823) carries the matches you confirmed in the **staging** Bulk Image Matcher over to **production**, so you don't match or review them again.
+- **What carries over:** the confirmation (seller photo → PinHunt pin). Staging and production give each Pin & Pop pin the same PinHunt id.
+- **The photo:** the seller's *original*, exactly as the matcher saw it. The staging cleaned file never goes over: staging cleans in Pixian test mode, so it carries Pixian's test watermark.
+- **In production:** each photo becomes a **confirmed** item in a new Bulk Image Matcher batch, "<seller> · promoted from staging <date>". It is cleaned there with live Pixian, and you publish it from the batch's **Publish** tab with the PinHunt watermark and the seller credit.
+- **It never publishes, never replaces a pin's existing photo, and uses no AI.**
+
+**Before the first import (production, each a separate approval):**
+- the Bulk Image Matcher migrations (076 bulk matcher, 086, 087) and the seller migrations 090, 092 and 095 (#822) applied in production;
+- the production API running with `BULK_IMAGE_MATCHER_ENABLED=true` and live Pixian (`PIXIAN_TEST_MODE` unset);
+- each seller registered in production (`register` against production is not supported by `seller-images.mjs`; insert the `authorised_sellers` row in the production SQL editor, copying the staging row's permission fields), with `allow_public_display`, `allow_modification` and, for eBay photos, `ebay_api_storage_cleared`;
+- the eBay API licence sign-off for catalogue images recorded on launch blocker L2.
+
+**Steps** (from `artifacts/api-server`). The folder holds the manifest and photos; keep it outside the repository.
+
+```
+# 1. Staging, read-only: export every confirmed seller match (optionally --seller qualitypins4u)
+node --env-file=<staging settings file> scripts/promote-seller-matches.mjs export --out ~/pinhunt-promote
+
+# 2. Production, read-only: what import would do
+node --env-file=<production settings file> scripts/promote-seller-matches.mjs check --in ~/pinhunt-promote
+
+# 3. Production: import (asks you to type the production project ref)
+node --env-file=<production settings file> scripts/promote-seller-matches.mjs import --in ~/pinhunt-promote --confirmed-by <your production profile id> --apply
+```
+
+What `check` reports, per photo:
+
+| Result | Meaning |
+|---|---|
+| `ready` | imported by step 3 |
+| `pin_has_photo` | the pin already has a catalogue photo in production: skipped, never replaced |
+| `pin_missing` | the pin isn't in production's catalogue (run the Pin & Pop sync, then check again) |
+| `seller_not_registered`, `seller_not_active`, `seller_no_display_permission`, `seller_not_ebay_cleared`, `seller_unknown_permission_basis` | fix the seller's production row first (`permission_basis` must be `written_permission`, `licence` or `other`) |
+| `seller_photo_exists` | production already has this seller photo linked to a matcher item, or rejected/removed: skipped |
+| `already_promoted` | imported before (same original photo): re-running is safe |
+| `duplicate_pin_in_manifest` | a second photo for a pin already being imported: only the first goes |
+| `file_problem` | the saved photo is missing or changed: export again |
+
+- `--confirmed-by` must be an admin profile in production. The production items record you as the confirmer, and their review notes name the staging item, the staging reviewer's profile id and the date.
+- Production seller rows are insert-if-absent: an existing listing is never overwritten, and an existing photo row is only linked while it has no matcher item.
+- If linking a photo's seller row fails, its item and upload are undone. If that undo fails too, the run ends with a WARNING listing the production bulk item ids: delete those items before publishing.
+- Then open **Admin → Bulk Image Matcher → the "promoted from staging" batch**. Cleaning starts when the batch is opened; publish from the Publish tab.
+- Every run prints counts only.
+
 ## Another seller
 
 No code changes needed:

@@ -180,6 +180,62 @@ test("coverage rollback files restore the previous migration's catalogue_coverag
   }
 });
 
+test("091 changes only the search_path of the coverage functions, and its rollback restores them exactly", () => {
+  const root = new URL("../../", import.meta.url);
+  const read = (rel) => fs.readFileSync(new URL(rel, root), "utf8");
+  const fn = (sql, name) => {
+    const start = sql.indexOf(`create or replace function public.${name}(`);
+    assert.notEqual(start, -1, `no ${name} definition`);
+    const end = sql.indexOf("$fn$;", start);
+    assert.notEqual(end, -1, `${name}: no closing $fn$;`);
+    return sql.slice(start, end + 5);
+  };
+  // The revoke/grant statements for one function (any signature), in file order.
+  const grants = (sql, name) => sql.split("\n").map((l) => l.trim())
+    .filter((l) => /^(revoke|grant)\b/i.test(l) && l.includes(`function public.${name}(`));
+  const OLD = "set search_path = public, pinhunt_private, extensions, pg_temp";
+  const NEW = "set search_path = pg_catalog, pinhunt_private, pg_temp";
+  const mig = read("supabase/migrations/091_coverage_search_path.sql");
+  const rollback = read("supabase/verify/091_rollback.sql");
+  const previous = {
+    catalogue_coverage_page: read("supabase/migrations/089_coverage_page_limit.sql"),
+    catalogue_coverage_summary: read("supabase/migrations/077_catalogue_coverage_paged.sql"),
+    catalogue_coverage_set_totals: read("supabase/migrations/077_catalogue_coverage_paged.sql"),
+  };
+  for (const [name, prevSql] of Object.entries(previous)) {
+    const before = fn(prevSql, name);
+    assert.equal(before.split(OLD).length - 1, 1, `${name}: previous definition should have the wide search_path once`);
+    assert.equal(fn(mig, name), before.replace(OLD, NEW), `${name}: 091 may change only the search_path line`);
+    assert.equal(fn(rollback, name), before, `${name}: 091_rollback.sql must restore the previous definition exactly`);
+    // Grants: the same revoke/grant statements as the definition they replace (077 lists
+    // revokes before grants for all three, so compare as sorted sets).
+    const prevGrants = grants(prevSql, name).sort();
+    assert.ok(prevGrants.length >= 2, `${name}: previous grants not found`);
+    assert.deepEqual(grants(mig, name).sort(), prevGrants, `${name}: 091 must keep the grants unchanged`);
+    assert.deepEqual(grants(rollback, name).sort(), prevGrants, `${name}: 091_rollback.sql must restore the grants unchanged`);
+  }
+  // Nothing else in 091: remove only the three named function blocks and the
+  // revoke/grant lines that name them; every remaining line must be exactly one
+  // of the expected guard / transaction / reload lines.
+  let rest = mig.replace(/^\s*--.*$/gm, "");
+  for (const name of Object.keys(previous)) rest = rest.replace(fn(rest, name), "");
+  const names = Object.keys(previous);
+  const left = rest.split("\n").map((l) => l.trim()).filter(Boolean)
+    .filter((l) => !(/^(revoke|grant)\b/i.test(l) && names.some((n) => grants(l, n).length === 1)));
+  const EXPECTED = [
+    "do $$",
+    "begin",
+    "if not exists (select 1 from storage.buckets where id = 'pinhunt-staging-marker') then",
+    "raise exception 'Not the staging project (no pinhunt-staging-marker bucket). Nothing was changed.';",
+    "end if;",
+    "end $$;",
+    "begin;",
+    "notify pgrst, 'reload schema';",
+    "commit;",
+  ];
+  assert.deepEqual(left, EXPECTED, "091 may contain only the guard, the three functions, their grants and the schema reload");
+});
+
 /** A fake Pin & Pop API client: serves the given items in pages of 2. */
 function fakePinAndPop(items) {
   return () => ({

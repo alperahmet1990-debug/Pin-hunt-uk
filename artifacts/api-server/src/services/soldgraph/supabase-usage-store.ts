@@ -62,6 +62,9 @@ function firstRow(data: unknown, op: string): Record<string, unknown> {
   return row as Record<string, unknown>;
 }
 
+/** The provider_usage / provider_budgets ledgers this store may write. */
+export type SoldgraphLedger = "soldgraph" | "soldgraph_seller_images";
+
 export class SupabaseUsageStore implements UsageStore {
   constructor(
     private readonly db: SupabaseClient,
@@ -70,7 +73,7 @@ export class SupabaseUsageStore implements UsageStore {
      * uses "soldgraph"; the authorised-seller sold-history sync uses its own
      * ("soldgraph_seller_images") so it can never spend valuation's budget.
      */
-    private readonly provider: string = "soldgraph",
+    private readonly provider: SoldgraphLedger = "soldgraph",
   ) {}
 
   async recordUsage(record: SoldgraphUsageRecord): Promise<void> {

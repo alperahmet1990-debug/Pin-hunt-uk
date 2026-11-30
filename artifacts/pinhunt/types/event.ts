@@ -1,7 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 
 /**
- * Where a "What's Happening" card came from: 'admin' (the events table,
+ * Where a "Events" card came from: 'admin' (the events table,
  * managed in Admin → Events, #613; demo mode serves mock-data/events.ts
  * through the same path), 'community' (CommunityPost records of type
  * 'new_pickup'), or 'imported' (the hand-curated list in

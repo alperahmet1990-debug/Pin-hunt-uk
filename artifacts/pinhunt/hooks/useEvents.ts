@@ -1,5 +1,5 @@
 /**
- * Published, upcoming events for Home and the What's Happening page (#613),
+ * Published, upcoming events for Home and the Events page (#613),
  * in the card shape (sourceType 'admin'). Empty while loading, when there's
  * no event service, or when loading fails (e.g. migration 081 not applied):
  * screens still show community event posts.

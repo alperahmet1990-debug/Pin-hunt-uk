@@ -9,7 +9,7 @@
  * pins that still need a photo.
  *
  * Removed from Home with the maintainer's approval (#604): Recently added,
- * the Find Trades tile, Continue Collecting, the large What's Happening
+ * the Find Trades tile, Continue Collecting, the large Events
  * cards, Get started and Photograph your pins. Find Trades stays on
  * Collection (For Trade and ISO tabs) and Community. "New to the catalogue"
  * (photos for new pins) partly reverses that, as approved in #795.

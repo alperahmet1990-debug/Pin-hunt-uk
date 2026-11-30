@@ -45,7 +45,7 @@ const POST_TYPES: Array<{ key: CommunityPostType | 'all'; label: string; icon: k
   { key: 'all',          label: 'All',    icon: 'compass' },
   { key: 'for_trade',    label: 'For Trade', icon: 'repeat' },
   { key: 'in_search_of', label: 'ISO',    icon: 'search' },
-  { key: 'discussion',   label: 'Chat',   icon: 'message-circle' },
+  { key: 'discussion',   label: 'Discussion',   icon: 'message-circle' },
   { key: 'new_pickup',   label: 'Events', icon: 'calendar' },
 ];
 
@@ -61,10 +61,10 @@ const TYPE_COLOR: Record<CommunityPostType | 'all', string> = {
 };
 
 const TYPE_LABEL: Record<CommunityPostType, string> = {
-  in_search_of: 'In Search Of',
+  in_search_of: 'ISO',
   for_trade:    'For Trade',
   for_sale:     'For Sale',
-  new_pickup:   'Event',
+  new_pickup:   'Events',
   discussion:   'Discussion',
 };
 
@@ -287,7 +287,7 @@ export default function CommunityScreen() {
 
   const [filter, setFilter]     = useState<CommunityPostType | 'all'>('all');
 
-  // Lets Home's "What's Happening" → See all deep-link straight into the
+  // Lets Home's "Events" → See all deep-link straight into the
   // Events chip instead of a bespoke events screen (`/(tabs)/community?filter=new_pickup`).
   useEffect(() => {
     if (params.filter && POST_TYPES.some(type => type.key === params.filter)) {

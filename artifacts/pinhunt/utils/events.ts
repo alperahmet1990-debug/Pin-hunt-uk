@@ -117,7 +117,7 @@ export interface EventGroup {
 }
 
 /**
- * The "What's Happening" page (#382): upcoming events grouped by when they
+ * The "Events" page (#382): upcoming events grouped by when they
  * are. Community event posts have no structured date, so they get their own
  * group, as do rumoured events without a confirmed date. Empty groups are
  * left out. Expects selectUpcomingEvents' order.

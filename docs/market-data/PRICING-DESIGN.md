@@ -109,7 +109,7 @@ On top of these, per seller: **one row per seller** in tier C (their lowest-pric
   - The discount is stored as `offer_discount`, default `0.15`, in the proposed pricing settings (§6, 096). It can be changed without a release, like `community_price_confident_min()`.
   - Every valuation records the discount it used, so values computed under different settings can be told apart.
 
-**Decided (maintainer, 30 Nov 2026): Best Offer listings only.** Browse returns `buyingOptions` per item:
+**Decided (maintainer, 30 Nov 2026, #820): Best Offer listings only, using the mean.** Browse returns `buyingOptions` per item:
 - A listing with `BEST_OFFER` enabled counts at its asking price × (1 − 0.15).
 - A listing without Best Offer counts at its asking price, unchanged: the price can't be negotiated.
 - The tier C value is the trimmed mean of these per-listing figures. Outlier rules (§2.2) run on the raw asking prices, before any discount, so the discount can't push a listing in or out.
@@ -322,7 +322,7 @@ Images and prices then come from the same calls, so there's no double spend.
 2. **Best Offer price.** For `best_offer_accepted = true`, is `displayed_price` always the listed price, or ever the accepted price? Does Soldgraph have any accepted-price field? The fixture suggests listed price. Confirm with Soldgraph and by spot-checking 10 rows against eBay.
 3. **Filter combinations.** Can `seller` be combined with `item_location=domestic`? Does a `recently_sold` sweep see a sale within 24–72 h?
 4. **eBay API licence (L2).** What retention and freshness apply to Browse live prices we store and to derived figures? Can we keep the live↔sold link after the Browse row's retention ends?
-5. ~~**−15% scope.**~~ **Decided 30 Nov 2026:** Best Offer-enabled listings only (§3.1). The mean is used, as asked.
+5. ~~**−15% scope.**~~ **Decided 30 Nov 2026 (#820):** Best Offer-enabled listings only (§3.1). The mean is used, as asked.
 6. **Best Offer sold rows.** Allow them as weak evidence at listed × 0.85 (§3.3, off by default)?
 7. **Members' price as headline.** Is tier E (members' price headline when there's no eBay data) wanted, or should it always stay secondary?
 8. **Budgets.** Monthly credit limits for the valuation `soldgraph` ledger (sold tracking + "Get a price") and for `soldgraph_seller_images`, and the daily pin-search cap.

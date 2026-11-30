@@ -214,13 +214,26 @@ test("091 changes only the search_path of the coverage functions, and its rollba
     assert.deepEqual(grants(mig, name).sort(), prevGrants, `${name}: 091 must keep the grants unchanged`);
     assert.deepEqual(grants(rollback, name).sort(), prevGrants, `${name}: 091_rollback.sql must restore the grants unchanged`);
   }
-  // Nothing else in 091 besides the guard, the three functions, their grants and the schema reload.
-  const stripped = mig.replace(/^\s*--.*$/gm, "")
-    .replace(/create or replace function[\s\S]*?\$fn\$;/g, "")
-    .split("\n").map((l) => l.trim()).filter(Boolean)
-    .filter((l) => !/^(revoke|grant)\b/i.test(l));
-  assert.ok(stripped.every((l) => /^(do \$\$|begin;?|commit;|end;?|end \$\$;|if |raise |notify pgrst)/i.test(l)),
-    `091 contains unexpected statements: ${stripped.filter((l) => !/^(do \$\$|begin;?|commit;|end;?|end \$\$;|if |raise |notify pgrst)/i.test(l)).join(" | ")}`);
+  // Nothing else in 091: remove only the three named function blocks and the
+  // revoke/grant lines that name them; every remaining line must be exactly one
+  // of the expected guard / transaction / reload lines.
+  let rest = mig.replace(/^\s*--.*$/gm, "");
+  for (const name of Object.keys(previous)) rest = rest.replace(fn(rest, name), "");
+  const names = Object.keys(previous);
+  const left = rest.split("\n").map((l) => l.trim()).filter(Boolean)
+    .filter((l) => !(/^(revoke|grant)\b/i.test(l) && names.some((n) => grants(l, n).length === 1)));
+  const EXPECTED = [
+    "do $$",
+    "begin",
+    "if not exists (select 1 from storage.buckets where id = 'pinhunt-staging-marker') then",
+    "raise exception 'Not the staging project (no pinhunt-staging-marker bucket). Nothing was changed.';",
+    "end if;",
+    "end $$;",
+    "begin;",
+    "notify pgrst, 'reload schema';",
+    "commit;",
+  ];
+  assert.deepEqual(left, EXPECTED, "091 may contain only the guard, the three functions, their grants and the schema reload");
 });
 
 /** A fake Pin & Pop API client: serves the given items in pages of 2. */

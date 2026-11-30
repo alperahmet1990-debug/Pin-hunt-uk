@@ -13,6 +13,7 @@
  *   status           what the repository holds for a seller
  *   discover         list active eBay listings (counts only until the eBay API-terms review is recorded)
  *   details          full gallery, description and item specifics (getItems, 20 per call)
+ *   precheck         free catalogue check per listing (no AI/eBay/Pixian): pins that already have a photo are skipped later
  *   store-photos     download discovered eBay photos into the private bucket (needs the review)
  *   import-files     the seller's own photos (+ optional CSV manifest): the route that needs no eBay API
  *   queue            send N stored photos to the Bulk Image Matcher as one new batch
@@ -32,7 +33,7 @@ import { requireStaging } from "./lib/staging-guard.mjs";
 import { redact } from "./lib/catalogue-image-clean.mjs";
 import {
   ATTRIBUTE_KEYS, DEFAULT_CATEGORY, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
-  runProbe, runQueue, runReextract, runStorePhotos, soldgraphSellerSupport,
+  runPrecheck, runProbe, runQueue, runReextract, runStorePhotos, soldgraphSellerSupport,
 } from "./lib/seller-images.mjs";
 
 const ARCHIVE_BUCKET = "seller-archive";
@@ -159,10 +160,24 @@ function repo(db) {
         .eq("seller_id", sellerId).eq("source", "ebay_active").is("details_fetched_at", null)
         .order("created_at", { ascending: true }).limit(limit), "seller_items");
     },
-    async photosToStore(sellerId, positions, limit) {
-      return must(await db.from("seller_photos").select("id, source_url, position, item:seller_items!inner(title, category)")
-        .eq("seller_id", sellerId).eq("status", "discovered").in("position", positions).not("source_url", "is", null)
+    async photosToStore(sellerId, positions, limit, skip = {}) {
+      return must(await skipPrechecked(db.from("seller_photos").select("id, source_url, position, item:seller_items!inner(title, category, catalogue_check)")
+        .eq("seller_id", sellerId).eq("status", "discovered").in("position", positions).not("source_url", "is", null), skip)
         .order("created_at", { ascending: true }).limit(limit), "seller_photos");
+    },
+    async itemsToPrecheck(sellerId, limit, recheckBefore) {
+      let q = db.from("seller_items")
+        .select("id, external_id, title, category, pin_name, characters, edition_size, release_year")
+        .eq("seller_id", sellerId);
+      q = recheckBefore
+        ? q.or(`catalogue_checked_at.is.null,catalogue_checked_at.lt.${recheckBefore}`)
+        : q.eq("catalogue_check", "unchecked");
+      return must(await q.order("created_at", { ascending: true }).limit(limit), "seller_items");
+    },
+    /** The catalogue's own text search (migration 076); service role sees every pin. PinHunt ids and image presence only. */
+    async searchCatalogue(tokens, limit) {
+      return must(await db.rpc("search_catalogue_pins", { p_tokens: tokens })
+        .select("pinhunt_id, image_url, release_year, limited_edition_size").limit(limit), "search_catalogue_pins");
     },
     async knownHashes(sellerId) {
       const out = [];
@@ -173,10 +188,10 @@ function repo(db) {
         if (page.length < 1000) return out;
       }
     },
-    async photosToQueue(sellerId, positions, limit, set) {
-      let q = db.from("seller_photos")
-        .select("id, sha256, storage_path, position, item:seller_items!inner(source, external_id, title, category, item_specifics, description_text, extractor_version, characters, pin_name, franchise, edition_size, release_year, release_location, set_name, series)")
-        .eq("seller_id", sellerId).eq("status", "stored").in("position", positions)
+    async photosToQueue(sellerId, positions, limit, set, skip = {}) {
+      let q = skipPrechecked(db.from("seller_photos")
+        .select("id, sha256, storage_path, position, item:seller_items!inner(source, external_id, title, category, item_specifics, description_text, extractor_version, characters, pin_name, franchise, edition_size, release_year, release_location, set_name, series, catalogue_check)")
+        .eq("seller_id", sellerId).eq("status", "stored").in("position", positions), skip)
         .order("created_at", { ascending: true }).limit(limit);
       if (set) q = q.or(`set_name.ilike.%${set.replace(/[%,()]/g, " ")}%,series.ilike.%${set.replace(/[%,()]/g, " ")}%`, { referencedTable: "seller_items" });
       return must(await q, "seller_photos");
@@ -187,6 +202,16 @@ function repo(db) {
       return Buffer.from(await data.arrayBuffer());
     },
   };
+}
+
+/**
+ * Leave out listings the catalogue pre-check set aside, in the query itself so
+ * they don't use up --limit. Same embedded-filter form as queue's --set filter;
+ * runStorePhotos/runQueue check again in code.
+ */
+function skipPrechecked(q, { includeImaged = false, includeNonPins = false } = {}) {
+  const skip = [...(includeImaged ? [] : ["has_image"]), ...(includeNonPins ? [] : ["not_a_pin"])];
+  return skip.length ? q.not("seller_items.catalogue_check", "in", `(${skip.join(",")})`) : q;
 }
 
 function bulkMatcher(db) {
@@ -240,6 +265,9 @@ async function main() {
     });
     if (opts.out) await fs.writeFile(opts.out, JSON.stringify(report, null, 2) + "\n");
     show("probe report (no photos downloaded, nothing stored):", report);
+    log(report.username.verified
+      ? `Username: ${report.username.exactUsername} (verified). ${report.username.note}`
+      : `Username NOT verified: ${report.username.note}`);
     return;
   }
 
@@ -281,9 +309,12 @@ async function main() {
       const count = async (table, f = (q) => q) => (await f(db.from(table).select("id", { count: "exact", head: true }).eq("seller_id", seller.id))).count ?? 0;
       const byStatus = {};
       for (const s of ["discovered", "stored", "duplicate", "queued", "rejected"]) byStatus[s] = await count("seller_photos", (q) => q.eq("status", s));
+      const catalogueCheck = {};
+      for (const c of ["unchecked", "missing_image", "possible_new_pin", "ambiguous", "has_image", "not_a_pin"]) catalogueCheck[c] = await count("seller_items", (q) => q.eq("catalogue_check", c));
       show(`${seller.display_name} (${seller.status}; eBay API storage ${seller.ebay_api_storage_cleared ? "cleared" : "NOT cleared"})`, {
         items: await count("seller_items"),
         itemsWithDetails: await count("seller_items", (q) => q.not("details_fetched_at", "is", null)),
+        catalogueCheck,
         photos: byStatus,
       });
       return;
@@ -298,9 +329,14 @@ async function main() {
       show("details:", await runDetails({ ebay: ebay(opts.maxCalls ?? 50), db: repo(db), seller, marketplace, apply: opts.apply, limit: opts.limit, log }));
       log(dryNote);
       return;
+    case "precheck":
+      show("precheck (catalogue search only: no AI, eBay or Pixian calls):", await runPrecheck({ db: repo(db), seller, limit: opts.limit, recheck: !!opts.recheck, apply: opts.apply, log }));
+      log(dryNote);
+      return;
     case "store-photos":
       show("store-photos:", await runStorePhotos({
-        db: repo(db), sharp, fetchImage, seller, positions: opts.positions, limit: opts.limit, includeNonPins: opts.includeNonPins, apply: opts.apply, log,
+        db: repo(db), sharp, fetchImage, seller, positions: opts.positions, limit: opts.limit,
+        includeNonPins: opts.includeNonPins, includeImaged: !!opts.includeImaged, apply: opts.apply, log,
         storage: { upload: async (p, bytes, type) => { const r = await db.storage.from(ARCHIVE_BUCKET).upload(p, bytes, { contentType: type, upsert: true }); if (r.error) throw new Error(r.error.message); } },
       }));
       log(dryNote);
@@ -330,8 +366,9 @@ async function main() {
     case "queue": {
       const stats = await runQueue({
         db: repo(db), bulk: bulkMatcher(db), sharp, seller, positions: opts.positions, limit: opts.limit,
-        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, apply: opts.apply,
+        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, includeImaged: !!opts.includeImaged, apply: opts.apply,
       });
+      if (stats.notPrechecked) log(`${stats.notPrechecked} of these listings haven't been through precheck, so pins that already have a photo may still be matched. Run precheck first to save AI calls.`);
       show("queue:", stats);
       if (stats.batchId) log(`Open Admin → Bulk Image Matcher → "${seller.display_name}" batch to start matching. Nothing is published without review.`);
       log(dryNote);

@@ -7,6 +7,7 @@ import {
   editionSizeFrom, extractAttributes, hamming, hiResUrl, htmlToText, itemImageUrls, looksLikeMultiPinListing,
   parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
   imagesSignature, pinVerdict, runStorePhotos, soldgraphSellerSupport, summaryToItem, walkListings,
+  classifyCatalogueMatch, ebayUsernameProblem, isApprovedCatalogueImage, precheckTokens, runPrecheck, usernameCheck,
 } from "./seller-images.mjs";
 
 const SELLER = {
@@ -382,5 +383,100 @@ describe("queue", () => {
   it("refuses a seller whose permission doesn't cover modification", async () => {
     await expect(runQueue({ db: {}, bulk: {}, sharp, seller: { ...SELLER, allow_modification: false }, positions: [0], limit: 1, apply: true }))
       .rejects.toThrow(/modification/);
+  });
+});
+
+describe("seller usernames", () => {
+  it("rejects store names with spaces and characters that would break eBay's seller filter", () => {
+    expect(ebayUsernameProblem("My-D Pins")).toMatch(/store or display name/);
+    expect(ebayUsernameProblem("bad}name")).toMatch(/can't contain/);
+    expect(ebayUsernameProblem("dream499")).toBeNull();
+    expect(() => parseArgs(["probe", "--seller", "My-D Pins"])).toThrow(/not an eBay username/);
+    // A direct supplier (not eBay) may have any display-style name.
+    expect(parseArgs(["status", "--seller", "BALELE Pins", "--platform", "direct"]).seller).toBe("BALELE Pins");
+  });
+
+  it("verifies the exact username from the listings eBay returns", () => {
+    expect(usernameCheck("dream499", ["dream499"], 120)).toMatchObject({ verified: true, exactUsername: "dream499" });
+    expect(usernameCheck("dream499", ["Dream499"], 120)).toMatchObject({ verified: true, exactUsername: "Dream499", note: expect.stringMatching(/Register that exact spelling/) });
+    expect(usernameCheck("qualitypins4u", [], 0)).toMatchObject({ verified: false, note: expect.stringMatching(/username is wrong/) });
+    expect(usernameCheck("x", ["someoneelse"], 5)).toMatchObject({ verified: false });
+  });
+
+  it("probe reports the username check", async () => {
+    const client = fakeBrowse({ total: 3 }).client(5);
+    const search = client.searchSeller;
+    client.searchSeller = async (args) => {
+      const page = await search(args);
+      return { ...page, itemSummaries: page.itemSummaries.map((x) => ({ ...x, seller: { username: "Dream499" } })) };
+    };
+    const report = await runProbe({ ebay: client, seller: "dream499" });
+    expect(report.username).toMatchObject({ verified: true, exactUsername: "Dream499" });
+  });
+});
+
+describe("catalogue precheck", () => {
+  const REAL = "https://cdn.pinhunt.test/pin-catalogue/a.jpg";
+  const pin = (id, image_url = null, extra = {}) => ({ pinhunt_id: id, image_url, release_year: null, limited_edition_size: null, ...extra });
+  const item = (title, extra = {}) => ({ id: "i1", title, category: "Other Disney Pins & Patches", ...extra });
+
+  it("searches by the listing's distinctive words only", () => {
+    expect(precheckTokens({ title: "Disney Pin Trading DLP Stitch Valentine's Day LE 700 2024 New" })).toEqual(["stitch", "valentine", "day"]);
+  });
+
+  it("treats hotlinked eBay pictures as no catalogue photo", () => {
+    expect(isApprovedCatalogueImage("https://i.ebayimg.com/images/g/x/s-l500.jpg")).toBe(false);
+    expect(isApprovedCatalogueImage(REAL)).toBe(true);
+    expect(isApprovedCatalogueImage(null)).toBe(false);
+  });
+
+  it("only sets a listing aside when every plausible pin already has a real photo", () => {
+    expect(classifyCatalogueMatch(item("Stitch pin"), [pin("PHUK-1", REAL), pin("PHUK-2", REAL)]).check).toBe("has_image");
+    expect(classifyCatalogueMatch(item("Stitch pin"), [pin("PHUK-1"), pin("PHUK-2", "https://i.ebayimg.com/images/g/k/s-l1.jpg")]).check).toBe("missing_image");
+    expect(classifyCatalogueMatch(item("Stitch pin"), [pin("PHUK-1", REAL), pin("PHUK-2")]).check).toBe("ambiguous");
+    expect(classifyCatalogueMatch(item("Stitch pin"), []).check).toBe("possible_new_pin");
+    expect(classifyCatalogueMatch(item("Stitch pin"), Array.from({ length: 9 }, (_, i) => pin(`PHUK-${i}`, REAL))).check).toBe("ambiguous");
+    expect(classifyCatalogueMatch(item("Stitch Christmas ornament", { category: "Ornaments" }), []).check).toBe("not_a_pin");
+  });
+
+  it("an LE size or year that differs rules a catalogue pin out", () => {
+    const pins = [pin("PHUK-1", REAL, { limited_edition_size: 500 }), pin("PHUK-2", null, { limited_edition_size: 700 })];
+    expect(classifyCatalogueMatch(item("Stitch pin", { edition_size: 700 }), pins)).toMatchObject({ check: "missing_image", candidates: [{ pinhuntId: "PHUK-2" }] });
+    expect(classifyCatalogueMatch(item("Stitch pin", { edition_size: 500 }), pins).check).toBe("has_image");
+  });
+
+  it("records results with --apply, retries with fewer words, and writes nothing on a dry run", async () => {
+    const rows = [item("Stitch Valentine Day Heart pin"), { ...item("Mickey pin"), id: "i2" }];
+    let served = false;
+    const db = {
+      itemsToPrecheck: vi.fn(async () => (served ? [] : ((served = true), rows))),
+      searchCatalogue: vi.fn(async (tokens) => (tokens[0] === "mickey" ? [pin("PHUK-9", REAL)] : tokens.length === 2 ? [pin("PHUK-5")] : [])),
+      updateItem: vi.fn(async () => {}),
+    };
+    const stats = await runPrecheck({ db, seller: SELLER, limit: 50, apply: true });
+    expect(stats).toMatchObject({ checked: 2, missing_image: 1, has_image: 1, skippedLater: 1 });
+    expect(db.searchCatalogue.mock.calls.map((c) => c[0])).toEqual([["stitch", "valentine", "day", "heart"], ["stitch", "valentine"], ["mickey"]]);
+    expect(db.updateItem).toHaveBeenCalledWith("i2", expect.objectContaining({ catalogue_check: "has_image", catalogue_candidates: [{ pinhuntId: "PHUK-9", hasImage: true }] }));
+
+    served = false;
+    db.updateItem.mockClear();
+    await runPrecheck({ db, seller: SELLER, limit: 50, apply: false });
+    expect(db.updateItem).not.toHaveBeenCalled();
+  });
+
+  it("store-photos and queue leave out listings whose pin already has a photo", async () => {
+    const photo = await sharp({ create: { width: 100, height: 100, channels: 3, background: "#888" } }).png().toBuffer();
+    const stored = (n, check) => ({ id: `p${n}`, sha256: `sha${n}`, storage_path: `S1/p${n}.jpg`, position: 0, item: { source: "ebay_active", external_id: `${n}`, title: `Stitch pin ${n}`, catalogue_check: check } });
+    const db = { photosToQueue: vi.fn(async () => [stored(1, "has_image"), stored(2, "missing_image"), stored(3, "unchecked")]), downloadPhoto: async () => photo, updatePhoto: async () => {} };
+    const bulk = { existingHashes: async () => new Set(), createBatch: async () => "B1", addItem: async () => "bi" };
+    expect(await runQueue({ db, bulk, sharp, seller: SELLER, positions: [0], limit: 10, apply: false }))
+      .toMatchObject({ skippedPinHasImage: 1, notPrechecked: 1, toQueue: 2 });
+    expect(db.photosToQueue.mock.calls[0][4]).toEqual({ includeImaged: false, includeNonPins: false });
+    expect(await runQueue({ db, bulk, sharp, seller: SELLER, positions: [0], limit: 10, includeImaged: true, apply: false }))
+      .toMatchObject({ skippedPinHasImage: 0, toQueue: 3 });
+
+    const storeDb = { photosToStore: vi.fn(async () => [{ id: "a", source_url: "u", item: { title: "Stitch pin", catalogue_check: "has_image" } }, { id: "b", source_url: "u", item: { title: "Stitch pin", catalogue_check: "missing_image" } }]) };
+    const st = await runStorePhotos({ db: storeDb, seller: { ...SELLER, ebay_api_storage_cleared: true }, positions: [0], limit: 10, apply: false });
+    expect(st).toMatchObject({ selected: 1, skippedPinHasImage: 1 });
   });
 });

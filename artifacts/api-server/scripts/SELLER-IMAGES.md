@@ -4,7 +4,7 @@ This gets an authorised seller's photos and pin information into a private stagi
 
 - **Run by:** the maintainer, on their own machine, against **staging** (the staging guard refuses anything else). Agents never run it.
 - **Default:** every command is a dry run until you add `--apply`.
-- **First seller:** eBay `disneypinlocators23`.
+- **Approved sellers:** see [Approved sellers](#approved-sellers) below. The list of record is the `authorised_sellers` table in staging; this table mirrors it for review.
 
 | Piece | Where |
 |---|---|
@@ -14,6 +14,59 @@ This gets an authorised seller's photos and pin information into a private stagi
 | Matcher hint (listing title + attributes) | `src/services/bulkImages/match.ts` (`MatchHint`), `pipeline.ts` |
 
 Kept apart from valuation: no prices are kept, and nothing writes to `market_*`, `pin_market_estimates` or `ebay_listing_snapshots`. eBay calls share the app's Browse quota (5,000/day), so every command has a call budget (`--max-calls`, at most 1,000).
+
+## Approved sellers
+
+The maintainer has confirmed photography permission for each seller below. A seller is approved for ingestion only once its `authorised_sellers` row exists (step 2) with `status = active`.
+
+| Seller (as named) | Platform | eBay username | Permission | Route | State (30 Nov 2026) |
+|---|---|---|---|---|---|
+| DisneyPinLocators23 | eBay | `disneypinlocators23` (probe-verified 29 Nov) | Written, via eBay message | eBay (3a) once the API-terms review is recorded; otherwise archive (3b) | ~8,420–8,440 active listings (probe) |
+| Dream499 | eBay | **to verify** (likely `dream499`) | Photography permission granted; record where the evidence is held at `register` | as above | not yet probed |
+| My-D Pins | eBay | **to verify**. The name has a space, so it's a store name, not the username. Read "Seller: …" on one of their listings | as above | as above | not yet probed |
+| QualityPins4U | eBay | **to verify** (likely `qualitypins4u`) | as above | as above | not yet probed |
+| **BALELE** | **direct (not eBay)** | n/a | Supplying original photography directly | **3b only** (`--platform direct`, `import-files`) | waiting for their files |
+
+**BALELE is kept separate on purpose.** They supply their own original photographs, so they are registered with `--platform direct` and only use `import-files`. Their photos carry their own permission row and go in their own matcher batches. Don't register them under an eBay username or mix their photos into an eBay seller's batch.
+
+### Onboarding Dream499, My-D Pins and QualityPins4U
+
+Run from `artifacts/api-server`, with `EBAY_ENVIRONMENT=production` in front of eBay commands (see Probe results). For each seller:
+
+1. **Verify the username and count the listings** (5 Browse calls, nothing stored). The report's `username` block shows `verified: true` and `exactUsername`, which is the spelling to register. A name with a space is refused before any call is made.
+
+   ```
+   EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller dream499 --out /tmp/probe-dream499.json
+   EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller <My-D Pins username> --out /tmp/probe-mydpins.json
+   EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller qualitypins4u --out /tmp/probe-qualitypins4u.json
+   ```
+
+   - `marketplaces.EBAY_GB.total` and `marketplaces.EBAY_US.total` are the **available listing counts**.
+   - If `verified` is false with 0 listings, either the username is wrong or their pins sit outside category `1`. Re-run with `--category`, using the categories in the report.
+
+2. **Register** with the `exactUsername` from step 1, and say where the permission evidence is held (no contact details). Add `--apply` once the dry run looks right.
+
+   ```
+   node --env-file=.env.staging scripts/seller-images.mjs register --seller <exactUsername> --display-name "Dream499" \
+     --evidence "eBay message, <date>, screenshot held by maintainer" --granted <yyyy-mm-dd> --public-display --allow-modification
+   ```
+
+   Only pass `--allow-modification` if the permission covers Pixian clean-up, cropping and the watermark. Without it, `queue` refuses the seller.
+
+3. **Then, as for any seller:**
+   1. `discover`;
+   2. `precheck` before anything is spent (step 3c);
+   3. `store-photos` and `queue`.
+
+### BALELE (direct supplier)
+
+```
+node --env-file=.env.staging scripts/seller-images.mjs register --platform direct --seller balele --display-name "BALELE" \
+  --evidence "<where their written permission is held>" --granted <yyyy-mm-dd> --public-display --allow-modification [--apply]
+node --env-file=.env.staging scripts/seller-images.mjs import-files --platform direct --seller balele --dir ~/balele-photos [--manifest balele.csv] [--apply]
+node --env-file=.env.staging scripts/seller-images.mjs precheck --platform direct --seller balele --limit 2000 [--apply]
+node --env-file=.env.staging scripts/seller-images.mjs queue --platform direct --seller balele --limit 50 [--apply]
+```
 
 ## Probe results: disneypinlocators23 (29 Nov 2026)
 
@@ -97,6 +150,35 @@ node --env-file=.env.staging scripts/seller-images.mjs store-photos --seller dis
 
 - **Re-running** is safe: listings and photos are unique per seller, and already-stored photos are skipped.
 
+### 3c. Precheck: skip pins that already have a catalogue photo (free)
+
+```
+node --env-file=.env.staging scripts/seller-images.mjs precheck --seller disneypinlocators23 --limit 2000 [--recheck] [--apply]
+```
+
+- **When:** after `discover`/`details` (or `import-files`), and before `store-photos`/`queue`.
+- **Cost:** no AI, no eBay, no Pixian, no downloads. It makes one or two catalogue searches per listing against staging, using `search_catalogue_pins` (the database's own text search).
+- **What it records** on each listing, in `seller_items.catalogue_check`, plus the PinHunt ids it considered:
+
+  | Result | Meaning | Later |
+  |---|---|---|
+  | `missing_image` | no plausible catalogue pin has a real photo | processed |
+  | `possible_new_pin` | no catalogue pin found | processed |
+  | `ambiguous` | mixed, or more than 8 candidates | processed |
+  | `has_image` | every plausible pin already has a real catalogue photo | **skipped** by `store-photos` and `queue` |
+  | `not_a_pin` | the pin filter says it isn't a pin | **skipped** |
+
+- **Conservative on purpose:**
+  - a listing is skipped only when *every* candidate already has a photo;
+  - an LE size or year that differs rules a candidate out;
+  - hotlinked eBay images don't count as photos.
+- **Overrides:**
+  - `--include-imaged` on `store-photos`/`queue` processes skipped listings anyway;
+  - `--recheck` re-runs listings checked before, e.g. after new catalogue photos are published.
+- **Afterwards:**
+  - the matcher's own rule still applies: a confident match to a pin that has a photo is set aside, never replaced;
+  - `queue` warns when it sends listings that haven't been prechecked.
+
 ### 3b. Seller archive route (no eBay API)
 
 ```
@@ -120,7 +202,7 @@ node --env-file=.env.staging scripts/seller-images.mjs status --seller disneypin
 ### 5. Queue a batch into the Bulk Image Matcher
 
 ```
-node --env-file=.env.staging scripts/seller-images.mjs queue --seller disneypinlocators23 --limit 50 [--set "Summer Fun"] [--positions 0] [--apply]
+node --env-file=.env.staging scripts/seller-images.mjs queue --seller disneypinlocators23 --limit 50 [--set "Summer Fun"] [--positions 0] [--include-imaged] [--apply]
 ```
 
 - **What it creates:** one ordinary bulk batch, at most 500 photos. Supplier, permission basis and public display come from the seller's record.
@@ -129,6 +211,7 @@ node --env-file=.env.staging scripts/seller-images.mjs queue --seller disneypinl
   - its caption (`original_filename`): `eBay <item id> · <title>`.
 - **What it skips:**
   - listings that look like lots or "choose your pin" (`--include-lots` to override);
+  - listings the precheck marked `has_image` or `not_a_pin` (step 3c);
   - photos whose bytes are already in the matcher;
   - near-duplicate photos, already marked `duplicate` when stored.
 - **Nothing is matched here.** Matching starts when you open the batch in **Admin → Bulk Image Matcher**. The usual daily AI and Pixian limits apply.
@@ -147,7 +230,13 @@ The original photo stays in the private `seller-archive` bucket, so attributes c
 
 ## Another seller
 
-Run `register` with the new seller, then 3a or 3b. No code changes. Non-eBay retailers use `--platform direct` and `import-files`.
+No code changes needed:
+
+1. `probe`, to verify the username;
+2. add the seller to [Approved sellers](#approved-sellers);
+3. `register`;
+4. 3a or 3b;
+5. 3c. Non-eBay retailers use `--platform direct` and `import-files`.
 
 ## Later: daily incremental sync
 

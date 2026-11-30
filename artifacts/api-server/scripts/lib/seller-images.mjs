@@ -34,7 +34,20 @@ export const NEAR_DUPLICATE_BITS = 6;
 
 // ── Arguments ────────────────────────────────────────────────────────────────
 
-const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "store-photos", "import-files", "queue", "reextract"];
+const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "precheck", "store-photos", "import-files", "queue", "reextract"];
+
+/**
+ * An eBay username as eBay's \`sellers:{…}\` filter needs it: no spaces, and
+ * none of the characters that would break the filter. Store names ("My-D Pins")
+ * are not usernames; \`probe\` reports the exact username eBay returns.
+ */
+export function ebayUsernameProblem(name) {
+  const n = String(name ?? "");
+  if (/\s/.test(n)) return `"${n}" has a space, so it is a store or display name, not an eBay username. Find the username on the seller's listings ("Seller: …") and run probe with it.`;
+  if (/[{},|@<>&'"]/.test(n)) return `"${n}" has characters eBay usernames can't contain.`;
+  if (n.length > 64) return `"${n}" is too long for an eBay username.`;
+  return null;
+}
 
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -56,6 +69,8 @@ export function parseArgs(argv) {
       case "--apply": o.apply = true; break;
       case "--include-lots": o.includeLots = true; break;
       case "--include-non-pins": o.includeNonPins = true; break;
+      case "--include-imaged": o.includeImaged = true; break;
+      case "--recheck": o.recheck = true; break;
       case "--seller": o.seller = take(i, a); i++; break;
       case "--marketplace": o.marketplace = take(i, a).toUpperCase(); i++; break;
       case "--category": o.categories = take(i, a).split(",").map((s) => s.trim()).filter(Boolean); i++; break;
@@ -83,7 +98,11 @@ export function parseArgs(argv) {
     }
   }
   if (command !== "probe-soldgraph" && !o.seller) throw new Error("--seller <eBay username> is required");
-  if (["store-photos", "queue"].includes(command) && !o.limit) throw new Error(`${command} needs --limit N`);
+  if (["store-photos", "queue", "precheck"].includes(command) && !o.limit) throw new Error(`${command} needs --limit N`);
+  if (command !== "probe-soldgraph" && (o.platform ?? "ebay") === "ebay") {
+    const problem = ebayUsernameProblem(o.seller);
+    if (problem) throw new Error(problem);
+  }
   if (command === "queue" && o.limit > QUEUE_MAX) throw new Error(`queue --limit is at most ${QUEUE_MAX} photos per batch`);
   if (command === "import-files" && !o.dir) throw new Error("import-files needs --dir <folder of the seller's photos>");
   if (command === "register" && (!o.displayName || !o.evidence)) {
@@ -559,6 +578,130 @@ export function planFileImport(files, manifestRows = []) {
   return { items: [...items.values()], unknownFiles };
 }
 
+// ── Username check (probe) ───────────────────────────────────────────────────
+
+/**
+ * Whether the username given to probe is the seller's exact eBay username.
+ * eBay's seller filter matches usernames regardless of case, so the listings'
+ * own \`seller.username\` is the exact spelling to register.
+ */
+export function usernameCheck(requested, seenUsernames, total, hadErrors = false) {
+  const exact = seenUsernames.find((u) => u === requested) ?? null;
+  const caseOnly = seenUsernames.find((u) => u.toLowerCase() === String(requested).toLowerCase()) ?? null;
+  if (total > 0 && (exact || caseOnly)) {
+    return {
+      verified: true,
+      exactUsername: exact ?? caseOnly,
+      note: exact ? "Username confirmed by eBay." : `eBay spells it "${caseOnly}". Register that exact spelling.`,
+    };
+  }
+  if (total > 0) {
+    return { verified: false, exactUsername: null, seen: seenUsernames, note: "Listings came back, but none named this seller. Check the username by hand before registering." };
+  }
+  return {
+    verified: false,
+    exactUsername: null,
+    note: hadErrors
+      ? "Not checked: the search failed (see problems)."
+      : "No active listings under this username in the searched category. Either the username is wrong (store names are not usernames), the seller has nothing listed, or their pins sit outside this category (try --category).",
+  };
+}
+
+// ── Catalogue pre-check (free: no AI, no eBay, no Pixian) ───────────────────
+
+/** More catalogue pins than this for one listing's words: too vague to decide. */
+export const PRECHECK_MAX_CANDIDATES = 8;
+const PRECHECK_TOKENS = 4;
+const PRECHECK_NOISE = new Set([
+  "the", "and", "with", "for", "from", "of", "pin", "pins", "disney", "disneyland", "paris", "world", "walt",
+  "official", "trading", "badge", "new", "rare", "limited", "edition", "release", "series", "collection",
+  "park", "parks", "exclusive", "authentic", "genuine", "uk", "seller", "card", "backer", "free", "post",
+]);
+
+/**
+ * A catalogue photo that counts as "already has a photo". Hotlinked eBay
+ * images (the old dry-run fallback) don't: they are temporary and carry no
+ * permission. Kept the same as isApprovedCatalogueImage in
+ * src/services/bulkImages/pipeline.ts.
+ */
+export function isApprovedCatalogueImage(url) {
+  if (!url) return false;
+  try {
+    return !/(^|\.)ebayimg\.com$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** The catalogue search words for one listing: its pin name's distinctive words, at most 4. */
+export function precheckTokens(item) {
+  const name = item.pin_name || pinNameFromTitle(item.title ?? "");
+  const words = String(name).toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9' ]+/g, " ").split(/\s+/)
+    .map((w) => w.replace(/^'+|'+$/g, "").replace(/'s$/, ""))
+    .filter((w) => w.length >= 3 && !PRECHECK_NOISE.has(w) && !/^\d+$/.test(w));
+  return unique(words).slice(0, PRECHECK_TOKENS);
+}
+
+/**
+ * Decide, from catalogue search results alone, whether a listing is worth
+ * sending through AI matching and Pixian. Conservative: only "has_image"
+ * (every plausible pin already has a real catalogue photo) and "not_a_pin"
+ * are skipped later; everything uncertain is still processed.
+ */
+export function classifyCatalogueMatch(item, pins) {
+  if (!pinVerdict(item).pin) return { check: "not_a_pin", candidates: [] };
+  // A size or year that both sides state and that differs rules the pin out.
+  const fits = pins.filter((p) =>
+    !(item.edition_size && p.limited_edition_size && Number(p.limited_edition_size) !== Number(item.edition_size)) &&
+    !(item.release_year && p.release_year && Number(p.release_year) !== Number(item.release_year)));
+  const candidates = fits.slice(0, PRECHECK_MAX_CANDIDATES).map((p) => ({ pinhuntId: p.pinhunt_id, hasImage: isApprovedCatalogueImage(p.image_url) }));
+  if (fits.length === 0) return { check: "possible_new_pin", candidates };
+  if (fits.length > PRECHECK_MAX_CANDIDATES) return { check: "ambiguous", candidates };
+  if (candidates.every((c) => c.hasImage)) return { check: "has_image", candidates };
+  if (candidates.every((c) => !c.hasImage)) return { check: "missing_image", candidates };
+  return { check: "ambiguous", candidates };
+}
+
+/** Catalogue checks that mean "don't spend on this listing" (override with --include-imaged / --include-non-pins). */
+export function skippedByPrecheck(check, { includeImaged = false, includeNonPins = false } = {}) {
+  return (check === "has_image" && !includeImaged) || (check === "not_a_pin" && !includeNonPins);
+}
+
+/**
+ * precheck: search the catalogue by each listing's words (search_catalogue_pins,
+ * the database's own text search) and record the result on seller_items.
+ * No AI, no eBay, no Pixian, no downloads. Run it after discover/details and
+ * before store-photos/queue, which then leave out listings whose pin already
+ * has a catalogue photo.
+ */
+export async function runPrecheck({ db, seller, limit, recheck = false, apply, log = () => {} }) {
+  assertEligible(seller, "upload");
+  const started = new Date().toISOString();
+  const stats = { checked: 0, missing_image: 0, has_image: 0, ambiguous: 0, possible_new_pin: 0, not_a_pin: 0, examples: [] };
+  while (stats.checked < limit) {
+    const rows = await db.itemsToPrecheck(seller.id, Math.min(200, limit - stats.checked), recheck ? started : null);
+    if (!rows.length) break;
+    for (const item of rows) {
+      const tokens = precheckTokens(item);
+      let pins = tokens.length ? await db.searchCatalogue(tokens, PRECHECK_MAX_CANDIDATES + 1) : [];
+      // Too specific (the title adds words the catalogue doesn't use): try the first two words.
+      if (pins.length === 0 && tokens.length > 2) pins = await db.searchCatalogue(tokens.slice(0, 2), PRECHECK_MAX_CANDIDATES + 1);
+      const { check, candidates } = tokens.length || !pinVerdict(item).pin
+        ? classifyCatalogueMatch(item, pins)
+        : { check: "ambiguous", candidates: [] };
+      stats.checked++;
+      stats[check]++;
+      if (stats.examples.length < 10) stats.examples.push(`${check}: ${item.title ?? item.external_id}${candidates.length ? ` → ${candidates.map((c) => c.pinhuntId).join(", ")}` : ""}`);
+      if (apply) await db.updateItem(item.id, { catalogue_check: check, catalogue_candidates: candidates, catalogue_checked_at: new Date().toISOString() });
+    }
+    if (!apply) break; // a dry run writes nothing, so the next page would be the same rows
+    log(`precheck: ${stats.checked} checked`);
+  }
+  stats.skippedLater = stats.has_image + stats.not_a_pin;
+  return stats;
+}
+
 // ── Runs ─────────────────────────────────────────────────────────────────────
 
 const unique = (list) => [...new Set(list)];
@@ -571,6 +714,7 @@ const unique = (list) => [...new Set(list)];
 export async function runProbe({ ebay, seller, categoryId = DEFAULT_CATEGORY, marketplaces = ["EBAY_GB", "EBAY_US"] }) {
   const report = { seller, categoryId, marketplaces: {}, sample: {}, limits: {}, problems: [] };
   let summaries = [];
+  const seen = new Set();
   for (const [i, mp] of marketplaces.entries()) {
     try {
       const page = await ebay.searchSeller({ seller, marketplace: mp, categoryId, limit: i === 0 ? PAGE_SIZE : 1, refinements: true });
@@ -581,6 +725,7 @@ export async function runProbe({ ebay, seller, categoryId = DEFAULT_CATEGORY, ma
         categories: (page.refinement?.categoryDistributions ?? []).map((c) => ({ id: c.categoryId, name: c.categoryName, count: c.matchCount })),
       };
       if (i === 0) summaries = page.itemSummaries ?? [];
+      for (const x of page.itemSummaries ?? []) if (x.seller?.username) seen.add(x.seller.username);
     } catch (err) {
       report.problems.push(`${mp} search: ${err.message}`);
     }
@@ -631,6 +776,7 @@ export async function runProbe({ ebay, seller, categoryId = DEFAULT_CATEGORY, ma
   }
   report.callsUsed = ebay.calls;
   const total = Math.max(0, ...Object.values(report.marketplaces).map((m) => m.total ?? 0));
+  report.username = usernameCheck(seller, [...seen], total, report.problems.length > 0);
   report.limits = {
     soldListings: "Not available: Browse returns active listings only; Soldgraph has no seller filter (see probe-soldgraph); seller-authorised Trading GetSellerList needs the seller's eBay sign-in and only reaches recently ended listings. Ask the seller for their archive.",
     discoverCallsNeeded: Math.ceil(Math.min(total, RESULT_CAP) / PAGE_SIZE),
@@ -815,19 +961,22 @@ async function keepPhoto({ db, storage, sharp, seller, photo, bytes, known }) {
 }
 
 /** store-photos: download discovered eBay photos (1600 px) into seller-archive. Needs the API-terms review. */
-export async function runStorePhotos({ db, storage, sharp, fetchImage, seller, positions, limit, includeNonPins = false, apply, log = () => {} }) {
+export async function runStorePhotos({ db, storage, sharp, fetchImage, seller, positions, limit, includeNonPins = false, includeImaged = false, apply, log = () => {} }) {
   assertEligible(seller, "ebay_store");
   // Look further than `limit`, so set-aside non-pins don't leave the run short.
-  const candidates = await db.photosToStore(seller.id, positions, Math.min(limit * 3, limit + 3000));
+  const candidates = await db.photosToStore(seller.id, positions, Math.min(limit * 3, limit + 3000), { includeImaged, includeNonPins });
   const todo = [];
   const notPins = [];
+  let alreadyImaged = 0;
   for (const p of candidates) {
     if (todo.length >= limit) break;
+    // The catalogue pre-check found this listing's pin already has a photo: no download.
+    if (skippedByPrecheck(p.item?.catalogue_check, { includeImaged, includeNonPins: true })) { alreadyImaged++; continue; }
     const v = includeNonPins ? { pin: true } : pinVerdict(p.item ?? {});
     if (v.pin) todo.push(p);
     else notPins.push({ ...p, reason: v.reason });
   }
-  const stats = { selected: todo.length, setAsideNotPins: notPins.length, stored: 0, duplicate: 0, failed: 0 };
+  const stats = { selected: todo.length, setAsideNotPins: notPins.length, skippedPinHasImage: alreadyImaged, stored: 0, duplicate: 0, failed: 0 };
   if (!apply) {
     stats.notPinExamples = notPins.slice(0, 10).map((p) => `${p.item?.title ?? "?"} (${p.reason})`);
     return stats;
@@ -886,14 +1035,16 @@ export async function runImportFiles({ db, storage, sharp, seller, files, readFi
  * the listing's hint; matching starts when an App Creator opens the batch.
  * Nothing is matched, cleaned or published here.
  */
-export async function runQueue({ db, bulk, sharp, seller, positions, limit, set, includeLots, includeNonPins = false, apply }) {
+export async function runQueue({ db, bulk, sharp, seller, positions, limit, set, includeLots, includeNonPins = false, includeImaged = false, apply }) {
   assertEligible(seller, "queue");
-  const candidates = await db.photosToQueue(seller.id, positions, Math.min(limit * 3, QUEUE_MAX * 3), set);
-  const stats = { considered: candidates.length, queued: 0, skippedLots: 0, skippedNotPins: 0, alreadyInMatcher: 0, batchId: null };
+  const candidates = await db.photosToQueue(seller.id, positions, Math.min(limit * 3, QUEUE_MAX * 3), set, { includeImaged, includeNonPins });
+  const stats = { considered: candidates.length, queued: 0, skippedLots: 0, skippedNotPins: 0, skippedPinHasImage: 0, notPrechecked: 0, alreadyInMatcher: 0, batchId: null };
   const chosen = [];
   const notPins = [];
   for (const c of candidates) {
     if (chosen.length >= limit) break;
+    // Free catalogue pre-check: the pin already has a photo, so no AI match or Pixian is spent on it.
+    if (skippedByPrecheck(c.item.catalogue_check, { includeImaged, includeNonPins: true })) { stats.skippedPinHasImage++; continue; }
     if (!includeNonPins) {
       const v = pinVerdict(c.item);
       if (!v.pin) { stats.skippedNotPins++; notPins.push({ id: c.id, reason: v.reason }); continue; }
@@ -905,6 +1056,7 @@ export async function runQueue({ db, bulk, sharp, seller, positions, limit, set,
       const kept = Object.fromEntries(Object.entries(fresh).filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && v.length === 0)));
       c.item = { ...c.item, ...kept }; // a value found earlier is never replaced by "nothing found"
     }
+    if (!c.item.catalogue_check || c.item.catalogue_check === "unchecked") stats.notPrechecked++;
     chosen.push(c);
   }
   if (apply) for (const n of notPins) await db.updatePhoto(n.id, { status: "rejected", error: `not a pin: ${n.reason}`.slice(0, 300) });

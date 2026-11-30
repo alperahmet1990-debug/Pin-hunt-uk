@@ -242,3 +242,50 @@ describe('which pin is it? (look-alikes and sets)', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('set=Beauty%20and%20the%20Beast&q=cogs&offset=0'))).toBe(true));
   });
 });
+
+describe('seller listings and Pin & Pop links', () => {
+  const listingDetail = () => ({
+    ...detail('a', 'Castle Mickey'),
+    pinAndPop: { 'PHUK-a': { externalId: '123', imageUrl: 'https://pinandpop.example/123.jpg', pageUrl: 'https://pinandpop.com/pins/123' } },
+    listing: {
+      source: 'ebay_active', externalId: 'v1|1|0', url: 'https://www.ebay.co.uk/itm/1', title: 'Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin',
+      itemSpecifics: { Character: ['Rapunzel'] }, photoPosition: 0,
+      read: { pinName: 'Rapunzel Stained Glass Lantern', characters: ['Rapunzel'], franchise: null, year: null, editionType: 'Limited Edition', editionSize: 300, location: 'Disney Studio Store Hollywood', series: null, set: null },
+      check: 'ambiguous',
+      candidates: [{ pinhuntId: 'PHUK-10020206', title: 'Rapunzel Stained Glass', collection: 'Tangled', brand: 'Disney', edition: 'Limited Edition', characters: [], imageUrl: null, releaseYear: 2010, limitedEditionSize: 300, origin: 'Disney Studio Store Hollywood / Soda Fountain', score: 1.4 }],
+    },
+  });
+
+  function mockWith(extra: (url: string) => unknown) {
+    fetchMock.mockImplementation((url: string) => {
+      const body = extra(url) ?? (url.endsWith('/batches/batch-1') ? batch : url.endsWith('/items/a') ? listingDetail() : detail('b', 'Minnie Macaron'));
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+  }
+
+  it("shows what the listing said, its eBay link, and the pins it points to, which can be used directly", async () => {
+    mockWith(() => undefined);
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText("From the seller's listing")).toBeTruthy();
+    expect(screen.getByText('Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin')).toBeTruthy();
+    expect(screen.getByText('Open the eBay listing ↗')).toBeTruthy();
+    expect(screen.getByText('Edition: LE 300')).toBeTruthy();
+    expect(screen.getByText(/2010 · LE 300 · Disney Studio Store Hollywood/)).toBeTruthy();
+    expect(screen.getAllByText('View on Pin & Pop ↗').length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByText('Use this pin'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/a/confirm'));
+      expect(JSON.parse(call![1].body)).toMatchObject({ pinhuntId: 'PHUK-10020206', method: 'manual_search' });
+    });
+  });
+
+  it("says when a pasted Pin & Pop pin isn't in the catalogue", async () => {
+    mockWith((url) => (url.includes('/search?q=') ? { results: [], pinAndPop: {}, pinAndPopLink: { id: '999', found: false, pageUrl: 'https://pinandpop.com/pins/999' } } : undefined));
+    await render(<BulkImageBatchScreen />);
+    await screen.findByText("From the seller's listing");
+    await fireEvent.changeText(screen.getByPlaceholderText(/paste a Pin & Pop link/), 'https://pinandpop.com/pins/999');
+    await fireEvent.press(screen.getByText('Search'));
+    expect(await screen.findByText(/isn't linked to any catalogue pin yet/)).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes(encodeURIComponent('https://pinandpop.com/pins/999')))).toBe(true);
+  });
+});

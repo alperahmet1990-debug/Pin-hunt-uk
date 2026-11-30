@@ -235,7 +235,9 @@ export async function matchCrop(
     : Promise.resolve([]);
   const seedsAndLookalikes = Promise.all([seeded, lookalikes ?? Promise.resolve([] as CataloguePin[])])
     .then(([a, b]) => [...a, ...b]);
-  const catalogue = await findBoardCandidates(deps.repository, detected, textTerms, maxCandidates(), sets, seedsAndLookalikes);
+  // A clear listing match already names the shortlist: skip the broad photo-led searches (database load).
+  const catalogue = await findBoardCandidates(deps.repository, detected, textTerms, maxCandidates(), sets, seedsAndLookalikes,
+    { narrow: !!opts.listing?.strong && listingIds.length > 0 });
   if (catalogue.length === 0) return { status: "unmatched", candidates: [], verified: false };
 
   const byId = new Map<string, CataloguePin>(catalogue.map((p) => [p.id, p]));

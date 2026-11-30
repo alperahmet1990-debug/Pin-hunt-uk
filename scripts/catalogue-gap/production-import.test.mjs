@@ -186,8 +186,13 @@ test("091 changes only the search_path of the coverage functions, and its rollba
   const fn = (sql, name) => {
     const start = sql.indexOf(`create or replace function public.${name}(`);
     assert.notEqual(start, -1, `no ${name} definition`);
-    return sql.slice(start, sql.indexOf("$fn$;", start) + 5);
+    const end = sql.indexOf("$fn$;", start);
+    assert.notEqual(end, -1, `${name}: no closing $fn$;`);
+    return sql.slice(start, end + 5);
   };
+  // The revoke/grant statements for one function (any signature), in file order.
+  const grants = (sql, name) => sql.split("\n").map((l) => l.trim())
+    .filter((l) => /^(revoke|grant)\b/i.test(l) && l.includes(`function public.${name}(`));
   const OLD = "set search_path = public, pinhunt_private, extensions, pg_temp";
   const NEW = "set search_path = pg_catalog, pinhunt_private, pg_temp";
   const mig = read("supabase/migrations/091_coverage_search_path.sql");
@@ -202,7 +207,20 @@ test("091 changes only the search_path of the coverage functions, and its rollba
     assert.equal(before.split(OLD).length - 1, 1, `${name}: previous definition should have the wide search_path once`);
     assert.equal(fn(mig, name), before.replace(OLD, NEW), `${name}: 091 may change only the search_path line`);
     assert.equal(fn(rollback, name), before, `${name}: 091_rollback.sql must restore the previous definition exactly`);
+    // Grants: the same revoke/grant statements as the definition they replace (077 lists
+    // revokes before grants for all three, so compare as sorted sets).
+    const prevGrants = grants(prevSql, name).sort();
+    assert.ok(prevGrants.length >= 2, `${name}: previous grants not found`);
+    assert.deepEqual(grants(mig, name).sort(), prevGrants, `${name}: 091 must keep the grants unchanged`);
+    assert.deepEqual(grants(rollback, name).sort(), prevGrants, `${name}: 091_rollback.sql must restore the grants unchanged`);
   }
+  // Nothing else in 091 besides the guard, the three functions, their grants and the schema reload.
+  const stripped = mig.replace(/^\s*--.*$/gm, "")
+    .replace(/create or replace function[\s\S]*?\$fn\$;/g, "")
+    .split("\n").map((l) => l.trim()).filter(Boolean)
+    .filter((l) => !/^(revoke|grant)\b/i.test(l));
+  assert.ok(stripped.every((l) => /^(do \$\$|begin;?|commit;|end;?|end \$\$;|if |raise |notify pgrst)/i.test(l)),
+    `091 contains unexpected statements: ${stripped.filter((l) => !/^(do \$\$|begin;?|commit;|end;?|end \$\$;|if |raise |notify pgrst)/i.test(l)).join(" | ")}`);
 });
 
 /** A fake Pin & Pop API client: serves the given items in pages of 2. */

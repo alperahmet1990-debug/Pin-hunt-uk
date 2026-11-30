@@ -1,5 +1,5 @@
 /**
- * Home → What's Happening → See all (#382, TestFlight feedback).
+ * Home → Events → See all (#382, TestFlight feedback).
  *
  * "See all" used to open Community filtered to event posts, which left out
  * the curated pin events Home had just shown and was often empty. This page
@@ -72,7 +72,7 @@ export default function EventsScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: 'What’s Happening' }} />
+      <Stack.Screen options={{ title: 'Events' }} />
       <ScrollView
         style={{ backgroundColor: colors.homeBackground }}
         contentContainerStyle={styles.content}

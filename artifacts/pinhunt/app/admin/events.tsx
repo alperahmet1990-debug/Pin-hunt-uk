@@ -1,6 +1,6 @@
 /**
  * Admin → Events (#613): add, edit, publish/unpublish and delete the pin
- * events Home's "What's Happening" and the /events page show. Drafts are
+ * events Home's "Events" and the /events page show. Drafts are
  * only visible here. The database (migration 081, RLS) lets admins alone
  * write; this screen sits behind the admin layout guard.
  */
@@ -280,7 +280,7 @@ export default function AdminEventsScreen() {
           refreshControl={<RefreshControl refreshing={false} onRefresh={() => void load()} />}
         >
           <Text style={[styles.intro, { color: colors.homeMuted }]}>
-            Published events that haven’t ended show on Home and in What’s Happening. Drafts only show here.
+            Published events that haven’t ended show on Home and in Events. Drafts only show here.
           </Text>
           {error ? <Text accessibilityRole="alert" style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
           {editing === 'new' ? renderForm() : (

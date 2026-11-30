@@ -1,5 +1,5 @@
 /**
- * Image-led card for the Home "What's Happening" carousel. Sizes purely
+ * Image-led card for the Home "Events" carousel. Sizes purely
  * from fixed dimensions and numberOfLines-capped text — no `flex: 1`, no
  * negative margins — same deterministic-sizing rule as the other Home/Find
  * Trades horizontal shelves (see app/find-trades.tsx's layout note).

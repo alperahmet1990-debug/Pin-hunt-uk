@@ -55,7 +55,7 @@ type Confirming =
 type ProfileNames = Map<string, { username?: string; avatarUrl?: string; isAdmin?: boolean }>;
 
 const TYPE_LABEL: Record<string, string> = {
-  in_search_of: 'In Search Of',
+  in_search_of: 'ISO',
   for_trade:    'For Trade',
   for_sale:     'For Sale',
   new_pickup:   'New Pickup',

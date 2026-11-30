@@ -111,7 +111,7 @@ describe('Scan', () => {
     expect(mockIdentify).not.toHaveBeenCalled();
     expect(await hasAiPhotoConsent('u1')).toBe(false);
     // The way round: search by name (#672).
-    await fireEvent.press(screen.getByRole('button', { name: 'Search by name instead' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Search by name' }));
     expect(mockPush).toHaveBeenCalledWith('/search');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Identify Pin' }));

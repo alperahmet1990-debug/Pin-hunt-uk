@@ -1,6 +1,6 @@
 /**
  * #382 (TestFlight feedback): "See all" under What's Happening opened an
- * empty Community page. The What's Happening page lists everything Home
+ * empty Community page. The Events page lists everything Home
  * draws from, grouped by when it is, and never goes blank.
  */
 import React from 'react';
@@ -64,7 +64,7 @@ describe('grouping events by when they are', () => {
   });
 });
 
-describe("What's Happening page (#382)", () => {
+describe("Events page (#382)", () => {
   it('shows curated events and community event posts together', async () => {
     mockEvents = [event('a', 'Disney Pin Trading Day', 3)];
     mockPosts = [post('p1', 'Pin meet-up at the park\nBring your traders')];

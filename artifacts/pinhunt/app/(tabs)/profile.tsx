@@ -292,7 +292,7 @@ export default function ProfileScreen() {
               />
               <SettingsRow
                 icon="upload"
-                label="My Pin Submissions"
+                label="My submissions"
                 onPress={() => router.push('/my-submissions')}
                 badge={unseenCount}
                 last

@@ -12,15 +12,18 @@
  * Pricing v2.2 (pricing design §2.2, §3.1):
  *   - `buyingOptions` is carried over, so valuation can tell which listings
  *     accept Best Offer;
- *   - with `oneListingPerSeller`, a search keeps only each seller's cheapest
- *     listing (the rest are rejected as "same_seller"), so one dealer can't
- *     outweigh everyone else. The username is read in memory only and never
- *     leaves this function. Off by default, so v1 parity holds; the default
- *     registry turns it on.
+ *   - with `oneListingPerSeller`, each listing carries an opaque `sellerKey`
+ *     (a hash of the username) so that, AFTER matching, valuation keeps only
+ *     each seller's cheapest accepted listing per pin and source
+ *     (collectPinEvidence): one dealer can't outweigh everyone else, and a
+ *     dealer's cheaper listing of a different pin can't knock out their
+ *     listing of this one. The username itself never leaves this function.
+ *     Off by default, so v1 parity holds; the default registry turns it on.
  */
+import { createHash } from "node:crypto";
 import type { CataloguePin } from "@workspace/pin-repository";
 import { searchListings, type EbayListing, type EbayMarketplace } from "../../ebay";
-import { countRejection, normaliseQueryKey, type AdapterRejectionCounts, type MarketplaceAdapter, type NormalisedListing } from "../adapter";
+import { normaliseQueryKey, type MarketplaceAdapter, type NormalisedListing } from "../adapter";
 import { buildSearchQueries } from "../matching";
 
 export const EBAY_BROWSE_PROVIDER = "ebay_browse";
@@ -56,28 +59,17 @@ export function mapEbayBrowseListing(l: EbayListing, sourceId: string, currency:
   };
 }
 
-/**
- * Keep each seller's cheapest listing (first one on a tie), in the original
- * order. Listings with no reported seller are all kept. Pure.
- */
-export function keepOneListingPerSeller(rows: readonly EbayListing[]): { kept: EbayListing[]; dropped: number } {
-  const best = new Map<string, number>();
-  rows.forEach((l, i) => {
-    if (!l.sellerUsername) return;
-    const key = l.sellerUsername.toLowerCase();
-    const cur = best.get(key);
-    const price = l.itemPrice ?? Number.POSITIVE_INFINITY;
-    if (cur === undefined || price < (rows[cur].itemPrice ?? Number.POSITIVE_INFINITY)) best.set(key, i);
-  });
-  const kept = rows.filter((l, i) => !l.sellerUsername || best.get(l.sellerUsername.toLowerCase()) === i);
-  return { kept, dropped: rows.length - kept.length };
+/** An opaque, in-memory key for a seller (never the username itself). */
+export function sellerKeyOf(username: string | undefined): string | null {
+  if (!username) return null;
+  return createHash("sha256").update(username.toLowerCase()).digest("hex").slice(0, 16);
 }
 
 export interface EbayBrowseAdapterOptions {
   marketplace: EbayMarketplace;
   /** Defaults to services/ebay.ts searchListings (v1 limit of 50). */
   search?: EbayBrowseSearch;
-  /** Keep only each seller's cheapest listing per search (pricing design §2.2). Default false. */
+  /** Tag listings with a seller key so valuation keeps one accepted listing per seller (pricing design §2.2). Default false. */
   oneListingPerSeller?: boolean;
 }
 
@@ -96,18 +88,14 @@ export function createEbayBrowseAdapter(opts: EbayBrowseAdapterOptions): Marketp
     searchKey: query => `${EBAY_BROWSE_PROVIDER}|${opts.marketplace}|${normaliseQueryKey(query)}`,
     async search(query) {
       const rows = await run(opts.marketplace, query);
-      const rejected: AdapterRejectionCounts = {};
-      let kept = rows;
-      if (opts.oneListingPerSeller) {
-        const r = keepOneListingPerSeller(rows);
-        kept = r.kept;
-        for (let i = 0; i < r.dropped; i++) countRejection(rejected, "same_seller");
-      }
       return {
         sourceId,
         query,
-        listings: kept.map(l => mapEbayBrowseListing(l, sourceId, currency)),
-        rejected,
+        listings: rows.map(l => {
+          const mapped = mapEbayBrowseListing(l, sourceId, currency);
+          return opts.oneListingPerSeller ? { ...mapped, sellerKey: sellerKeyOf(l.sellerUsername) } : mapped;
+        }),
+        rejected: {},
         received: rows.length,
         truncated: false,
       };

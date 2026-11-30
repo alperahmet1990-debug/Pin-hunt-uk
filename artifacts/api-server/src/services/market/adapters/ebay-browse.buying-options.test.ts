@@ -8,7 +8,8 @@ import { searchListings, type EbayListing } from "../../ebay";
 import type { MatchResult } from "../matching";
 import { cleanBuyingOptions, toListingRow } from "../refresh/refresh";
 import { bestOfferEnabledOf, toEvidence, type CollectedListing } from "../valuation-v2-service";
-import { createEbayBrowseAdapter, keepOneListingPerSeller, mapEbayBrowseListing } from "./ebay-browse";
+import { keepOneListingPerSeller } from "../adapter";
+import { createEbayBrowseAdapter, mapEbayBrowseListing, sellerKeyOf } from "./ebay-browse";
 
 const listing = (itemId: string, price: number | undefined, seller?: string, options?: string[]): EbayListing => ({
   itemId,
@@ -63,6 +64,9 @@ describe("mapEbayBrowseListing", () => {
 });
 
 describe("keepOneListingPerSeller", () => {
+  const seller = (l: EbayListing) => l.sellerUsername?.toLowerCase();
+  const price = (l: EbayListing) => l.itemPrice;
+
   it("keeps each seller's cheapest listing, in the original order, and every listing with no seller", () => {
     const rows = [
       listing("a", 30, "Dealer1"),
@@ -72,34 +76,46 @@ describe("keepOneListingPerSeller", () => {
       listing("e", 50),
       listing("f", undefined, "dealer1"),
     ];
-    const { kept, dropped } = keepOneListingPerSeller(rows);
+    const { kept, dropped } = keepOneListingPerSeller(rows, seller, price);
     expect(kept.map(l => l.itemId)).toEqual(["b", "c", "d", "e"]);
     expect(dropped).toBe(2);
   });
 
   it("keeps the first on a price tie", () => {
-    const { kept } = keepOneListingPerSeller([listing("a", 20, "s"), listing("b", 20, "s")]);
+    const { kept } = keepOneListingPerSeller([listing("a", 20, "s"), listing("b", 20, "s")], seller, price);
     expect(kept.map(l => l.itemId)).toEqual(["a"]);
   });
 });
 
 describe("Browse adapter with oneListingPerSeller", () => {
-  const rows = [listing("v1|1|0", 30, "s1", ["FIXED_PRICE", "BEST_OFFER"]), listing("v1|2|0", 25, "s1"), listing("v1|3|0", 22, "s2")];
+  const rows = [listing("v1|1|0", 30, "s1", ["FIXED_PRICE", "BEST_OFFER"]), listing("v1|2|0", 25, "S1"), listing("v1|3|0", 22, "s2"), listing("v1|4|0", 20)];
 
-  it("rejects the other listings of a seller as same_seller", async () => {
+  it("keeps every listing (dedupe happens after matching) and tags each with an opaque seller key, never the username", async () => {
     const adapter = createEbayBrowseAdapter({ marketplace: "EBAY_GB", search: async () => rows, oneListingPerSeller: true });
     const res = await adapter.search("hatbox ghost");
-    expect(res.listings.map(l => l.externalId)).toEqual(["v1|2|0", "v1|3|0"]);
-    expect(res.rejected).toEqual({ same_seller: 1 });
-    expect(res.received).toBe(3);
-    expect(JSON.stringify(res.listings)).not.toMatch(/s1|s2/);
+    expect(res.listings.map(l => l.externalId)).toEqual(["v1|1|0", "v1|2|0", "v1|3|0", "v1|4|0"]);
+    expect(res.rejected).toEqual({});
+    expect(res.received).toBe(4);
+    const keys = res.listings.map(l => l.sellerKey);
+    expect(keys[0]).toBe(keys[1]); // same seller, any letter case
+    expect(keys[0]).not.toBe(keys[2]);
+    expect(keys[3]).toBeNull();
+    expect(keys[0]).toMatch(/^[0-9a-f]{16}$/);
+    expect(JSON.stringify(res.listings)).not.toMatch(/"s1"|"S1"|"s2"/);
   });
 
-  it("keeps every listing when off (the v1-parity default)", async () => {
+  it("adds no seller key when off (the v1-parity default)", async () => {
     const adapter = createEbayBrowseAdapter({ marketplace: "EBAY_GB", search: async () => rows });
     const res = await adapter.search("hatbox ghost");
-    expect(res.listings).toHaveLength(3);
+    expect(res.listings).toHaveLength(4);
+    expect(res.listings.every(l => l.sellerKey === undefined)).toBe(true);
     expect(res.rejected).toEqual({});
+  });
+
+  it("sellerKeyOf is stable, case-insensitive and null without a username", () => {
+    expect(sellerKeyOf("Dealer1")).toBe(sellerKeyOf("dealer1"));
+    expect(sellerKeyOf(undefined)).toBeNull();
+    expect(sellerKeyOf("")).toBeNull();
   });
 });
 

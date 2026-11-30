@@ -108,6 +108,13 @@ export interface NormalisedListing {
    * asking price (pricing design §3.1, #820).
    */
   buyingOptions?: string[] | null;
+  /**
+   * Opaque per-seller key (a hash of the seller's username), set only by the
+   * eBay Browse adapter with `oneListingPerSeller`. In memory only: never
+   * stored, logged or returned. Used after matching to keep one accepted
+   * listing per seller (pricing design §2.2).
+   */
+  sellerKey?: string | null;
 }
 
 /**
@@ -123,7 +130,7 @@ export const ADAPTER_REJECTION_REASONS = [
   "not_active",           // active-only source returned a sold/ended listing
   "not_buy_it_now",       // Buy-It-Now-only source returned an auction
   "duplicate",            // same external id twice in one search
-  "same_seller",          // another listing of the same seller in one search (the cheapest is kept)
+  "same_seller",          // another accepted listing of the same seller for one pin and source (the cheapest is kept)
   "invalid_row",          // not an object
 ] as const;
 export type AdapterRejectionReason = (typeof ADAPTER_REJECTION_REASONS)[number];
@@ -181,6 +188,30 @@ export function normaliseQueryKey(query: string): string {
 }
 
 /** Increment a rejection counter. */
+/**
+ * Keep each seller's cheapest item (first one on a tie), in the original
+ * order. Items with no seller are all kept. Pure.
+ */
+export function keepOneListingPerSeller<T>(
+  rows: readonly T[],
+  sellerOf: (row: T) => string | null | undefined,
+  priceOf: (row: T) => number | null | undefined,
+): { kept: T[]; dropped: number } {
+  const best = new Map<string, number>();
+  const price = (row: T) => priceOf(row) ?? Number.POSITIVE_INFINITY;
+  rows.forEach((row, i) => {
+    const key = sellerOf(row);
+    if (!key) return;
+    const cur = best.get(key);
+    if (cur === undefined || price(row) < price(rows[cur])) best.set(key, i);
+  });
+  const kept = rows.filter((row, i) => {
+    const key = sellerOf(row);
+    return !key || best.get(key) === i;
+  });
+  return { kept, dropped: rows.length - kept.length };
+}
+
 export function countRejection(counts: AdapterRejectionCounts, reason: AdapterRejectionReason): void {
   counts[reason] = (counts[reason] ?? 0) + 1;
 }

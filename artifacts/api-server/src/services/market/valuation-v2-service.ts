@@ -20,6 +20,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CataloguePin, MarketCode } from "@workspace/pin-repository";
 import { BudgetExceededError, ProviderDisabledError, ProviderUnavailableError } from "../soldgraph/errors";
 import type { EvidenceType, MarketplaceAdapter, NormalisedListing, PriceKind } from "./adapter";
+import { keepOneListingPerSeller } from "./adapter";
 import { matchListing, type MatchResult } from "./matching";
 import { planPinSearches } from "./queries";
 import {
@@ -157,12 +158,27 @@ export async function collectPinEvidence(
   }
 
   const all = [...best.values()];
-  const accepted = all.filter(c => c.match.accepted);
   const rejectedReasons: Record<string, number> = {};
   for (const c of all) {
     if (c.match.accepted) continue;
     const r = c.match.rejectionReason ?? "unknown";
     rejectedReasons[r] = (rejectedReasons[r] ?? 0) + 1;
+  }
+  // One accepted listing per seller, per source (pricing design §2.2), applied
+  // AFTER matching so a seller's other pins never knock out this one. Only
+  // listings carrying a sellerKey (eBay Browse with oneListingPerSeller) are affected.
+  const accepted: CollectedListing[] = [];
+  const bySource = new Map<string, CollectedListing[]>();
+  for (const c of all) {
+    if (!c.match.accepted) continue;
+    const list = bySource.get(c.listing.sourceId) ?? [];
+    list.push(c);
+    bySource.set(c.listing.sourceId, list);
+  }
+  for (const list of bySource.values()) {
+    const r = keepOneListingPerSeller(list, c => c.listing.sellerKey, c => c.listing.price);
+    accepted.push(...r.kept);
+    if (r.dropped) rejectedReasons.same_seller = (rejectedReasons.same_seller ?? 0) + r.dropped;
   }
   const seenAt = new Date(now()).toISOString();
   return {

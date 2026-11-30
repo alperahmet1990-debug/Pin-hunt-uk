@@ -7,7 +7,7 @@ import {
   editionSizeFrom, extractAttributes, hamming, hiResUrl, htmlToText, itemImageUrls, looksLikeMultiPinListing,
   parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
   imagesSignature, pinVerdict, runStorePhotos, soldgraphSellerSupport, summaryToItem, walkListings,
-  classifyCatalogueMatch, ebayUsernameProblem, isApprovedCatalogueImage, precheckTokens, runPrecheck, usernameCheck,
+  SellerFilterError, assertSellerPage, classifyCatalogueMatch, ebayUsernameProblem, isApprovedCatalogueImage, precheckTokens, runPrecheck, usernameCheck,
 } from "./seller-images.mjs";
 
 const SELLER = {
@@ -478,5 +478,36 @@ describe("catalogue precheck", () => {
     const storeDb = { photosToStore: vi.fn(async () => [{ id: "a", source_url: "u", item: { title: "Stitch pin", catalogue_check: "has_image" } }, { id: "b", source_url: "u", item: { title: "Stitch pin", catalogue_check: "missing_image" } }]) };
     const st = await runStorePhotos({ db: storeDb, seller: { ...SELLER, ebay_api_storage_cleared: true }, positions: [0], limit: 10, apply: false });
     expect(st).toMatchObject({ selected: 1, skippedPinHasImage: 1 });
+  });
+});
+
+describe("ignored seller filter", () => {
+  const withSellers = (client, names) => {
+    const search = client.searchSeller;
+    client.searchSeller = async (args) => {
+      const page = await search(args);
+      return { ...page, itemSummaries: page.itemSummaries.map((x, i) => ({ ...x, seller: { username: names[i % names.length] } })) };
+    };
+    return client;
+  };
+
+  it("a page with other sellers' listings is refused", () => {
+    expect(() => assertSellerPage({ itemSummaries: [{ seller: { username: "Dream499" } }] }, "dream499")).not.toThrow();
+    expect(() => assertSellerPage({ itemSummaries: [{ seller: { username: "vidaxluk" } }] }, "dream499")).toThrow(SellerFilterError);
+  });
+
+  it("discover keeps nothing and stops after one call when eBay ignores the filter", async () => {
+    const client = withSellers(fakeBrowse({ total: 900 }).client(10), ["vidaxluk", "gemfoil"]);
+    const db = { upsertItems: vi.fn(), addPhotos: vi.fn() };
+    await expect(runDiscover({ ebay: client, db, seller: { ...SELLER, platform_username: "dream499", ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", categories: ["1"], apply: true }))
+      .rejects.toThrow(/ignored the seller filter/);
+    expect(client.calls).toBe(1);
+    expect(db.upsertItems).not.toHaveBeenCalled();
+  });
+
+  it("probe flags it, and says the totals aren't the seller's", async () => {
+    const report = await runProbe({ ebay: withSellers(fakeBrowse({ total: 50 }).client(5), ["vidaxluk"]), seller: "dream499" });
+    expect(report.sellerFilterIgnored).toBe(true);
+    expect(report.username).toMatchObject({ verified: false, note: expect.stringMatching(/whole category/) });
   });
 });

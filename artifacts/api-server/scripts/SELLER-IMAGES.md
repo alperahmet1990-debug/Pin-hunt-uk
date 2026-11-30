@@ -22,7 +22,7 @@ The maintainer has confirmed photography permission for each seller below. A sel
 | Seller (as named) | Platform | eBay username | Permission | Route | State (30 Nov 2026) |
 |---|---|---|---|---|---|
 | DisneyPinLocators23 | eBay | `disneypinlocators23` (probe-verified 29 Nov) | Written, via eBay message | eBay (3a) once the API-terms review is recorded; otherwise archive (3b) | ~8,420–8,440 active listings (probe) |
-| Dream499 | eBay | **to verify** (likely `dream499`) | Photography permission granted; record where the evidence is held at `register` | as above | not yet probed |
+| Dream499 | eBay | **to verify:** `dream499pins` (from the maintainer; `dream499` is not a username, and eBay ignored the filter) | Photography permission granted; record where the evidence is held at `register` | as above | not yet probed |
 | My-D Pins | eBay | **to verify**. The name has a space, so it's a store name, not the username. Read "Seller: …" on one of their listings | as above | as above | not yet probed |
 | QualityPins4U | eBay | **to verify** (likely `qualitypins4u`) | as above | as above | not yet probed |
 | **BALELE** | **direct (not eBay)** | n/a | Supplying original photography directly | **3b only** (`--platform direct`, `import-files`) | waiting for their files |
@@ -36,7 +36,7 @@ Run from `artifacts/api-server`, with `EBAY_ENVIRONMENT=production` in front of 
 1. **Verify the username and count the listings** (5 Browse calls, nothing stored). The report's `username` block shows `verified: true` and `exactUsername`, which is the spelling to register. A name with a space is refused before any call is made.
 
    ```
-   EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller dream499 --out /tmp/probe-dream499.json
+   EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller dream499pins --out /tmp/probe-dream499pins.json
    EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller <My-D Pins username> --out /tmp/probe-mydpins.json
    EBAY_ENVIRONMENT=production node --env-file=.env.staging scripts/seller-images.mjs probe --seller qualitypins4u --out /tmp/probe-qualitypins4u.json
    ```

@@ -777,6 +777,11 @@ export async function runProbe({ ebay, seller, categoryId = DEFAULT_CATEGORY, ma
   report.callsUsed = ebay.calls;
   const total = Math.max(0, ...Object.values(report.marketplaces).map((m) => m.total ?? 0));
   report.username = usernameCheck(seller, [...seen], total, report.problems.length > 0);
+  const others = [...seen].filter((u) => u.toLowerCase() !== String(seller).toLowerCase());
+  if (others.length) {
+    report.sellerFilterIgnored = true;
+    report.username.note = `eBay ignored the seller filter and returned ${others.length} other sellers' listings, so "${seller}" isn't an eBay username it recognises. The totals and call estimates above are for the whole category, not this seller. Check the username on one of their listings ("Seller: …").`;
+  }
   report.limits = {
     soldListings: "Not available: Browse returns active listings only; Soldgraph has no seller filter (see probe-soldgraph); seller-authorised Trading GetSellerList needs the seller's eBay sign-in and only reaches recently ended listings. Ask the seller for their archive.",
     discoverCallsNeeded: Math.ceil(Math.min(total, RESULT_CAP) / PAGE_SIZE),
@@ -805,6 +810,25 @@ export function soldgraphSellerSupport(spec) {
 }
 
 /** Walk a seller's active listings (category by category, split past 10,000). */
+/**
+ * eBay ignores an unknown username in the \`sellers:{…}\` filter and returns
+ * everyone's listings instead of none. Every page is checked, so another
+ * seller's listings are never counted or kept under an authorised seller.
+ */
+export class SellerFilterError extends Error {
+  constructor(seller, others) {
+    super(`eBay returned other sellers' listings (${others.slice(0, 5).join(", ")}${others.length > 5 ? ", …" : ""}) for "${seller}", so it ignored the seller filter: "${seller}" is not an eBay username eBay recognises. Nothing from this page was used. Check the username on one of the seller's listings ("Seller: …") and run probe again.`);
+    this.name = "SellerFilterError";
+  }
+}
+
+/** Throws SellerFilterError when a page holds listings from anyone but `seller` (listings without a seller field are not judged). */
+export function assertSellerPage(page, seller) {
+  const want = String(seller).toLowerCase();
+  const others = unique((page.itemSummaries ?? []).map((x) => x.seller?.username).filter((u) => u && u.toLowerCase() !== want));
+  if (others.length) throw new SellerFilterError(seller, others);
+}
+
 export async function* walkListings({ ebay, seller, marketplace, categories, log = () => {} }) {
   const queue = [...categories];
   const seenCategories = new Set();
@@ -813,6 +837,7 @@ export async function* walkListings({ ebay, seller, marketplace, categories, log
     if (seenCategories.has(categoryId)) continue;
     seenCategories.add(categoryId);
     const firstPage = await ebay.searchSeller({ seller, marketplace, categoryId, refinements: true });
+    assertSellerPage(firstPage, seller); // before splitting, so an ignored filter costs one call
     const total = firstPage.total ?? 0;
     if (total > RESULT_CAP) {
       const children = (firstPage.refinement?.categoryDistributions ?? []).map((c) => c.categoryId).filter((id) => id && id !== categoryId);
@@ -825,7 +850,9 @@ export async function* walkListings({ ebay, seller, marketplace, categories, log
     }
     yield { categoryId, total, page: firstPage };
     for (let offset = PAGE_SIZE; offset < Math.min(total, RESULT_CAP); offset += PAGE_SIZE) {
-      yield { categoryId, total, page: await ebay.searchSeller({ seller, marketplace, categoryId, offset }) };
+      const page = await ebay.searchSeller({ seller, marketplace, categoryId, offset });
+      assertSellerPage(page, seller);
+      yield { categoryId, total, page };
     }
   }
 }

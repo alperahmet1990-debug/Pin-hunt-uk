@@ -312,3 +312,34 @@ test("scheduled daily run: new pins every day, full re-read only on Sundays (UTC
   await run(renamed, "22"); // Sunday
   assert.equal(fake.tables.pins.find((p) => p.pinhunt_id === "PHUK-10000002").title, "Pin 2 renamed");
 });
+
+test("096 gates seller photo publishing on the caller and the seller's current permission; its rollback restores 092", () => {
+  const root = new URL("../../", import.meta.url);
+  const read = (rel) => fs.readFileSync(new URL(rel, root), "utf8");
+  const fn = (sql) => {
+    const start = sql.indexOf("create or replace function pinhunt_private.record_seller_draft_photo()");
+    assert.notEqual(start, -1, "no record_seller_draft_photo definition");
+    return sql.slice(start, sql.indexOf("$fn$;", start) + 5);
+  };
+  const mig = read("supabase/migrations/096_seller_photo_credit_hardening.sql");
+  const body = fn(mig);
+  assert.match(body, /security definer/);
+  // Caller gate comes before anything is read or written.
+  const gate = body.indexOf("auth.role(), '') = 'service_role' or coalesce(public.is_admin(), false)");
+  assert.ok(gate > -1 && gate < body.indexOf("insert into pin_images"), "caller check must come before the insert");
+  // Seller re-check.
+  for (const needle of ["s.status = 'active'", "s.revoked_at is null", "s.allow_public_display = true", "s.ebay_api_storage_cleared = true", "si.source = 'seller_upload'", "join authorised_sellers"]) {
+    assert.ok(body.includes(needle), `096 must check: ${needle}`);
+  }
+  assert.ok(body.indexOf("s.revoked_at is null") < body.indexOf("insert into pin_images"), "seller check must come before the insert");
+  for (const f of ["record_seller_draft_photo", "guard_pin_image_attribution", "guard_seller_submission_fields"]) {
+    assert.ok(mig.includes(`revoke all on function pinhunt_private.${f}() from public, anon, authenticated;`), `096 must revoke execute on ${f}`);
+  }
+  // Additive only: no table, column, policy or trigger changes.
+  assert.doesNotMatch(mig.replace(/^--.*$/gm, ""), /\b(alter table|create table|drop |create policy|alter policy|create trigger|delete from|update )/i);
+  // Rollback restores 092's function exactly.
+  const old = read("supabase/migrations/092_seller_photo_credit_and_drafts.sql");
+  const rollback = read("supabase/verify/096_rollback.sql");
+  assert.equal(fn(rollback), fn(old), "096_rollback.sql must restore 092's function exactly");
+  assert.notEqual(fn(old), body);
+});

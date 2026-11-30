@@ -86,6 +86,13 @@ export async function findBoardCandidates(
   sets: string[] = [],
   /** Pins whose reference pictures look like the crop (the picture index), closest first. */
   lookalikes: Promise<CataloguePin[]> | CataloguePin[] = [],
+  /**
+   * narrow: the shortlist is already known (a seller listing that clearly
+   * matched by title, year and LE size): skip the broad character × keyword
+   * and fallback searches, the heaviest database work per photo. Sets,
+   * printed text and look-alikes (which carry the listing's pins) still run.
+   */
+  opts: { narrow?: boolean } = {},
 ): Promise<CataloguePin[]> {
   // A failed (or throwing) search just contributes nothing.
   const search: Search = async (query, filters) => {
@@ -103,7 +110,7 @@ export async function findBoardCandidates(
     .slice(0, FOCUSED_KEYWORDS);
 
   const focused: Array<Promise<CataloguePin[]>> = [];
-  for (const character of characters) {
+  for (const character of opts.narrow ? [] : characters) {
     for (const keyword of keywords) {
       focused.push(search(keyword, { status: "active", character, limit: FOCUSED_LIMIT }));
       focused.push(search(`${character} ${keyword}`, { status: "active", limit: FOCUSED_LIMIT }));
@@ -141,7 +148,7 @@ export async function findBoardCandidates(
     Promise.all(wholeSets),
     Promise.all(focused),
     Promise.all(text),
-    findCandidates(repository, description, textTerms).catch(() => [] as CataloguePin[]),
+    opts.narrow ? Promise.resolve([] as CataloguePin[]) : findCandidates(repository, description, textTerms).catch(() => [] as CataloguePin[]),
   ]);
 
   const byId = new Map<string, CataloguePin>();

@@ -33,7 +33,7 @@ import sharp from "sharp";
 import { requireStaging } from "./lib/staging-guard.mjs";
 import { redact } from "./lib/catalogue-image-clean.mjs";
 import {
-  ATTRIBUTE_KEYS, DEFAULT_CATEGORY, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
+  ATTRIBUTE_KEYS, DEFAULT_CATEGORY, characterLexicon, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
   runDrafts, runPrecheck, runProbe, runQueue, runReextract, runStorePhotos, soldgraphSellerSupport,
 } from "./lib/seller-images.mjs";
 
@@ -89,6 +89,8 @@ async function fetchImage(url) {
   await new Promise((r) => setTimeout(r, 250)); // polite pacing
   return buf;
 }
+
+let lexiconPromise = null;
 
 function repo(db) {
   return {
@@ -205,6 +207,19 @@ function repo(db) {
      * by words through the indexed catalogue search (migration 076's
      * search_catalogue_pins: every word must appear in a catalogue field).
      */
+    /** Every character name in the catalogue, as a word set for the listing-first match (loaded once per run). */
+    characterLexicon() {
+      lexiconPromise ??= (async () => {
+        const names = [];
+        for (let from = 0; ; from += 1000) {
+          const page = must(await db.from("characters").select("name").order("name").range(from, from + 999), "characters");
+          names.push(...page.map((r) => r.name));
+          if (page.length < 1000) break;
+        }
+        return characterLexicon(names);
+      })();
+      return lexiconPromise;
+    },
     async queryPins({ editionSize, years, words }) {
       const cols = "pinhunt_id, title, collection, brand, origin, main_character, all_characters, release_year, limited_edition_size, image_url, status";
       let q = words?.length

@@ -148,3 +148,59 @@ describe("listing-first candidates in the matcher", () => {
     expect(result.candidates[0].pinhuntId).toBe("PHUK-00000001");
   });
 });
+
+describe("seller listings when the picture check confirms nothing", () => {
+  const rapunzel = (id: string, title: string, collection: string) =>
+    ({ ...sibling(id, 300, 2010), title, collection } as unknown as CataloguePin);
+  const dssh = rapunzel("PHUK-10020206", "Rapunzel Stained Glass", "Tangled");
+  const palm = rapunzel("PHUK-10058990", "Rapunzel", "Pink A La Mode (PALM) - Princess Stained Glass");
+
+  function ai(rankFirst: string, verify: Array<{ pinId: string; confidence: number }>) {
+    const prompts: string[] = [];
+    let call = 0;
+    const openai = { chat: { completions: { create: vi.fn(async (body: { messages: unknown }) => {
+      call++;
+      prompts.push(JSON.stringify(body.messages));
+      if (call === 1) return { choices: [{ message: { content: JSON.stringify({ characters: ["Rapunzel"], keywords: [], text: "" }) } }] };
+      if (call === 2) return { choices: [{ message: { content: JSON.stringify({ matches: [
+        { pinId: rankFirst, confidence: 55, reasoning: "x" },
+        { pinId: rankFirst === palm.id ? dssh.id : palm.id, confidence: 45, reasoning: "y" },
+      ] }) } }] };
+      return { choices: [{ message: { content: JSON.stringify(verify.map((v) => ({ ...v, reasoning: "z" }))) } }] };
+    }) } } } as never;
+    return { openai, prompts };
+  }
+  const deps = (openai: never) => ({
+    openai, model: "m",
+    repository: { searchPins: vi.fn(async () => [palm, dssh]), getPinsByIds: vi.fn(async (ids: string[]) => [palm, dssh].filter((p) => ids.includes(p.id))) } as unknown as PinRepository,
+    referenceImages: async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, `https://ref.test/${id}.jpg`])),
+    fetchImage: async () => "data:image/jpeg;base64,AAAA",
+  });
+  const photo = () => sharp({ create: { width: 40, height: 40, channels: 3, background: "#fa0" } }).jpeg().toBuffer();
+  const hint = { title: "Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin", editionSize: 300, candidates: [dssh.id, palm.id] };
+
+  it("show the listing's best catalogue match first, never as confident", async () => {
+    const { openai } = ai(palm.id, [{ pinId: palm.id, confidence: 25 }, { pinId: dssh.id, confidence: 20 }]);
+    const r = await matchPhoto(await photo(), { ...deps(openai), hint });
+    expect(r.candidates[0].pinhuntId).toBe(dssh.id);
+    expect(r.candidates[0].reasoning).toMatch(/seller's listing/);
+    expect(r.band).not.toBe("confident");
+  });
+
+  it("but a pin the picture check confirmed stays first", async () => {
+    const { openai } = ai(palm.id, [{ pinId: palm.id, confidence: 95 }, { pinId: dssh.id, confidence: 20 }]);
+    const r = await matchPhoto(await photo(), { ...deps(openai), hint });
+    expect(r.candidates[0].pinhuntId).toBe(palm.id);
+  });
+
+  it("tell the picture check that a spinner may show its other face", async () => {
+    const spinner = { ...sibling("PHUK-10088806", 3000, 2024), title: "Louis & Ray Spinner", collection: "Princess and the Frog 15th Anniversary" } as unknown as CataloguePin;
+    const { openai, prompts } = ai(spinner.id, [{ pinId: spinner.id, confidence: 80 }]);
+    await matchPhoto(await photo(), {
+      ...deps(openai),
+      repository: { searchPins: vi.fn(async () => [spinner]), getPinsByIds: vi.fn(async () => [spinner]) } as unknown as PinRepository,
+      hint: { title: "Princess and the Frog 15th Anniversary Ray and Luis LE 3000", candidates: [spinner.id] },
+    });
+    expect(prompts.at(-1)).toMatch(/different centre picture alone is NOT a mismatch/);
+  });
+});

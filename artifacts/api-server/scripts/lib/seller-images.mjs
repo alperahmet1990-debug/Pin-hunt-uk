@@ -428,7 +428,7 @@ export function buildHint(item, prematch = null) {
     item.release_location,
     item.franchise,
   ].filter(Boolean).map(String);
-  const sets = [item.set_name, item.series].filter(Boolean).map(String);
+  const sets = [...(prematch?.sets ?? []), item.set_name, item.series].filter(Boolean).map(String);
   return {
     ...(item.title ? { title: String(item.title).slice(0, 160) } : {}),
     characters: (item.characters ?? []).slice(0, 4),
@@ -438,7 +438,7 @@ export function buildHint(item, prematch = null) {
     ...(item.edition_size ? { editionSize: item.edition_size } : {}),
     ...(item.release_year ? { year: item.release_year } : {}),
     // Listing-first catalogue candidates (prematchItem), best first.
-    ...(prematch?.candidates?.length ? { candidates: prematch.candidates.filter((c) => c.score >= 0.3).map((c) => c.pinhuntId).slice(0, 6) } : {}),
+    ...(prematch?.candidates?.length ? { candidates: prematch.candidates.filter((c) => c.score >= 0.3).map((c) => c.pinhuntId).slice(0, 8) } : {}),
     ...(prematch?.strong ? { textStrong: true } : {}),
     skipIfPinHasImage: true,
   };
@@ -688,7 +688,7 @@ export function skippedByPrecheck(check, { includeImaged = false, includeNonPins
 export async function precheckItem(db, item) {
   if (!pinVerdict(item).pin) return { check: "not_a_pin", candidates: [] };
   if (db.queryPins) {
-    const { check, candidates } = await prematchItem(item, db.queryPins);
+    const { check, candidates } = await prematchItem(item, db.queryPins, { lexicon: db.characterLexicon ? await db.characterLexicon() : null });
     return { check, candidates };
   }
   const tokens = precheckTokens(item);
@@ -1127,12 +1127,14 @@ export async function runQueue({ db, bulk, sharp, seller, positions, limit, set,
   for (const c of fresh) {
     const check = c.item.catalogue_check;
     const stored = Array.isArray(c.item.catalogue_candidates) ? c.item.catalogue_candidates : [];
-    if (check && check !== "unchecked") {
+    const current = stored.length > 0 && stored.every((x) => typeof x?.score === "number" && x.v === PREMATCH_VERSION);
+    if (check && check !== "unchecked" && (current || !db.queryPins)) {
       // Older precheck rows carry no scores: no candidates for the hint then.
       const scored = stored.filter((x) => typeof x?.score === "number");
-      c.prematch = { candidates: scored, check, strong: check === "has_image" || check === "missing_image" };
+      c.prematch = { candidates: scored, check, strong: check === "has_image" || check === "missing_image", sets: seriesOf(scored) };
     } else if (db.queryPins) {
-      c.prematch = await prematchItem(c.item, db.queryPins);
+      // Never checked, or checked by an older version of the scoring: score it now.
+      c.prematch = await prematchItem(c.item, db.queryPins, { lexicon: db.characterLexicon ? await db.characterLexicon() : null });
       if (apply && c.item.id) {
         await db.updateItem(c.item.id, { catalogue_check: c.prematch.check, catalogue_candidates: c.prematch.candidates, catalogue_checked_at: new Date().toISOString() });
       }
@@ -1209,7 +1211,9 @@ const CODE_SYNONYMS = {
   wdi: ["imagineering"], dec: ["employee center", "employee centre"], dssh: ["studio store hollywood", "el capitan"],
   dsf: ["soda fountain"], dlp: ["disneyland paris", "paris"], dlrp: ["disneyland paris"], wdw: ["walt disney world"],
   dlr: ["disneyland resort", "disneyland"], dca: ["california adventure"], tdr: ["tokyo disney"], hkdl: ["hong kong"],
-  shdl: ["shanghai"], d23: ["d23"], ptd: ["pin trading"], cm: ["cast member"], ap: ["artist proof"], pp: ["pre-production", "pre production"],
+  shdl: ["shanghai"], sdr: ["shanghai"], d23: ["d23"], ptd: ["pin trading"], cm: ["cast member"], ap: ["artist proof"],
+  pp: ["pre-production", "pre production"], mog: ["mickeys of glendale", "glendale"], palm: ["pink a la mode"],
+  shopping: ["disney shopping", "disney store"], dsj: ["disney store japan"], dsuk: ["disney store uk"],
   le: [], lr: [],
   // Release sources: scored (they help tell pins apart) but never searched on
   // their own, since the catalogue rarely has the word in a searchable field.
@@ -1220,46 +1224,145 @@ const LISTING_STOPWORDS = new Set([
   "disney", "pin", "pins", "badge", "limited", "edition", "release", "series", "and", "the", "with", "of", "a", "an",
   "in", "on", "w", "new", "rare", "htf", "official", "authentic", "genuine", "set", "collection", "exclusive",
   "for", "from", "by", "le", "lr", "oe", "card", "on-card", "nwt", "bnwt", "trading", "free", "uk", "seller", "jumbo",
+  "box", "boxed", "sealed", "mint", "as", "at", "to", "is", "its",
 ]);
+/**
+ * Film and franchise words: real identifying words for people, but the
+ * catalogue rarely stores them in a searchable field ("Zootopia", "Princess &
+ * the Frog"), so they are searched last and never outrank a character.
+ */
+const FRANCHISE_WORDS = new Set([
+  "zootopia", "princess", "frog", "mermaid", "little", "wonderland", "toy", "story", "winnie", "pooh", "lilo",
+  "beauty", "beast", "sleeping", "frozen", "tangled", "monsters", "inc", "fantasia", "hercules", "aladdin", "dalmatians",
+  "muppet", "muppets", "show", "nightmare", "before", "christmas", "nbc", "incredibles", "pixar", "marvel", "star", "wars",
+  "anniversary", "classic", "movie", "film", "villains", "heroes", "hero", "vs",
+]);
+/** Bump when prematch scoring changes: candidates stored by an older version are recomputed. */
+export const PREMATCH_VERSION = 2;
 
-/** Lower-case words, "&" as "and", punctuation removed. */
+/** Lower-case words, "&" as "and", possessive 's dropped ("Disneyland's" → "disneyland"), punctuation removed. */
 export function normaliseWords(text) {
-  return String(text ?? "").toLowerCase().replace(/&/g, " and ").replace(/['’]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+  return String(text ?? "").toLowerCase().replace(/&/g, " and ").replace(/['’]s\b/g, "").replace(/['’]/g, "")
+    .split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+/** Crude singular: "jars" → "jar", "dalmatians" → "dalmatian" (not "glass", "boss"). */
+function stem(w) {
+  return w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
+}
+
+/** Optimal string alignment distance ≤ 1 (one insertion, deletion, substitution or swap). */
+function withinOneEdit(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    const diff = [];
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff.push(i);
+    if (diff.length === 1) return true;
+    return diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]];
+  }
+  const [s, l] = a.length < b.length ? [a, b] : [b, a];
+  let i = 0;
+  while (i < s.length && s[i] === l[i]) i++;
+  return s.slice(i) === l.slice(i + 1);
+}
+
+/**
+ * Character names the catalogue knows, as single words and phrases
+ * ("rabbit", "dr facilier", "judy hopps"), for listingKey. Built by the CLI
+ * from the characters table; without it, no word is treated as a character.
+ */
+export function characterLexicon(names) {
+  const words = new Set();
+  for (const n of names ?? []) {
+    for (const w of normaliseWords(n)) if (w.length >= 3 && !LISTING_STOPWORDS.has(w) && !FRANCHISE_WORDS.has(w)) words.add(w);
+  }
+  return words;
 }
 
 /**
  * The parts of a listing that identify the pin: distinctive words (each with
- * synonyms for codes), plus year and LE size from the extracted attributes.
+ * synonyms for codes; characters marked), plus year and LE size.
  */
-export function listingKey(item) {
+export function listingKey(item, lexicon = null) {
   const nums = new Set([item.release_year, item.edition_size].filter(Boolean).map(String));
   const seen = new Set();
   const tokens = [];
   for (const w of normaliseWords(item.title)) {
     if (seen.has(w) || nums.has(w) || /^\d+$/.test(w) || (LISTING_STOPWORDS.has(w) && !CODE_SYNONYMS[w]?.length)) continue;
+    if (/^le\d+$/.test(w) || /^(19|20)\d\d[a-z]+$/.test(w)) continue; // "le300", "2024hero" glued by the seller
     if (w.length < 3 && !CODE_SYNONYMS[w]) continue;
     seen.add(w);
-    tokens.push({ word: w, alternatives: [w, ...(CODE_SYNONYMS[w] ?? [])] });
+    tokens.push({
+      word: w,
+      alternatives: [w, ...(CODE_SYNONYMS[w] ?? [])],
+      code: !!CODE_SYNONYMS[w],
+      franchise: FRANCHISE_WORDS.has(w),
+      character: !!lexicon?.has(w) && !CODE_SYNONYMS[w],
+    });
+  }
+  // Words glued to a year ("2024Hero") are still words.
+  for (const m of String(item.title ?? "").matchAll(/\b(?:19|20)\d\d([A-Za-z]{3,})\b/g)) {
+    const w = m[1].toLowerCase();
+    if (!seen.has(w) && !LISTING_STOPWORDS.has(w)) { seen.add(w); tokens.push({ word: w, alternatives: [w], code: false, franchise: FRANCHISE_WORDS.has(w), character: !!lexicon?.has(w) }); }
   }
   return { tokens, year: item.release_year ?? null, editionSize: item.edition_size ?? null };
 }
 
-/** How well one catalogue pin fits the listing (≈ 0–1.6, higher is better). */
+/** The words a catalogue pin is described by, with the forms a listing word may match. */
+function pinText(pin) {
+  const words = normaliseWords([pin.title, pin.collection, pin.brand, pin.origin, pin.main_character, pin.all_characters].filter(Boolean).join(" "));
+  return { joined: ` ${words.join(" ")} `, stems: new Set(words.map(stem)), compact: words.join(""), words };
+}
+
+function tokenHits(t, text) {
+  if (t.alternatives.some((a) => text.joined.includes(` ${normaliseWords(a).join(" ")} `))) return true;
+  if (text.stems.has(stem(t.word))) return true;                                  // jar ↔ jars
+  if (t.word.length >= 6 && text.compact.includes(t.word)) return true;            // filmstrip ↔ film strip
+  if (t.word.length >= 5 && !t.code) {                                             // adrobs ↔ adorbs
+    for (const w of text.words) if (w[0] === t.word[0] && w.length >= 5 && withinOneEdit(stem(w), stem(t.word))) return true;
+  }
+  return false;
+}
+
+/** The pin's own characters, as word lists ("Dr. Facilier" → ["dr", "facilier"]). */
+function pinCharacters(pin) {
+  return [pin.main_character, ...String(pin.all_characters ?? "").split(/[;,]/)]
+    .map((c) => normaliseWords(c).filter((w) => w.length >= 3 && !LISTING_STOPWORDS.has(w)))
+    .filter((ws) => ws.length);
+}
+
+/** How well one catalogue pin fits the listing (≈ 0–2.2, higher is better). */
 export function scoreCandidate(key, pin) {
   return scoreDetail(key, pin).score;
 }
 
 function scoreDetail(key, pin) {
-  const text = ` ${normaliseWords([pin.title, pin.collection, pin.brand, pin.origin, pin.main_character, pin.all_characters].filter(Boolean).join(" ")).join(" ")} `;
-  const hit = (t) => t.alternatives.some((a) => text.includes(` ${normaliseWords(a).join(" ")} `));
-  const coverage = key.tokens.length ? key.tokens.filter(hit).length / key.tokens.length : 0;
+  const text = pinText(pin);
+  // Franchise words count half: "Winnie the Pooh" in a Rabbit listing names the film, not the pin.
+  const weight = (t) => (t.franchise ? 0.5 : t.character ? 1.5 : 1);
+  const total = key.tokens.reduce((n, t) => n + weight(t), 0);
+  const hits = key.tokens.filter((t) => tokenHits(t, text));
+  const coverage = total ? hits.reduce((n, t) => n + weight(t), 0) / total : 0;
   let score = coverage;
+  // The pin's own character is named in the listing ("Rabbit", "Roo", "Facilier").
+  const listed = new Set(key.tokens.map((t) => stem(t.word)));
+  // And the other way round: how much of the pin's own title the listing names.
+  // "Chip & Dale" (collection "…Sleeping Beauty's Castle") names nothing the
+  // listing says; "Sleeping Beauty Castle" names it all.
+  const titleWords = [...new Set(normaliseWords(pin.title).filter((w) => w.length >= 3 && !LISTING_STOPWORDS.has(w) && !/^\d+$/.test(w)))];
+  if (titleWords.length) {
+    const named = titleWords.filter((w) => listed.has(stem(w)) || key.tokens.some((t) => tokenHits(t, { joined: ` ${w} `, stems: new Set([stem(w)]), compact: w, words: [w] })));
+    score += 0.3 * (named.length / titleWords.length);
+  }
+  const named = pinCharacters(pin).some((ws) => ws.some((w) => !FRANCHISE_WORDS.has(w) && listed.has(stem(w))));
+  if (named) score += 0.25;
   if (key.editionSize && pin.limited_edition_size) score += pin.limited_edition_size === key.editionSize ? 0.35 : -0.5;
   if (key.year && pin.release_year) {
     const d = Math.abs(pin.release_year - key.year);
     score += d === 0 ? 0.15 : d === 1 ? 0 : -0.25;
   }
-  return { score: Math.round(score * 1000) / 1000, coverage };
+  return { score: Math.round(score * 1000) / 1000, coverage: Math.round(coverage * 1000) / 1000 };
 }
 
 /** A catalogue photo that counts as approved (hotlinked eBay fallbacks don't), as in bulkImages/pipeline.ts. */
@@ -1271,44 +1374,65 @@ export const TEXT_STRONG = 0.9;
 export const TEXT_LEAD = 0.2;
 export const TEXT_WEAK = 0.45;
 
+/** Search words, best first: characters, then other distinctive words (longest first), film names last. */
+export function searchWords(key) {
+  const rank = (t) => (t.character ? 0 : t.franchise ? 2 : 1);
+  return [...key.tokens].filter((t) => !t.code && t.word.length >= 3)
+    .sort((a, b) => rank(a) - rank(b) || b.word.length - a.word.length)
+    .map((t) => t.word);
+}
+
 /**
  * Catalogue candidates for one listing. `queryPins` runs the database queries
- * (see the CLI): pins with the LE size (and year ±1), and pins of the year
- * (or, without one, with the two most distinctive words) whose titles hold
- * the listing's words.
+ * (see the CLI: an LE size, a year range and/or words that must all appear in
+ * a catalogue field; at most 300 rows each). Several narrow queries rather
+ * than one broad one, so a common LE size or year can't crowd the pin out:
+ *   - the LE size with each of the top three words (no year: catalogue years drift),
+ *   - the top two words, each within the year ±1,
+ *   - the top two words together,
+ *   - the LE size and year ±1 alone (the series' siblings).
  */
-export async function prematchItem(item, queryPins, { keep = 6 } = {}) {
-  const key = listingKey(item);
-  // Most distinctive words first (longest; codes like "wdi" are matched in scoring, not searched).
-  const words = [...key.tokens].filter((t) => !CODE_SYNONYMS[t.word]).sort((a, b) => b.word.length - a.word.length)
-    .map((t) => t.word).filter((w) => w.length >= 4);
+export async function prematchItem(item, queryPins, { keep = 8, lexicon = null } = {}) {
+  const key = listingKey(item, lexicon);
+  const words = searchWords(key);
   const years = key.year ? [key.year - 1, key.year + 1] : null;
   const queries = [];
-  // 1. Same LE size (and year ±1): usually a short list that holds the pin and its siblings.
-  if (key.editionSize) queries.push(queryPins({ editionSize: key.editionSize, years }));
-  // 2. The two most distinctive words together (indexed catalogue search).
-  // No year filter here: a series can be catalogued a year or two off the listing; scoring weighs the year.
+  if (key.editionSize) for (const w of words.slice(0, 3)) queries.push(queryPins({ editionSize: key.editionSize, words: [w] }));
+  if (years) for (const w of words.slice(0, 2)) queries.push(queryPins({ words: [w], years }));
   if (words.length >= 2) queries.push(queryPins({ words: words.slice(0, 2) }));
-  // 3. The single most distinctive word in that exact year (catches titles worded differently).
-  if (words.length >= 1 && key.year) queries.push(queryPins({ words: words.slice(0, 1), years: [key.year, key.year] }));
-  if (words.length === 1 && !key.year && !key.editionSize) queries.push(queryPins({ words }));
+  if (key.editionSize) queries.push(queryPins({ editionSize: key.editionSize, years }));
+  if (!key.editionSize && !years && words.length === 1) queries.push(queryPins({ words }));
   const pins = new Map();
   for (const list of await Promise.all(queries)) for (const p of list ?? []) pins.set(p.pinhunt_id, p);
   const ranked = [...pins.values()]
-    .map((p) => ({ pinhuntId: p.pinhunt_id, ...scoreDetail(key, p), hasImage: approvedImage(p.image_url) }))
-    .sort((a, b) => b.score - a.score)
+    .map((p) => ({ pinhuntId: p.pinhunt_id, ...scoreDetail(key, p), hasImage: approvedImage(p.image_url), collection: p.collection || null, v: PREMATCH_VERSION }))
+    .sort((a, b) => b.score - a.score || b.coverage - a.coverage)
     .slice(0, keep);
   const top = ranked[0];
   const second = ranked[1];
   const lead = top ? top.score - (second?.score ?? 0) : 0;
   // Clear: well ahead, or the only candidate with every distinctive word of the title.
   const strong = !!top && top.score >= TEXT_STRONG
-    && (lead >= TEXT_LEAD || (top.coverage === 1 && (second?.coverage ?? 0) < 1 && lead > 0));
+    && (lead >= TEXT_LEAD - 1e-9 || (top.coverage === 1 && (second?.coverage ?? 0) < 1 && lead > 0));
   for (const r of ranked) delete r.coverage;
   const check = !top || top.score < TEXT_WEAK
     ? "possible_new_pin"
     : strong ? (top.hasImage ? "has_image" : "missing_image") : "ambiguous";
-  return { candidates: ranked, check, strong };
+  return { candidates: ranked, check, strong, sets: seriesOf(ranked) };
+}
+
+/**
+ * The catalogue series the best candidates belong to (at most two), so the
+ * matcher shortlists the whole series and the photo picks the sibling
+ * ("Paint Jars — Rabbit" vs "— Pooh"; "The Electric Mayhem" for Dr. Teeth).
+ */
+export function seriesOf(candidates) {
+  const out = [];
+  for (const c of candidates.slice(0, 3)) {
+    if (c.collection && c.score >= 0.6 && !out.includes(c.collection) && !/^(unknown series|multiple)$/i.test(c.collection)) out.push(c.collection);
+    if (out.length === 2) break;
+  }
+  return out;
 }
 
 // ── New-pin drafts for admin review (#813) ──────────────────────────────────

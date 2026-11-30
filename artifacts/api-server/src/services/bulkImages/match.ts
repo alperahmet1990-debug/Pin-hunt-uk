@@ -122,7 +122,7 @@ export function parseHint(v: unknown): MatchHint | undefined {
     ...(Number.isInteger(o.editionSize) && (o.editionSize as number) > 0 && (o.editionSize as number) < 1_000_000 ? { editionSize: o.editionSize as number } : {}),
     ...(Number.isInteger(o.year) && (o.year as number) >= 1950 && (o.year as number) <= 2100 ? { year: o.year as number } : {}),
     ...(Array.isArray(o.candidates) && o.candidates.some((c) => typeof c === "string" && /^[A-Z]{2,8}-\d{4,12}$/.test(c))
-      ? { candidates: [...new Set(o.candidates.filter((c): c is string => typeof c === "string" && /^[A-Z]{2,8}-\d{4,12}$/.test(c)))].slice(0, 6) }
+      ? { candidates: [...new Set(o.candidates.filter((c): c is string => typeof c === "string" && /^[A-Z]{2,8}-\d{4,12}$/.test(c)))].slice(0, 8) }
       : {}),
     ...(o.textStrong === true ? { textStrong: true } : {}),
     ...(o.skipIfPinHasImage === true ? { skipIfPinHasImage: true } : {}),
@@ -348,8 +348,33 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
   );
   if (result.problem) console.warn("[bulk-images] picture check:", result.problem);
 
-  const candidates = result.candidates.slice(0, SHOW_CANDIDATES).map(toCandidate);
-  const topChecked = !!result.candidates[0]?.verified;
+  let candidates = result.candidates.slice(0, SHOW_CANDIDATES).map(toCandidate);
+  let topChecked = !!result.candidates[0]?.verified;
+  // Seller listings: when the picture check confirmed nothing, the reviewer
+  // sees the listing's best catalogue match first, not a photo-only guess
+  // (pilot: "Rapunzel Stained Glass, DSSH, LE 300" was the listing's #1 but a
+  // PALM Rapunzel was shown). The band stays honest: it is never "confident"
+  // without a picture confirmation.
+  const listingTop = hint?.candidates?.[0];
+  const confirmed = topChecked && (candidates[0]?.confidence ?? 0) >= BAND_POSSIBLE_MIN;
+  if (listingTop && !confirmed && candidates[0]?.pinhuntId !== listingTop) {
+    const at = candidates.findIndex((c) => c.pinhuntId === listingTop);
+    if (at > 0) {
+      const [c] = candidates.splice(at, 1);
+      candidates = [{ ...c, reasoning: `Best match for the seller's listing (not confirmed by the picture). ${c.reasoning}`.trim() }, ...candidates];
+      topChecked = !!c.verified; // the new first candidate's own picture check, not the old one's
+    } else if (at === -1 && hint?.textStrong) {
+      const [pin] = await deps.repository.getPinsByIds([listingTop]).catch(() => [] as Awaited<ReturnType<PinRepository["getPinsByIds"]>>);
+      if (pin) {
+        candidates = [{
+          pinhuntId: pin.id, title: pin.title, collection: pin.collection, brand: pin.brand ?? "", edition: pin.edition ?? null,
+          characters: pin.characters ?? [], imageUrl: pin.imageUrl ?? null, confidence: Math.min(candidates[0]?.confidence ?? 0, BAND_POSSIBLE_MIN - 1),
+          reasoning: "Best match for the seller's listing (title, year and LE size); not confirmed by the picture.",
+        }, ...candidates].slice(0, SHOW_CANDIDATES);
+        topChecked = false;
+      }
+    }
+  }
   return {
     candidates,
     description,

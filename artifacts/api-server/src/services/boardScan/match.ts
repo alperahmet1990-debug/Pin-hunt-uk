@@ -318,7 +318,9 @@ export async function matchCrop(
       .filter((r): r is { m: PinMatch; url: string } => !!r.url)
       .slice(0, maxReferences());
     // Downloaded here, so one picture that can't be fetched is left out instead of failing the check.
-    const refs = (await Promise.all(wanted.map(async (r) => ({ m: r.m, url: await fetchImage(r.url) }))))
+    // One retry: a slow reference server shouldn't silently turn a picture check into a text guess.
+    const fetchOnce = async (url: string) => (await fetchImage(url)) ?? (await fetchImage(url));
+    const refs = (await Promise.all(wanted.map(async (r) => ({ m: r.m, url: await fetchOnce(r.url) }))))
       .filter((r): r is { m: PinMatch; url: string } => !!r.url);
     if (wanted.length === 0 && !problem) {
       problem = "No reference pictures were found for these candidates, so the match wasn't checked against a picture.";
@@ -336,7 +338,12 @@ export async function matchCrop(
         ];
         for (const r of refs) {
           const p = byId.get(r.m.pinId)!;
-          content.push({ type: "text", text: `Reference for ${p.id} — "${p.title}" (${p.collection}):` });
+          // Spinners, sliders, lenticular and reversible pins: the photo may show another face.
+          const moving = /spinner|spinning|slider|sliding|lenticular|reversible|flip|two[- ]sided|double[- ]sided|hinged|swivel/i
+            .test(`${p.title} ${p.collection}`);
+          content.push({ type: "text", text: `Reference for ${p.id} — "${p.title}" (${p.collection}):` + (moving
+            ? " This is a moving or two-sided pin (spinner, slider, lenticular or reversible): the user's photo may show a different face or position. Judge it by the frame, shape, border and format; a different centre picture alone is NOT a mismatch."
+            : "") });
           content.push({ type: "image_url", image_url: { url: r.url, detail: referenceDetail() } });
         }
         content.push({ type: "text", text: "Compare the user's pin to each reference image and re-rank ALL candidates as JSON." });

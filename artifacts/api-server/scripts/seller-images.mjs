@@ -155,10 +155,13 @@ function repo(db) {
     async updatePhoto(id, patch) {
       must(await db.from("seller_photos").update(patch).eq("id", id), "seller_photos update");
     },
-    async itemsNeedingDetails(sellerId, limit) {
-      return must(await db.from("seller_items").select("id, external_id, title, category")
-        .eq("seller_id", sellerId).eq("source", "ebay_active").is("details_fetched_at", null)
-        .order("created_at", { ascending: true }).limit(limit), "seller_items");
+    async itemsNeedingDetails(sellerId, limit, { includeImaged = false, includeNonPins = false } = {}) {
+      // Listings the precheck set aside cost no getItem calls.
+      const skip = [...(includeImaged ? [] : ["has_image"]), ...(includeNonPins ? [] : ["not_a_pin"])];
+      let q = db.from("seller_items").select("id, external_id, title, category, catalogue_check")
+        .eq("seller_id", sellerId).eq("source", "ebay_active").is("details_fetched_at", null);
+      if (skip.length) q = q.not("catalogue_check", "in", `(${skip.join(",")})`);
+      return must(await q.order("created_at", { ascending: true }).limit(limit), "seller_items");
     },
     async photosToStore(sellerId, positions, limit, skip = {}) {
       return must(await skipPrechecked(db.from("seller_photos").select("id, source_url, position, item:seller_items!inner(title, category, catalogue_check)")
@@ -326,7 +329,10 @@ async function main() {
       return;
     }
     case "details":
-      show("details:", await runDetails({ ebay: ebay(opts.maxCalls ?? 50), db: repo(db), seller, marketplace, apply: opts.apply, limit: opts.limit, log }));
+      show("details:", await runDetails({
+        ebay: ebay(opts.maxCalls ?? 50), db: repo(db), seller, marketplace, apply: opts.apply, limit: opts.limit,
+        includeImaged: !!opts.includeImaged, includeNonPins: opts.includeNonPins, log,
+      }));
       log(dryNote);
       return;
     case "precheck":

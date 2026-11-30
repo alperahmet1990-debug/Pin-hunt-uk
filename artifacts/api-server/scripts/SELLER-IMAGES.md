@@ -61,10 +61,11 @@ Run from `artifacts/api-server`, with `EBAY_ENVIRONMENT=production` in front of 
 
    Only pass `--allow-modification` if the permission covers Pixian clean-up, cropping and the watermark. Without it, `queue` refuses the seller.
 
-3. **Then, as for any seller:**
-   1. `discover`;
-   2. `precheck` before anything is spent (step 3c);
-   3. `store-photos` and `queue`.
+3. **Then, in this order** (cheapest first):
+   1. `discover`: about 1 call per 200 listings;
+   2. `precheck` (step 3c): free; it uses the titles `discover` saved;
+   3. `details`: 1 call per listing, skipping what `precheck` set aside;
+   4. `store-photos`, then `queue`.
 
 ### Clearing a seller for the eBay route
 
@@ -178,7 +179,7 @@ node --env-file=.env.staging scripts/seller-images.mjs store-photos --seller dis
 node --env-file=.env.staging scripts/seller-images.mjs precheck --seller disneypinlocators23 --limit 2000 [--recheck] [--apply]
 ```
 
-- **When:** after `discover`/`details` (or `import-files`), and before `store-photos`/`queue`.
+- **When:** straight after `discover` (or `import-files`), and before `details`, `store-photos` and `queue`. All three leave out what it sets aside, so `details` spends no `getItem` calls on pins that already have photos.
 - **Cost:** no AI, no eBay, no Pixian, no downloads. It makes one or two catalogue searches per listing against staging, using `search_catalogue_pins` (the database's own text search).
 - **What it records** on each listing, in `seller_items.catalogue_check`, plus the PinHunt ids it considered:
 
@@ -195,7 +196,7 @@ node --env-file=.env.staging scripts/seller-images.mjs precheck --seller disneyp
   - an LE size or year that differs rules a candidate out;
   - hotlinked eBay images don't count as photos.
 - **Overrides:**
-  - `--include-imaged` on `store-photos`/`queue` processes skipped listings anyway;
+  - `--include-imaged` on `details`/`store-photos`/`queue` processes skipped listings anyway;
   - `--recheck` re-runs listings checked before, e.g. after new catalogue photos are published.
 - **Afterwards:**
   - the matcher's own rule still applies: a confident match to a pin that has a photo is set aside, never replaced;

@@ -511,3 +511,12 @@ describe("ignored seller filter", () => {
     expect(report.username).toMatchObject({ verified: false, note: expect.stringMatching(/whole category/) });
   });
 });
+
+describe("details after precheck", () => {
+  it("passes the precheck skips to the query and reports unchecked listings", async () => {
+    const db = { itemsNeedingDetails: vi.fn(async () => [{ id: "I1", external_id: "1", catalogue_check: "missing_image" }, { id: "I2", external_id: "2", catalogue_check: "unchecked" }]) };
+    const stats = await runDetails({ ebay: {}, db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", apply: false });
+    expect(db.itemsNeedingDetails.mock.calls[0][2]).toEqual({ includeImaged: false, includeNonPins: false });
+    expect(stats).toMatchObject({ pending: 2, notPrechecked: 1 });
+  });
+});

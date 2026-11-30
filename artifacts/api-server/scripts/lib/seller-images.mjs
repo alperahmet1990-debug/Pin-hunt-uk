@@ -900,10 +900,11 @@ export async function runDiscover({ ebay, db, seller, marketplace, categories, a
 }
 
 /** details: full gallery, description and item specifics (getItems, 20 per call), then attributes. */
-export async function runDetails({ ebay, db, seller, marketplace, apply, limit, log = () => {} }) {
+export async function runDetails({ ebay, db, seller, marketplace, apply, limit, includeImaged = false, includeNonPins = false, log = () => {} }) {
   assertEligible(seller, "ebay_store");
-  const pending = await db.itemsNeedingDetails(seller.id, limit ?? HARD_MAX_CALLS * GET_ITEMS_MAX);
-  const stats = { pending: pending.length, updated: 0, photosAdded: 0, stoppedEarly: null };
+  // Precheck first: listings whose pins already have photos (or aren't pins) are left out, saving getItem calls.
+  const pending = await db.itemsNeedingDetails(seller.id, limit ?? HARD_MAX_CALLS * GET_ITEMS_MAX, { includeImaged, includeNonPins });
+  const stats = { pending: pending.length, notPrechecked: pending.filter((p) => !p.catalogue_check || p.catalogue_check === "unchecked").length, updated: 0, photosAdded: 0, stoppedEarly: null };
   if (!apply) {
     stats.callsNeeded = `${Math.ceil(pending.length / GET_ITEMS_MAX)} (getItems) or ${pending.length} (getItem, if getItems is restricted)`;
     return stats;

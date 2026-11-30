@@ -180,6 +180,31 @@ test("coverage rollback files restore the previous migration's catalogue_coverag
   }
 });
 
+test("090 changes only the search_path of the coverage functions, and its rollback restores them exactly", () => {
+  const root = new URL("../../", import.meta.url);
+  const read = (rel) => fs.readFileSync(new URL(rel, root), "utf8");
+  const fn = (sql, name) => {
+    const start = sql.indexOf(`create or replace function public.${name}(`);
+    assert.notEqual(start, -1, `no ${name} definition`);
+    return sql.slice(start, sql.indexOf("$fn$;", start) + 5);
+  };
+  const OLD = "set search_path = public, pinhunt_private, extensions, pg_temp";
+  const NEW = "set search_path = pg_catalog, pinhunt_private, pg_temp";
+  const mig = read("supabase/migrations/090_coverage_search_path.sql");
+  const rollback = read("supabase/verify/090_rollback.sql");
+  const previous = {
+    catalogue_coverage_page: read("supabase/migrations/089_coverage_page_limit.sql"),
+    catalogue_coverage_summary: read("supabase/migrations/077_catalogue_coverage_paged.sql"),
+    catalogue_coverage_set_totals: read("supabase/migrations/077_catalogue_coverage_paged.sql"),
+  };
+  for (const [name, prevSql] of Object.entries(previous)) {
+    const before = fn(prevSql, name);
+    assert.equal(before.split(OLD).length - 1, 1, `${name}: previous definition should have the wide search_path once`);
+    assert.equal(fn(mig, name), before.replace(OLD, NEW), `${name}: 090 may change only the search_path line`);
+    assert.equal(fn(rollback, name), before, `${name}: 090_rollback.sql must restore the previous definition exactly`);
+  }
+});
+
 /** A fake Pin & Pop API client: serves the given items in pages of 2. */
 function fakePinAndPop(items) {
   return () => ({

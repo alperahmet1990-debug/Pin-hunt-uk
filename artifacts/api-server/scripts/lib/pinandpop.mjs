@@ -343,14 +343,65 @@ export async function ensurePinAndPopSource(supabase) {
   }, { onConflict: "id" }), "update catalogue_sources");
 }
 
+/** JSON with object keys sorted, so a stored jsonb value compares equal to the record it came from. */
+function stableJson(value) {
+  return JSON.stringify(value, (_k, v) => (v && typeof v === "object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+    : v));
+}
+
 /**
- * Upserts normalised records: pins, sets, set memberships, external ids and
- * reference images. Idempotent. Returns counts.
+ * Key in raw_import_data that the full refresh adds when it archives a pin
+ * because Pin & Pop stopped listing it, holding what to restore
+ * ({ at, catalogue_status, is_searchable }). A pin archived with this key
+ * comes back when Pin & Pop lists it again; a pin archived any other way (by
+ * an admin) stays archived. To keep a refresh-archived pin archived for good,
+ * remove the key from its raw_import_data.
+ */
+export const REFRESH_ARCHIVED_KEY = "refresh_archived";
+
+// Columns a re-read never changes on a pin that's already stored: its photo
+// (a linked Collectible PinTrader photo or an approved contributed one) and
+// the decisions people or an earlier refresh made about it (hidden, archived,
+// verification). Only brand-new pins get the defaults from toPinRow.
+const KEPT_ON_STORED_PINS = ["image_url", "needs_front_image", "verification_status", "status", "catalogue_status", "is_searchable", "archived_at"];
+const withoutKept = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => !KEPT_ON_STORED_PINS.includes(k)));
+
+/**
+ * Only the set fields that differ from what's stored, or null. The year only
+ * moves earlier: a batch can hold part of a set, so its earliest year isn't
+ * the set's. released_pin_count is left to recountSets / syncSetCounts.
+ */
+function setChanges(stored, row) {
+  const patch = {};
+  for (const k of ["set_name", "original_source_name", "source_url", "source_record_id"]) {
+    if ((stored[k] ?? null) !== (row[k] ?? null)) patch[k] = row[k];
+  }
+  if (row.release_year != null && (stored.release_year == null || row.release_year < stored.release_year)) patch.release_year = row.release_year;
+  return Object.keys(patch).length ? patch : null;
+}
+
+/**
+ * Writes normalised records: pins, sets, set memberships, external ids and
+ * reference images. Idempotent, and it only writes what changed:
+ *
+ * - a pin already stored is rewritten only when what Pin & Pop says about it
+ *   (raw_import_data) changed, and even then its photo, status, visibility and
+ *   archive state stay as they are;
+ * - a set is updated only when its name, link or earliest year changed;
+ * - a reference image is updated in place (same id) when its URL changed, so
+ *   the picture index (085, which cascades from pin_images) keeps every
+ *   description whose picture didn't change;
+ * - memberships move only when a pin's series changed, and only away from its
+ *   old Pin & Pop set; missing memberships and external ids are re-added;
+ * - a changed cover goes back to the status a new reference image gets.
+ *
+ * `fresh` (empty catalogue, first import) skips every read and inserts. Returns counts.
  */
 export async function writePinAndPopBatch(supabase, records, { now = new Date().toISOString(), batchSize = 500, fresh = false } = {}) {
   // Filters like .in("pin_id", [...]) go in the URL: keep each one well under ~8 KB.
   const IN_CHUNK = 150;
-  const stats = { pins: 0, sets: 0, memberships: 0, externalIds: 0, images: 0 };
+  const stats = { pins: 0, unchanged: 0, sets: 0, setsUpdated: 0, memberships: 0, externalIds: 0, images: 0, imagesUpdated: 0, restored: 0, archivedStillListed: 0 };
   if (!records.length) return stats;
 
   // Sets first, so memberships can reference them.
@@ -359,82 +410,159 @@ export async function writePinAndPopBatch(supabase, records, { now = new Date().
   const setIds = new Map();
   for (const group of chunk([...bySet.values()], 80)) {
     const keys = group.map((g) => setKeyFor(g[0].seriesSlug));
-    // released_pin_count must count every member, not just this batch: merge with what's stored.
-    const existing = await must(supabase.from("pin_sets").select("normalised_series").in("normalised_series", keys), "read sets");
-    const known = new Set((existing ?? []).map((s) => s.normalised_series));
-    const rows = group.map((g) => {
-      const row = toSetRow(g);
-      if (known.has(row.normalised_series)) delete row.released_pin_count; // recounted below
-      return row;
-    });
-    const fresh = rows.filter((r) => !known.has(r.normalised_series));
-    const stale = rows.filter((r) => known.has(r.normalised_series));
-    if (fresh.length) await must(supabase.from("pin_sets").upsert(fresh, { onConflict: "normalised_series" }), "upsert sets");
-    for (const r of stale) {
-      await must(supabase.from("pin_sets").update(r).eq("normalised_series", r.normalised_series), "update set");
+    const existing = await must(
+      supabase.from("pin_sets").select("id, normalised_series, set_name, original_source_name, source_url, source_record_id, release_year")
+        .in("normalised_series", keys),
+      "read sets",
+    );
+    const known = new Map((existing ?? []).map((s) => [s.normalised_series, s]));
+    const rows = group.map(toSetRow);
+    const newSets = rows.filter((r) => !known.has(r.normalised_series));
+    for (const r of rows) {
+      const stored = known.get(r.normalised_series);
+      if (!stored) continue;
+      setIds.set(r.normalised_series, stored.id);
+      const patch = setChanges(stored, r);
+      if (patch) {
+        await must(supabase.from("pin_sets").update(patch).eq("id", stored.id), "update set");
+        stats.setsUpdated++;
+      }
     }
-    const ids = await must(supabase.from("pin_sets").select("id, normalised_series").in("normalised_series", keys), "read set ids");
-    for (const s of ids ?? []) setIds.set(s.normalised_series, s.id);
+    if (newSets.length) {
+      await must(supabase.from("pin_sets").upsert(newSets, { onConflict: "normalised_series" }), "upsert sets");
+      const ids = await must(supabase.from("pin_sets").select("id, normalised_series").in("normalised_series", newSets.map((r) => r.normalised_series)), "read set ids");
+      for (const s of ids ?? []) setIds.set(s.normalised_series, s.id);
+    }
     stats.sets += group.length;
   }
 
   for (const part of chunk(records, batchSize)) {
     const pinRows = part.map((r) => toPinRow(r, now));
-    // Pins already stored keep their photo: a Collectible PinTrader photo linked
-    // in production, or a contributed photo an admin approved, lives in
-    // image_url / needs_front_image, and a refresh must never blank it. Only
-    // brand-new pins get the licence default (no public photo, needs one).
-    const stored = new Set();
+    const stored = new Map(); // pinhunt_id → { id, raw_import_data, archived_at }
     if (!fresh) {
       for (const ids of chunk(pinRows.map((r) => r.pinhunt_id), IN_CHUNK)) {
-        const rows = await must(supabase.from("pins").select("pinhunt_id").in("pinhunt_id", ids), "read stored pins");
-        for (const row of rows ?? []) stored.add(row.pinhunt_id);
+        const rows = await must(supabase.from("pins").select("id, pinhunt_id, raw_import_data, archived_at").in("pinhunt_id", ids), "read stored pins");
+        for (const row of rows ?? []) stored.set(row.pinhunt_id, row);
       }
     }
     const newRows = pinRows.filter((r) => !stored.has(r.pinhunt_id));
-    const updateRows = pinRows.filter((r) => stored.has(r.pinhunt_id)).map(({ image_url, needs_front_image, ...rest }) => rest);
-    const saved = [];
-    for (const rows of [newRows, updateRows]) {
-      if (!rows.length) continue;
-      saved.push(...await must(
-        supabase.from("pins").upsert(rows, { onConflict: "pinhunt_id" }).select("id, pinhunt_id"),
-        "upsert pins",
-      ));
+    // A refresh-archived pin differs from its record by the marker alone, so
+    // it lands here: restored if still archived, marker cleared if an admin
+    // has already brought it back.
+    // Edited and restored pins are written in separate requests: a bulk
+    // upsert's rows must all have the same columns (PostgREST rejects the
+    // batch otherwise), and only restored pins carry status and visibility.
+    const editedRows = [];
+    const restoredRows = [];
+    for (const r of pinRows) {
+      const s = stored.get(r.pinhunt_id);
+      if (!s || stableJson(s.raw_import_data) === stableJson(r.raw_import_data)) continue;
+      const marker = s.archived_at ? s.raw_import_data?.[REFRESH_ARCHIVED_KEY] : null;
+      if (!marker) { editedRows.push(withoutKept(r)); continue; }
+      restoredRows.push({
+        ...withoutKept(r),
+        catalogue_status: marker.catalogue_status && marker.catalogue_status !== "archived" ? marker.catalogue_status : "active",
+        is_searchable: marker.is_searchable ?? true,
+        archived_at: null,
+      });
     }
-    const uuidByPh = new Map(saved.map((s) => [s.pinhunt_id, s.id]));
-    const uuids = [...uuidByPh.values()];
-    stats.pins += saved.length;
+    stats.restored += restoredRows.length;
+    const changedRows = [...editedRows, ...restoredRows];
+    stats.unchanged += pinRows.length - newRows.length - changedRows.length;
+    for (const s of stored.values()) if (s.archived_at && !s.raw_import_data?.[REFRESH_ARCHIVED_KEY]) stats.archivedStillListed++;
 
-    // Memberships: replace (a pin's series can change). Pin & Pop pins only
-    // belong to Pin & Pop sets, so clearing all of their memberships is safe.
-    if (!fresh) {
-      for (const ids of chunk(uuids, IN_CHUNK)) {
-        await must(supabase.from("pin_set_memberships").delete().in("pin_id", ids), "clear memberships");
+    const uuidByPh = new Map([...stored.values()].map((s) => [s.pinhunt_id, s.id]));
+    for (const rows of [newRows, editedRows, restoredRows]) {
+      if (!rows.length) continue;
+      const saved = await must(supabase.from("pins").upsert(rows, { onConflict: "pinhunt_id" }).select("id, pinhunt_id"), "upsert pins");
+      for (const s of saved ?? []) uuidByPh.set(s.pinhunt_id, s.id);
+      stats.pins += saved?.length ?? 0;
+    }
+
+    // New and changed pins (a changed pin's series may have moved).
+    const written = new Set([...newRows, ...changedRows].map((r) => r.pinhunt_id));
+    const writtenRecs = part.filter((r) => written.has(pinhuntIdFor(r.id)));
+
+    // A changed pin whose series moved leaves its old Pin & Pop set (and only that set).
+    const moved = writtenRecs
+      .map((r) => ({ r, oldKey: setKeyFor(seriesSlug(stored.get(pinhuntIdFor(r.id))?.raw_import_data?.series_url)) }))
+      .filter(({ r, oldKey }) => oldKey && oldKey !== setKeyFor(r.seriesSlug));
+    if (moved.length) {
+      const oldSets = new Map();
+      for (const keys of chunk([...new Set(moved.map((m) => m.oldKey))], IN_CHUNK)) {
+        const rows = await must(supabase.from("pin_sets").select("id, normalised_series").in("normalised_series", keys), "read old sets");
+        for (const s of rows ?? []) oldSets.set(s.normalised_series, s.id);
+      }
+      for (const { r, oldKey } of moved) {
+        const setId = oldSets.get(oldKey);
+        const pinId = uuidByPh.get(pinhuntIdFor(r.id));
+        if (!setId || !pinId) continue;
+        await must(supabase.from("pin_set_memberships").delete().eq("pin_id", pinId).eq("set_id", setId), "leave old set");
+      }
+    }
+    // Memberships and external ids: every pin in the batch should have its
+    // Pin & Pop set membership and its external id. Stored pins are checked
+    // (reads only) so rows an interrupted run left missing come back; only the
+    // missing ones are written.
+    const storedUuids = [...stored.values()].map((s) => s.id);
+    const haveMembership = new Set();
+    const haveExt = new Set();
+    if (storedUuids.length) {
+      for (const ids of chunk(storedUuids, IN_CHUNK)) {
+        const rows = await must(supabase.from("pin_set_memberships").select("pin_id, set_id").in("pin_id", ids), "read memberships");
+        for (const m of rows ?? []) haveMembership.add(`${m.pin_id}|${m.set_id}`);
+      }
+      const storedExtIds = part.filter((r) => stored.has(pinhuntIdFor(r.id))).map((r) => String(r.id));
+      for (const ids of chunk(storedExtIds, IN_CHUNK)) {
+        const rows = await must(supabase.from("pin_external_ids").select("external_id").eq("source", PINANDPOP_SOURCE).in("external_id", ids), "read external ids");
+        for (const e of rows ?? []) haveExt.add(e.external_id);
       }
     }
     const memberships = part
       .filter((r) => r.seriesSlug && setIds.has(setKeyFor(r.seriesSlug)))
       .map((r) => ({ pin_id: uuidByPh.get(pinhuntIdFor(r.id)), set_id: setIds.get(setKeyFor(r.seriesSlug)) }))
-      .filter((m) => m.pin_id);
+      .filter((m) => m.pin_id && !haveMembership.has(`${m.pin_id}|${m.set_id}`));
     if (memberships.length) {
       await must(supabase.from("pin_set_memberships").upsert(memberships, { onConflict: "pin_id,set_id", ignoreDuplicates: true }), "insert memberships");
     }
     stats.memberships += memberships.length;
 
     const ext = part.map((r) => ({ pin_id: uuidByPh.get(pinhuntIdFor(r.id)), source: PINANDPOP_SOURCE, external_id: String(r.id) }))
-      .filter((e) => e.pin_id);
-    await must(supabase.from("pin_external_ids").upsert(ext, { onConflict: "source,external_id" }), "upsert external ids");
+      .filter((e) => e.pin_id && !haveExt.has(e.external_id));
+    if (ext.length) await must(supabase.from("pin_external_ids").upsert(ext, { onConflict: "source,external_id", ignoreDuplicates: true }), "upsert external ids");
     stats.externalIds += ext.length;
 
-    // Reference images: replace (the partial unique index can't be an upsert target).
-    if (!fresh) {
-      for (const ids of chunk(uuids, IN_CHUNK)) {
-        await must(supabase.from("pin_images").delete().in("pin_id", ids).eq("source", PINANDPOP_SOURCE), "clear reference images");
+    // Reference images. Checked for every stored pin, changed or not, because
+    // raw_import_data doesn't hold the cover URL, and so a pin left without its
+    // image (an interrupted run) gets it back. Rows keep their id.
+    const existingImgs = new Map(); // pin uuid → [{ id, image_url }]
+    if (stored.size) {
+      for (const ids of chunk([...stored.values()].map((s) => s.id), IN_CHUNK)) {
+        const rows = await must(supabase.from("pin_images").select("id, pin_id, image_url").in("pin_id", ids).eq("source", PINANDPOP_SOURCE), "read reference images");
+        for (const row of rows ?? []) (existingImgs.get(row.pin_id) ?? existingImgs.set(row.pin_id, []).get(row.pin_id)).push(row);
       }
     }
-    const imgs = part.map((r) => toReferenceImageRow(uuidByPh.get(pinhuntIdFor(r.id)), r)).filter((i) => i?.pin_id);
-    if (imgs.length) await must(supabase.from("pin_images").insert(imgs), "insert reference images");
-    stats.images += imgs.length;
+    const inserts = [];
+    const removals = [];
+    for (const r of part) {
+      const pinId = uuidByPh.get(pinhuntIdFor(r.id));
+      if (!pinId) continue;
+      const have = existingImgs.get(pinId) ?? [];
+      if (!r.coverImage) { removals.push(...have.map((h) => h.id)); continue; }
+      if (!have.length) { inserts.push(toReferenceImageRow(pinId, r)); continue; }
+      removals.push(...have.slice(1).map((h) => h.id)); // older runs could leave a duplicate
+      if (have[0].image_url !== r.coverImage) {
+        // A new picture needs a fresh review: back to the status a new reference image gets.
+        const { status } = toReferenceImageRow(pinId, r);
+        await must(supabase.from("pin_images").update({ image_url: r.coverImage, status }).eq("id", have[0].id), "update reference image");
+        stats.imagesUpdated++;
+      }
+    }
+    for (const ids of chunk(removals, IN_CHUNK)) {
+      await must(supabase.from("pin_images").delete().in("id", ids), "remove reference images");
+    }
+    if (inserts.length) await must(supabase.from("pin_images").insert(inserts), "insert reference images");
+    stats.images += inserts.length;
   }
   return stats;
 }
@@ -572,13 +700,19 @@ export async function syncNewPins({ supabase, client, maxPages = Infinity, log =
  * them). Refuses to archive anything if the API returned under 90% of the
  * stored pins (a partial outage looks like mass removal). Without apply it
  * only reads and reports. Shared by the staging and production entry points.
+ *
+ * It writes only what changed (writePinAndPopBatch): an unchanged catalogue
+ * costs reads, not ~117k rewritten pins, images and memberships. Pins it
+ * archives carry REFRESH_ARCHIVED_KEY, so if Pin & Pop lists them again they
+ * are restored (restored); pins an admin archived stay archived
+ * (archivedStillListed counts them).
  */
 export async function fullRefresh({ supabase, client, apply = false, log = () => {}, batchSize = 500 }) {
   const seen = new Set();
   const t0 = Date.now();
   let buffer = [];
   const counts = new Map();
-  const totals = { fetched: 0, written: 0, skipped: 0 };
+  const totals = { fetched: 0, written: 0, unchanged: 0, skipped: 0, setsUpdated: 0, imagesAdded: 0, imagesUpdated: 0, restored: 0, archivedStillListed: 0 };
   if (apply) await ensurePinAndPopSource(supabase);
   for await (const page of client.pages({})) {
     for (const item of page.items) {
@@ -590,17 +724,28 @@ export async function fullRefresh({ supabase, client, apply = false, log = () =>
     }
     totals.fetched += page.items.length;
     if (buffer.length >= 2000 || !page.hasMore) {
-      if (apply && buffer.length) totals.written += (await writePinAndPopBatch(supabase, buffer, { batchSize })).pins;
+      if (apply && buffer.length) {
+        const s = await writePinAndPopBatch(supabase, buffer, { batchSize });
+        totals.written += s.pins;
+        totals.unchanged += s.unchanged;
+        totals.setsUpdated += s.setsUpdated;
+        totals.imagesAdded += s.images;
+        totals.imagesUpdated += s.imagesUpdated;
+        totals.restored += s.restored;
+        totals.archivedStillListed += s.archivedStillListed;
+      }
       buffer = [];
       log(`${totals.fetched} fetched (${Math.round((Date.now() - t0) / 1000)}s, ${client.requestCount} requests)`);
     }
   }
   const stored = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from("pins").select("pinhunt_id").eq("catalogue_source", PINANDPOP_SOURCE)
+    const { data, error } = await supabase.from("pins").select("pinhunt_id, catalogue_status").eq("catalogue_source", PINANDPOP_SOURCE)
       .is("archived_at", null).order("pinhunt_id").range(from, from + 999);
     if (error) throw new Error(error.message);
-    stored.push(...data.map((d) => d.pinhunt_id));
+    // Already archived (an admin can archive without setting archived_at):
+    // not ours to archive, so it never gets the marker and is never restored.
+    stored.push(...data.filter((d) => d.catalogue_status !== "archived").map((d) => d.pinhunt_id));
     if (data.length < 1000) break;
   }
   const gone = stored.filter((id) => !seen.has(id));
@@ -609,10 +754,21 @@ export async function fullRefresh({ supabase, client, apply = false, log = () =>
     throw new Error("API returned under 90% of stored pins; refusing to archive anything (partial outage?).");
   }
   if (apply && gone.length) {
-    for (let i = 0; i < gone.length; i += 150) {
-      const { error } = await supabase.from("pins").update({ catalogue_status: "archived", is_searchable: false, archived_at: new Date().toISOString() })
-        .in("pinhunt_id", gone.slice(i, i + 150));
-      if (error) throw new Error(error.message);
+    // Archive with the marker (and what to restore), so these come back if
+    // Pin & Pop lists them again. NOT NULL columns ride along so the upsert's
+    // insert half is valid; it only ever updates.
+    const at = new Date().toISOString();
+    for (const ids of chunk(gone, 150)) {
+      const rows = await must(
+        supabase.from("pins").select("pinhunt_id, title, brand, collection, catalogue_status, is_searchable, raw_import_data").in("pinhunt_id", ids),
+        "read pins to archive",
+      );
+      const updates = (rows ?? []).map((p) => ({
+        pinhunt_id: p.pinhunt_id, title: p.title, brand: p.brand, collection: p.collection,
+        catalogue_status: "archived", is_searchable: false, archived_at: at,
+        raw_import_data: { ...(p.raw_import_data ?? {}), [REFRESH_ARCHIVED_KEY]: { at, catalogue_status: p.catalogue_status, is_searchable: p.is_searchable } },
+      }));
+      if (updates.length) await must(supabase.from("pins").upsert(updates, { onConflict: "pinhunt_id" }), "archive pins");
     }
   }
   const setCountsCorrected = apply ? await syncSetCounts(supabase, counts) : 0;

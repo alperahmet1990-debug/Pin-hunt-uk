@@ -45,7 +45,14 @@ function fakeDb(seed = {}) {
       }
       return this.wantRows ? out.map((r) => ({ ...r })) : null;
     }
-    then(resolve, reject) { try { resolve({ data: this.run(), error: null }); } catch (e) { reject(e); } }
+    then(resolve, reject) {
+      // PostgREST (no ?columns=) rejects a bulk write whose rows don't all have the same keys.
+      if ((this.op === "insert" || this.op === "upsert") && new Set(this.rows.map((r) => Object.keys(r).sort().join())).size > 1) {
+        resolve({ data: null, error: { code: "PGRST102", message: "All object keys must match" } });
+        return;
+      }
+      try { resolve({ data: this.run(), error: null }); } catch (e) { reject(e); }
+    }
   }
   return { from: (t) => new Q(t), tables, writes };
 }
@@ -176,6 +183,20 @@ describe("writePinAndPopBatch writes only what changed", () => {
     expect(s).toMatchObject({ restored: 0, archivedStillListed: 1, pins: 0 });
     expect(db.tables.pins[0]).toMatchObject({ catalogue_status: "archived", archived_at: "2026-11-20T00:00:00Z" });
     expect(db.writes).toEqual([]);
+  });
+
+  it("restores one pin and rewrites an edited admin-archived pin in the same batch, keeping the archive", async () => {
+    const db = await seeded([item(1), item(2)]);
+    const [restore, admin] = db.tables.pins;
+    Object.assign(restore, {
+      catalogue_status: "archived", is_searchable: false, archived_at: "2026-11-29T03:30:00Z",
+      raw_import_data: { ...restore.raw_import_data, [REFRESH_ARCHIVED_KEY]: { at: "2026-11-29T03:30:00Z", catalogue_status: "active", is_searchable: true } },
+    });
+    Object.assign(admin, { catalogue_status: "archived", is_searchable: false, archived_at: "2026-11-20T00:00:00Z" });
+    const s = await writePinAndPopBatch(db, [item(1), item(2, { name: "Pin 2 (renamed)" })]);
+    expect(s).toMatchObject({ restored: 1, archivedStillListed: 1, pins: 2 });
+    expect(restore).toMatchObject({ catalogue_status: "active", is_searchable: true, archived_at: null });
+    expect(admin).toMatchObject({ title: "Pin 2 (renamed)", catalogue_status: "archived", is_searchable: false, archived_at: "2026-11-20T00:00:00Z" });
   });
 
   it("clears a stale marker on a pin an admin already restored, without touching its status", async () => {

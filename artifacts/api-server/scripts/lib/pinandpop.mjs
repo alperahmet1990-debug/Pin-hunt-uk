@@ -449,25 +449,30 @@ export async function writePinAndPopBatch(supabase, records, { now = new Date().
     // A refresh-archived pin differs from its record by the marker alone, so
     // it lands here: restored if still archived, marker cleared if an admin
     // has already brought it back.
-    const changedRows = pinRows
-      .filter((r) => stored.has(r.pinhunt_id) && stableJson(stored.get(r.pinhunt_id).raw_import_data) !== stableJson(r.raw_import_data))
-      .map((r) => {
-        const s = stored.get(r.pinhunt_id);
-        const marker = s.archived_at ? s.raw_import_data?.[REFRESH_ARCHIVED_KEY] : null;
-        if (!marker) return withoutKept(r);
-        stats.restored++;
-        return {
-          ...withoutKept(r),
-          catalogue_status: marker.catalogue_status && marker.catalogue_status !== "archived" ? marker.catalogue_status : "active",
-          is_searchable: marker.is_searchable ?? true,
-          archived_at: null,
-        };
+    // Edited and restored pins are written in separate requests: a bulk
+    // upsert's rows must all have the same columns (PostgREST rejects the
+    // batch otherwise), and only restored pins carry status and visibility.
+    const editedRows = [];
+    const restoredRows = [];
+    for (const r of pinRows) {
+      const s = stored.get(r.pinhunt_id);
+      if (!s || stableJson(s.raw_import_data) === stableJson(r.raw_import_data)) continue;
+      const marker = s.archived_at ? s.raw_import_data?.[REFRESH_ARCHIVED_KEY] : null;
+      if (!marker) { editedRows.push(withoutKept(r)); continue; }
+      restoredRows.push({
+        ...withoutKept(r),
+        catalogue_status: marker.catalogue_status && marker.catalogue_status !== "archived" ? marker.catalogue_status : "active",
+        is_searchable: marker.is_searchable ?? true,
+        archived_at: null,
       });
+    }
+    stats.restored += restoredRows.length;
+    const changedRows = [...editedRows, ...restoredRows];
     stats.unchanged += pinRows.length - newRows.length - changedRows.length;
     for (const s of stored.values()) if (s.archived_at && !s.raw_import_data?.[REFRESH_ARCHIVED_KEY]) stats.archivedStillListed++;
 
     const uuidByPh = new Map([...stored.values()].map((s) => [s.pinhunt_id, s.id]));
-    for (const rows of [newRows, changedRows]) {
+    for (const rows of [newRows, editedRows, restoredRows]) {
       if (!rows.length) continue;
       const saved = await must(supabase.from("pins").upsert(rows, { onConflict: "pinhunt_id" }).select("id, pinhunt_id"), "upsert pins");
       for (const s of saved ?? []) uuidByPh.set(s.pinhunt_id, s.id);

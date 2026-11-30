@@ -21,6 +21,17 @@ export interface EbayListing {
   condition?: string;
   /** Seller item location country code, when eBay reports it. */
   sellerLocation?: string;
+  /**
+   * eBay `buyingOptions`, e.g. ["FIXED_PRICE", "BEST_OFFER"]. BEST_OFFER means
+   * the seller accepts offers (pricing design §3.1). Undefined when not reported.
+   */
+  buyingOptions?: string[];
+  /**
+   * The seller's eBay username, when reported. In memory only: used to keep one
+   * listing per seller in a search, never stored (market tables hold no seller
+   * details, 049/054).
+   */
+  sellerUsername?: string;
 }
 
 function getEnvironment(): "production" | "sandbox" {
@@ -83,10 +94,20 @@ async function getAccessToken(): Promise<string> {
  * Search current active listings via the Browse API.
  * Returns a normalized listing array; throws on auth/network failure.
  */
+export interface SearchListingsOptions {
+  /**
+   * Also return the seller's username. Only the pricing v2 Browse adapter asks
+   * for it (to keep one listing per seller, in memory only); every other caller
+   * gets rows without it, so it can never be stored, logged or returned.
+   */
+  includeSeller?: boolean;
+}
+
 export async function searchListings(
   marketplace: EbayMarketplace,
   query: string,
   limit = 50,
+  options: SearchListingsOptions = {},
 ): Promise<EbayListing[]> {
   const token = await getAccessToken();
   const { api } = getBaseUrls();
@@ -132,6 +153,8 @@ export async function searchListings(
       price?: { value?: string; currency?: string };
       condition?: string;
       itemLocation?: { country?: string };
+      buyingOptions?: unknown;
+      seller?: { username?: unknown };
       shippingOptions?: Array<{
         shippingCost?: { value?: string; currency?: string };
       }>;
@@ -157,6 +180,12 @@ export async function searchListings(
       currency: item.price?.currency,
       condition: item.condition,
       sellerLocation: item.itemLocation?.country,
+      buyingOptions: Array.isArray(item.buyingOptions)
+        ? item.buyingOptions.filter((o): o is string => typeof o === "string")
+        : undefined,
+      ...(options.includeSeller && typeof item.seller?.username === "string" && item.seller.username
+        ? { sellerUsername: item.seller.username }
+        : {}),
     };
   });
 }

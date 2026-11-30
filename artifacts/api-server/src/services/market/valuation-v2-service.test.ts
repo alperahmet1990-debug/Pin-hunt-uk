@@ -195,6 +195,44 @@ describe("collectPinEvidence", () => {
     expect(v).toMatchObject({ fair: 25, soldCount: 1 });
     expect(v.excluded).toEqual({ best_offer: 1 });
   });
+
+  it("keeps one accepted listing per seller, after matching: a seller's cheaper listing of another pin never knocks out this one", async () => {
+    const active = { sourceId: "ebay_browse:ebay_gb_active", priceKind: "active" as const, soldDate: null, site: null, locationFilter: null };
+    const { adapter } = fakeAdapter("ebay_browse:ebay_gb_active", {
+      credits: 0,
+      evidenceType: "active",
+      queries: ["q1"],
+      listings: [
+        // Dealer A: a cheaper listing of a different pin (rejected by the matcher), and this pin.
+        listing({ ...active, externalId: "a-other", price: 5, title: "Mickey Mouse Steamboat Willie Disney pin", sellerKey: "A" }),
+        listing({ ...active, externalId: "a-match", price: 30, sellerKey: "A" }),
+        // Dealer B: two listings of this pin; only the cheaper one counts.
+        listing({ ...active, externalId: "b-1", price: 28, sellerKey: "B" }),
+        listing({ ...active, externalId: "b-2", price: 24, sellerKey: "B" }),
+        // No seller reported: always kept.
+        listing({ ...active, externalId: "n-1", price: 26, sellerKey: null }),
+      ],
+    });
+    const res = await collectPinEvidence(pin, [adapter], { creditLimit: 0 });
+    expect(res.accepted.map(c => c.listing.externalId).sort()).toEqual(["a-match", "b-2", "n-1"]);
+    expect(res.rejectedReasons.same_seller).toBe(1);
+    expect(res.rejected.map(c => c.listing.externalId)).toEqual(["a-other"]);
+    expect(res.evidence).toHaveLength(3);
+  });
+
+  it("never merges sellers across sources", async () => {
+    const uk = fakeAdapter("ebay_browse:ebay_gb_active", {
+      credits: 0, evidenceType: "active", queries: ["q1"],
+      listings: [listing({ sourceId: "ebay_browse:ebay_gb_active", externalId: "uk", priceKind: "active", soldDate: null, sellerKey: "A" })],
+    });
+    const us = fakeAdapter("ebay_browse:ebay_us_active", {
+      credits: 0, evidenceType: "active", queries: ["q1"],
+      listings: [listing({ sourceId: "ebay_browse:ebay_us_active", externalId: "us", priceKind: "active", soldDate: null, sellerKey: "A" })],
+    });
+    const res = await collectPinEvidence(pin, [uk.adapter, us.adapter], { creditLimit: 0 });
+    expect(res.accepted).toHaveLength(2);
+    expect(res.rejectedReasons.same_seller).toBeUndefined();
+  });
 });
 
 describe("stored evidence and market_valuations writes", () => {
@@ -263,9 +301,9 @@ describe("stored evidence and market_valuations writes", () => {
     expect(calls.findIndex(c => c.op === "insert")).toBeLessThan(calls.findIndex(c => c.op === "upsert"));
     const hist = inserts[0].args[0] as Array<Record<string, unknown>>;
     expect(hist.map(r => [r.market, r.fair, r.method_version, r.calculated_at])).toEqual([
-      ["UK", 12, "v2.1", new Date(NOW).toISOString()],
-      ["FR", null, "v2.1", new Date(NOW).toISOString()],
-      ["US", null, "v2.1", new Date(NOW).toISOString()],
+      ["UK", 12, "v2.2", new Date(NOW).toISOString()],
+      ["FR", null, "v2.2", new Date(NOW).toISOString()],
+      ["US", null, "v2.2", new Date(NOW).toISOString()],
     ]);
     expect(hist[0]).not.toHaveProperty("expires_at");
     expect(hist[0].source_summaries).toEqual([

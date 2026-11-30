@@ -59,6 +59,25 @@
  *              listings", confidence band capped at "low";
  *   "none"     no usable evidence: no figures, band "insufficient".
  *
+ * ── v2.2: live eBay listings with no sales (PRICE-01, #832; design §2–3, #820)
+ * When a market has NO usable sold rows (tiers C/D of the pricing design):
+ *   - Only eBay Browse active rows count (OFFER_ADJUSTED_PROVIDERS); Vinted
+ *     and Whatnot asking prices stay in the per-source summaries but never set
+ *     the figures. Rows last seen more than liveMaxAgeDays (7) ago are stale.
+ *   - Outlier rules run on the raw asking prices, before any discount:
+ *     5+ points 1.5×IQR; 3–4 points drop any price above 3× or below ⅓ of
+ *     the median; 2 points more than 3× apart give no value.
+ *   - Each remaining listing counts at its asking price, or at asking ×
+ *     (1 − offerDiscount) when it accepts Best Offer (offerDiscountScope
+ *     "best_offer_only"; "all" discounts every listing). Unknown buying
+ *     options count at asking price.
+ *   - Fair = mean of those figures; Low/High = their min/max from 4 listings.
+ *     Fair is still capped at Soldgraph's median_excluding_best_offer +15%
+ *     when one was reported.
+ *   - Basis "listings_offer_adjusted"; fewer than 2 listings left (or the
+ *     2-point conflict) → basis "single_listing" with no figures.
+ * Pins with 1+ sold rows are valued exactly as in v2.1.
+ *
  * ── Per-source summaries (SG-12, #446) ─────────────────────────────────────
  * Alongside the figures, each market lists one summary per source id, built
  * from the rows that passed the checks above (region, currency, Best Offer,
@@ -90,7 +109,7 @@ import { MARKET_COUNTRY, REGION_CHECKED_SOURCE_IDS } from "./region";
  * v2.1 (#446): freshness by sold / last-seen date instead of stored expiry,
  * per-source summaries, region-verified evidence only (054, #450).
  */
-export const VALUATION_V2_METHOD_VERSION = "v2.1";
+export const VALUATION_V2_METHOD_VERSION = "v2.2";
 
 /**
  * Method versions whose stored values were built from region-verified
@@ -98,7 +117,7 @@ export const VALUATION_V2_METHOD_VERSION = "v2.1";
  * the pre-#450 pilot) may contain unverified regional sales and are never
  * published.
  */
-export const REGION_VERIFIED_METHOD_VERSIONS: ReadonlySet<string> = new Set(["v2.1"]);
+export const REGION_VERIFIED_METHOD_VERSIONS: ReadonlySet<string> = new Set(["v2.1", "v2.2"]);
 
 export const MARKET_CURRENCY: Record<MarketCode, string> = { UK: "GBP", FR: "EUR", US: "USD" };
 /** Display / fallback priority: eBay UK sold first, then FR, then US. */
@@ -128,9 +147,25 @@ export const VALUATION_V2_CONFIG = {
   mediumBandMinScore: 45,
   /** Sold rows needed before the band may be "high". */
   minSoldForHighBand: 5,
+  // ── v2.2 live listings with no sales (pricing design §2–3, #820) ──
+  /** Share taken off a Best Offer listing's asking price. */
+  offerDiscount: 0.15,
+  /** "best_offer_only" (decided, #820) or "all". */
+  offerDiscountScope: "best_offer_only" as "best_offer_only" | "all",
+  /** Listings needed for an offer-adjusted value. */
+  minListingsForValue: 2,
+  /** Listings needed for an offer-adjusted Low/High. */
+  minListingsForRange: 4,
+  /** Live listings last seen longer ago than this don't count for the offer-adjusted value. */
+  liveMaxAgeDays: 7,
+  /** Ratio beyond which a price is an outlier among 2–4 listings. */
+  smallSampleOutlierRatio: 3,
 } as const;
 
-export type ValuationBasis = "sold" | "listings" | "none";
+/** Providers whose active rows may set an offer-adjusted value (eBay only, design §3.1). */
+export const OFFER_ADJUSTED_PROVIDERS: ReadonlySet<string> = new Set(["ebay_browse"]);
+
+export type ValuationBasis = "sold" | "listings" | "listings_offer_adjusted" | "single_listing" | "none";
 export type ConfidenceBand = "insufficient" | "low" | "medium" | "high";
 
 /** One piece of matched evidence for a pin (accepted by matchListing v2). */
@@ -159,6 +194,11 @@ export interface ValuationEvidence {
   locationFilter?: string | null;
   itemCountry?: string | null;
   priceIsConverted?: boolean | null;
+  /**
+   * Active eBay rows: whether the listing accepts Best Offer (from
+   * buying_options, 095). Null = not reported (counted at asking price).
+   */
+  bestOfferEnabled?: boolean | null;
 }
 
 export type ExclusionReason =
@@ -220,7 +260,8 @@ export type ConfidenceReasonCode =
   | "match_quality"
   | "possible_offer"
   | "cap_listings_only"
-  | "cap_few_sales";
+  | "cap_few_sales"
+  | "too_few_listings";
 
 export interface ConfidenceReason {
   code: ConfidenceReasonCode;
@@ -488,6 +529,10 @@ export function computeMarketValuation(
     }
   }
 
+  if (sold.length === 0) {
+    return valueFromLiveListings({ market, currency, active, offerMedians, sold, excluded, exclude, now: opts.now });
+  }
+
   const useActive = sold.length < cfg.minSoldForRange && active.length > 0;
   const candidate = useActive ? [...sold, ...active] : sold;
   const { kept, trimmed } = trimOutliers(candidate);
@@ -586,11 +631,119 @@ function scoreConfidence(args: { basis: ValuationBasis; kept: Point[]; keptSold:
       score = ceiling;
     }
   };
-  if (basis === "listings") capTo(cfg.mediumBandMinScore - 1, "cap_listings_only");
+  if (basis === "listings" || basis === "listings_offer_adjusted") capTo(cfg.mediumBandMinScore - 1, "cap_listings_only");
   else if (keptSold.length < cfg.minSoldForRange) capTo(cfg.mediumBandMinScore - 1, "cap_few_sales");
   else if (keptSold.length < cfg.minSoldForHighBand) capTo(cfg.highBandMinScore - 1, "cap_few_sales");
 
   return { score, band: bandForScore(score), reasons };
+}
+
+/**
+ * Outlier rules for live asking prices (design §2.2), on raw prices:
+ * 5+ points 1.5×IQR; 3–4 points drop prices above 3× or below ⅓ of the
+ * median; 2 points more than 3× apart are a conflict (no value).
+ */
+function liveOutliers(points: Point[]): { kept: Point[]; trimmed: number; conflict: boolean } {
+  if (points.length >= cfg.minPointsForTrim) return { ...trimOutliers(points), conflict: false };
+  const r = cfg.smallSampleOutlierRatio;
+  if (points.length >= 3) {
+    const med = median(points.map(p => p.price)) as number;
+    const kept = points.filter(p => p.price <= med * r && p.price >= med / r);
+    return { kept, trimmed: points.length - kept.length, conflict: false };
+  }
+  if (points.length === 2) {
+    const [a, b] = points.map(p => p.price).sort((x, y) => x - y);
+    return { kept: points, trimmed: 0, conflict: b > a * r };
+  }
+  return { kept: points, trimmed: 0, conflict: false };
+}
+
+/** A live listing's figure: asking price, less the offer discount where it applies. */
+export function offerAdjustedPrice(price: number, bestOfferEnabled: boolean | null | undefined): number {
+  const discounted = cfg.offerDiscountScope === "all" || bestOfferEnabled === true;
+  return discounted ? price * (1 - cfg.offerDiscount) : price;
+}
+
+/** Tiers C/D of the pricing design: no usable sold rows (see the header). */
+function valueFromLiveListings(args: {
+  market: MarketCode;
+  currency: string;
+  active: Point[];
+  offerMedians: number[];
+  sold: Point[];
+  excluded: MarketValuationV2["excluded"];
+  exclude: (r: ExclusionReason, n?: number) => void;
+  now: number;
+}): MarketValuationV2 {
+  const { market, currency, active, offerMedians, sold, excluded, exclude, now } = args;
+  const live: Point[] = [];
+  for (const p of active) {
+    if (!OFFER_ADJUSTED_PROVIDERS.has(providerOf(p.ev.sourceId))) continue;
+    const seen = p.ev.seenAt ? Date.parse(p.ev.seenAt) : NaN;
+    if (!Number.isNaN(seen) && (now - seen) / DAY_MS > cfg.liveMaxAgeDays) {
+      exclude("stale_listing");
+      continue;
+    }
+    live.push(p);
+  }
+  const { kept, trimmed, conflict } = liveOutliers(live);
+  exclude("outlier", trimmed);
+
+  const base = {
+    market,
+    currency,
+    soldCount: 0,
+    sourceSummaries: sourceSummaries([...sold, ...active]),
+    excluded,
+    methodVersion: VALUATION_V2_METHOD_VERSION,
+  };
+
+  if (kept.length < cfg.minListingsForValue || conflict) {
+    if (live.length === 0) {
+      return {
+        ...base,
+        basis: "none",
+        low: null,
+        fair: null,
+        high: null,
+        activeCount: 0,
+        confidence: { score: 0, band: "insufficient", reasons: [{ code: "no_evidence", points: 0 }] },
+        sources: [],
+      };
+    }
+    return {
+      ...base,
+      basis: "single_listing",
+      low: null,
+      fair: null,
+      high: null,
+      activeCount: live.length,
+      confidence: { score: 0, band: "insufficient", reasons: [{ code: "too_few_listings", points: 0, value: live.length }] },
+      sources: attribution(live),
+    };
+  }
+
+  const figures = kept.map(p => offerAdjustedPrice(p.price, p.ev.bestOfferEnabled));
+  let fair = figures.reduce((s, v) => s + v, 0) / figures.length;
+  const anchor = median(offerMedians);
+  if (anchor !== null) fair = Math.min(fair, anchor * (1 + cfg.fairCapOverSold));
+  let low: number | null = null;
+  let high: number | null = null;
+  if (kept.length >= cfg.minListingsForRange) {
+    low = Math.min(Math.min(...figures), fair);
+    high = Math.max(Math.max(...figures), fair);
+  }
+
+  return {
+    ...base,
+    basis: "listings_offer_adjusted",
+    low: low === null ? null : round2(low),
+    fair: round2(fair),
+    high: high === null ? null : round2(high),
+    activeCount: kept.length,
+    confidence: scoreConfidence({ basis: "listings_offer_adjusted", kept, keptSold: [], keptActive: kept }),
+    sources: attribution(kept),
+  };
 }
 
 /** Value one pin in every market (UK, FR, US order). */

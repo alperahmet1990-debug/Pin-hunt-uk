@@ -20,6 +20,7 @@
  *   site, locationFilter, itemCountry, displayedCurrency, priceIsConverted
  *                       →  site, location_filter, item_country,
  *                          displayed_currency, price_is_converted (054)
+ *   buyingOptions       →  buying_options   (095)
  *
  * `listedPrice`, `bestOfferAcceptedCount`, `medianExcludingBestOffer` and
  * `condition` have no column in 049; they are kept in memory for the
@@ -100,6 +101,20 @@ export interface NormalisedListing {
   itemCountry?: string | null;
   displayedCurrency?: string | null;
   priceIsConverted?: boolean | null;
+  /**
+   * Active eBay Browse rows: eBay `buyingOptions` (e.g. ["FIXED_PRICE",
+   * "BEST_OFFER"]), column buying_options (095). Null or missing = not
+   * reported. Valuation v2.2 counts a listing with BEST_OFFER 15% below its
+   * asking price (pricing design §3.1, #820).
+   */
+  buyingOptions?: string[] | null;
+  /**
+   * Opaque per-seller key (a hash of the seller's username), set only by the
+   * eBay Browse adapter with `oneListingPerSeller`. In memory only: never
+   * stored, logged or returned. Used after matching to keep one accepted
+   * listing per seller (pricing design §2.2).
+   */
+  sellerKey?: string | null;
 }
 
 /**
@@ -115,6 +130,7 @@ export const ADAPTER_REJECTION_REASONS = [
   "not_active",           // active-only source returned a sold/ended listing
   "not_buy_it_now",       // Buy-It-Now-only source returned an auction
   "duplicate",            // same external id twice in one search
+  "same_seller",          // another accepted listing of the same seller for one pin and source (the cheapest is kept)
   "invalid_row",          // not an object
 ] as const;
 export type AdapterRejectionReason = (typeof ADAPTER_REJECTION_REASONS)[number];
@@ -169,6 +185,30 @@ export interface MarketplaceAdapter {
 /** Normalise a query for de-duplication: case and whitespace insensitive. */
 export function normaliseQueryKey(query: string): string {
   return query.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Keep each seller's cheapest item (first one on a tie), in the original
+ * order. Items with no seller are all kept. Pure.
+ */
+export function keepOneListingPerSeller<T>(
+  rows: readonly T[],
+  sellerOf: (row: T) => string | null | undefined,
+  priceOf: (row: T) => number | null | undefined,
+): { kept: T[]; dropped: number } {
+  const best = new Map<string, number>();
+  const price = (row: T) => priceOf(row) ?? Number.POSITIVE_INFINITY;
+  rows.forEach((row, i) => {
+    const key = sellerOf(row);
+    if (!key) return;
+    const cur = best.get(key);
+    if (cur === undefined || price(row) < price(rows[cur])) best.set(key, i);
+  });
+  const kept = rows.filter((row, i) => {
+    const key = sellerOf(row);
+    return !key || best.get(key) === i;
+  });
+  return { kept, dropped: rows.length - kept.length };
 }
 
 /** Increment a rejection counter. */

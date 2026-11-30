@@ -311,7 +311,15 @@ export function toListingRow(c: CollectedListing, pinUuid: string, retentionDays
     item_country: l.itemCountry && /^[A-Z]{2}$/.test(l.itemCountry) ? l.itemCountry : null,
     displayed_currency: l.displayedCurrency && /^[A-Z]{3}$/.test(l.displayedCurrency) ? l.displayedCurrency : null,
     price_is_converted: l.priceIsConverted ?? null,
+    // eBay buying options (095): active rows only, bounded codes only.
+    buying_options: l.priceKind === "active" ? cleanBuyingOptions(l.buyingOptions) : null,
   };
+}
+
+/** eBay buying option codes ("FIXED_PRICE", "BEST_OFFER", ...): at most 6, upper-case codes only (095 CHECK). */
+export function cleanBuyingOptions(options: readonly string[] | null | undefined): string[] | null {
+  if (!options) return null;
+  return [...new Set(options.filter(o => /^[A-Z_]{2,30}$/.test(o)))].slice(0, 6);
 }
 
 const pairKey = (sourceId: string, externalId: string) => `${sourceId}|${externalId}`;

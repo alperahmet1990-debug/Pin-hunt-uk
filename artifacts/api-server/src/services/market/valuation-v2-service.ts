@@ -20,6 +20,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CataloguePin, MarketCode } from "@workspace/pin-repository";
 import { BudgetExceededError, ProviderDisabledError, ProviderUnavailableError } from "../soldgraph/errors";
 import type { EvidenceType, MarketplaceAdapter, NormalisedListing, PriceKind } from "./adapter";
+import { keepOneListingPerSeller } from "./adapter";
 import { matchListing, type MatchResult } from "./matching";
 import { planPinSearches } from "./queries";
 import {
@@ -100,7 +101,14 @@ export function toEvidence(c: CollectedListing): ValuationEvidence {
     locationFilter: c.listing.locationFilter ?? null,
     itemCountry: c.listing.itemCountry ?? null,
     priceIsConverted: c.listing.priceIsConverted ?? null,
+    bestOfferEnabled: bestOfferEnabledOf(c.listing.buyingOptions),
   };
+}
+
+/** true / false from reported eBay buying options; null when none were reported. */
+export function bestOfferEnabledOf(options: unknown): boolean | null {
+  if (!Array.isArray(options)) return null;
+  return options.includes("BEST_OFFER");
 }
 
 /**
@@ -150,12 +158,27 @@ export async function collectPinEvidence(
   }
 
   const all = [...best.values()];
-  const accepted = all.filter(c => c.match.accepted);
   const rejectedReasons: Record<string, number> = {};
   for (const c of all) {
     if (c.match.accepted) continue;
     const r = c.match.rejectionReason ?? "unknown";
     rejectedReasons[r] = (rejectedReasons[r] ?? 0) + 1;
+  }
+  // One accepted listing per seller, per source (pricing design §2.2), applied
+  // AFTER matching so a seller's other pins never knock out this one. Only
+  // listings carrying a sellerKey (eBay Browse with oneListingPerSeller) are affected.
+  const accepted: CollectedListing[] = [];
+  const bySource = new Map<string, CollectedListing[]>();
+  for (const c of all) {
+    if (!c.match.accepted) continue;
+    const list = bySource.get(c.listing.sourceId) ?? [];
+    list.push(c);
+    bySource.set(c.listing.sourceId, list);
+  }
+  for (const list of bySource.values()) {
+    const r = keepOneListingPerSeller(list, c => c.listing.sellerKey, c => c.listing.price);
+    accepted.push(...r.kept);
+    if (r.dropped) rejectedReasons.same_seller = (rejectedReasons.same_seller ?? 0) + r.dropped;
   }
   const seenAt = new Date(now()).toISOString();
   return {
@@ -174,7 +197,7 @@ export async function collectPinEvidence(
 // ─── Stored evidence (market_listings, service role) ─────────────────────────
 
 const SOURCE_COLUMNS = "id, market, currency, evidence_type, enabled";
-const LISTING_COLUMNS = "source_id, external_id, price, currency, sold_date, price_kind, best_offer_accepted, match_score, last_seen_at, location_filter, item_country, price_is_converted";
+const LISTING_COLUMNS = "source_id, external_id, price, currency, sold_date, price_kind, best_offer_accepted, match_score, last_seen_at, location_filter, item_country, price_is_converted, buying_options";
 const MARKETS = new Set<string>(MARKET_PRIORITY);
 const PRICE_KINDS = new Set<string>(["sold", "sold_possible_offer", "active"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -242,6 +265,7 @@ export async function loadStoredEvidence(db: SupabaseClient, pinUuid: string, no
       locationFilter: typeof r.location_filter === "string" ? r.location_filter : null,
       itemCountry: typeof r.item_country === "string" ? r.item_country : null,
       priceIsConverted: typeof r.price_is_converted === "boolean" ? r.price_is_converted : null,
+      bestOfferEnabled: bestOfferEnabledOf(r.buying_options),
     });
   }
   return out;

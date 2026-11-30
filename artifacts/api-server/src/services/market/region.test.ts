@@ -143,7 +143,7 @@ describe("provenance never keeps town or seller text", () => {
       site: "uk", location_filter: "domestic", item_country: "GB", displayed_currency: "GBP", price_is_converted: null,
     });
     expect(Object.keys(row).sort()).toEqual([
-      "accepted", "best_offer_accepted", "currency", "displayed_currency", "expires_at", "external_id", "item_country",
+      "accepted", "best_offer_accepted", "buying_options", "currency", "displayed_currency", "expires_at", "external_id", "item_country",
       "last_seen_at", "listing_url", "location_filter", "match_score", "parsed", "pin_id", "price", "price_is_converted",
       "price_kind", "rejection_reason", "shipping", "site", "sold_date", "source_id", "title",
     ]);
@@ -212,12 +212,12 @@ describe("valuation: region_unverified", () => {
   });
 
   it("does not touch sources that are not region-checked (asking prices)", () => {
-    const active: ValuationEvidence = {
-      sourceId: "soldgraph:vinted_gb_active", market: "UK", evidenceType: "active", priceKind: "active", price: 9,
-      currency: "GBP", soldDate: null, bestOfferAccepted: null, matchScore: 90, seenAt: daysAgo(1),
-    };
-    const v = computeMarketValuation("UK", [active], { now: NOW });
-    expect(v).toMatchObject({ fair: 9, activeCount: 1, excluded: {} });
+    const active = (id: string): ValuationEvidence => ({
+      sourceId: "ebay_browse:ebay_gb_active", market: "UK", evidenceType: "active", priceKind: "active", price: 9,
+      currency: "GBP", soldDate: null, bestOfferAccepted: null, matchScore: 90, seenAt: daysAgo(1), externalId: id,
+    });
+    const v = computeMarketValuation("UK", [active("a-1"), active("a-2")], { now: NOW });
+    expect(v).toMatchObject({ fair: 9, activeCount: 2, excluded: {} });
   });
 });
 

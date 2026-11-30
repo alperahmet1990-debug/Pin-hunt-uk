@@ -142,7 +142,7 @@ function storedRow(over: Partial<StoredRow>): StoredRow {
     price: 20, shipping: null, currency: "GBP", sold_date: iso(10), price_kind: "sold", best_offer_accepted: false,
     listing_url: null, match_score: 80, accepted: true, rejection_reason: null, parsed: {},
     first_seen_at: iso(1), last_seen_at: iso(1), expires_at: new Date(NOW + 29 * DAY).toISOString(),
-    site: "uk", location_filter: "domestic", item_country: null, displayed_currency: "GBP", price_is_converted: null,
+    site: "uk", location_filter: "domestic", item_country: null, displayed_currency: "GBP", price_is_converted: null, buying_options: null,
     ...over,
   };
 }

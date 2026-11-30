@@ -5,10 +5,22 @@
  * (v1 `buildSearchQueries`), same marketplace filter, same items in the same
  * order, same price / delivery / currency / URL / condition values.
  *
- * Only `imageUrl` and `sellerLocation` are left out of the normalised row
- * (no third-party images or seller details, #403). valuation.ts still calls
- * `searchListings` directly and is unchanged.
+ * Only `imageUrl`, `sellerLocation` and `sellerUsername` are left out of the
+ * normalised row (no third-party images or seller details, #403).
+ * valuation.ts still calls `searchListings` directly and is unchanged.
+ *
+ * Pricing v2.2 (pricing design §2.2, §3.1):
+ *   - `buyingOptions` is carried over, so valuation can tell which listings
+ *     accept Best Offer;
+ *   - with `oneListingPerSeller`, each listing carries an opaque `sellerKey`
+ *     (a hash of the username) so that, AFTER matching, valuation keeps only
+ *     each seller's cheapest accepted listing per pin and source
+ *     (collectPinEvidence): one dealer can't outweigh everyone else, and a
+ *     dealer's cheaper listing of a different pin can't knock out their
+ *     listing of this one. The username itself never leaves this function.
+ *     Off by default, so v1 parity holds; the default registry turns it on.
  */
+import { createHash } from "node:crypto";
 import type { CataloguePin } from "@workspace/pin-repository";
 import { searchListings, type EbayListing, type EbayMarketplace } from "../../ebay";
 import { normaliseQueryKey, type MarketplaceAdapter, type NormalisedListing } from "../adapter";
@@ -43,18 +55,33 @@ export function mapEbayBrowseListing(l: EbayListing, sourceId: string, currency:
     medianExcludingBestOffer: null,
     url: l.itemUrl ?? null,
     condition: l.condition ?? null,
+    buyingOptions: l.buyingOptions ? [...l.buyingOptions] : null,
   };
+}
+
+/** An opaque, in-memory key for a seller (never the username itself). */
+export function sellerKeyOf(username: string | undefined): string | null {
+  if (!username) return null;
+  return createHash("sha256").update(username.toLowerCase()).digest("hex").slice(0, 16);
 }
 
 export interface EbayBrowseAdapterOptions {
   marketplace: EbayMarketplace;
-  /** Defaults to services/ebay.ts searchListings (v1 limit of 50). */
+  /**
+   * Defaults to services/ebay.ts searchListings (v1 limit of 50), asking for the
+   * seller only when `oneListingPerSeller` is on. An injected search (tests) must
+   * return `sellerUsername` itself for the per-seller rule to apply.
+   */
   search?: EbayBrowseSearch;
+  /** Tag listings with a seller key so valuation keeps one accepted listing per seller (pricing design §2.2). Default false. */
+  oneListingPerSeller?: boolean;
 }
 
 export function createEbayBrowseAdapter(opts: EbayBrowseAdapterOptions): MarketplaceAdapter {
   const { sourceId, market, currency } = META[opts.marketplace];
-  const run: EbayBrowseSearch = opts.search ?? ((mp, q) => searchListings(mp, q));
+  // The username is requested only when it is needed for the per-seller rule.
+  const run: EbayBrowseSearch = opts.search ??
+    (opts.oneListingPerSeller ? (mp, q) => searchListings(mp, q, 50, { includeSeller: true }) : (mp, q) => searchListings(mp, q));
   return {
     sourceId,
     provider: EBAY_BROWSE_PROVIDER,
@@ -70,7 +97,10 @@ export function createEbayBrowseAdapter(opts: EbayBrowseAdapterOptions): Marketp
       return {
         sourceId,
         query,
-        listings: rows.map(l => mapEbayBrowseListing(l, sourceId, currency)),
+        listings: rows.map(l => {
+          const mapped = mapEbayBrowseListing(l, sourceId, currency);
+          return opts.oneListingPerSeller ? { ...mapped, sellerKey: sellerKeyOf(l.sellerUsername) } : mapped;
+        }),
         rejected: {},
         received: rows.length,
         truncated: false,

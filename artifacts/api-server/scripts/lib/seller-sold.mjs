@@ -46,7 +46,11 @@ export class SoldSellerMismatchError extends Error {
   }
 }
 
-/** The kill switches, read fresh before every page. */
+/**
+ * The environment kill switches. They gate starting a run (a running process can't
+ * see a changed environment); the in-flight stop is the database budget, which every
+ * page reserves before its call (provider_budgets, soldgraph_seller_images).
+ */
 export function soldSyncEnabled(env = process.env) {
   return env.SOLDGRAPH_ENABLED === "true" && env.SELLER_SOLD_SYNC_ENABLED === "true";
 }

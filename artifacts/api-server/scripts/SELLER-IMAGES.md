@@ -299,7 +299,11 @@ Needs migration 093 in **staging**. Sold listings go into the same `seller_items
 - **Priority and cost order:** precheck marks listings whose pin already has a photo, so store-photos and queue skip them. Matching and duplicate checks run before any Pixian call, as for active listings.
 
 **Gates:**
-- **Two kill switches:** `SOLDGRAPH_ENABLED=true` (shared with valuation) **and** `SELLER_SOLD_SYNC_ENABLED=true`. Turning either off stops a run before its next page.
+- **Two kill switches:** `SOLDGRAPH_ENABLED=true` (shared with valuation) **and** `SELLER_SOLD_SYNC_ENABLED=true`. They're read from the environment, so they decide whether a run (or a scheduled job) **starts**; changing them doesn't affect a run that's already going.
+- **Stopping a run that's already going:**
+  - **From anywhere:** set this month's `provider_budgets` row for `soldgraph_seller_images` to `limit_credits = 0` (or to what's already used). Every page reserves its credit in the database first, so the next page is refused and the run stops (`stoppedBy: BudgetExceededError`).
+  - **On the machine running it:** Ctrl+C.
+  - Either way, the position is saved after every page, so the same command resumes later.
 - **Its own budget**, separate from valuation: provider `soldgraph_seller_images`. With no `provider_budgets` row for the month, the budget is **0**: nothing is spent.
 - **Per run:** `--max-credits N` is required (at most 2,000; 1 credit per page of 200). `--max-pages` per country is at most 100, Soldgraph's limit per search. `--rate` is requests per minute (default 30, at most 60).
 - **Permission:** a seller's sold listings are kept only when **both** `ebay_api_storage_cleared` and `soldgraph_cleared` are true, as well as an active registration with permission recorded. Without both, `sold-sync` only counts. Non-eBay sellers (BALELE) are refused.

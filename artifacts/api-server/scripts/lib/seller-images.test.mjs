@@ -519,6 +519,9 @@ describe("details after precheck", () => {
     const stats = await runDetails({ ebay: {}, db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", apply: false });
     expect(db.itemsNeedingDetails.mock.calls[0][2]).toEqual({ includeImaged: false, includeNonPins: false });
     expect(stats).toMatchObject({ pending: 2, notPrechecked: 1 });
+  });
+});
+
 describe("listing-first catalogue match", () => {
   const pin = (id, title, extra = {}) => ({ pinhunt_id: id, title, collection: "", brand: "Disney", origin: null, main_character: null, all_characters: null, release_year: null, limited_edition_size: null, image_url: null, ...extra });
   const item = (title) => ({ title, ...extractAttributes({ title }) });
@@ -581,7 +584,7 @@ describe("listing-first catalogue match", () => {
     const added = [];
     const bulk = { existingHashes: async () => new Set(), createBatch: async () => "B", addItem: async (_b, row) => { added.push(row); return "bi"; } };
     const stats = await runQueue({ db, bulk, sharp, seller: SELLER, positions: [0], limit: 5, apply: true });
-    expect(stats).toMatchObject({ queued: 1, textStrong: 2, skippedHasImage: 1 });
+    expect(stats).toMatchObject({ queued: 1, textStrong: 1, skippedPinHasImage: 1 });
     expect(added[0].description.hint).toMatchObject({ candidates: ["PHUK-00000001"], textStrong: true });
     expect(updates.find(([id]) => id === "I2")[1]).toMatchObject({ catalogue_check: "has_image" });
   });

@@ -8,7 +8,7 @@ import {
   parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
   imagesSignature, pinVerdict, runStorePhotos, soldgraphSellerSupport, summaryToItem, walkListings,
   SellerFilterError, assertSellerPage, classifyCatalogueMatch, ebayUsernameProblem, isApprovedCatalogueImage, precheckTokens, runPrecheck, usernameCheck,
-  listingKey, prematchItem, scoreCandidate,
+  listingKey, prematchItem, scoreCandidate, draftFromItem, runDrafts, sellerCredit,
 } from "./seller-images.mjs";
 
 const SELLER = {
@@ -589,3 +589,66 @@ describe("listing-first catalogue match", () => {
     expect(updates.find(([id]) => id === "I2")[1]).toMatchObject({ catalogue_check: "has_image" });
   });
 });
+
+describe("new-pin drafts for admin review (#813)", () => {
+  const ADMIN = "11111111-2222-3333-4444-555555555555";
+  const item = (over = {}) => ({
+    id: "I1", external_id: "v1|123|0", title: "Disney DSSH 2024 Duos Little Mermaid Ariel and Flounder LE 400 pin",
+    catalogue_check: "possible_new_pin", pin_name: "Duos Little Mermaid Ariel and Flounder", characters: ["Ariel", "Flounder"],
+    set_name: "Duos", series: null, release_year: 2024, edition_type: "Limited Edition", edition_size: 400,
+    manufacturer: null, release_location: "Disney Studio Store Hollywood", category: "Pins",
+    photos: [{ id: "P2", storage_path: "S1/p2.jpg", position: 1, status: "stored" }, { id: "P1", storage_path: "S1/p1.jpg", position: 0, status: "stored" }],
+    ...over,
+  });
+
+  it("drafts a listing with a name, a set or character, and an LE size or year", () => {
+    const d = draftFromItem(item(), SELLER);
+    expect(d.ok).toBe(true);
+    expect(d.row).toMatchObject({
+      proposed_name: "Duos Little Mermaid Ariel and Flounder", brand: "Disney", series_name: "Duos",
+      release_year: 2024, edition_type: "limited_edition", edition_size: 400, character_names: ["Ariel", "Flounder"],
+      status: "submitted", source: "authorised_seller", seller_item_id: "I1",
+    });
+    expect(d.row.notes).toContain("listing v1|123|0");
+  });
+
+  it("refuses listings without enough detail, lots, non-pins and matched listings", () => {
+    expect(draftFromItem(item({ set_name: null, characters: [] }), SELLER)).toMatchObject({ ok: false, reason: "no_set_or_character" });
+    expect(draftFromItem(item({ release_year: null, edition_size: null }), SELLER)).toMatchObject({ ok: false, reason: "no_edition_or_year" });
+    expect(draftFromItem(item({ catalogue_check: "missing_image" }), SELLER)).toMatchObject({ ok: false, reason: "not_possible_new_pin" });
+    expect(draftFromItem(item({ title: "Lot of 10 Disney trading pins bundle" }), SELLER).ok).toBe(false);
+  });
+
+  it("credits the seller only when they allow public display", () => {
+    expect(sellerCredit({ ...SELLER, allow_public_display: true, attribution_text: null })).toBe("DisneyPinLocators23");
+    expect(sellerCredit({ ...SELLER, allow_public_display: true, attribution_text: " DPL23 " })).toBe("DPL23");
+    expect(sellerCredit({ ...SELLER, allow_public_display: false })).toBeNull();
+  });
+
+  it("writes a submission with the main photo, only with --apply", async () => {
+    const seller = { ...SELLER, allow_public_display: true, allow_modification: true };
+    const inserted = [];
+    const uploaded = [];
+    const photo = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#777" } }).png().toBuffer();
+    const db = {
+      itemsForDrafts: async () => [item(), item({ id: "I2", set_name: null, characters: [] })],
+      downloadPhoto: async (p) => { expect(p).toBe("S1/p1.jpg"); return photo; },
+      uploadSubmissionPhoto: async (path, buf) => uploaded.push([path, buf.subarray(0, 2).toString("hex")]),
+      insertSubmission: async (row) => inserted.push(row),
+    };
+    const dry = await runDrafts({ db, sharp, seller, submittedBy: ADMIN, limit: 10, apply: false });
+    expect(dry).toMatchObject({ considered: 2, drafted: 1, skipped: { no_set_or_character: 1 } });
+    expect(inserted).toHaveLength(0);
+
+    await runDrafts({ db, sharp, seller, submittedBy: ADMIN, limit: 10, apply: true });
+    expect(uploaded).toEqual([[`${ADMIN}/seller-I1.jpg`, "ffd8"]]); // re-encoded as JPEG
+    expect(inserted[0]).toMatchObject({ submitted_by: ADMIN, front_image_path: `${ADMIN}/seller-I1.jpg`, seller_photo_id: "P1", credit_text: "DisneyPinLocators23" });
+  });
+
+  it("needs --submitted-by and a seller whose permission allows public display and modification", async () => {
+    const db = { itemsForDrafts: async () => [] };
+    await expect(runDrafts({ db, sharp, seller: { ...SELLER, allow_public_display: true, allow_modification: true }, limit: 5 })).rejects.toThrow(/--submitted-by/);
+    await expect(runDrafts({ db, sharp, seller: { ...SELLER, allow_public_display: false, allow_modification: true }, submittedBy: ADMIN, limit: 5 })).rejects.toThrow(/public display/);
+  });
+});
+

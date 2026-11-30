@@ -191,16 +191,20 @@ node --env-file=.env.staging scripts/seller-images.mjs precheck --seller disneyp
   | `has_image` | every plausible pin already has a real catalogue photo | **skipped** by `store-photos` and `queue` |
   | `not_a_pin` | the pin filter says it isn't a pin | **skipped** |
 
+- **How candidates are found and scored** (the listing-first match, `prematchItem`):
+  - catalogue pins with the listing's LE size (and year ±1), plus the indexed word search (`search_catalogue_pins`) on its two most distinctive words, and its most distinctive word in that year;
+  - each candidate is scored on how many of the listing's distinctive words it has (codes such as WDI, DEC and DSSH also match their spelled-out forms), with LE size and year adding or taking points, so series siblings are told apart;
+  - the scores are stored with the candidates and passed to the matcher as its shortlist.
 - **Conservative on purpose:**
-  - a listing is skipped only when *every* candidate already has a photo;
-  - an LE size or year that differs rules a candidate out;
+  - `has_image` and `missing_image` need a **strong** match: a clear lead over the next candidate, or the only one with every distinctive word;
+  - a listing is skipped only on a strong match to a pin that already has a photo;
   - hotlinked eBay images don't count as photos.
 - **Overrides:**
   - `--include-imaged` on `details`/`store-photos`/`queue` processes skipped listings anyway;
   - `--recheck` re-runs listings checked before, e.g. after new catalogue photos are published.
 - **Afterwards:**
   - the matcher's own rule still applies: a confident match to a pin that has a photo is set aside, never replaced;
-  - `queue` warns when it sends listings that haven't been prechecked.
+  - `queue` scores listings precheck hasn't seen (and skips a strong match to a pin that has a photo), and warns that it did.
 
 ### 3b. Seller archive route (no eBay API)
 
@@ -244,6 +248,39 @@ node --env-file=.env.staging scripts/seller-images.mjs queue --seller disneypinl
 If the confident match **already has a catalogue photo**, the item is **set aside** (`skipped`, with a note; Reopen to override). Hotlinked eBay fallback images don't count as catalogue photos.
 
 Nothing is published without your review. Replacing an existing photo still needs "Replace it".
+
+### 6. Draft new pins for admin review (needs migration 092)
+
+Listings that match no catalogue pin (`possible_new_pin`) and have enough detail become pin submissions, in the same queue you already review. Run from `artifacts/api-server` with the same staging environment file as the other commands:
+
+```
+node --env-file=<staging env file> scripts/seller-images.mjs drafts --seller qualitypins4u --limit 50 --submitted-by <your profile id> [--apply]
+```
+
+- **Enough detail** means:
+  - a pin name;
+  - a set or series, or at least one character;
+  - an LE size or a release year.
+- **Never drafted:**
+  - lots and listings that aren't pins;
+  - listings with no stored photo;
+  - listings that already have a draft (one per listing, enforced by the database).
+- **What each draft carries:**
+  - name, brand (Disney unless the listing says otherwise), set/series, park, year, edition type and size, and characters;
+  - a note naming the seller and the listing;
+  - the listing's main photo, copied into the private `pin-submissions` bucket;
+  - the seller's credit, when the seller allows public display.
+- **Review:** in **Admin → Pin submissions**, as for a collector's submission. Check the details against the photo, then **Approve & add to catalogue**. Nothing is in the catalogue or public until you approve. When you approve, the new pin's photo is recorded with the seller's credit.
+- `--submitted-by` is your own profile id (`profiles.id`): drafts are submitted in your name.
+- The seller's permission must allow public display and modification.
+
+## Credit in the app (needs migration 092)
+
+A photo that came from an authorised seller shows **"Photo: <credit>"** under it on the pin page:
+- **What it shows:** `authorised_sellers.attribution_text`, or the seller's display name if that's empty.
+- **When:** only for a seller with `allow_public_display = true` and `status = 'active'`.
+- **Where it's stored:** `pin_images.attribution_text`. It's set when the matcher publishes the photo, or when you approve a seller draft. 092 backfills seller photos that are already published.
+- **Who can set it:** only the API server or an admin. A collector can't credit their own upload to a seller.
 
 ## Provenance
 

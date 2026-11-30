@@ -34,7 +34,7 @@ export const NEAR_DUPLICATE_BITS = 6;
 
 // ── Arguments ────────────────────────────────────────────────────────────────
 
-const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "precheck", "store-photos", "import-files", "queue", "reextract"];
+const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "precheck", "store-photos", "import-files", "queue", "drafts", "reextract"];
 
 /**
  * An eBay username as eBay's \`sellers:{…}\` filter needs it: no spaces, and
@@ -87,6 +87,7 @@ export function parseArgs(argv) {
         break;
       case "--set": o.set = take(i, a); i++; break;
       case "--dir": o.dir = take(i, a); i++; break;
+      case "--submitted-by": o.submittedBy = take(i, a); i++; break;
       case "--manifest": o.manifest = take(i, a); i++; break;
       case "--out": o.out = take(i, a); i++; break;
       case "--display-name": o.displayName = take(i, a); i++; break;
@@ -99,7 +100,7 @@ export function parseArgs(argv) {
     }
   }
   if (command !== "probe-soldgraph" && !o.seller) throw new Error("--seller <eBay username> is required");
-  if (["store-photos", "queue", "precheck"].includes(command) && !o.limit) throw new Error(`${command} needs --limit N`);
+  if (["store-photos", "queue", "precheck", "drafts"].includes(command) && !o.limit) throw new Error(`${command} needs --limit N`);
   if (command !== "probe-soldgraph" && (o.platform ?? "ebay") === "ebay") {
     const problem = ebayUsernameProblem(o.seller);
     if (problem) throw new Error(problem);
@@ -1299,3 +1300,100 @@ export async function prematchItem(item, queryPins, { keep = 6 } = {}) {
     : strong ? (top.hasImage ? "has_image" : "missing_image") : "ambiguous";
   return { candidates: ranked, check, strong };
 }
+
+// ── New-pin drafts for admin review (#813) ──────────────────────────────────
+//
+// A listing that matches no catalogue pin (precheck: possible_new_pin) and
+// carries enough detail becomes a pin submission: the same queue an admin
+// already reviews (Admin → submissions → Approve & add to catalogue). Nothing
+// is public until an admin approves it; on approval the seller's credit is
+// recorded with the new pin's photo (migration 092).
+
+const DRAFT_EDITION = {
+  "Limited Edition": "limited_edition", "Limited Release": "limited_release", "Open Edition": "open_edition",
+  "Mystery": "mystery", "Hidden Mickey": "hidden_disney",
+};
+
+/** The public credit for a seller, or null when they don't allow public display. */
+export function sellerCredit(seller) {
+  if (!seller?.allow_public_display) return null;
+  const credit = String(seller.attribution_text ?? "").trim() || String(seller.display_name ?? "").trim();
+  return credit ? credit.slice(0, 120) : null;
+}
+
+/**
+ * Whether a listing has enough to become a draft, and the pin_submissions
+ * fields if so. Enough = a pin name, a set/series or character, and an LE
+ * size or a release year. Lots and non-pins never become drafts.
+ */
+export function draftFromItem(item, seller) {
+  if (item.catalogue_check !== "possible_new_pin") return { ok: false, reason: "not_possible_new_pin" };
+  if (!pinVerdict(item).pin) return { ok: false, reason: "not_a_pin" };
+  if (looksLikeMultiPinListing(item.title ?? "")) return { ok: false, reason: "lot" };
+  const name = String(item.pin_name || pinNameFromTitle(item.title ?? "") || "").trim();
+  const characters = Array.isArray(item.characters) ? item.characters.filter(Boolean) : [];
+  const group = item.set_name || item.series || (characters.length ? characters.join(", ") : null);
+  const year = Number.isInteger(item.release_year) && item.release_year >= 1900 && item.release_year <= 2030 ? item.release_year : null;
+  const size = Number.isInteger(item.edition_size) && item.edition_size > 0 ? item.edition_size : null;
+  if (!name) return { ok: false, reason: "no_name" };
+  if (!group) return { ok: false, reason: "no_set_or_character" };
+  if (!size && !year) return { ok: false, reason: "no_edition_or_year" };
+  return {
+    ok: true,
+    row: {
+      proposed_name: name.slice(0, 200),
+      brand: String(item.manufacturer || "Disney").slice(0, 200),
+      series_name: item.set_name || item.series || null,
+      release_location: item.release_location || null,
+      release_year: year,
+      edition_type: DRAFT_EDITION[item.edition_type] ?? (size ? "limited_edition" : "unknown"),
+      edition_size: size,
+      character_names: characters.length ? characters.slice(0, 6) : null,
+      notes: `From authorised seller ${seller.display_name} (${seller.platform}:${seller.platform_username}), listing ${item.external_id}: ${item.title ?? ""}`.slice(0, 2000),
+      status: "submitted",
+      source: "authorised_seller",
+      seller_item_id: item.id,
+      credit_text: sellerCredit(seller),
+    },
+  };
+}
+
+/**
+ * drafts: turn possible-new-pin listings into pin submissions for admin
+ * review. Uses the listing's main stored photo (position 0, else the first
+ * stored one). Dry run unless apply; never drafts the same listing twice.
+ */
+export async function runDrafts({ db, sharp, seller, submittedBy, limit, apply }) {
+  assertEligible(seller, "queue");
+  if (!submittedBy || !/^[0-9a-f-]{36}$/i.test(submittedBy)) {
+    throw new Error("--submitted-by <your profile id> is required: drafts are submitted in your name and reviewed in Admin.");
+  }
+  const items = await db.itemsForDrafts(seller.id, limit);
+  const stats = { considered: items.length, drafted: 0, skipped: {}, examples: [] };
+  const skip = (reason) => { stats.skipped[reason] = (stats.skipped[reason] ?? 0) + 1; };
+  for (const item of items) {
+    const d = draftFromItem(item, seller);
+    if (!d.ok) { skip(d.reason); continue; }
+    const photos = (item.photos ?? []).filter((p) => ["stored", "queued"].includes(p.status) && p.storage_path)
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+    const photo = photos[0];
+    if (!photo) { skip("no_stored_photo"); continue; }
+    if (stats.examples.length < 10) stats.examples.push(`${d.row.proposed_name} · ${d.row.series_name ?? d.row.character_names?.join(", ")} · ${d.row.edition_size ? `LE ${d.row.edition_size}` : d.row.release_year}`);
+    if (apply) {
+      const original = await db.downloadPhoto(photo.storage_path);
+      const jpeg = await sharp(original).rotate().jpeg({ quality: 90 }).toBuffer();
+      const frontPath = `${submittedBy}/seller-${item.id}.jpg`;
+      await db.uploadSubmissionPhoto(frontPath, jpeg);
+      await db.insertSubmission({
+        ...d.row,
+        submitted_by: submittedBy,
+        front_image_path: frontPath,
+        seller_photo_id: photo.id,
+        rights_confirmed_at: new Date().toISOString(),
+      });
+    }
+    stats.drafted++;
+  }
+  return stats;
+}
+

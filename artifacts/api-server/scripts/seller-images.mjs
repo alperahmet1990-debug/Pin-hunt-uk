@@ -17,6 +17,7 @@
  *   store-photos     download discovered eBay photos into the private bucket (needs the review)
  *   import-files     the seller's own photos (+ optional CSV manifest): the route that needs no eBay API
  *   queue            send N stored photos to the Bulk Image Matcher as one new batch
+ *   drafts           possible new pins (no catalogue match, enough detail) → pin submissions for admin review
  *
  * Usage (from artifacts/api-server, Node 22.18+):
  *   node --env-file=.env.staging scripts/seller-images.mjs probe --seller disneypinlocators23 [--out probe.json]
@@ -33,7 +34,7 @@ import { requireStaging } from "./lib/staging-guard.mjs";
 import { redact } from "./lib/catalogue-image-clean.mjs";
 import {
   ATTRIBUTE_KEYS, DEFAULT_CATEGORY, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
-  runPrecheck, runProbe, runQueue, runReextract, runStorePhotos, soldgraphSellerSupport,
+  runDrafts, runPrecheck, runProbe, runQueue, runReextract, runStorePhotos, soldgraphSellerSupport,
 } from "./lib/seller-images.mjs";
 
 const ARCHIVE_BUCKET = "seller-archive";
@@ -216,6 +217,28 @@ function repo(db) {
       if (error) { console.warn(`catalogue query failed: ${error.message}`); return []; }
       return data ?? [];
     },
+    /** Possible-new-pin listings with their photos, minus those already drafted (pin_submissions.seller_item_id, 092). */
+    async itemsForDrafts(sellerId, limit) {
+      const items = must(await db.from("seller_items")
+        .select("id, external_id, title, category, pin_name, characters, franchise, release_year, edition_type, edition_size, manufacturer, release_location, series, set_name, catalogue_check, photos:seller_photos(id, storage_path, position, status)")
+        .eq("seller_id", sellerId).eq("catalogue_check", "possible_new_pin")
+        .order("created_at", { ascending: true }).limit(Math.min(limit * 2, 2000)), "seller_items");
+      if (!items.length) return [];
+      const done = new Set();
+      for (let i = 0; i < items.length; i += 200) {
+        const ids = items.slice(i, i + 200).map((r) => r.id);
+        const rows = must(await db.from("pin_submissions").select("seller_item_id").in("seller_item_id", ids), "pin_submissions (needs migration 092)");
+        for (const r of rows) done.add(r.seller_item_id);
+      }
+      return items.filter((r) => !done.has(r.id)).slice(0, limit);
+    },
+    async uploadSubmissionPhoto(storagePath, buffer) {
+      const { error } = await db.storage.from("pin-submissions").upload(storagePath, buffer, { contentType: "image/jpeg", upsert: true });
+      if (error) throw new Error(`upload ${storagePath}: ${error.message}`);
+    },
+    async insertSubmission(row) {
+      must(await db.from("pin_submissions").insert(row).select("id").single(), "pin_submissions");
+    },
     async downloadPhoto(storagePath) {
       const { data, error } = await db.storage.from(ARCHIVE_BUCKET).download(storagePath);
       if (error || !data) throw new Error(`download ${storagePath}: ${error?.message ?? "no data"}`);
@@ -386,6 +409,13 @@ async function main() {
       show("reextract:", await runReextract({ db: repo(db), seller, apply: opts.apply, log }));
       log(dryNote);
       return;
+    case "drafts": {
+      const stats = await runDrafts({ db: repo(db), sharp, seller, submittedBy: opts.submittedBy, limit: opts.limit ?? 50, apply: opts.apply });
+      show("drafts:", stats);
+      if (opts.apply && stats.drafted) log(`Review them in Admin → Pin submissions. Nothing is in the catalogue until you approve one.`);
+      log(dryNote);
+      return;
+    }
     case "queue": {
       const stats = await runQueue({
         db: repo(db), bulk: bulkMatcher(db), sharp, seller, positions: opts.positions, limit: opts.limit,

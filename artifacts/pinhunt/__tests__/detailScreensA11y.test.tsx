@@ -37,6 +37,7 @@ const mockRepo = {
   getPinsBySeries: () => Promise.resolve(mockPins),
   getCatalogueSourceDisplayName: () => Promise.resolve(null),
   getCatalogueSourceAttribution: () => Promise.resolve(null),
+  getPhotoCredit: (url: string) => Promise.resolve(url === 'https://example.test/p1.jpg' ? 'DisneyPinLocators23' : null),
   getExternalListingsForPin: () => Promise.resolve([]),
   getUsersWithPinForTrade: () => Promise.resolve([]),
   searchPinsPage: () => Promise.resolve(page),
@@ -172,5 +173,24 @@ describe('Pin detail: suggest a better photo (#383)', () => {
     await render(<Screen />);
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
     expect(screen.queryByTestId('suggest-photo-link')).toBeNull();
+  }, 30_000);
+});
+
+// #813: a photo from an authorised seller shows their credit under it.
+describe('Pin detail: photo credit (#813)', () => {
+  it('shows "Photo: <seller>" for a credited photo', async () => {
+    mockParams = { id: 'p1' };
+    const Screen = require('../app/pin/[id]').default;
+    await render(<Screen />);
+    for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+    expect(screen.getByTestId('photo-credit').props.children).toEqual(['Photo: ', 'DisneyPinLocators23']);
+  }, 30_000);
+
+  it('shows no credit line when the photo has none', async () => {
+    mockParams = { id: 'p2' };
+    const Screen = require('../app/pin/[id]').default;
+    await render(<Screen />);
+    for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+    expect(screen.queryByTestId('photo-credit')).toBeNull();
   }, 30_000);
 });

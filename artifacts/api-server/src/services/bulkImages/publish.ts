@@ -15,7 +15,11 @@
  *     kept on the item;
  *   - the pin_images row carries the provenance: source =
  *     'pinhunt_bulk_upload', source_record_id = the bulk item id (→ batch →
- *     supplier, permission basis, licence), content_hash of the cleaned photo.
+ *     supplier, permission basis, licence), content_hash of the cleaned photo;
+ *   - a photo from an authorised seller (seller_photos.bulk_item_id, 090)
+ *     whose row allows public display gets the seller's public credit in
+ *     pin_images.attribution_text (092), shown as "Photo: <credit>" in the app.
+ *     Without 090 or 092 the photo is published without a credit.
  *
  * Re-running after a partial failure is safe: storage uses upsert, and an
  * existing pin_images row for this item is reused.
@@ -41,6 +45,35 @@ export interface PublishableItem {
   matched_pinhunt_id: string | null;
   cleaned_path: string | null;
   cleaned_sha256: string | null;
+}
+
+/**
+ * The public credit for a bulk item that came from an authorised seller, or
+ * null: no seller, the seller doesn't allow public display, isn't active, or
+ * the seller tables (090) aren't there.
+ */
+export async function sellerCreditForBulkItem(db: SupabaseClient, bulkItemId: string): Promise<string | null> {
+  const { data, error } = await db.from("seller_photos")
+    .select("seller:authorised_sellers(display_name, attribution_text, allow_public_display, status)")
+    .eq("bulk_item_id", bulkItemId).limit(1).maybeSingle();
+  if (error || !data) return null;
+  const seller = (data as { seller: SellerCreditRow | SellerCreditRow[] | null }).seller;
+  const s = Array.isArray(seller) ? seller[0] : seller;
+  if (!s || !s.allow_public_display || s.status !== "active") return null;
+  const credit = (s.attribution_text?.trim() || s.display_name?.trim() || "").slice(0, 120);
+  return credit || null;
+}
+
+interface SellerCreditRow {
+  display_name: string | null;
+  attribution_text: string | null;
+  allow_public_display: boolean;
+  status: string;
+}
+
+/** Postgres/PostgREST "column doesn't exist" (092 not applied yet). */
+function isMissingColumn(err: { code?: string; message?: string } | null): boolean {
+  return !!err && (err.code === "42703" || err.code === "PGRST204" || /attribution_text/.test(err.message ?? ""));
 }
 
 export interface PublishDeps {
@@ -95,9 +128,10 @@ export async function publishItem(
   const { data: existingRow } = await deps.db.from("pin_images")
     .select("id").eq("source", BULK_SOURCE).eq("source_record_id", item.id).maybeSingle();
   let pinImageId = (existingRow as { id: string } | null)?.id;
+  const credit = await sellerCreditForBulkItem(deps.db, item.id);
   if (!pinImageId) {
     const nowIso = new Date().toISOString();
-    const { data: inserted, error: insErr } = await deps.db.from("pin_images").insert({
+    const row: Record<string, unknown> = {
       pin_id: pinRow.id,
       image_url: publicUrl,
       image_type: "front",
@@ -107,14 +141,24 @@ export async function publishItem(
       source_record_id: item.id,
       content_hash: item.cleaned_sha256,
       public_display_allowed: true,
-      attribution_required: false,
+      attribution_required: !!credit,
       contributor_consent_at: batch.permission_recorded_at,
       reviewed_by: adminId,
       reviewed_at: nowIso,
       description: `Bulk image matcher, batch ${item.batch_id}`,
-    }).select("id").single();
+    };
+    let { data: inserted, error: insErr } = await deps.db.from("pin_images")
+      .insert(credit ? { ...row, attribution_text: credit } : row).select("id").single();
+    // Before migration 092 there is no credit column: publish without the credit.
+    if (insErr && credit && isMissingColumn(insErr)) {
+      ({ data: inserted, error: insErr } = await deps.db.from("pin_images").insert(row).select("id").single());
+    }
     if (insErr) throw new Error(`Could not record image provenance: ${insErr.message}`);
     pinImageId = (inserted as { id: string }).id;
+  } else if (credit) {
+    // A retry: make sure the existing row carries the credit (ignored before 092).
+    await deps.db.from("pin_images").update({ attribution_text: credit, attribution_required: true })
+      .eq("id", pinImageId).is("attribution_text", null);
   }
 
   await deps.pinRepo.updatePin(item.matched_pinhunt_id, { imageUrl: publicUrl, needsFrontImage: false });

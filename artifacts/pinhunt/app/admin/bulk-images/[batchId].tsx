@@ -71,7 +71,7 @@ export interface BatchAccuracy {
   misses: Array<{ itemId: string; filename: string | null; expected: { pinhuntId: string; title: string | null }; got: { pinhuntId: string; title: string; confidence: number } | null; rank: number | null }>;
 }
 interface BatchData {
-  batch: { id: string; title: string; supplier_name: string; permission_public_display: boolean; stats?: { setHints?: string[]; accuracy?: BatchAccuracy } };
+  batch: { id: string; title: string; supplier_name: string; permission_public_display: boolean; stats?: { setHints?: string[]; accuracy?: BatchAccuracy; tokens?: { input: number; output: number } } };
   accuracyRunning?: boolean;
   summary: Summary;
   running: { match: boolean; clean: boolean };
@@ -189,6 +189,12 @@ export default function BulkImageBatchScreen() {
           <Stat label="Published" value={s.published} />
           <Stat label="Failed / skipped / unmatched" value={problems + s.counts.unmatched} warn={problems > 0} />
         </View>
+
+        {data.batch.stats?.tokens && (
+          <Text style={[styles.meta, { color: colors.homeMuted }]}>
+            AI tokens used: {data.batch.stats.tokens.input.toLocaleString()} in / {data.batch.stats.tokens.output.toLocaleString()} out
+          </Text>
+        )}
 
         {!data.services.matching && <Notice text="AI matching isn't configured on this server — photos will wait as uploaded." />}
         {!data.services.pixian && <Notice text="Pixian isn't configured on this server — confirmed photos will wait for clean-up." />}

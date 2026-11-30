@@ -39,6 +39,8 @@ export interface BatchStats {
   accuracy?: BatchAccuracyReport;
   /** When the sets were last changed by hand (cooldown for the re-match it starts). */
   setsChangedAt?: string;
+  /** AI tokens used by matching in this batch (photos that finished matching). */
+  tokens?: { input: number; output: number };
 }
 
 export function readStats(raw: unknown): BatchStats {
@@ -148,4 +150,12 @@ export async function rematchUndecided(db: SupabaseClient, batchId: string, exce
     .select("id");
   if (error) throw new Error(error.message);
   return (data ?? []).length;
+}
+
+/** Add a stage page's token use to the batch's running total. */
+export async function addBatchTokens(db: SupabaseClient, batchId: string, add: { input: number; output: number }): Promise<void> {
+  if (add.input <= 0 && add.output <= 0) return;
+  await updateBatchStats(db, batchId, (cur) => ({
+    tokens: { input: (cur.tokens?.input ?? 0) + add.input, output: (cur.tokens?.output ?? 0) + add.output },
+  }));
 }

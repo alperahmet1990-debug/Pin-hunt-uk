@@ -13,7 +13,7 @@ import { createFakeDb } from "./fakeDb.test-helper";
 const photo = async () => sharp({ create: { width: 40, height: 40, channels: 3, background: "#00a" } }).jpeg().toBuffer();
 const ok: BulkMatchResult = {
   candidates: [{ pinhuntId: "PHUK-1", title: "t", collection: "c", brand: "b", edition: null, characters: [], imageUrl: null, confidence: 80, reasoning: "r" }],
-  description: { characters: [], keywords: [] }, topConfidence: 80, band: "possible", verified: false, aiCalls: 3,
+  description: { characters: [], keywords: [] }, topConfidence: 80, band: "possible", verified: false, aiCalls: 3, inputTokens: 0, outputTokens: 0,
 };
 
 describe("daily AI budget", () => {

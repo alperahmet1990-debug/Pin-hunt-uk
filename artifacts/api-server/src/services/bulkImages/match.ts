@@ -68,6 +68,9 @@ export interface BulkMatchResult {
   /** The top suggestion was checked against its own reference picture. */
   verified: boolean;
   aiCalls: number;
+  /** Sum of the AI calls' reported token use for this photo. */
+  inputTokens: number;
+  outputTokens: number;
   /** Why the picture check didn't run or failed, if it didn't (logged; shown in a later change). */
   problem?: string | null;
 }
@@ -259,6 +262,8 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
     band: result.status === "unmatched" ? "none" : matchBand(candidates, topChecked),
     verified: topChecked,
     aiCalls: usage.calls,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
     problem: result.problem ?? null,
   };
 }

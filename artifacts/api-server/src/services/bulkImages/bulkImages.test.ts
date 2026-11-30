@@ -157,7 +157,7 @@ const okMatch: BulkMatchResult = {
     pinhuntId: "PHUK-00000001", title: "t", collection: "c", brand: "b", edition: null, characters: [],
     imageUrl: null, confidence: 80, reasoning: "r",
   }],
-  description: { characters: [], keywords: [] }, topConfidence: 80, band: "possible", verified: false, aiCalls: 2,
+  description: { characters: [], keywords: [] }, topConfidence: 80, band: "possible", verified: false, aiCalls: 2, inputTokens: 0, outputTokens: 0,
 };
 
 describe("pipeline", () => {

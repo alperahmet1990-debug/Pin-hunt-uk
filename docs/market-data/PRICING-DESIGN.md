@@ -6,7 +6,7 @@ Read with: [RIGHTS.md](RIGHTS.md) (what we may store and show), `docs/release/LA
 
 ## 0. Summary
 
-- **One headline value per pin and market (UK first), chosen by precedence:** eBay sold prices → eBay live listings at average −15% → PinHunt members' price.
+- **One headline value per pin and market (UK first), chosen by precedence:** eBay sold prices → eBay live listings, averaged, with Best Offer listings reduced by 15% → PinHunt members' price.
 - **The PinHunt members' price is shown beside the eBay value, never blended into it.** It becomes the headline only when there's no eBay evidence.
 - **Most of this already exists.** It is valuation v2 (`services/market/valuation-v2.ts`, `market_listings`, `market_valuations`), the Soldgraph client with its budget ledger, and the community price (migration 065). The new work:
   1. a different rule for the "listings" basis (−15% instead of today's weighted median at weight 0.3);
@@ -43,7 +43,7 @@ Per pin, per market (UK → GBP; US → USD; FR is never searched, #411). Curren
 |---|---|---|---|---|
 | **A** | Soldgraph eBay sold (`soldgraph:ebay_gb_sold`), region-verified, Best Offer-accepted rows excluded | ≥3 usable sold rows | v2 as today: Fair = weighted median, Low/High = p20/p80 | `sold` |
 | **B** | 1–2 usable sold rows | — | Fair = sold median. Live listings only narrow or cap, as today. No Low/High. | `sold` (few) |
-| **C** | eBay live listings (Browse, `ebay_browse:ebay_gb_active`, plus the authorised-seller live listings once in `market_listings`) | 0 sold, **≥2** usable listings | **Offer-adjusted** = trimmed mean of item prices × (1 − 0.15) | `listings_offer_adjusted` |
+| **C** | eBay live listings (Browse, `ebay_browse:ebay_gb_active`, plus the authorised-seller live listings once in `market_listings`) | 0 sold, **≥2** usable listings | **Offer-adjusted** = trimmed mean of item prices, Best Offer listings first reduced by 15% (§3.1) | `listings_offer_adjusted` |
 | **D** | One live listing | 0 sold | No value. Show "1 listing on eBay at £X (asking)", with no discount applied. | `single_listing` |
 | **E** | PinHunt members' price (community price, 065) | No eBay evidence | Community median, at "confident" step only; at "early", show the totals 065 already allows | `members` |
 | — | Nothing | — | "Not enough data" (and "Get a price" where enabled) | `none` |
@@ -109,11 +109,12 @@ On top of these, per seller: **one row per seller** in tier C (their lowest-pric
   - The discount is stored as `offer_discount`, default `0.15`, in the proposed pricing settings (§6, 096). It can be changed without a release, like `community_price_confident_min()`.
   - Every valuation records the discount it used, so values computed under different settings can be told apart.
 
-**Recommended refinement (needs a maintainer decision, §9 Q5).** Browse returns `buyingOptions` per item. Options:
-- (a) Apply −15% to every listing (the rule as stated).
-- (b) Apply −15% only to listings with `BEST_OFFER` enabled, and use the asking price as-is for listings without Best Offer, where the price can't be negotiated.
-
-Option (b) is closer to the reasoning behind the rule. Either way, store `buying_options` per row (095) so we can switch later and measure.
+**Decided (maintainer, 30 Nov 2026): Best Offer listings only.** Browse returns `buyingOptions` per item:
+- A listing with `BEST_OFFER` enabled counts at its asking price × (1 − 0.15).
+- A listing without Best Offer counts at its asking price, unchanged: the price can't be negotiated.
+- The tier C value is the trimmed mean of these per-listing figures. Outlier rules (§2.2) run on the raw asking prices, before any discount, so the discount can't push a listing in or out.
+- Tier C still needs ≥2 listings from different sellers, whether or not they have Best Offer. A tier C value with no Best Offer listings is a plain average of asking prices, and its label says so (§3.4).
+- `buying_options` is stored per row (095). `offer_discount_scope` in the settings (096) defaults to `best_offer_only`, and `all` stays available if the calibration (§3.2) argues for it.
 
 ### 3.2 Calibrating 15%
 
@@ -147,7 +148,7 @@ These must follow the asking-price wording rules in `.agents/memory/catalogue-va
 |---|---|---|
 | sold | "£24 typical sold price" | "Based on 7 eBay UK sales in the last 90 days" |
 | sold (few) | "£24 from 2 recent sales" | "Few sales: treat as a guide" |
-| listings_offer_adjusted | "About £21 (estimated)" | "From 4 current eBay UK listings, averaged and reduced by 15%: sellers usually accept offers around that much below the asking price. Not a sold price." |
+| listings_offer_adjusted | "About £21 (estimated)" | "From 4 current eBay UK listings, averaged. Listings that accept offers are counted 15% lower, since sellers usually accept offers around that much below the asking price. Not a sold price." With no Best Offer listings: "Average asking price of 3 current eBay UK listings. Not a sold price." |
 | single_listing | "1 listing on eBay UK at £25" | "Asking price only. Not enough data for an estimate." |
 | members | "£20 PinHunt members' price" | "Median of prices set by N collectors who own this pin" |
 
@@ -238,7 +239,7 @@ All three are additive and have a rollback. They're applied by hand: staging fir
 | # | Name | What |
 |---|---|---|
 | **095** | `market_listing_tracking` | `market_listings`: `ebay_item_id` (generated, plain item number), `buying_options text[]`, `ended_at`, `end_state` (`active` / `sold` / `ended_unknown`), `sold_listing_id uuid` (FK to `market_listings`, the matched sold row), `checks_done smallint`. Index on `(ebay_item_id)` and `(end_state, ended_at)`. New source row(s) only if the pilot shows authorised-seller live rows need a separate `source_id` from general Browse results (preferred: same `ebay_browse:ebay_gb_active`, with provenance in `parsed`). |
-| **096** | `valuation_offer_adjusted` | `market_valuations` (and `market_valuation_history`): `basis` (`sold` / `listings_offer_adjusted` / `single_listing` / `members` / `none`), `offer_discount numeric(4,3)` (null unless used). Plus `market_pricing_settings`: one row holding `offer_discount` (default 0.15), `min_listings` (2), `live_max_age_days` (7), `offer_discount_scope` (`all` / `best_offer_only`) and `use_best_offer_sold_estimate` (false). Admin read, service-role write. New `method_version` `v2.2`. |
+| **096** | `valuation_offer_adjusted` | `market_valuations` (and `market_valuation_history`): `basis` (`sold` / `listings_offer_adjusted` / `single_listing` / `members` / `none`), `offer_discount numeric(4,3)` (null unless used). Plus `market_pricing_settings`: one row holding `offer_discount` (default 0.15), `min_listings` (2), `live_max_age_days` (7), `offer_discount_scope` (`best_offer_only`, the default, or `all`) and `use_best_offer_sold_estimate` (false). Admin read, service-role write. New `method_version` `v2.2`. |
 | **097** | `member_listing_item_ids` | `external_sale_listings.ebay_item_id`: generated from `listing_url` when `platform = 'ebay'`, for dedupe and sold detection (§4). Existing RLS unchanged; the column is never exposed beyond the owner and the active-listing read that already exists. |
 
 93 and 94 are taken on `claude/seller-sold-history`. No open PR uses 095+ as of today. Re-check before writing, since numbers collide easily (two 076s and two 015s exist).
@@ -321,7 +322,7 @@ Images and prices then come from the same calls, so there's no double spend.
 2. **Best Offer price.** For `best_offer_accepted = true`, is `displayed_price` always the listed price, or ever the accepted price? Does Soldgraph have any accepted-price field? The fixture suggests listed price. Confirm with Soldgraph and by spot-checking 10 rows against eBay.
 3. **Filter combinations.** Can `seller` be combined with `item_location=domestic`? Does a `recently_sold` sweep see a sale within 24–72 h?
 4. **eBay API licence (L2).** What retention and freshness apply to Browse live prices we store and to derived figures? Can we keep the live↔sold link after the Browse row's retention ends?
-5. **−15% scope.** Apply it to all live listings (as stated) or only to Best Offer-enabled ones (recommended)? Mean or median? The design uses the mean, as asked.
+5. ~~**−15% scope.**~~ **Decided 30 Nov 2026:** Best Offer-enabled listings only (§3.1). The mean is used, as asked.
 6. **Best Offer sold rows.** Allow them as weak evidence at listed × 0.85 (§3.3, off by default)?
 7. **Members' price as headline.** Is tier E (members' price headline when there's no eBay data) wanted, or should it always stay secondary?
 8. **Budgets.** Monthly credit limits for the valuation `soldgraph` ledger (sold tracking + "Get a price") and for `soldgraph_seller_images`, and the daily pin-search cap.

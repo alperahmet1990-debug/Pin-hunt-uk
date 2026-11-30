@@ -43,7 +43,7 @@ Per pin, per market (UK → GBP; US → USD; FR is never searched, #411). Curren
 |---|---|---|---|---|
 | **A** | Soldgraph eBay sold (`soldgraph:ebay_gb_sold`), region-verified, Best Offer-accepted rows excluded | ≥3 usable sold rows | v2 as today: Fair = weighted median, Low/High = p20/p80 | `sold` |
 | **B** | 1–2 usable sold rows | — | Fair = sold median. Live listings only narrow or cap, as today. No Low/High. | `sold` (few) |
-| **C** | eBay live listings (Browse, `ebay_browse:ebay_gb_active`, plus the authorised-seller live listings once in `market_listings`) | 0 sold, **≥2** usable listings | **Offer-adjusted** = mean of the listings left after the outlier rules (§2.2), each Best Offer listing first reduced by 15% (§3.1) | `listings_offer_adjusted` |
+| **C** | eBay live listings (Browse, `ebay_browse:ebay_gb_active`, plus the authorised-seller live listings once in `market_listings`) | 0 sold, **≥2** usable listings | **Offer-adjusted** = mean of the listings left after the outlier rules (§2.2, judged on raw asking prices), each Best Offer listing then counted 15% lower (§3.1) | `listings_offer_adjusted` |
 | **D** | One live listing, or 2 that fail the outlier rule (§2.2) | 0 sold | No value. Show the asking price(s), e.g. "1 listing on eBay at £X (asking)", with no discount applied. | `single_listing` |
 | **E** | PinHunt members' price (community price, 065) | No eBay evidence | Community median, at "confident" step only; at "early", show the totals 065 already allows | `members` |
 | — | Nothing | — | "Not enough data" (and "Get a price" where enabled) | `none` |

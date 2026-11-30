@@ -79,7 +79,7 @@ On top of these, per seller: **one row per seller** in tier C (their lowest-pric
 | Sold Low/Fair/High | 3 sold (existing `minSoldForRange`) |
 | Sold Fair only | 1 sold |
 | Tier C (−15%) value | 2 listings from 2 different sellers, after outlier rules |
-| Tier C Low/High | 4 listings. Low/High = min/max of the trimmed listings × 0.85. Otherwise Fair only. |
+| Tier C Low/High | 4 listings. Low/High = min/max of the per-listing figures after the outlier rules (Best Offer listings at asking × 0.85, others at asking, §3.1). Otherwise Fair only. |
 | "High" confidence band | 5 sold (existing). Tier C is capped at "low" (existing cap for basis "listings"). |
 | Members' price as headline | `community_price_confident_min()` collectors (065) |
 
@@ -146,9 +146,9 @@ These must follow the asking-price wording rules in `.agents/memory/catalogue-va
 
 | Basis | Headline | Line under it |
 |---|---|---|
-| sold | "£24 typical sold price" | "Based on 7 eBay UK sales in the last 90 days" |
+| sold | "£24 typical sold price" | "Based on 7 eBay UK sales · latest 12 days ago" (sales up to 12 months old count, older ones less, §2.1) |
 | sold (few) | "£24 from 2 recent sales" | "Few sales: treat as a guide" |
-| listings_offer_adjusted | "About £21 (estimated)" | "From 4 current eBay UK listings, averaged. Listings that accept offers are counted 15% lower, since sellers usually accept offers around that much below the asking price. Not a sold price." With no Best Offer listings: "Average asking price of 3 current eBay UK listings. Not a sold price." |
+| listings_offer_adjusted | "About £21 (estimated)" | "From 4 current eBay UK listings, averaged. Listings that accept offers are counted 15% lower, our estimate of a typical accepted offer. Not a sold price." With no Best Offer listings: "Average asking price of 3 current eBay UK listings. Not a sold price." |
 | single_listing | "1 listing on eBay UK at £25" | "Asking price only. Not enough data for an estimate." |
 | members | "£20 PinHunt members' price" | "Median of prices set by N collectors who own this pin" |
 
@@ -248,7 +248,7 @@ All three are additive and have a rollback. They're applied by hand: staging fir
 
 - **Browse rows are licence-governed.** Live-listing prices and links from our own eBay Browse key (`ebay_browse:*`) fall under eBay's API License Agreement, not Soldgraph's confirmation.
 - **Until L2 is reviewed, nothing in this design changes today's treatment of them:**
-  - they keep their configured `retention_days` (49/55: Browse sources keep a finite retention; Soldgraph sources have none);
+  - they keep their configured `retention_days` (049/055: Browse sources keep a finite retention; Soldgraph sources have none);
   - they're refreshed rather than kept long;
   - individual listings aren't shown beyond what v1 shows today.
 - **Derived figures may outlive the rows.** A tier C value is our own derived figure; it records only source id, count and latest date (RIGHTS §4). The underlying Browse rows may expire while the derived value lives on.
@@ -297,7 +297,7 @@ Each step is a separate approval. Migrations are applied by hand, never by an ag
      - Best Offer share;
      - credits spent against forecast;
      - Soldgraph row shape (item number format, `seller` + `item_location` together).
-4. The maintainer reviews: picks the discount and its scope (§9 Q5), the Best Offer option (§3.3) and minimum samples.
+4. The maintainer reviews: confirms or changes the 15% from the calibration (§3.2; the scope is already decided, Best Offer listings only), the Best Offer sold option (§3.3) and minimum samples.
 5. Run the UI on staging: labels (§3.4) and the two-price card. Before/after screenshots via `pnpm --filter @workspace/pinhunt run screenshots`.
 
 **Production**

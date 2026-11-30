@@ -25,7 +25,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("searchListings reads buyingOptions and the seller username", () => {
+describe("searchListings reads buyingOptions, and the seller username only when asked", () => {
   it("maps them from the Browse item summary", async () => {
     vi.stubEnv("EBAY_CLIENT_ID", "test-app-id");
     vi.stubEnv("EBAY_CLIENT_SECRET", "test-cert-id");
@@ -44,10 +44,18 @@ describe("searchListings reads buyingOptions and the seller username", () => {
         }), { status: 200 });
       }),
     );
-    const rows = await searchListings("EBAY_GB", "hatbox ghost");
+    const rows = await searchListings("EBAY_GB", "hatbox ghost", 50, { includeSeller: true });
     expect(rows[0]).toMatchObject({ buyingOptions: ["FIXED_PRICE", "BEST_OFFER"], sellerUsername: "dealer1" });
     expect(rows[1].buyingOptions).toBeUndefined();
     expect(rows[1].sellerUsername).toBeUndefined();
+
+    // Every other caller (v1 valuation, catalogue validation, image dry run)
+    // uses the default and never receives a seller username.
+    for (const plain of [await searchListings("EBAY_GB", "hatbox ghost"), await searchListings("EBAY_GB", "hatbox ghost", 25)]) {
+      expect(plain[0].buyingOptions).toEqual(["FIXED_PRICE", "BEST_OFFER"]);
+      expect(plain.every(r => !("sellerUsername" in r))).toBe(true);
+      expect(JSON.stringify(plain)).not.toContain("dealer1");
+    }
   });
 });
 

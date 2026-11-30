@@ -94,10 +94,20 @@ async function getAccessToken(): Promise<string> {
  * Search current active listings via the Browse API.
  * Returns a normalized listing array; throws on auth/network failure.
  */
+export interface SearchListingsOptions {
+  /**
+   * Also return the seller's username. Only the pricing v2 Browse adapter asks
+   * for it (to keep one listing per seller, in memory only); every other caller
+   * gets rows without it, so it can never be stored, logged or returned.
+   */
+  includeSeller?: boolean;
+}
+
 export async function searchListings(
   marketplace: EbayMarketplace,
   query: string,
   limit = 50,
+  options: SearchListingsOptions = {},
 ): Promise<EbayListing[]> {
   const token = await getAccessToken();
   const { api } = getBaseUrls();
@@ -173,7 +183,9 @@ export async function searchListings(
       buyingOptions: Array.isArray(item.buyingOptions)
         ? item.buyingOptions.filter((o): o is string => typeof o === "string")
         : undefined,
-      sellerUsername: typeof item.seller?.username === "string" && item.seller.username ? item.seller.username : undefined,
+      ...(options.includeSeller && typeof item.seller?.username === "string" && item.seller.username
+        ? { sellerUsername: item.seller.username }
+        : {}),
     };
   });
 }

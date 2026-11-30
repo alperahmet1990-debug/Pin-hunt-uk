@@ -75,7 +75,9 @@ export interface EbayBrowseAdapterOptions {
 
 export function createEbayBrowseAdapter(opts: EbayBrowseAdapterOptions): MarketplaceAdapter {
   const { sourceId, market, currency } = META[opts.marketplace];
-  const run: EbayBrowseSearch = opts.search ?? ((mp, q) => searchListings(mp, q));
+  // The username is requested only when it is needed for the per-seller rule.
+  const run: EbayBrowseSearch = opts.search ??
+    (opts.oneListingPerSeller ? (mp, q) => searchListings(mp, q, 50, { includeSeller: true }) : (mp, q) => searchListings(mp, q));
   return {
     sourceId,
     provider: EBAY_BROWSE_PROVIDER,

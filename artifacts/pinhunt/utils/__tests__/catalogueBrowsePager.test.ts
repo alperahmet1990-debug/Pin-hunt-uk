@@ -83,8 +83,9 @@ describe('nextBrowsePage', () => {
 
   it('passes search, year and edition through to every request', async () => {
     const { page, calls } = catalogue([['Alpha', 9]]);
-    await loadAll(page, { query: 'pin', setName: null, year: 2024, edition: 'Limited Edition' }, 3);
-    expect(calls.every(c => c.query === 'pin' && c.year === 2024 && c.edition === 'Limited Edition')).toBe(true);
+    await loadAll(page, { query: 'pin', setName: null, year: 2024, edition: 'limited_edition' }, 3);
+    expect(calls.every(c => c.query === 'pin' && c.year === 2024
+      && c.editions?.join('|') === 'Limited Edition|limited_edition' && c.edition === undefined)).toBe(true);
   });
 });
 

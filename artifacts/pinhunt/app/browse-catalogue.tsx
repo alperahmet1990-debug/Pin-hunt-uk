@@ -52,16 +52,8 @@ import { Sheet } from '@/components/ui/Sheet';
 import { FilterSheet } from '@/components/ui/FilterSheet';
 import { pinGridColumns, pinTileSize, PIN_GRID_GUTTER } from '@/components/ui/PinGrid';
 import { radius, spacing } from '@/constants/theme';
+import { EDITION_OPTIONS, editionLabel } from '@/utils/editionLabel';
 
-
-const EDITION_LABELS: Record<string, string> = {
-  open_edition: 'Open Edition',
-  limited_edition: 'Limited Edition',
-  limited_release: 'Limited Release',
-  mystery: 'Mystery',
-  hidden_disney: 'Hidden Disney',
-  unknown: 'Unknown',
-};
 
 type FilterKey = 'set' | 'year' | 'edition';
 
@@ -70,7 +62,6 @@ type FilterKey = 'set' | 'year' | 'edition';
 // names load when the Set filter opens.
 const FIRST_YEAR = 1960;
 const YEARS = Array.from({ length: new Date().getFullYear() + 1 - FIRST_YEAR }, (_, i) => new Date().getFullYear() - i);
-const EDITIONS = ['Open Edition', 'Limited Edition', 'Limited Release'];
 const SEARCH_DEBOUNCE_MS = 300;
 
 export default function BrowseCatalogueScreen() {
@@ -171,14 +162,12 @@ export default function BrowseCatalogueScreen() {
   }, [openFilter, setNames, loadSetNames, rows]);
 
   const options = useMemo(() => {
-    const editions = new Set(EDITIONS);
-    for (const r of rows) if (r.edition) editions.add(r.edition);
     return {
       set: setNames ?? [],
       year: YEARS,
-      edition: [...editions].sort((a, b) => (EDITION_LABELS[a] ?? a).localeCompare(EDITION_LABELS[b] ?? b)),
+      edition: EDITION_OPTIONS,
     };
-  }, [rows, setNames]);
+  }, [setNames]);
 
   // Search, set, year and edition are applied on the server; "Hide pins I
   // have" is about this collector's own pins, so it's applied here.
@@ -354,7 +343,7 @@ export default function BrowseCatalogueScreen() {
         {chip(hideHave ? 'Hiding pins I have' : 'Hide pins I have', hideHave, () => setHideHave(v => !v), false)}
         {chip(setFilter ?? 'Set', !!setFilter, () => setOpenFilter('set'))}
         {chip(yearFilter ? String(yearFilter) : 'Year', !!yearFilter, () => setOpenFilter('year'))}
-        {chip(editionFilter ? (EDITION_LABELS[editionFilter] ?? editionFilter) : 'Edition', !!editionFilter, () => setOpenFilter('edition'))}
+        {chip(editionFilter ? editionLabel(editionFilter) : 'Edition', !!editionFilter, () => setOpenFilter('edition'))}
       </View>
       <View style={styles.metaRow}>
         <Text style={[styles.metaText, { color: colors.homeMuted }]}>
@@ -374,7 +363,7 @@ export default function BrowseCatalogueScreen() {
   const filterSheetItems: Array<{ value: string; label: string }> =
     openFilter === 'set' ? options.set.map(v => ({ value: v, label: v }))
       : openFilter === 'year' ? options.year.map(v => ({ value: String(v), label: String(v) }))
-        : openFilter === 'edition' ? options.edition.map(v => ({ value: v, label: EDITION_LABELS[v] ?? v }))
+        : openFilter === 'edition' ? options.edition.map(o => ({ value: o.key, label: o.label }))
           : [];
   const filterSheetValue =
     openFilter === 'set' ? setFilter

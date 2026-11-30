@@ -307,6 +307,11 @@
     "path": "/browse-catalogue"
   },
   {
+    "name": "browse-edition-filter",
+    "path": "/browse-catalogue",
+    "click": "Edition"
+  },
+  {
     "name": "add-pins",
     "path": "/browse-catalogue?mode=add"
   },

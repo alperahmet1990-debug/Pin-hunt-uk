@@ -212,6 +212,26 @@ describe("writePinAndPopBatch writes only what changed", () => {
     expect(gone.raw_import_data[REFRESH_ARCHIVED_KEY]).toBeUndefined();
   });
 
+  it("full refresh leaves a pin an admin archived without archived_at archived when it's relisted", async () => {
+    const recs = Array.from({ length: 10 }, (_, i) => item(i + 1));
+    const db = await seeded(recs);
+    const raw = (id) => ({ id, name: `Pin ${id}`, series: "Lava Lamp Series", origin: "Disney Store", edition: "LE 300", release_year: "2026",
+      cover_image: `https://cdn.example/${id}.jpg`, url: `https://pinandpop.com/pins/${id}`, series_url: "https://pinandpop.com/series/lava-lamp",
+      added_at: "2026-11-10T05:51:27.000000Z" });
+    const client = (ids) => ({ requestCount: 1, async *pages() { yield { items: ids.map(raw), hasMore: false }; } });
+    const ten = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    const pin = db.tables.pins.find((p) => p.pinhunt_id === pinhuntIdFor(10));
+    Object.assign(pin, { catalogue_status: "archived", is_searchable: false, archived_at: null });
+
+    const first = await fullRefresh({ supabase: db, client: client(ten.slice(0, 9)), apply: true });
+    expect(first).toMatchObject({ noLongerReturned: 0, archived: 0 });
+    expect(pin.raw_import_data[REFRESH_ARCHIVED_KEY]).toBeUndefined();
+
+    const second = await fullRefresh({ supabase: db, client: client(ten), apply: true });
+    expect(second).toMatchObject({ restored: 0 });
+    expect(pin).toMatchObject({ catalogue_status: "archived", is_searchable: false });
+  });
+
   it("keys stored pins by PinHunt ID", () => {
     expect(pinhuntIdFor(1)).toBe("PHUK-10000001");
   });

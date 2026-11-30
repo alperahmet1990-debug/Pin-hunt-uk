@@ -158,7 +158,9 @@ Safety:
 - Pins the re-read archives carry a `refresh_archived` key in
   `raw_import_data` (when, and the status and visibility they had). If Pin &
   Pop lists one again, the next re-read restores it to that state and removes
-  the key. A pin archived any other way stays archived. To keep a
+  the key. A pin archived any other way stays archived, including one
+  archived with only `catalogue_status='archived'` (no `archived_at`): the
+  re-read skips it, so it never gets the key. To keep a
   refresh-archived pin archived for good, remove the key from its
   `raw_import_data`. Pins archived before 30 Nov 2026 have no key, so they
   count as admin archives.

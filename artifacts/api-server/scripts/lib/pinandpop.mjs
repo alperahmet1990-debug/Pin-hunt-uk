@@ -735,10 +735,12 @@ export async function fullRefresh({ supabase, client, apply = false, log = () =>
   }
   const stored = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from("pins").select("pinhunt_id").eq("catalogue_source", PINANDPOP_SOURCE)
+    const { data, error } = await supabase.from("pins").select("pinhunt_id, catalogue_status").eq("catalogue_source", PINANDPOP_SOURCE)
       .is("archived_at", null).order("pinhunt_id").range(from, from + 999);
     if (error) throw new Error(error.message);
-    stored.push(...data.map((d) => d.pinhunt_id));
+    // Already archived (an admin can archive without setting archived_at):
+    // not ours to archive, so it never gets the marker and is never restored.
+    stored.push(...data.filter((d) => d.catalogue_status !== "archived").map((d) => d.pinhunt_id));
     if (data.length < 1000) break;
   }
   const gone = stored.filter((id) => !seen.has(id));

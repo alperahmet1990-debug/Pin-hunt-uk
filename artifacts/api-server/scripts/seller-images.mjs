@@ -237,7 +237,8 @@ function repo(db) {
       } else {
         // Words only: the indexed catalogue search (migration 076), and only
         // with words long enough for its trigram index; broad short words would time out.
-        if (!safe.length || safe.some((w) => w.length < 4)) return [];
+        // null = search skipped (not "nothing found"): prematchItem won't call the listing a new pin.
+        if (!safe.length || safe.length < (words ?? []).length || safe.some((w) => w.length < 4)) return null;
         q = db.rpc("search_catalogue_pins", { p_tokens: safe, p_character: null }).select(cols).eq("status", "active");
       }
       const { data, error } = await q.limit(300);

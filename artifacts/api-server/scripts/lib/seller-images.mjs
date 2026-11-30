@@ -1414,6 +1414,9 @@ export async function prematchItem(item, queryPins, { keep = 8, lexicon = null }
     console.warn(String(err?.message ?? err).slice(0, 200));
     return [];
   })));
+  // A query the database layer chose not to run (null, e.g. words too short for
+  // the index) means the catalogue wasn't fully searched either.
+  const skipped = lists.filter((l) => l === null).length;
   for (const list of lists) for (const p of list ?? []) pins.set(p.pinhunt_id, p);
   const ranked = [...pins.values()]
     .map((p) => ({ pinhuntId: p.pinhunt_id, ...scoreDetail(key, p), hasImage: approvedImage(p.image_url), collection: p.collection || null, v: PREMATCH_VERSION }))
@@ -1432,9 +1435,10 @@ export async function prematchItem(item, queryPins, { keep = 8, lexicon = null }
   const check = failed
     ? "unchecked"
     : !top || top.score < TEXT_WEAK
-      ? "possible_new_pin"
+      // Nothing found, but a search was skipped: not checked, so never a "new pin".
+      ? (skipped ? "unchecked" : "possible_new_pin")
       : strong ? (top.hasImage ? "has_image" : "missing_image") : "ambiguous";
-  return { candidates: ranked, check, strong, sets: seriesOf(ranked), ...(failed ? { failedQueries: failed } : {}) };
+  return { candidates: ranked, check, strong, sets: seriesOf(ranked), ...(failed ? { failedQueries: failed } : {}), ...(skipped ? { skippedQueries: skipped } : {}) };
 }
 
 /**

@@ -151,6 +151,20 @@ describe("database trouble", () => {
     expect(r).toMatchObject({ check: "unchecked", strong: false, failedQueries: 1 });
     expect(r.candidates[0].pinhuntId).toBe("PHUK-10020206"); // still useful as a matcher hint
   });
+
+  it("a skipped search (null: words too short for the index) with nothing found is unchecked, not a new pin", async () => {
+    const r = await prematchItem(item("Disney Dug Up Pin"), async () => null, { lexicon });
+    expect(r).toMatchObject({ check: "unchecked", strong: false });
+    expect(r.skippedQueries).toBeGreaterThan(0);
+  });
+
+  it("a skipped search doesn't hide a clear match found by the other searches", async () => {
+    const rows = [pin("PHUK-10020206", "Rapunzel Stained Glass", "Tangled", "Disney Studio Store Hollywood / Soda Fountain", 2010, 300)];
+    const partial = async (q) => (q.editionSize ? fakeQuery(rows)(q) : null);
+    const r = await prematchItem(item("Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin"), partial, { lexicon });
+    expect(r.check).not.toBe("possible_new_pin");
+    expect(r.candidates[0].pinhuntId).toBe("PHUK-10020206");
+  });
 });
 
 describe("pin accessories", () => {

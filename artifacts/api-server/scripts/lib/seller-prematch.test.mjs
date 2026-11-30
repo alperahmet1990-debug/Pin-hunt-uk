@@ -141,3 +141,14 @@ describe("stored candidates", () => {
     expect(seriesOf([{ collection: "Unknown Series", score: 1 }, { collection: "Tangled", score: 0.7 }])).toEqual(["Tangled"]);
   });
 });
+
+describe("database trouble", () => {
+  it("a failed catalogue query leaves the listing unchecked: never skipped, drafted or called strong", async () => {
+    const rows = [pin("PHUK-10020206", "Rapunzel Stained Glass", "Tangled", "Disney Studio Store Hollywood / Soda Fountain", 2010, 300)];
+    let n = 0;
+    const flaky = async (q) => { n++; if (n === 1) throw new Error("canceling statement due to statement timeout"); return fakeQuery(rows)(q); };
+    const r = await prematchItem(item("Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin"), flaky, { lexicon });
+    expect(r).toMatchObject({ check: "unchecked", strong: false, failedQueries: 1 });
+    expect(r.candidates[0].pinhuntId).toBe("PHUK-10020206"); // still useful as a matcher hint
+  });
+});

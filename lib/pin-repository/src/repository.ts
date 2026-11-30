@@ -128,6 +128,14 @@ export interface PinRepository {
    */
   getCatalogueSourceAttribution(sourceId: string): Promise<string | null>;
 
+  /**
+   * The public credit for a catalogue photo (pin_images.attribution_text,
+   * migration 092), e.g. an authorised seller's name, shown as
+   * "Photo: <credit>". Null when the photo has no credit, isn't public, or 092
+   * isn't applied. Optional so test fakes needn't implement it.
+   */
+  getPhotoCredit?(imageUrl: string): Promise<string | null>;
+
   // ── Catalogue writes ─────────────────────────────────────────────────────
   // Intended for admin tooling and import pipelines, not end-user screens.
   // Requires service-role key or admin privileges.

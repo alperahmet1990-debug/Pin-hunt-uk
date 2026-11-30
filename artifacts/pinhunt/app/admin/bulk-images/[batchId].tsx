@@ -18,7 +18,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity,
+  ActivityIndicator, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity,
   useWindowDimensions, View, type GestureResponderEvent,
 } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
@@ -89,11 +89,58 @@ interface Candidate {
   imageUrl: string | null;
   confidence?: number;
   reasoning?: string;
+  releaseYear?: number | null;
+  limitedEditionSize?: number | null;
+  origin?: string | null;
+  /** Listing-first text score (seller imports). */
+  score?: number | null;
 }
-interface PinAndPopRef { externalId?: string; imageUrl?: string }
+interface PinAndPopRef { externalId?: string; imageUrl?: string; pageUrl?: string }
+/** What an authorised seller's listing said about the photo (seller imports only). */
+interface ListingInfo {
+  source: string;
+  externalId: string;
+  url: string | null;
+  title: string | null;
+  itemSpecifics: Record<string, string[]>;
+  photoPosition: number;
+  read: {
+    pinName: string | null; characters: string[]; franchise: string | null; year: number | null;
+    editionType: string | null; editionSize: number | null; location: string | null; series: string | null; set: string | null;
+  };
+  check: string | null;
+  candidates: Candidate[];
+}
 interface ItemDetail {
   item: ListItem & { candidates: Candidate[]; match_verified: boolean; review_notes: string | null };
   pinAndPop: Record<string, PinAndPopRef>;
+  listing?: ListingInfo | null;
+}
+interface SearchResults {
+  results: Candidate[];
+  pinAndPop: Record<string, PinAndPopRef>;
+  /** Set when the search was a pasted Pin & Pop link. */
+  pinAndPopLink?: { id: string; found: boolean; pageUrl: string };
+}
+
+/** "2024 · LE 400 · Disney Employee Center": the details that tell series siblings apart. */
+function pinFacts(c: Candidate): string {
+  return [c.releaseYear, c.limitedEditionSize ? `LE ${c.limitedEditionSize}` : c.edition, c.origin].filter(Boolean).join(' · ');
+}
+
+function openLink(url: string) {
+  if (Platform.OS === 'web') window.open(url, '_blank', 'noopener');
+  else Linking.openURL(url).catch(() => {});
+}
+
+/** A small "View on Pin & Pop ↗" (or any) link. */
+function LinkText({ url, label }: { url: string; label: string }) {
+  const colors = useColors();
+  return (
+    <Pressable onPress={() => openLink(url)} accessibilityRole="link" hitSlop={6}>
+      <Text style={[styles.meta, { color: colors.homeCoral, textDecorationLine: 'underline' }]}>{label} ↗</Text>
+    </Pressable>
+  );
 }
 
 const REVIEW: Status[] = ['suggested', 'unmatched', 'flagged'];
@@ -513,7 +560,7 @@ function ReviewPanel({ items, patchItem, reload }: {
   const [actionError, setActionError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
-  const [searchResults, setSearchResults] = useState<{ results: Candidate[]; pinAndPop: Record<string, PinAndPopRef> } | null>(null);
+  const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const searchRef = useRef<TextInput>(null);
   const detailCache = useRef(new Map<string, ItemDetail>());
 
@@ -665,7 +712,9 @@ function ReviewPanel({ items, patchItem, reload }: {
                   <Text style={[styles.meta, { color: colors.homeMuted }]}>
                     {c.pinhuntId} · {c.collection} · {c.brand}{c.edition ? ` · ${c.edition}` : ''}
                   </Text>
+                  {pinFacts(c) ? <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>{pinFacts(c)}</Text> : null}
                   {c.characters.length > 0 && <Text style={[styles.meta, { color: colors.homeMuted }]}>{c.characters.join(', ')}</Text>}
+                  {detail.pinAndPop[c.pinhuntId]?.pageUrl ? <LinkText url={detail.pinAndPop[c.pinhuntId].pageUrl!} label="View on Pin & Pop" /> : null}
                   {c.reasoning ? <Text style={[styles.meta, { color: colors.homeInk }]}>“{c.reasoning}”</Text> : null}
                 </View>
               );
@@ -676,6 +725,11 @@ function ReviewPanel({ items, patchItem, reload }: {
               </View>
             )}
           </View>
+
+          {detail.listing && (
+            <ListingPanel listing={detail.listing} refs={detail.pinAndPop} candidates={candidates} busy={busy}
+              onShow={(i) => setSelected(i)} onUse={(c) => confirm(c, 'manual_search')} />
+          )}
 
           {detail.item.match_band && detail.item.match_band !== 'confident' && candidates.length > 0 && (
             <Text style={[styles.meta, { color: colors.wanted }]}>
@@ -695,6 +749,7 @@ function ReviewPanel({ items, patchItem, reload }: {
                       {ref.uri ? <Image source={{ uri: ref.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}
                     </View>
                     <Text style={[styles.meta, { color: colors.homeInk }]} numberOfLines={2}>{i + 1}. {c.title}</Text>
+                    {pinFacts(c) ? <Text style={[styles.meta, { color: colors.homeMuted }]} numberOfLines={1}>{pinFacts(c)}</Text> : null}
                     <Text style={[styles.meta, { color: colors.homeMuted }]}>{c.confidence ?? '–'}%</Text>
                   </Pressable>
                 );
@@ -713,13 +768,23 @@ function ReviewPanel({ items, patchItem, reload }: {
 
           <View style={[styles.searchRow]}>
             <TextInput ref={searchRef} value={query} onChangeText={setQuery} onSubmitEditing={search}
-              placeholder="Search the catalogue (name, set, character or PHUK id)" placeholderTextColor={colors.homeMuted}
+              placeholder="Search the catalogue (name, set, character, PHUK id), or paste a Pin & Pop link" placeholderTextColor={colors.homeMuted}
               style={[styles.input, { flex: 1, borderColor: colors.homeLine, color: colors.homeInk }]} />
             <Btn icon="search" label="Search" onPress={search} disabled={searching} />
           </View>
           {searching && <ActivityIndicator color={colors.homeCoral} />}
+          {searchResults?.pinAndPopLink && (
+            <View style={[styles.notice, { borderColor: colors.homeLine }]}>
+              <Text style={[styles.meta, { color: colors.homeInk, flexShrink: 1 }]}>
+                {searchResults.pinAndPopLink.found
+                  ? `Pin & Pop #${searchResults.pinAndPopLink.id} is this catalogue pin. Check it, then use it.`
+                  : `Pin & Pop #${searchResults.pinAndPopLink.id} isn't linked to any catalogue pin yet, so this pin is probably missing from the catalogue. Skip the photo (or flag it) for now.`}
+              </Text>
+              <LinkText url={searchResults.pinAndPopLink.pageUrl} label="Open on Pin & Pop" />
+            </View>
+          )}
           {searchResults && (searchResults.results.length === 0 ? (
-            <Text style={[styles.meta, { color: colors.homeMuted }]}>No pins found.</Text>
+            searchResults.pinAndPopLink ? null : <Text style={[styles.meta, { color: colors.homeMuted }]}>No pins found.</Text>
           ) : searchResults.results.map((c) => {
             const ref = refFor(c, searchResults.pinAndPop);
             return (
@@ -729,7 +794,8 @@ function ReviewPanel({ items, patchItem, reload }: {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>{c.title}</Text>
-                  <Text style={[styles.meta, { color: colors.homeMuted }]}>{c.pinhuntId} · {c.collection}</Text>
+                  <Text style={[styles.meta, { color: colors.homeMuted }]}>{c.pinhuntId} · {c.collection}{pinFacts(c) ? ` · ${pinFacts(c)}` : ''}</Text>
+                  {searchResults.pinAndPop[c.pinhuntId]?.pageUrl ? <LinkText url={searchResults.pinAndPop[c.pinhuntId].pageUrl!} label="View on Pin & Pop" /> : null}
                 </View>
                 <Btn label="Use this pin" onPress={() => confirm(c, 'manual_search')} disabled={busy} />
               </View>
@@ -737,6 +803,89 @@ function ReviewPanel({ items, patchItem, reload }: {
           }))}
 
           <WhichPin key={detail.item.id} itemId={detail.item.id} busy={busy} onUse={(c) => confirm(c, 'manual_search')} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+// ── From the seller's listing ────────────────────────────────────────────────
+
+/**
+ * What an authorised seller's eBay listing said about this photo: its title
+ * (linked to the listing), what was read from it, eBay's item specifics, and
+ * the catalogue pins the listing pointed to (each can be shown or used).
+ */
+function ListingPanel({ listing, refs, candidates, busy, onShow, onUse }: {
+  listing: ListingInfo; refs: Record<string, PinAndPopRef>; candidates: Candidate[]; busy: boolean;
+  onShow: (index: number) => void; onUse: (c: Candidate) => void;
+}) {
+  const colors = useColors();
+  const [specificsOpen, setSpecificsOpen] = useState(false);
+  const r = listing.read;
+  const facts: Array<[string, string | null]> = [
+    ['Year', r.year ? String(r.year) : null],
+    ['Edition', r.editionSize ? `LE ${r.editionSize}` : r.editionType],
+    ['Where', r.location],
+    ['Characters', r.characters.length ? r.characters.join(', ') : null],
+    ['Series', r.series ?? r.set],
+    ['Pin name', r.pinName],
+  ];
+  const specifics = Object.entries(listing.itemSpecifics ?? {});
+  const checkLabel: Record<string, string> = {
+    missing_image: 'Listing clearly matches one catalogue pin (no photo yet)',
+    has_image: 'Listing clearly matches a catalogue pin that already has a photo',
+    ambiguous: 'Listing matches several catalogue pins: the photo decides',
+    possible_new_pin: 'Listing matches no catalogue pin well: possibly not in the catalogue',
+    not_a_pin: 'Not a single pin',
+  };
+  return (
+    <View style={[styles.card, { borderColor: colors.homeLine, backgroundColor: colors.homeAqua, gap: 8 }]}>
+      <Text style={[styles.photoLabel, { color: colors.homeInk }]}>
+        From the seller's listing{listing.photoPosition > 0 ? ` · photo ${listing.photoPosition + 1}` : ''}
+      </Text>
+      <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>{listing.title ?? listing.externalId}</Text>
+      {listing.url ? <LinkText url={listing.url} label={listing.source === 'seller_upload' ? 'Open source' : 'Open the eBay listing'} /> : null}
+      <View style={styles.rowWrap}>
+        {facts.filter(([, v]) => v).map(([k, v]) => (
+          <View key={k} style={[styles.chip, { borderColor: colors.homeLine, backgroundColor: colors.homeSurface }]}>
+            <Text style={[styles.meta, { color: colors.homeInk }]}>{k}: {v}</Text>
+          </View>
+        ))}
+      </View>
+      {specifics.length > 0 && (
+        <Pressable onPress={() => setSpecificsOpen((o) => !o)}>
+          <Text style={[styles.meta, { color: colors.homeCoral }]}>{specificsOpen ? 'Hide' : 'Show'} eBay item specifics ({specifics.length})</Text>
+        </Pressable>
+      )}
+      {specificsOpen && specifics.map(([k, v]) => (
+        <Text key={k} style={[styles.meta, { color: colors.homeMuted }]}>{k}: {v.join(', ')}</Text>
+      ))}
+      {listing.check && checkLabel[listing.check] ? (
+        <Text style={[styles.meta, { color: colors.homeMuted }]}>{checkLabel[listing.check]}</Text>
+      ) : null}
+      {listing.candidates.length > 0 && (
+        <View style={{ gap: 6 }}>
+          <Text style={[styles.meta, { color: colors.homeInk }]}>Catalogue pins the listing points to (best first):</Text>
+          {listing.candidates.map((c, i) => {
+            const shown = candidates.findIndex((x) => x.pinhuntId === c.pinhuntId);
+            const pic = c.imageUrl ?? refs[c.pinhuntId]?.imageUrl ?? null;
+            return (
+              <View key={c.pinhuntId} style={[styles.searchResult, { borderColor: colors.homeLine }]}>
+                <View style={[styles.altImg, { backgroundColor: colors.homeSurface }]}>
+                  {pic ? <Image source={{ uri: pic }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>{i + 1}. {c.title}</Text>
+                  <Text style={[styles.meta, { color: colors.homeMuted }]}>{c.pinhuntId} · {c.collection}{pinFacts(c) ? ` · ${pinFacts(c)}` : ''}</Text>
+                  {refs[c.pinhuntId]?.pageUrl ? <LinkText url={refs[c.pinhuntId].pageUrl!} label="View on Pin & Pop" /> : null}
+                </View>
+                {shown >= 0
+                  ? <Btn label={`Show (#${shown + 1})`} onPress={() => onShow(shown)} disabled={busy} />
+                  : <Btn label="Use this pin" onPress={() => onUse(c)} disabled={busy} />}
+              </View>
+            );
+          })}
         </View>
       )}
     </View>
@@ -816,6 +965,8 @@ function WhichPin({ itemId, busy, onUse }: { itemId: string; busy: boolean; onUs
             </View>
             <Text style={[styles.meta, { color: colors.homeInk }]} numberOfLines={2}>{c.title}</Text>
             <Text style={[styles.meta, { color: colors.homeMuted, fontSize: 11 }]} numberOfLines={1}>{c.pinhuntId}</Text>
+            {pinFacts(c) ? <Text style={[styles.meta, { color: colors.homeMuted, fontSize: 11 }]} numberOfLines={1}>{pinFacts(c)}</Text> : null}
+            {on && refs[c.pinhuntId]?.pageUrl ? <LinkText url={refs[c.pinhuntId].pageUrl!} label="Pin & Pop" /> : null}
           </Pressable>
         );
       })}

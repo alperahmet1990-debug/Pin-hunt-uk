@@ -139,6 +139,18 @@ export default function PinDetailScreen() {
       .catch(() => setSourceDisplayName(null));
   }, [pin?.catalogueSource, repository]);
 
+  // Credit for the pin's catalogue photo (authorised sellers, migration 092).
+  const [photoCredit, setPhotoCredit] = useState<string | null>(null);
+  useEffect(() => {
+    setPhotoCredit(null);
+    if (!pin?.imageUrl || !repository?.getPhotoCredit) return;
+    let cancelled = false;
+    repository.getPhotoCredit(pin.imageUrl)
+      .then(c => { if (!cancelled) setPhotoCredit(c); })
+      .catch(() => { if (!cancelled) setPhotoCredit(null); });
+    return () => { cancelled = true; };
+  }, [pin?.imageUrl, repository]);
+
   // Boards that already contain this pin — custom boards only. Auto-suggested
   // "boards" (one per owned collection) aren't boards the collector created,
   // so counting them here would contradict the Add to Collection sheet, which
@@ -279,6 +291,12 @@ export default function PinDetailScreen() {
         </LinearGradient>
 
         <View style={styles.content}>
+          {/* The main photo's credit; hidden while another photo is showing. */}
+          {!!photoCredit && activeImage === 0 && (
+            <Text testID="photo-credit" style={[styles.photoCredit, { color: colors.homeMuted }]} numberOfLines={1}>
+              Photo: {photoCredit}
+            </Text>
+          )}
           {/* #383: a pin with a photo can be offered a better one. */}
           {!!pin.imageUrl && (
             <TouchableOpacity
@@ -636,5 +654,6 @@ const styles = StyleSheet.create({
   setCount: { fontSize: 14, fontFamily: 'Inter_700Bold' },
   setTiles: { gap: spacing.md, paddingTop: spacing.md, paddingRight: spacing.xs },
   seeAllRow: { marginTop: spacing.xs },
+  photoCredit: { fontSize: 11, fontFamily: 'Inter_500Medium', textAlign: 'center', marginBottom: -spacing.xs },
   attribution: { fontSize: 11, fontFamily: 'Inter_400Regular', textAlign: 'center', marginTop: -spacing.sm },
 });

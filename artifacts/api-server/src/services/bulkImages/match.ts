@@ -75,6 +75,80 @@ export interface BulkMatchResult {
   problem?: string | null;
 }
 
+/**
+ * What the photo's source says about it, e.g. an authorised seller's listing
+ * title and item specifics (scripts/seller-images.mjs). Kept on the item as
+ * description.hint. A clue for the search and the ranking only: the photo
+ * still decides, and a hint can never make a match "confident" by itself.
+ */
+export interface MatchHint {
+  title?: string;
+  characters?: string[];
+  keywords?: string[];
+  sets?: string[];
+  /** Search phrases taken from the listing (its cleaned pin name), searched on their own. */
+  terms?: string[];
+  /** The listing's LE size and release year: they tell sibling pins in one series apart. */
+  editionSize?: number;
+  year?: number;
+  /** Catalogue pins the listing's title, year and LE size point to (PinHunt ids, best first), found without AI. */
+  candidates?: string[];
+  /** The best of them fits the listing clearly better than the rest. */
+  textStrong?: boolean;
+  /** Seller imports: set aside photos whose confident match already has a catalogue photo. */
+  skipIfPinHasImage?: boolean;
+}
+
+const hintList = (v: unknown, max: number, len = 80): string[] =>
+  Array.isArray(v)
+    ? [...new Set(v.filter((x): x is string => typeof x === "string").map((x) => clip(x, len)).filter(Boolean))].slice(0, max)
+    : [];
+
+/** One line of plain text: no control characters or double quotes, at most `len` characters. */
+function clip(s: string, len: number): string {
+  return s.replace(/[\u0000-\u001f\u007f"]+/g, " ").replace(/\s+/g, " ").trim().slice(0, len);
+}
+
+/** A stored hint, validated (it comes from a jsonb column), or undefined. */
+export function parseHint(v: unknown): MatchHint | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  const hint: MatchHint = {
+    ...(typeof o.title === "string" && clip(o.title, 160) ? { title: clip(o.title, 160) } : {}),
+    characters: hintList(o.characters, 4),
+    keywords: hintList(o.keywords, 6),
+    sets: hintList(o.sets, 3, 120),
+    terms: hintList(o.terms, 2, 120),
+    ...(Number.isInteger(o.editionSize) && (o.editionSize as number) > 0 && (o.editionSize as number) < 1_000_000 ? { editionSize: o.editionSize as number } : {}),
+    ...(Number.isInteger(o.year) && (o.year as number) >= 1950 && (o.year as number) <= 2100 ? { year: o.year as number } : {}),
+    ...(Array.isArray(o.candidates) && o.candidates.some((c) => typeof c === "string" && /^[A-Z]{2,8}-\d{4,12}$/.test(c))
+      ? { candidates: [...new Set(o.candidates.filter((c): c is string => typeof c === "string" && /^[A-Z]{2,8}-\d{4,12}$/.test(c)))].slice(0, 8) }
+      : {}),
+    ...(o.textStrong === true ? { textStrong: true } : {}),
+    ...(o.skipIfPinHasImage === true ? { skipIfPinHasImage: true } : {}),
+  };
+  return hint.title || hint.characters!.length || hint.keywords!.length || hint.sets!.length || hint.terms!.length || hint.candidates?.length || hint.skipIfPinHasImage
+    ? hint
+    : undefined;
+}
+
+/** Case-insensitive de-duplication, first spelling kept. */
+function mergeTerms(first: string[], second: string[], max: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of [...first, ...second]) {
+    const k = t.toLowerCase();
+    if (!seen.has(k)) { seen.add(k); out.push(t); }
+  }
+  return out.slice(0, max);
+}
+
+/** The ranking's note about the listing title, or "" when there is none. */
+export function hintContext(hint: MatchHint | undefined): string {
+  if (!hint?.title) return "";
+  return `\n\nThe seller's listing title for this photo is: "${hint.title}". Use it only as a clue: titles can be generic, name several pins, or be wrong. The photo decides.`;
+}
+
 export interface MatchDeps {
   openai: OpenAIClient;
   model: string;
@@ -87,6 +161,8 @@ export interface MatchDeps {
   pictureSearch?: (photo: Buffer) => Promise<string[]>;
   /** Sets to search first (e.g. the batch is one set). */
   sets?: string[];
+  /** What the photo's source says about it (see MatchHint). */
+  hint?: MatchHint;
   /** The full-size photo, to cut the pin from when it's small in the frame (else `photo` is used). */
   original?: Buffer;
   timeoutMs?: number;
@@ -235,10 +311,17 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
   const pinPhoto = focus ? await cutPin(deps.original ?? photo, focus) : null;
   if (pinPhoto) description.matchedOnCrop = true;
 
+  // A source hint (seller listing) adds its characters, words and sets to the
+  // search, and its title to the ranking as a clue. Without one, nothing changes.
+  const hint = deps.hint;
+  const characters = hint ? mergeTerms(hint.characters ?? [], described.characters, 6) : described.characters;
+  const keywords = hint ? mergeTerms(described.keywords, hint.keywords ?? [], 12) : described.keywords;
+  const sets = mergeTerms(deps.sets ?? [], hint?.sets ?? [], 5);
+
   // 2–4. Search, rank and compare: shared with board scanning.
   const result = await matchCrop(
     pinPhoto ?? photo,
-    { characters: described.characters, keywords: described.keywords, text: described.text },
+    { characters, keywords, text: described.text },
     {
       openai: deps.openai,
       model: deps.model,
@@ -249,12 +332,49 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
       timeoutMs: timeout,
     },
     usage,
-    { context: SINGLE_PHOTO_CONTEXT, ...(deps.sets?.length ? { sets: deps.sets } : {}) },
+    {
+      context: SINGLE_PHOTO_CONTEXT + hintContext(hint),
+      ...(sets.length ? { sets } : {}),
+      // The listing's pin name, searched on its own: the best clue when no character is known.
+      ...(hint?.terms?.length ? { terms: hint.terms } : {}),
+      ...(hint && (hint.editionSize || hint.candidates?.length)
+        ? { listing: {
+            ...(hint.editionSize ? { editionSize: hint.editionSize } : {}),
+            ...(hint.year ? { year: hint.year } : {}),
+            ...(hint.candidates?.length ? { candidates: hint.candidates, ...(hint.textStrong ? { strong: true } : {}) } : {}),
+          } }
+        : {}),
+    },
   );
   if (result.problem) console.warn("[bulk-images] picture check:", result.problem);
 
-  const candidates = result.candidates.slice(0, SHOW_CANDIDATES).map(toCandidate);
-  const topChecked = !!result.candidates[0]?.verified;
+  let candidates = result.candidates.slice(0, SHOW_CANDIDATES).map(toCandidate);
+  let topChecked = !!result.candidates[0]?.verified;
+  // Seller listings: when the picture check confirmed nothing, the reviewer
+  // sees the listing's best catalogue match first, not a photo-only guess
+  // (pilot: "Rapunzel Stained Glass, DSSH, LE 300" was the listing's #1 but a
+  // PALM Rapunzel was shown). The band stays honest: it is never "confident"
+  // without a picture confirmation.
+  const listingTop = hint?.candidates?.[0];
+  const confirmed = topChecked && (candidates[0]?.confidence ?? 0) >= BAND_POSSIBLE_MIN;
+  if (listingTop && !confirmed && candidates[0]?.pinhuntId !== listingTop) {
+    const at = candidates.findIndex((c) => c.pinhuntId === listingTop);
+    if (at > 0) {
+      const [c] = candidates.splice(at, 1);
+      candidates = [{ ...c, reasoning: `Best match for the seller's listing (not confirmed by the picture). ${c.reasoning}`.trim() }, ...candidates];
+      topChecked = !!c.verified; // the new first candidate's own picture check, not the old one's
+    } else if (at === -1 && hint?.textStrong) {
+      const [pin] = await deps.repository.getPinsByIds([listingTop]).catch(() => [] as Awaited<ReturnType<PinRepository["getPinsByIds"]>>);
+      if (pin) {
+        candidates = [{
+          pinhuntId: pin.id, title: pin.title, collection: pin.collection, brand: pin.brand ?? "", edition: pin.edition ?? null,
+          characters: pin.characters ?? [], imageUrl: pin.imageUrl ?? null, confidence: Math.min(candidates[0]?.confidence ?? 0, BAND_POSSIBLE_MIN - 1),
+          reasoning: "Best match for the seller's listing (title, year and LE size); not confirmed by the picture.",
+        }, ...candidates].slice(0, SHOW_CANDIDATES);
+        topChecked = false;
+      }
+    }
+  }
   return {
     candidates,
     description,

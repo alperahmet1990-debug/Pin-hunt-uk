@@ -145,6 +145,7 @@ function pipelineDeps(): PipelineDeps {
     match: (photo, ctx) => matchPhoto(photo, {
       ...(ctx?.sets?.length ? { sets: ctx.sets } : {}),
       ...(ctx?.original ? { original: ctx.original } : {}),
+      ...(ctx?.hint ? { hint: ctx.hint } : {}),
       openai: getOpenAIClient(),
       model: SCAN_MODEL(),
       repository,
@@ -491,16 +492,40 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
     const urls = await signed(db, [item.original_path, item.cleaned_path ?? ""]);
-    const ids = [...new Set([...(item.candidates ?? []).map((c) => c.pinhuntId), item.matched_pinhunt_id].filter(Boolean))] as string[];
+    const listing = await sellerListing(db, item.id).catch(() => null);
+    const hint = (item.description as { hint?: { candidates?: string[] } } | null)?.hint;
+    const scores = new Map(((listing?.catalogue_candidates ?? []) as Array<{ pinhuntId?: string; score?: number }>)
+      .filter((c) => c.pinhuntId).map((c) => [c.pinhuntId!, c.score ?? null]));
+    const listingIds = (hint?.candidates?.length ? hint.candidates : [...scores.keys()]).slice(0, 8);
+    const ids = [...new Set([...(item.candidates ?? []).map((c) => c.pinhuntId), item.matched_pinhunt_id, ...listingIds].filter(Boolean))] as string[];
     const refs = await pinAndPopRefs(ids).catch(() => ({} as Awaited<ReturnType<typeof pinAndPopRefs>>));
+    // Year, LE size and origin for every pin on the card (not stored with the match).
+    const pinRows = new Map((await getPinRepo().getPinsByIds(ids).catch(() => [] as CataloguePin[])).map((p) => [p.id, pickRow(p)]));
+    const enrich = <T extends { pinhuntId: string }>(c: T) => {
+      const p = pinRows.get(c.pinhuntId);
+      return p ? { ...c, releaseYear: p.releaseYear, limitedEditionSize: p.limitedEditionSize, origin: p.origin } : c;
+    };
     let matchedPin: CataloguePin | null = null;
     if (item.matched_pinhunt_id) matchedPin = await getPinRepo().getPinByPinhuntId(item.matched_pinhunt_id).catch(() => null);
     const { original_path, cleaned_path, ...rest } = item;
     res.json({
       item: {
         ...rest,
+        candidates: ((rest.candidates as Array<{ pinhuntId: string }> | undefined) ?? []).map(enrich),
         originalUrl: urls.get(original_path) ?? null,
         cleanedUrl: cleaned_path ? urls.get(cleaned_path) ?? null : null,
+      },
+      // Authorised seller imports: what the listing said, and the catalogue pins it pointed to.
+      listing: listing && {
+        source: listing.source, externalId: listing.external_id, url: listing.listing_url, title: listing.title,
+        itemSpecifics: listing.item_specifics ?? {}, photoPosition: listing.photoPosition,
+        read: {
+          pinName: listing.pin_name ?? null, characters: listing.characters ?? [], franchise: listing.franchise ?? null,
+          year: listing.release_year ?? null, editionType: listing.edition_type ?? null, editionSize: listing.edition_size ?? null,
+          location: listing.release_location ?? null, series: listing.series ?? null, set: listing.set_name ?? null,
+        },
+        check: listing.catalogue_check ?? null,
+        candidates: listingIds.map((id) => pinRows.get(id)).filter(Boolean).map((p) => ({ ...p!, score: scores.get(p!.pinhuntId) ?? null })),
       },
       // Admin-only reference imagery (never shown to collectors).
       pinAndPop: refs,
@@ -739,7 +764,59 @@ function pickRow(p: CataloguePin) {
   return {
     pinhuntId: p.id, title: p.title, collection: p.collection, brand: p.brand,
     edition: p.edition ?? null, characters: p.characters.slice(0, 6), imageUrl: p.imageUrl ?? null,
+    // Year, LE size and origin tell series siblings apart at a glance.
+    releaseYear: p.releaseYear ?? null, limitedEditionSize: p.limitedEditionSize ?? null, origin: p.origin ?? null,
   };
+}
+
+/**
+ * A Pin & Pop pin id from what an admin pasted: a pinandpop.com pin page
+ * address, or "P&P 12345" / "pin & pop #12345". Null for anything else.
+ */
+export function parsePinAndPopRef(input: string): string | null {
+  const s = input.trim();
+  const url = /^(?:https?:\/\/)?(?:www\.)?pinandpop\.com\/pins\/(\d{1,10})(?:[/?#].*)?$/i.exec(s);
+  if (url) return url[1];
+  const named = /^(?:p\s*&\s*p|pnp|pin\s*(?:&|and)\s*pop|pinandpop)\s*#?\s*(\d{1,10})$/i.exec(s);
+  return named ? named[1] : null;
+}
+
+/** Catalogue pins linked to a Pin & Pop pin id (pins.external_identifiers or pin_external_ids). */
+async function pinsForPinAndPopId(db: ReturnType<typeof getServiceClient>, ppId: string): Promise<string[]> {
+  const ids = new Set<string>();
+  const direct = await db.from("pins").select("pinhunt_id").eq("external_identifiers->>pin_and_pop", ppId).limit(5);
+  for (const r of (direct.data ?? []) as Array<{ pinhunt_id: string }>) ids.add(r.pinhunt_id);
+  const links = await db.from("pin_external_ids").select("pin_id").eq("source", "pin_and_pop").eq("external_id", ppId).limit(5);
+  const uuids = ((links.data ?? []) as Array<{ pin_id: string }>).map((r) => r.pin_id);
+  if (uuids.length) {
+    const rows = await db.from("pins").select("pinhunt_id").in("id", uuids);
+    for (const r of (rows.data ?? []) as Array<{ pinhunt_id: string }>) ids.add(r.pinhunt_id);
+  }
+  return [...ids];
+}
+
+/**
+ * What the seller's listing said about this photo (authorised seller imports,
+ * migration 090), or null for ordinary uploads or before 090. Original title,
+ * link, item specifics, the attributes read from them, and the catalogue
+ * pins the listing pointed to.
+ */
+async function sellerListing(db: ReturnType<typeof getServiceClient>, itemId: string) {
+  const { data: photo, error } = await db.from("seller_photos").select("item_id, position").eq("bulk_item_id", itemId).maybeSingle();
+  if (error || !photo) return null;
+  const { data: it } = await db.from("seller_items")
+    .select("source, external_id, listing_url, title, item_specifics, pin_name, characters, franchise, release_year, edition_type, edition_size, release_location, series, set_name, catalogue_check, catalogue_candidates")
+    .eq("id", (photo as { item_id: string }).item_id).maybeSingle();
+  if (!it) return null;
+  return { ...(it as SellerListingRow), photoPosition: (photo as { position: number }).position };
+}
+
+interface SellerListingRow {
+  source: string; external_id: string; listing_url: string | null; title: string | null;
+  item_specifics: Record<string, string[]> | null; pin_name: string | null; characters: string[] | null;
+  franchise: string | null; release_year: number | null; edition_type: string | null; edition_size: number | null;
+  release_location: string | null; series: string | null; set_name: string | null;
+  catalogue_check: string | null; catalogue_candidates: Array<{ pinhuntId?: string; score?: number }> | null;
 }
 
 /**
@@ -749,7 +826,21 @@ function pickRow(p: CataloguePin) {
  */
 router.get("/admin/bulk-images/search", guard, async (req, res) => {
   try {
-    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+    const raw = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 300) : "";
+    // A pasted Pin & Pop page (or "P&P 12345"): the catalogue pin linked to that Pin & Pop id.
+    const ppId = parsePinAndPopRef(raw);
+    if (ppId) {
+      const ids = await pinsForPinAndPopId(getServiceClient(), ppId);
+      const pins = ids.length ? await getPinRepo().getPinsByIds(ids) : [];
+      const results = pins.map(pickRow);
+      const pinAndPop = await pinAndPopRefs(results.map((r) => r.pinhuntId)).catch(() => ({}));
+      res.json({
+        results, pinAndPop, total: results.length, more: false,
+        pinAndPopLink: { id: ppId, found: results.length > 0, pageUrl: `https://pinandpop.com/pins/${ppId}` },
+      });
+      return;
+    }
+    const q = raw.slice(0, 100);
     const set = typeof req.query.set === "string" && req.query.set.trim() ? req.query.set.trim().slice(0, 120) : null;
     const offset = Math.max(0, Math.min(Number(req.query.offset) || 0, 5_000));
     if (!set && q.length < 2) { res.json({ results: [], pinAndPop: {}, total: 0, more: false }); return; }

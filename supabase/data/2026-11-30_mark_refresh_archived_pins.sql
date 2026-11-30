@@ -39,8 +39,8 @@
 --      with an error. "PREVIEW ONLY: 49 pins would be marked. Nothing was
 --      changed." is the expected result. Any other count, or another error,
 --      means stop and check.
---   2. Apply: change `preview boolean := true;` to `false` and run the
---      whole file again. "Success. No rows returned" means all 49 were marked;
+--   2. Apply: on the line marked "change to false to apply" (first line
+--      of the block), set preview to false and run the whole file again. "Success. No rows returned" means all 49 were marked;
 --      if the count isn't 49 it stops with an error and changes nothing.
 --   3. Optional, read-only: the query at the bottom lists the 49 and whether
 --      each now carries the marker (highlight it and run it on its own).

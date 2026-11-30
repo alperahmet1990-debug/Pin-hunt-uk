@@ -826,6 +826,14 @@ export default function AddPinScreen() {
             <Text style={[styles.confirmBtnLabel, { color: colors.homeSurface }]}>Done</Text>
           </TouchableOpacity>
           <TouchableOpacity
+            onPress={() => router.push('/my-submissions')}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            style={[styles.confirmOutlineBtn, { borderColor: colors.homeCoral, borderRadius: radius.md }]}
+          >
+            <Text style={[styles.confirmBtnLabel, { color: colors.homeCoral }]}>View My Submissions</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
             onPress={() => {
               setFront(null); setBack(null);
               setProposedName(''); setBrand(''); setCharacterNames('');
@@ -1337,6 +1345,7 @@ const styles = StyleSheet.create({
   confirmTitle: { fontSize: 24, fontFamily: 'Inter_700Bold', textAlign: 'center' },
   confirmSub: { fontSize: 15, fontFamily: 'Inter_400Regular', textAlign: 'center', lineHeight: 22, maxWidth: 320 },
   confirmBtn: { width: '100%', paddingVertical: spacing.lg - 2, alignItems: 'center' },
+  confirmOutlineBtn: { width: '100%', paddingVertical: spacing.lg - 2, alignItems: 'center', borderWidth: 1.5 },
   confirmBtnLabel: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
   confirmSecondary: { paddingVertical: spacing.md },
   confirmSecondaryLabel: { fontSize: 14, fontFamily: 'Inter_400Regular' },

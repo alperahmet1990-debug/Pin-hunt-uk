@@ -175,11 +175,24 @@ function repo(db) {
     },
     async photosToQueue(sellerId, positions, limit, set) {
       let q = db.from("seller_photos")
-        .select("id, sha256, storage_path, position, item:seller_items!inner(source, external_id, title, category, item_specifics, description_text, extractor_version, characters, pin_name, franchise, edition_size, release_year, release_location, set_name, series)")
+        .select("id, sha256, storage_path, position, item:seller_items!inner(id, source, external_id, title, category, item_specifics, description_text, extractor_version, characters, pin_name, franchise, edition_size, release_year, release_location, set_name, series)")
         .eq("seller_id", sellerId).eq("status", "stored").in("position", positions)
         .order("created_at", { ascending: true }).limit(limit);
       if (set) q = q.or(`set_name.ilike.%${set.replace(/[%,()]/g, " ")}%,series.ilike.%${set.replace(/[%,()]/g, " ")}%`, { referencedTable: "seller_items" });
       return must(await q, "seller_photos");
+    },
+    /** Catalogue pins for the listing-first match (prematchItem). Words are [a-z0-9] only. */
+    async queryPins({ editionSize, years, anyWords, allWords }) {
+      let q = db.from("pins")
+        .select("pinhunt_id, title, collection, brand, origin, main_character, all_characters, release_year, limited_edition_size, image_url")
+        .eq("status", "active").limit(400);
+      if (editionSize) q = q.eq("limited_edition_size", editionSize);
+      if (years) q = q.gte("release_year", years[0]).lte("release_year", years[1]);
+      if (anyWords?.length) q = q.or(anyWords.map((w) => `title.ilike.*${w}*`).join(","));
+      for (const w of allWords ?? []) q = q.ilike("title", `%${w}%`);
+      const { data, error } = await q;
+      if (error) { console.warn(`catalogue query failed: ${error.message}`); return []; }
+      return data ?? [];
     },
     async downloadPhoto(storagePath) {
       const { data, error } = await db.storage.from(ARCHIVE_BUCKET).download(storagePath);
@@ -330,7 +343,7 @@ async function main() {
     case "queue": {
       const stats = await runQueue({
         db: repo(db), bulk: bulkMatcher(db), sharp, seller, positions: opts.positions, limit: opts.limit,
-        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, apply: opts.apply,
+        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, includeHasImage: opts.includeHasImage, apply: opts.apply,
       });
       show("queue:", stats);
       if (stats.batchId) log(`Open Admin → Bulk Image Matcher → "${seller.display_name}" batch to start matching. Nothing is published without review.`);

@@ -6,7 +6,7 @@ import {
   CallBudgetError, aspectsToSpecifics, runDetails, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
   editionSizeFrom, extractAttributes, hamming, hiResUrl, htmlToText, itemImageUrls, looksLikeMultiPinListing,
   parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
-  imagesSignature, pinVerdict, runStorePhotos, soldgraphSellerSupport, summaryToItem, walkListings,
+  imagesSignature, listingKey, pinVerdict, prematchItem, scoreCandidate, runStorePhotos, soldgraphSellerSupport, summaryToItem, walkListings,
 } from "./seller-images.mjs";
 
 const SELLER = {
@@ -382,5 +382,74 @@ describe("queue", () => {
   it("refuses a seller whose permission doesn't cover modification", async () => {
     await expect(runQueue({ db: {}, bulk: {}, sharp, seller: { ...SELLER, allow_modification: false }, positions: [0], limit: 1, apply: true }))
       .rejects.toThrow(/modification/);
+  });
+});
+
+describe("listing-first catalogue match", () => {
+  const pin = (id, title, extra = {}) => ({ pinhunt_id: id, title, collection: "", brand: "Disney", origin: null, main_character: null, all_characters: null, release_year: null, limited_edition_size: null, image_url: null, ...extra });
+  const item = (title) => ({ title, ...extractAttributes({ title }) });
+  // A tiny catalogue behind the same queries the CLI runs.
+  const fakeQuery = (pins) => async ({ editionSize, years, anyWords, allWords }) => pins.filter((p) =>
+    (!editionSize || p.limited_edition_size === editionSize)
+    && (!years || (p.release_year != null && p.release_year >= years[0] && p.release_year <= years[1]))
+    && (!anyWords || anyWords.some((w) => p.title.toLowerCase().includes(w)))
+    && (!allWords || allWords.every((w) => p.title.toLowerCase().includes(w))));
+
+  it("reads the identifying parts of a title, with codes' spelled-out forms", () => {
+    const key = listingKey(item("Disney WDI D23 2019 Sidekicks Series Snow White and Dopey LE 300 pin"));
+    expect(key).toMatchObject({ year: 2019, editionSize: 300 });
+    expect(key.tokens.map((t) => t.word)).toEqual(["wdi", "d23", "sidekicks", "snow", "white", "dopey"]);
+    expect(key.tokens[0].alternatives).toContain("imagineering");
+  });
+
+  it("picks the right sibling from title, year and LE size (pilot failure: Snow White & Dopey)", async () => {
+    const catalogue = [
+      pin("PHUK-00000001", "WDI D23 Expo 2019 Sidekicks - Snow White & Dopey", { release_year: 2019, limited_edition_size: 300, brand: "Walt Disney Imagineering" }),
+      pin("PHUK-00000002", "WDI D23 Expo 2019 Sidekicks - Snow White & Grumpy", { release_year: 2019, limited_edition_size: 300, brand: "Walt Disney Imagineering" }),
+      pin("PHUK-00000003", "Dopey and Sneezy Dancing with Snow White Pin and Print", { release_year: 2022, limited_edition_size: 3000, image_url: "https://img.test/a.jpg" }),
+    ];
+    const r = await prematchItem(item("Disney WDI D23 2019 Sidekicks Series Snow White and Dopey LE 300 pin"), fakeQuery(catalogue));
+    expect(r.candidates[0].pinhuntId).toBe("PHUK-00000001");
+    expect(r.candidates.map((c) => c.pinhuntId)).not.toContain("PHUK-00000003"); // wrong year and LE: never fetched
+    expect(r).toMatchObject({ strong: true, check: "missing_image" });
+  });
+
+  it("separates series siblings by LE size (pilot failure: Mulan Portraits)", async () => {
+    const catalogue = [
+      pin("PHUK-00000010", "DEC Mulan Portraits - Mushu and the Ancestors", { release_year: 2020, limited_edition_size: 250, brand: "Disney Employee Center" }),
+      pin("PHUK-00000011", "DEC Mulan Portraits - Mulan and Family", { release_year: 2020, limited_edition_size: 300, brand: "Disney Employee Center" }),
+    ];
+    const listing = item("Disney DEC 2020 Mulan Portraits Mushu and Ancestors LE 250 pin");
+    const r = await prematchItem(listing, fakeQuery(catalogue));
+    expect(r.candidates[0].pinhuntId).toBe("PHUK-00000010");
+    expect(scoreCandidate(listingKey(listing), catalogue[1])).toBeLessThan(r.candidates[0].score - 0.5);
+  });
+
+  it("flags a possible new pin, and a strong match that already has a photo", async () => {
+    expect((await prematchItem(item("Disney 2026 DSSH Duos Little Mermaid LE 400"), fakeQuery([]))).check).toBe("possible_new_pin");
+    const r = await prematchItem(item("Disney Auctions 2005 Stitch Playing with Goofy Doll LE 1000 pin"), fakeQuery([
+      pin("PHUK-00000020", "Disney Auctions - Stitch Playing with Goofy Doll", { release_year: 2005, limited_edition_size: 1000, image_url: "https://img.test/s.jpg" }),
+    ]));
+    expect(r.check).toBe("has_image");
+  });
+
+  it("queue skips strong matches that already have a photo before any AI, and passes candidates to the matcher", async () => {
+    const photo = await sharp({ create: { width: 100, height: 100, channels: 3, background: "#888" } }).jpeg().toBuffer();
+    const rows = [
+      { id: "p1", sha256: "s1", storage_path: "S1/p1.jpg", position: 0, item: { id: "I1", source: "ebay_active", external_id: "v1|1|0", title: "Disney WDI D23 2019 Sidekicks Series Snow White and Dopey LE 300 pin", extractor_version: 0 } },
+      { id: "p2", sha256: "s2", storage_path: "S1/p2.jpg", position: 0, item: { id: "I2", source: "ebay_active", external_id: "v1|2|0", title: "Disney Auctions 2005 Stitch Playing with Goofy Doll LE 1000 pin", extractor_version: 0 } },
+    ];
+    const catalogue = [
+      pin("PHUK-00000001", "WDI D23 Expo 2019 Sidekicks - Snow White & Dopey", { release_year: 2019, limited_edition_size: 300 }),
+      pin("PHUK-00000020", "Disney Auctions - Stitch Playing with Goofy Doll", { release_year: 2005, limited_edition_size: 1000, image_url: "https://img.test/s.jpg" }),
+    ];
+    const updates = [];
+    const db = { photosToQueue: async () => rows, downloadPhoto: async () => photo, updatePhoto: async () => {}, updateItem: async (id, p) => updates.push([id, p]), queryPins: fakeQuery(catalogue) };
+    const added = [];
+    const bulk = { existingHashes: async () => new Set(), createBatch: async () => "B", addItem: async (_b, row) => { added.push(row); return "bi"; } };
+    const stats = await runQueue({ db, bulk, sharp, seller: SELLER, positions: [0], limit: 5, apply: true });
+    expect(stats).toMatchObject({ queued: 1, textStrong: 2, skippedHasImage: 1 });
+    expect(added[0].description.hint).toMatchObject({ candidates: ["PHUK-00000001"], textStrong: true });
+    expect(updates.find(([id]) => id === "I2")[1]).toMatchObject({ catalogue_check: "has_image" });
   });
 });

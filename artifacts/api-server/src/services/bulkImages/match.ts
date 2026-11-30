@@ -88,6 +88,10 @@ export interface MatchHint {
   /** The listing's LE size and release year: they tell sibling pins in one series apart. */
   editionSize?: number;
   year?: number;
+  /** Catalogue pins the listing's title, year and LE size point to (PinHunt ids, best first), found without AI. */
+  candidates?: string[];
+  /** The best of them fits the listing clearly better than the rest. */
+  textStrong?: boolean;
   /** Seller imports: set aside photos whose confident match already has a catalogue photo. */
   skipIfPinHasImage?: boolean;
 }
@@ -114,9 +118,13 @@ export function parseHint(v: unknown): MatchHint | undefined {
     terms: hintList(o.terms, 2, 120),
     ...(Number.isInteger(o.editionSize) && (o.editionSize as number) > 0 && (o.editionSize as number) < 1_000_000 ? { editionSize: o.editionSize as number } : {}),
     ...(Number.isInteger(o.year) && (o.year as number) >= 1950 && (o.year as number) <= 2100 ? { year: o.year as number } : {}),
+    ...(Array.isArray(o.candidates) && o.candidates.some((c) => typeof c === "string" && /^[A-Z]{2,8}-\d{4,12}$/.test(c))
+      ? { candidates: [...new Set(o.candidates.filter((c): c is string => typeof c === "string" && /^[A-Z]{2,8}-\d{4,12}$/.test(c)))].slice(0, 6) }
+      : {}),
+    ...(o.textStrong === true ? { textStrong: true } : {}),
     ...(o.skipIfPinHasImage === true ? { skipIfPinHasImage: true } : {}),
   };
-  return hint.title || hint.characters!.length || hint.keywords!.length || hint.sets!.length || hint.terms!.length || hint.skipIfPinHasImage
+  return hint.title || hint.characters!.length || hint.keywords!.length || hint.sets!.length || hint.terms!.length || hint.candidates?.length || hint.skipIfPinHasImage
     ? hint
     : undefined;
 }
@@ -326,7 +334,13 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
       ...(sets.length ? { sets } : {}),
       // The listing's pin name, searched on its own: the best clue when no character is known.
       ...(hint?.terms?.length ? { terms: hint.terms } : {}),
-      ...(hint?.editionSize ? { listing: { editionSize: hint.editionSize, ...(hint.year ? { year: hint.year } : {}) } } : {}),
+      ...(hint && (hint.editionSize || hint.candidates?.length)
+        ? { listing: {
+            ...(hint.editionSize ? { editionSize: hint.editionSize } : {}),
+            ...(hint.year ? { year: hint.year } : {}),
+            ...(hint.candidates?.length ? { candidates: hint.candidates, ...(hint.textStrong ? { strong: true } : {}) } : {}),
+          } }
+        : {}),
     },
   );
   if (result.problem) console.warn("[bulk-images] picture check:", result.problem);

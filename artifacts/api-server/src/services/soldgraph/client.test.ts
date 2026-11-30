@@ -213,6 +213,16 @@ describe("soldgraph client", () => {
     expect(out.pages).toBe(1);
     expect(out.truncated).toBe(true);
     expect(calls).toHaveLength(1);
+    // The next page's token comes back, so a caller can resume one page at a time.
+    expect(out.next).toEqual({ page: "2" });
+  });
+
+  it("resumes from a given page token, and reports no next page at the end", async () => {
+    const { client, calls } = setup([res(200, complete([{ id: "3" }]))]);
+    const out = await client.search("ebay/sold", { seller: "qualitypins4u", page: "2" }, { maxPages: 1 });
+    expect(calls[0].url).toContain("page=2");
+    expect(out.truncated).toBe(false);
+    expect(out.next).toBeUndefined();
   });
 
   it.each(["quota_exceeded", "upstream_daily_limit"])(

@@ -18,15 +18,26 @@
 --   Pin & Pop pins (catalogue_source 'pin_and_pop') that are still archived
 --   with archived_at on 29 Nov 2026 between 04:45 and 04:46 UTC (all 49 have
 --   04:45:23.76), still hidden (is_searchable false), and that have no
---   refresh_archived key yet. Read on
---   30 Nov 2026: no user_pins rows point at any of them. A pin someone has
---   changed since (restored, re-archived) no longer matches and is skipped.
+--   refresh_archived key yet. Read on 30 Nov 2026: no user_pins rows point at
+--   any of them. A pin someone has changed since (restored, re-archived, made
+--   visible) no longer matches and is skipped.
+--
+-- Before running
+--   Confirm no one archived (catalogue_status 'archived') or hid
+--   (is_searchable false) one of these pins by hand in SQL before 29 Nov.
+--   The old refresh overwrote both, so such a pin looks like the other 49
+--   here, and a later restore would make it active and visible again.
 --
 -- How to run
---   1. Run the whole file as is. It ends in ROLLBACK, so it's a preview:
---      it lists the pins it would mark (expect 49) and changes nothing.
---   2. If the preview is right, change `rollback;` (after the select, marked
---      "Preview by default") to `commit;` and run it again.
+--   1. Run the whole file as is. It ends in ROLLBACK, so it's a preview and
+--      changes nothing. Step 2 stops with an error unless exactly 49 pins
+--      carry the marker, so "Success. No rows returned" means all 49 matched.
+--      (The editor shows only the last statement's result. To see the list,
+--      highlight from `begin;` down to the end of step 1's select and run
+--      that selection; nothing is committed without a `commit;`.)
+--   2. If the preview succeeds, change `rollback;` (marked "Preview by
+--      default") to `commit;` and run the whole file again. If step 2
+--      raises, nothing is committed: check which pins changed first.
 --   3. Rollback (after a commit), the commented block at the bottom.
 --   4. Check: the Sunday refresh's `full refresh:` line counts any that
 --      Pin & Pop lists again as `restored`.
@@ -84,6 +95,18 @@ with marked as (
 select count(*) over () as marked_total, pinhunt_id, title, archived_at
   from marked
  order by pinhunt_id;
+
+-- 2. Stop unless exactly the 49 pins now carry this file's marker.
+do $$
+declare n int;
+begin
+  select count(*) into n
+    from pins p join refresh_marker_ids m on m.pinhunt_id = p.pinhunt_id
+   where p.raw_import_data -> 'refresh_archived' ->> 'at' like '2026-11-29T04:45%';
+  if n <> 49 then
+    raise exception 'Expected 49 marked pins, found %. Nothing was committed: check which pins changed since 30 Nov.', n;
+  end if;
+end $$;
 
 -- Preview by default. Change to `commit;` to apply.
 rollback;

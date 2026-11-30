@@ -1068,13 +1068,18 @@ export const TEXT_WEAK = 0.45;
  */
 export async function prematchItem(item, queryPins, { keep = 6 } = {}) {
   const key = listingKey(item);
-  const words = [...key.tokens].sort((a, b) => b.word.length - a.word.length).map((t) => t.word).filter((w) => w.length >= 4);
+  // Most distinctive words first (longest; codes like "wdi" are matched in scoring, not searched).
+  const words = [...key.tokens].filter((t) => !CODE_SYNONYMS[t.word]).sort((a, b) => b.word.length - a.word.length)
+    .map((t) => t.word).filter((w) => w.length >= 4);
   const years = key.year ? [key.year - 1, key.year + 1] : null;
   const queries = [];
+  // 1. Same LE size (and year ±1): usually a short list that holds the pin and its siblings.
   if (key.editionSize) queries.push(queryPins({ editionSize: key.editionSize, years }));
-  if (words.length && key.year) queries.push(queryPins({ anyWords: words.slice(0, 5), years: [key.year, key.year] }));
-  if (words.length >= 2 && !key.year) queries.push(queryPins({ allWords: words.slice(0, 2) }));
-  if (words.length === 1 && !key.year && !key.editionSize) queries.push(queryPins({ allWords: words.slice(0, 1) }));
+  // 2. The two most distinctive words together (indexed catalogue search), year ±1 when known.
+  if (words.length >= 2) queries.push(queryPins({ words: words.slice(0, 2), years }));
+  // 3. The single most distinctive word in that exact year (catches titles worded differently).
+  if (words.length >= 1 && key.year) queries.push(queryPins({ words: words.slice(0, 1), years: [key.year, key.year] }));
+  if (words.length === 1 && !key.year && !key.editionSize) queries.push(queryPins({ words }));
   const pins = new Map();
   for (const list of await Promise.all(queries)) for (const p of list ?? []) pins.set(p.pinhunt_id, p);
   const ranked = [...pins.values()]

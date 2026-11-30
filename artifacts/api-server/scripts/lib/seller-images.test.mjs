@@ -389,11 +389,10 @@ describe("listing-first catalogue match", () => {
   const pin = (id, title, extra = {}) => ({ pinhunt_id: id, title, collection: "", brand: "Disney", origin: null, main_character: null, all_characters: null, release_year: null, limited_edition_size: null, image_url: null, ...extra });
   const item = (title) => ({ title, ...extractAttributes({ title }) });
   // A tiny catalogue behind the same queries the CLI runs.
-  const fakeQuery = (pins) => async ({ editionSize, years, anyWords, allWords }) => pins.filter((p) =>
+  const fakeQuery = (pins) => async ({ editionSize, years, words }) => pins.filter((p) =>
     (!editionSize || p.limited_edition_size === editionSize)
     && (!years || (p.release_year != null && p.release_year >= years[0] && p.release_year <= years[1]))
-    && (!anyWords || anyWords.some((w) => p.title.toLowerCase().includes(w)))
-    && (!allWords || allWords.every((w) => p.title.toLowerCase().includes(w))));
+    && (!words || words.every((w) => `${p.title} ${p.collection} ${p.brand}`.toLowerCase().includes(w))));
 
   it("reads the identifying parts of a title, with codes' spelled-out forms", () => {
     const key = listingKey(item("Disney WDI D23 2019 Sidekicks Series Snow White and Dopey LE 300 pin"));

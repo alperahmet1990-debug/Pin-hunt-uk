@@ -17,7 +17,8 @@
 -- Which pins
 --   Pin & Pop pins (catalogue_source 'pin_and_pop') that are still archived
 --   with archived_at on 29 Nov 2026 between 04:45 and 04:46 UTC (all 49 have
---   04:45:23.76), and that have no refresh_archived key yet. Read on
+--   04:45:23.76), still hidden (is_searchable false), and that have no
+--   refresh_archived key yet. Read on
 --   30 Nov 2026: no user_pins rows point at any of them. A pin someone has
 --   changed since (restored, re-archived) no longer matches and is skipped.
 --
@@ -74,6 +75,7 @@ with marked as (
    where p.pinhunt_id = m.pinhunt_id
      and p.catalogue_source = 'pin_and_pop'
      and p.catalogue_status = 'archived'
+     and p.is_searchable = false            -- skip a pin someone has made visible again
      and p.archived_at >= '2026-11-29 04:45:00+00'
      and p.archived_at <  '2026-11-29 04:46:00+00'
      and not (coalesce(p.raw_import_data, '{}'::jsonb) ? 'refresh_archived')

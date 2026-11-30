@@ -176,6 +176,20 @@ describe("writePinAndPopBatch writes only what changed", () => {
     expect(pin.raw_import_data[REFRESH_ARCHIVED_KEY]).toBeUndefined();
   });
 
+  it("restores a pin carrying the marker supabase/data/2026-11-30_mark_refresh_archived_pins.sql writes", async () => {
+    const db = await seeded([item(1)]);
+    const pin = db.tables.pins[0];
+    // Exactly what the SQL writes: a UTC time with microseconds, active/searchable.
+    Object.assign(pin, {
+      catalogue_status: "archived", is_searchable: false, archived_at: "2026-11-29T04:45:23.76+00:00",
+      raw_import_data: { ...pin.raw_import_data, [REFRESH_ARCHIVED_KEY]: { at: "2026-11-29T04:45:23.760000Z", catalogue_status: "active", is_searchable: true } },
+    });
+    const s = await writePinAndPopBatch(db, [item(1)]);
+    expect(s).toMatchObject({ restored: 1, archivedStillListed: 0, pins: 1 });
+    expect(pin).toMatchObject({ catalogue_status: "active", is_searchable: true, archived_at: null });
+    expect(pin.raw_import_data[REFRESH_ARCHIVED_KEY]).toBeUndefined();
+  });
+
   it("leaves a pin an admin archived archived", async () => {
     const db = await seeded([item(1)]);
     Object.assign(db.tables.pins[0], { catalogue_status: "archived", is_searchable: false, archived_at: "2026-11-20T00:00:00Z" });

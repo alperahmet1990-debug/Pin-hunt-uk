@@ -73,6 +73,8 @@ export interface BulkMatchResult {
   outputTokens: number;
   /** Why the picture check didn't run or failed, if it didn't (logged; shown in a later change). */
   problem?: string | null;
+  /** Temporary picture-check trouble ("lookup", "download", "compare") is retried rather than reviewed. */
+  problemKind?: "lookup" | "download" | "compare" | "none_found" | null;
 }
 
 /**
@@ -385,5 +387,6 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     problem: result.problem ?? null,
+    problemKind: result.problemKind ?? null,
   };
 }

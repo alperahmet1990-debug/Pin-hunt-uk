@@ -204,3 +204,21 @@ describe("seller listings when the picture check confirms nothing", () => {
     expect(prompts.at(-1)).toMatch(/different centre picture alone is NOT a mismatch/);
   });
 });
+
+describe("picture check that couldn't run", () => {
+  it("sends the photo to Problems (retry) instead of Review", async () => {
+    const fake = await itemWith({ hint: { title: "x" } });
+    const row = fake.tables.bulk_image_items[0];
+    const res = { ...result("possible", null), problem: "Couldn't look up reference pictures, so the match wasn't checked against a picture.", problemKind: "lookup" as const };
+    expect(await matchItem({ ...row } as never, { db: fake.db, match: vi.fn(async () => res), clean: vi.fn() })).toBe("failed");
+    expect(row).toMatchObject({ status: "failed", failed_stage: "match" });
+    expect(String(row.error)).toMatch(/Picture check couldn't run/);
+  });
+
+  it("still reviews a photo whose candidates simply have no reference picture", async () => {
+    const fake = await itemWith({ hint: { title: "x" } });
+    const row = fake.tables.bulk_image_items[0];
+    const res = { ...result("possible", null), problem: "No reference pictures were found", problemKind: "none_found" as const };
+    expect(await matchItem({ ...row } as never, { db: fake.db, match: vi.fn(async () => res), clean: vi.fn() })).toBe("suggested");
+  });
+});

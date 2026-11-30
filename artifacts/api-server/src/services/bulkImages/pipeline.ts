@@ -197,6 +197,13 @@ export async function matchItem(
     // A source hint (seller import) is kept in description.hint, so re-matching uses it again.
     const hint = parseHint((item.description as { hint?: unknown } | null | undefined)?.hint);
     const result = await deps.match(photo, { ...(sets.length ? { sets } : {}), original, ...(hint ? { hint } : {}) });
+    // The picture check couldn't run (reference lookup or downloads failed, or
+    // the comparison call errored): that's temporary, and an unchecked guess
+    // must not reach Review looking like a normal result. Problems → Retry
+    // matches it again. ("none_found" is permanent and reviewed as usual.)
+    if (result.problemKind === "lookup" || result.problemKind === "download" || result.problemKind === "compare") {
+      throw new Error(`Picture check couldn't run, retry later: ${result.problem ?? result.problemKind}`);
+    }
     const top = result.candidates[0];
     // Seller imports only: a confident match to a pin that already has a
     // catalogue photo is set aside (skipped, can be reopened), never replaced.

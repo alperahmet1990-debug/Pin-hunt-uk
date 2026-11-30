@@ -383,7 +383,8 @@ async function soldCommand(db) {
   if (!seller) fail(`Seller "${opts.seller}" is not registered. Run register first.`);
   const client = await soldClient(db);
   if (opts.command === "sold-probe") {
-    const stats = await runSoldSync({ client, db: repo(db), seller, countries, mode: "backfill", maxCredits: countries.length, maxPagesPerCountry: 1, apply: false, log });
+    // Always the first page of each country: ignore any saved backfill position.
+    const stats = await runSoldSync({ client, db: repo(db), seller: { ...seller, sold_sync_state: {} }, countries, mode: "backfill", maxCredits: countries.length, maxPagesPerCountry: 1, apply: false, log });
     show("sold-probe (dry run, 1 page per country, nothing stored):", { ...stats, state: undefined });
     return;
   }
@@ -399,7 +400,8 @@ async function soldCommand(db) {
     precheck: () => runPrecheck({ db: repo(db), seller, limit: 5000, recheck: false, apply: true, log }),
     fetchImage, sharp, log,
   });
-  if (opts.out) await fs.writeFile(opts.out, JSON.stringify(report, null, 2) + "\n");
+  // Error text from upstream can end up in the report: redact before it reaches disk.
+  if (opts.out) await fs.writeFile(opts.out, redact(JSON.stringify(report, null, 2), SECRETS) + "\n");
   show("sold-pilot report:", { ...report, sync: undefined });
 }
 

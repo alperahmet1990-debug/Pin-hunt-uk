@@ -203,7 +203,7 @@ describe("pilot report helpers", () => {
 
   it("measures photo resolution from a sample, in memory", async () => {
     const big = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: "#888" } }).jpeg().toBuffer();
-    const r = await sampleResolution({ urls: ["a", "b"], fetchImage: async (u) => { if (u === "b") throw new Error("404"); return big; }, sharp });
+    const r = await sampleResolution({ urls: ["https://i.ebayimg.com/images/g/A/s-l1600.jpg", "https://i.ebayimg.com/images/g/B/s-l1600.jpg"], fetchImage: async (u) => { if (u.includes("/B/")) throw new Error("404"); return big; }, sharp });
     expect(r).toMatchObject({ sampled: 1, failed: 1, minShortSide: 1200, sizes: ["1600x1200"] });
   });
 });
@@ -246,6 +246,18 @@ describe("sold command options", () => {
     expect(parseArgs(["sold-sync", "--all-enabled", "--max-credits", "20", "--mode", "incremental"])).toMatchObject({ allEnabled: true, maxCredits: 20 });
     expect(() => parseArgs(["sold-sync", "--seller", "dream499", "--max-credits", "5000"])).toThrow();
     expect(parseArgs(["sold-probe", "--seller", "dream499", "--countries", "uk,fr"])).toMatchObject({ countries: "uk,fr" });
+  });
+});
+
+describe("image hosts", () => {
+  it("accepts sold-row photos only from eBay's picture server, and samples only those", async () => {
+    expect(parseSoldRow(row(1, { image: "https://evil.example/x.jpg" })).image).toBeNull();
+    expect(parseSoldRow(row(1, { image: "http://i.ebayimg.com/images/g/A/s-l500.jpg" })).image).toBeNull();
+    expect(parseSoldRow(row(1)).image).toMatch(/^https:\/\/i\.ebayimg\.com\//);
+    let fetched = 0;
+    const out = await sampleResolution({ urls: ["https://evil.example/x.jpg"], fetchImage: async () => { fetched++; return Buffer.alloc(0); }, sharp, limit: 5 });
+    expect(fetched).toBe(0);
+    expect(out).toMatchObject({ sampled: 0, failed: 1 });
   });
 });
 

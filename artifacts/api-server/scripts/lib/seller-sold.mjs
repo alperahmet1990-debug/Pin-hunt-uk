@@ -24,6 +24,8 @@
 import { ebayImageKey, extractAttributes, EXTRACTOR_VERSION, hiResUrl, imagesSignature, looksLikeMultiPinListing } from "./seller-images.mjs";
 
 export const SOLD_ROUTE = "ebay/sold";
+/** Sold-row photos are accepted only from eBay's picture server. */
+export const EBAY_IMAGE_URL = /^https:\/\/i\.ebayimg\.com\//i;
 /** Soldgraph's own limits for one search: 200 rows a page, 100 pages (20,000 rows). */
 export const SOLD_PAGE_SIZE = 200;
 export const SOLD_MAX_PAGES = 100;
@@ -96,7 +98,9 @@ export function parseSoldRow(row) {
   const itemNumber = ebayItemNumber(row);
   const title = typeof row.title === "string" ? row.title.trim().slice(0, 500) : "";
   if (!itemNumber || !title) return null;
-  const image = typeof row.image === "string" && /^https:\/\//.test(row.image) ? row.image : null;
+  // eBay's picture server only: any other host counts as "no image", so the
+  // pipeline never fetches from an address an upstream response chose.
+  const image = typeof row.image === "string" && EBAY_IMAGE_URL.test(row.image) ? row.image : null;
   return {
     itemNumber,
     title,
@@ -361,6 +365,7 @@ export async function sampleResolution({ urls, fetchImage, sharp, limit = 10 }) 
   const out = { sampled: 0, failed: 0, minShortSide: null, medianShortSide: null, sizes: [] };
   const shortSides = [];
   for (const url of urls.slice(0, limit)) {
+    if (!EBAY_IMAGE_URL.test(String(url))) { out.failed++; continue; }
     try {
       const meta = await sharp(await fetchImage(url)).metadata();
       out.sizes.push(`${meta.width}x${meta.height}`);

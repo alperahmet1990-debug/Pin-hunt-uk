@@ -44,7 +44,7 @@ Per pin, per market (UK → GBP; US → USD; FR is never searched, #411). Curren
 | **A** | Soldgraph eBay sold (`soldgraph:ebay_gb_sold`), region-verified, Best Offer-accepted rows excluded | ≥3 usable sold rows | v2 as today: Fair = weighted median, Low/High = p20/p80 | `sold` |
 | **B** | 1–2 usable sold rows | — | Fair = sold median. Live listings only narrow or cap, as today. No Low/High. | `sold` (few) |
 | **C** | eBay live listings (Browse, `ebay_browse:ebay_gb_active`, plus the authorised-seller live listings once in `market_listings`) | 0 sold, **≥2** usable listings | **Offer-adjusted** = trimmed mean of item prices, Best Offer listings first reduced by 15% (§3.1) | `listings_offer_adjusted` |
-| **D** | One live listing | 0 sold | No value. Show "1 listing on eBay at £X (asking)", with no discount applied. | `single_listing` |
+| **D** | One live listing, or 2 that fail the outlier rule (§2.2) | 0 sold | No value. Show the asking price(s), e.g. "1 listing on eBay at £X (asking)", with no discount applied. | `single_listing` |
 | **E** | PinHunt members' price (community price, 065) | No eBay evidence | Community median, at "confident" step only; at "early", show the totals 065 already allows | `members` |
 | — | Nothing | — | "Not enough data" (and "Get a price" where enabled) | `none` |
 
@@ -68,7 +68,7 @@ Sold always beats listings, because asking prices are only what sellers hope for
 |---|---|
 | ≥5 | 1.5×IQR trim (existing v1 and v2 rule) |
 | 3–4 | Drop any point above 3× or below ⅓ of the median (the community-price rule, 065) |
-| 2 | Both kept, unless one is more than 3× the other. Then there is **no tier C value**: show both asking prices as tier D. |
+| 2 | Both kept, unless one is more than 3× the other. Then there is **no tier C value**: show both asking prices with no estimate (tier D, as for a single listing). |
 
 On top of these, per seller: **one row per seller** in tier C (their lowest-priced listing of that pin). This stops one dealer with ten copies, or a "buy 1 of 10" multi-quantity listing, outweighing everyone else. Browse gives the seller username. We use it for this de-duplication in memory only and never store it in market tables (RIGHTS §5, 049/054).
 

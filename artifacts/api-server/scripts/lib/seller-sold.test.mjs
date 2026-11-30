@@ -76,6 +76,13 @@ describe("Soldgraph sold rows", () => {
     expect(() => filterSellerRows([rows[1]], "qualitypins4u")).toThrow(SoldSellerMismatchError);
   });
 
+  it("reports other sellers as a count, never their usernames", () => {
+    const err = (() => { try { filterSellerRows([parseSoldRow(row(2, { seller_username: "someone_else" }))], "qualitypins4u"); } catch (e) { return e; } })();
+    expect(err).toBeInstanceOf(SoldSellerMismatchError);
+    expect(err.message).not.toContain("someone_else");
+    expect(err.message).toContain("1 other seller");
+  });
+
   it("validates countries (eight eBay marketplaces), default uk and us", () => {
     expect(parseCountries()).toEqual(DEFAULT_SOLD_COUNTRIES);
     expect(parseCountries("UK, de,uk")).toEqual(["uk", "de"]);
@@ -107,6 +114,15 @@ describe("who can be synced", () => {
 describe("sold-sync", () => {
   const page0 = [row(1), row(2), row(3)];
   const page1 = [row(4), row(5)];
+
+  it("stops when a page has rows but none it can use, instead of paying for more pages", async () => {
+    const client = fakeClient([[{ unexpected: "shape" }, { also: "wrong" }], page1]);
+    const db = fakeDb();
+    const stats = await runSoldSync({ client, db, seller: SELLER, countries: ["uk"], mode: "backfill", maxCredits: 5, apply: true, env: ON });
+    expect(stats.stoppedBy).toBe("unusable_rows");
+    expect(client.calls).toHaveLength(1);
+    expect(db.items).toHaveLength(0);
+  });
 
   it("backfills page by page, resumably, with the seller filter and 200 rows a page", async () => {
     const client = fakeClient([page0, page1]);
@@ -278,7 +294,7 @@ describe("logs", () => {
     try { filterSellerRows(rows, "qualitypins4u"); } catch (e) { err = e; }
     expect(err).toBeInstanceOf(SoldSellerMismatchError);
     expect(err.message).not.toContain("someoneelse99");
-    expect(err.message).toMatch(/1 listing\(s\) from other sellers/);
+    expect(err.message).toMatch(/1 other seller\(s\)/);
   });
 });
 

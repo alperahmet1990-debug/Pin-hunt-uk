@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BudgetExceededError, ProviderDisabledError } from "./errors";
-import { SELLER_SOLD_PROVIDER, createSellerSoldClient, sellerSoldEnabled } from "./seller-sold-entry";
+import { SELLER_SOLD_PROVIDER, createSellerSoldClient, sellerSoldEnabled, sellerSoldRatePerMinute } from "./seller-sold-entry";
 
 const ON = { SOLDGRAPH_ENABLED: "true", SELLER_SOLD_SYNC_ENABLED: "true" } as NodeJS.ProcessEnv;
 
@@ -49,5 +49,10 @@ describe("seller sold-history Soldgraph client", () => {
     const { db } = fakeDb({ allowed: true, used_credits: 0, limit_credits: 10, hard_stop: true });
     expect(() => createSellerSoldClient(db, { env: ON, ratePerMinute: 10_000 })).not.toThrow();
     expect(() => createSellerSoldClient(db, { env: ON, ratePerMinute: 0 })).not.toThrow();
+    expect(sellerSoldRatePerMinute()).toBe(30);
+    expect(sellerSoldRatePerMinute(45.7)).toBe(45);
+    expect(sellerSoldRatePerMinute(10_000)).toBe(60);
+    expect(sellerSoldRatePerMinute(0)).toBe(1);
+    expect(sellerSoldRatePerMinute(Number.NaN)).toBe(30);
   });
 });

@@ -40,9 +40,9 @@ export const DEFAULT_SOLD_COUNTRIES = ["uk", "us"];
 export const SOLD_RUN_CREDIT_CEILING = 2000;
 
 export class SoldSellerMismatchError extends Error {
-  constructor(seller, { otherSellers = 0, noSellerField = 0 } = {}) {
-    // Counts only: other sellers' usernames never go into logs or reports.
-    super(`Soldgraph returned ${otherSellers} listing(s) from other sellers and ${noSellerField} without a seller, and none from "${seller}": the seller filter wasn't applied. Nothing from this page was kept.`);
+  // Counts only: other sellers' usernames are upstream data and never reach logs.
+  constructor(seller, otherSellers, noSeller = 0) {
+    super(`Soldgraph returned no listings from "${seller}" (${otherSellers} other seller(s), ${noSeller} row(s) without a seller): the seller filter wasn't applied. Nothing from this page was kept.`);
     this.name = "SoldSellerMismatchError";
   }
 }
@@ -127,12 +127,14 @@ export function parseSoldRow(row) {
 export function filterSellerRows(rows, sellerUsername) {
   const want = String(sellerUsername).toLowerCase();
   const kept = [];
+  const others = new Set();
   let noSeller = 0;
   for (const r of rows) {
     if (!r.sellerUsername) { noSeller++; continue; }
     if (r.sellerUsername.toLowerCase() === want) kept.push(r);
+    else others.add(r.sellerUsername);
   }
-  if (rows.length && !kept.length) throw new SoldSellerMismatchError(sellerUsername, { otherSellers: rows.length - noSeller, noSellerField: noSeller });
+  if (rows.length && !kept.length) throw new SoldSellerMismatchError(sellerUsername, others.size, noSeller);
   return { kept, mismatched: rows.length - kept.length - noSeller, noSeller };
 }
 
@@ -241,6 +243,8 @@ export async function runSoldSync({ client, db, seller, countries, mode = "incre
         if (p) parsed.push(p); else cs.unusable++;
       }
       cs.rows += (res.rows ?? []).length;
+      // Rows came back but none had the expected shape: stop rather than keep paying for pages we can't use.
+      if ((res.rows ?? []).length && !parsed.length) { stats.stoppedBy = "unusable_rows"; break outer; }
       const { kept, mismatched, noSeller } = filterSellerRows(parsed, seller.platform_username);
       cs.mismatchedSeller += mismatched;
       cs.noSellerField += noSeller;

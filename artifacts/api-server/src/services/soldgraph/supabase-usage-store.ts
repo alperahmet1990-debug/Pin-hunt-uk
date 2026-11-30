@@ -62,7 +62,7 @@ function firstRow(data: unknown, op: string): Record<string, unknown> {
   return row as Record<string, unknown>;
 }
 
-/** The provider ledgers in provider_usage / provider_budgets: valuation, and authorised-seller sold history. */
+/** The provider_usage / provider_budgets ledgers this store may write. */
 export type SoldgraphLedger = "soldgraph" | "soldgraph_seller_images";
 
 export class SupabaseUsageStore implements UsageStore {

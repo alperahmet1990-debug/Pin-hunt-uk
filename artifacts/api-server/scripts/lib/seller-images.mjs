@@ -337,9 +337,13 @@ const NOT_PIN_TITLE = /\bpatch(es)?\b|ornament|bauble|tree\s+decoration|hanging\
  * not name another product (ornament, figurine, plush…). Returns a reason
  * either way, so set-aside listings can be checked and brought back.
  */
+/** Pin accessories: boards, folios, bags, display cases. Never a catalogue pin, even when the title says "pin". */
+const PIN_ACCESSORY = /\bpin\s*folios?\b|\bpinfolios?\b|\bpin\s*(?:trading\s*)?(?:boards?|display|bags?|books?|binders?|cases?|banners?|towers?|stands?)\b|\bcork\s*boards?\b|\bmini\s*boards?\b|\bdisplay\s*(?:frames?|cases?|boards?)\b|\bshadow\s*box\b/i;
+
 export function pinVerdict({ title, category }) {
   const t = String(title ?? "");
   const c = String(category ?? "");
+  if (PIN_ACCESSORY.test(t)) return { pin: false, reason: `a pin accessory (${PIN_ACCESSORY.exec(t)[0]})` };
   // A pins category ("Other Disney Pins & Patches") decides, unless the title names
   // another product (a patch, an ornament) and never says pin.
   if (c && PIN_CATEGORY.test(c) && !NOT_PIN_CATEGORY.test(c) && !(NOT_PIN_TITLE.test(t) && !PIN_TITLE.test(t))) {

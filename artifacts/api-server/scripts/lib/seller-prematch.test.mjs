@@ -152,3 +152,15 @@ describe("database trouble", () => {
     expect(r.candidates[0].pinhuntId).toBe("PHUK-10020206"); // still useful as a matcher hint
   });
 });
+
+describe("pin accessories", () => {
+  it("are not pins, even in a pins category or when the title says pin", async () => {
+    const { pinVerdict } = await import("./seller-images.mjs");
+    for (const title of ["Disney PINFOLIO mini board Haunted Mansion", "Pin trading board Mickey", "Disney pin display case", "Ita bag pin bag Stitch", "Cork board with 10 pins"]) {
+      expect(pinVerdict({ title, category: "Other Disney Pins & Patches" }).pin).toBe(false);
+    }
+    // But a pin of a board or a book is still a pin.
+    expect(pinVerdict({ title: "Disney Stitch surfboard LE 500 pin", category: "Other Disney Pins & Patches" }).pin).toBe(true);
+    expect(pinVerdict({ title: "Belle reading a book pin", category: "Other Disney Pins & Patches" }).pin).toBe(true);
+  });
+});

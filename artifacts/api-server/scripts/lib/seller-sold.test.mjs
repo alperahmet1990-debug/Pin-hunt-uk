@@ -261,3 +261,13 @@ describe("image hosts", () => {
   });
 });
 
+describe("upstream values", () => {
+  it("keeps only https eBay listing links, and never upstream error text", async () => {
+    expect(parseSoldRow(row(1, { link: "javascript:alert(1)" })).link).toBe("https://www.ebay.co.uk/itm/100000000001");
+    expect(parseSoldRow(row(1, { link: "https://www.ebay.com/itm/100000000001" })).link).toBe("https://www.ebay.com/itm/100000000001");
+    const failing = { async search() { const e = new Error("boom https://x.example/?token=SECRET"); e.name = "SoldgraphHttpError"; e.status = 429; e.code = "rate_limited"; throw e; } };
+    const stats = await runSoldSync({ client: failing, db: fakeDb(), seller: SELLER, countries: ["uk"], mode: "backfill", maxCredits: 2, apply: true, env: ON });
+    expect(stats.stoppedBy).toBe("SoldgraphHttpError: http_429: rate_limited");
+  });
+});
+

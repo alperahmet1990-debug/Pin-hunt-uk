@@ -26,6 +26,8 @@ import { ebayImageKey, extractAttributes, EXTRACTOR_VERSION, hiResUrl, imagesSig
 export const SOLD_ROUTE = "ebay/sold";
 /** Sold-row photos are accepted only from eBay's picture server. */
 export const EBAY_IMAGE_URL = /^https:\/\/i\.ebayimg\.com\//i;
+/** Listing links are kept only as https eBay item pages. */
+export const EBAY_LISTING_URL = /^https:\/\/(www\.)?ebay\.(com|co\.uk|de|fr|it|es|ca|com\.au)\/itm\//i;
 /** Soldgraph's own limits for one search: 200 rows a page, 100 pages (20,000 rows). */
 export const SOLD_PAGE_SIZE = 200;
 export const SOLD_MAX_PAGES = 100;
@@ -105,7 +107,8 @@ export function parseSoldRow(row) {
     itemNumber,
     title,
     image,
-    link: typeof row.link === "string" ? row.link : null,
+    // Only an https eBay listing address is kept; anything else is rebuilt from the item number.
+    link: typeof row.link === "string" && EBAY_LISTING_URL.test(row.link) ? row.link : `https://www.ebay.co.uk/itm/${itemNumber}`,
     soldAt: soldDateOf(row),
     sellerUsername: typeof row.seller_username === "string" ? row.seller_username.trim() : null,
   };
@@ -217,7 +220,8 @@ export async function runSoldSync({ client, db, seller, countries, mode = "incre
       try {
         res = await client.search(SOLD_ROUTE, params, { maxPages: 1 });
       } catch (err) {
-        stats.stoppedBy = `${err.name ?? "Error"}: ${String(err.message ?? err).slice(0, 200)}`;
+        // Error name and a fixed code only: upstream message text never reaches output or reports.
+        stats.stoppedBy = [err.name ?? "Error", Number.isInteger(err.status) ? `http_${err.status}` : null, err.code ? String(err.code).replace(/[^a-z0-9_]/gi, "").slice(0, 40) : null].filter(Boolean).join(": ");
         break outer;
       }
       stats.creditsUsed += Math.max(1, res.pages ?? 1);

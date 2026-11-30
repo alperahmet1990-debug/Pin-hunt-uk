@@ -1,0 +1,343 @@
+/**
+ * Authorised seller images: acquire an authorised seller's photographs and
+ * listing information into the private staging repository (migration 089),
+ * then queue chosen batches into the existing Bulk Image Matcher.
+ *
+ * Run by the maintainer on their own machine, against STAGING, with their
+ * own keys. Agents never run it: it calls eBay and a hosted database.
+ * Every command is a dry run unless --apply is given.
+ *
+ *   probe            4 Browse calls, no downloads, no database: what is retrievable
+ *   probe-soldgraph  reads Soldgraph's public API description (free): is there a seller filter?
+ *   register         record the seller and their written permission
+ *   status           what the repository holds for a seller
+ *   discover         list active eBay listings (counts only until the eBay API-terms review is recorded)
+ *   details          full gallery, description and item specifics (getItems, 20 per call)
+ *   store-photos     download discovered eBay photos into the private bucket (needs the review)
+ *   import-files     the seller's own photos (+ optional CSV manifest): the route that needs no eBay API
+ *   queue            send N stored photos to the Bulk Image Matcher as one new batch
+ *
+ * Usage (from artifacts/api-server, Node 22.18+):
+ *   node --env-file=.env.staging scripts/seller-images.mjs probe --seller disneypinlocators23 [--out probe.json]
+ *   node --env-file=.env.staging scripts/seller-images.mjs queue --seller disneypinlocators23 --limit 50 [--apply]
+ *
+ * See scripts/SELLER-IMAGES.md for the full walkthrough.
+ */
+import fs from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import sharp from "sharp";
+import { requireStaging } from "./lib/staging-guard.mjs";
+import { redact } from "./lib/catalogue-image-clean.mjs";
+import {
+  ATTRIBUTE_KEYS, DEFAULT_CATEGORY, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
+  runProbe, runQueue, runReextract, runStorePhotos, soldgraphSellerSupport,
+} from "./lib/seller-images.mjs";
+
+const ARCHIVE_BUCKET = "seller-archive";
+const BULK_BUCKET = "bulk-image-matcher";
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+const IMAGE_FILE = /\.(jpe?g|png|webp)$/i;
+
+const SECRETS = [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.EBAY_CLIENT_ID, process.env.EBAY_CLIENT_SECRET];
+const log = (msg) => console.log(redact(String(msg), SECRETS));
+const fail = (msg) => {
+  console.error(redact(String(msg), SECRETS));
+  process.exit(1);
+};
+const show = (label, value) => log(`${label}\n${JSON.stringify(value, null, 2)}`);
+
+let opts;
+try {
+  opts = parseArgs(process.argv.slice(2));
+} catch (err) {
+  fail(`${err.message}\nSee the header of scripts/seller-images.mjs for usage.`);
+}
+
+const must = ({ data, error }, what) => {
+  if (error) throw new Error(`${what}: ${error.message}`);
+  return data;
+};
+
+/** Staging only: the guard refuses production before any client exists. */
+async function connect() {
+  const target = await requireStaging();
+  return createClient(target.url, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+}
+
+function ebay(maxCalls) {
+  return createEbayClient({
+    clientId: process.env.EBAY_CLIENT_ID,
+    clientSecret: process.env.EBAY_CLIENT_SECRET,
+    sandbox: process.env.EBAY_ENVIRONMENT === "sandbox",
+    maxCalls,
+    log,
+  });
+}
+
+/** A photo from eBay's picture server (i.ebayimg.com only), size-capped. */
+async function fetchImage(url) {
+  const u = new URL(url);
+  if (u.protocol !== "https:" || !/(^|\.)ebayimg\.com$/i.test(u.hostname)) throw new Error(`refusing non-eBay image host ${u.hostname}`);
+  const res = await fetch(u, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`image download failed (HTTP ${res.status})`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > MAX_IMAGE_BYTES) throw new Error("image too large");
+  await new Promise((r) => setTimeout(r, 250)); // polite pacing
+  return buf;
+}
+
+function repo(db) {
+  return {
+    async upsertItem(row) {
+      const existing = must(await db.from("seller_items").select("id, details_fetched_at")
+        .eq("seller_id", row.seller_id).eq("source", row.source).eq("external_id", row.external_id).maybeSingle(), "seller_items");
+      if (existing) {
+        // A re-discovery never replaces attributes that details already extracted.
+        const patch = { ...row, last_seen_at: new Date().toISOString() };
+        if (existing.details_fetched_at && row.source === "ebay_active") for (const k of ATTRIBUTE_KEYS) delete patch[k];
+        must(await db.from("seller_items").update(patch).eq("id", existing.id), "seller_items update");
+        return { created: false, itemId: existing.id };
+      }
+      const inserted = must(await db.from("seller_items").insert(row).select("id").single(), "seller_items insert");
+      return { created: true, itemId: inserted.id };
+    },
+    /**
+     * Save one page of listings in a few requests. Returns external_id → { itemId, created }.
+     * A listing that details already filled keeps its extracted attributes.
+     */
+    async upsertItems(rows) {
+      if (!rows.length) return new Map();
+      const { seller_id, source } = rows[0];
+      const ids = rows.map((r) => r.external_id);
+      const existing = must(await db.from("seller_items").select("id, external_id, details_fetched_at")
+        .eq("seller_id", seller_id).eq("source", source).in("external_id", ids), "seller_items");
+      const byId = new Map(existing.map((e) => [e.external_id, e]));
+      const now = new Date().toISOString();
+      const detailed = [];
+      const plain = [];
+      for (const r of rows) {
+        const e = byId.get(r.external_id);
+        if (e?.details_fetched_at) {
+          const patch = { ...r, last_seen_at: now };
+          for (const k of ATTRIBUTE_KEYS) delete patch[k];
+          detailed.push(patch);
+        } else plain.push({ ...r, last_seen_at: now }); // same keys on every row of a bulk upsert
+      }
+      const out = new Map();
+      for (const group of [plain, detailed]) {
+        if (!group.length) continue;
+        const saved = must(await db.from("seller_items")
+          .upsert(group, { onConflict: "seller_id,source,external_id" }).select("id, external_id"), "seller_items upsert");
+        for (const row of saved) out.set(row.external_id, { itemId: row.id, created: !byId.has(row.external_id) });
+      }
+      return out;
+    },
+    async itemsBelowExtractor(sellerId, version, limit) {
+      return must(await db.from("seller_items").select("id, title, item_specifics, description_text")
+        .eq("seller_id", sellerId).lt("extractor_version", version).order("created_at", { ascending: true }).limit(limit), "seller_items");
+    },
+    async updateItem(id, patch) {
+      must(await db.from("seller_items").update(patch).eq("id", id), "seller_items update");
+    },
+    async addPhotos(rows) {
+      if (!rows.length) return 0;
+      const data = must(await db.from("seller_photos").upsert(rows, { onConflict: "seller_id,image_key", ignoreDuplicates: true }).select("id"), "seller_photos");
+      return data?.length ?? 0;
+    },
+    async addPhotosReturning(rows) {
+      must(await db.from("seller_photos").upsert(rows, { onConflict: "seller_id,image_key", ignoreDuplicates: true }), "seller_photos");
+      return must(await db.from("seller_photos").select("id, status, position, image_key")
+        .eq("seller_id", rows[0].seller_id).in("image_key", rows.map((r) => r.image_key)), "seller_photos");
+    },
+    async updatePhoto(id, patch) {
+      must(await db.from("seller_photos").update(patch).eq("id", id), "seller_photos update");
+    },
+    async itemsNeedingDetails(sellerId, limit) {
+      return must(await db.from("seller_items").select("id, external_id, title, category")
+        .eq("seller_id", sellerId).eq("source", "ebay_active").is("details_fetched_at", null)
+        .order("created_at", { ascending: true }).limit(limit), "seller_items");
+    },
+    async photosToStore(sellerId, positions, limit) {
+      return must(await db.from("seller_photos").select("id, source_url, position, item:seller_items!inner(title, category)")
+        .eq("seller_id", sellerId).eq("status", "discovered").in("position", positions).not("source_url", "is", null)
+        .order("created_at", { ascending: true }).limit(limit), "seller_photos");
+    },
+    async knownHashes(sellerId) {
+      const out = [];
+      for (let from = 0; ; from += 1000) {
+        const page = must(await db.from("seller_photos").select("id, sha256, dhash")
+          .eq("seller_id", sellerId).in("status", ["stored", "queued"]).range(from, from + 999), "seller_photos");
+        out.push(...page);
+        if (page.length < 1000) return out;
+      }
+    },
+    async photosToQueue(sellerId, positions, limit, set) {
+      let q = db.from("seller_photos")
+        .select("id, sha256, storage_path, position, item:seller_items!inner(source, external_id, title, category, item_specifics, description_text, extractor_version, characters, pin_name, franchise, edition_size, release_year, release_location, set_name, series)")
+        .eq("seller_id", sellerId).eq("status", "stored").in("position", positions)
+        .order("created_at", { ascending: true }).limit(limit);
+      if (set) q = q.or(`set_name.ilike.%${set.replace(/[%,()]/g, " ")}%,series.ilike.%${set.replace(/[%,()]/g, " ")}%`, { referencedTable: "seller_items" });
+      return must(await q, "seller_photos");
+    },
+    async downloadPhoto(storagePath) {
+      const { data, error } = await db.storage.from(ARCHIVE_BUCKET).download(storagePath);
+      if (error || !data) throw new Error(`download ${storagePath}: ${error?.message ?? "no data"}`);
+      return Buffer.from(await data.arrayBuffer());
+    },
+  };
+}
+
+function bulkMatcher(db) {
+  return {
+    async existingHashes(hashes) {
+      if (!hashes.length) return new Set();
+      const rows = must(await db.from("bulk_image_items").select("original_sha256").in("original_sha256", hashes), "bulk_image_items");
+      return new Set(rows.map((r) => r.original_sha256));
+    },
+    async createBatch(batch) {
+      return must(await db.from("bulk_image_batches").insert(batch).select("id").single(), "bulk_image_batches").id;
+    },
+    async addItem(batchId, row, bytes) {
+      const id = randomUUID();
+      const originalPath = `${batchId}/${id}/original.jpg`;
+      const up = await db.storage.from(BULK_BUCKET).upload(originalPath, bytes, { contentType: "image/jpeg", upsert: false });
+      if (up.error) throw new Error(`bulk upload: ${up.error.message}`);
+      must(await db.from("bulk_image_items").insert({ id, batch_id: batchId, original_path: originalPath, ...row }), "bulk_image_items");
+      return id;
+    },
+  };
+}
+
+async function loadSeller(db) {
+  return must(await db.from("authorised_sellers").select("*")
+    .eq("platform", opts.platform ?? "ebay").ilike("platform_username", opts.seller.replace(/[%_]/g, "\\$&")).maybeSingle(), "authorised_sellers");
+}
+
+async function listFiles(dir) {
+  const out = [];
+  async function walk(rel) {
+    for (const e of await fs.readdir(path.join(dir, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) await walk(r);
+      else if (IMAGE_FILE.test(e.name)) out.push(r);
+    }
+  }
+  await walk("");
+  return out.sort();
+}
+
+async function main() {
+  const marketplace = opts.marketplace ?? "EBAY_GB";
+  const categories = opts.categories ?? [DEFAULT_CATEGORY];
+  const dryNote = opts.apply ? "" : "\n(dry run: nothing was written. Add --apply to write.)";
+
+  if (opts.command === "probe") {
+    const report = await runProbe({
+      ebay: ebay(4), seller: opts.seller, categoryId: categories[0],
+      marketplaces: opts.marketplace ? [opts.marketplace, opts.marketplace === "EBAY_US" ? "EBAY_GB" : "EBAY_US"] : ["EBAY_GB", "EBAY_US"],
+    });
+    if (opts.out) await fs.writeFile(opts.out, JSON.stringify(report, null, 2) + "\n");
+    show("probe report (no photos downloaded, nothing stored):", report);
+    return;
+  }
+
+  if (opts.command === "probe-soldgraph") {
+    const res = await fetch("https://soldgraph.com/openapi.json", { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) fail(`Could not read Soldgraph's API description (HTTP ${res.status}). Check https://soldgraph.com/docs by hand.`);
+    const support = soldgraphSellerSupport(await res.json());
+    show(support.sellerFilterSupported
+      ? "Soldgraph lists a seller-like parameter. Check it in the docs before any paid call:"
+      : "Soldgraph has no seller filter on its eBay routes. Seller-specific sold history isn't retrievable there (no keyword workaround is built):", support);
+    return;
+  }
+
+  const db = await connect();
+
+  if (opts.command === "register") {
+    const existing = await loadSeller(db);
+    const row = {
+      platform: opts.platform ?? "ebay",
+      platform_username: opts.seller,
+      marketplace: opts.platform === "direct" ? null : marketplace,
+      display_name: opts.displayName,
+      permission_evidence: opts.evidence,
+      permission_granted_at: opts.granted ?? null,
+      allow_public_display: !!opts.publicDisplay,
+      allow_modification: !!opts.allowModification,
+    };
+    show(existing ? "Seller already registered (unchanged):" : "Would register:", existing ?? row);
+    if (opts.apply && !existing) show("Registered:", must(await db.from("authorised_sellers").insert(row).select("*").single(), "authorised_sellers"));
+    else log(dryNote);
+    return;
+  }
+
+  const seller = await loadSeller(db);
+  if (!seller) fail(`Seller "${opts.seller}" is not registered. Run register first.`);
+
+  switch (opts.command) {
+    case "status": {
+      const count = async (table, f = (q) => q) => (await f(db.from(table).select("id", { count: "exact", head: true }).eq("seller_id", seller.id))).count ?? 0;
+      const byStatus = {};
+      for (const s of ["discovered", "stored", "duplicate", "queued", "rejected"]) byStatus[s] = await count("seller_photos", (q) => q.eq("status", s));
+      show(`${seller.display_name} (${seller.status}; eBay API storage ${seller.ebay_api_storage_cleared ? "cleared" : "NOT cleared"})`, {
+        items: await count("seller_items"),
+        itemsWithDetails: await count("seller_items", (q) => q.not("details_fetched_at", "is", null)),
+        photos: byStatus,
+      });
+      return;
+    }
+    case "discover": {
+      const stats = await runDiscover({ ebay: ebay(opts.maxCalls ?? 60), db: repo(db), seller, marketplace, categories, apply: opts.apply, log });
+      show("discover:", stats);
+      if (!stats.kept) log("Counted only. Nothing from eBay was kept." + (opts.apply ? "" : dryNote));
+      return;
+    }
+    case "details":
+      show("details:", await runDetails({ ebay: ebay(opts.maxCalls ?? 50), db: repo(db), seller, marketplace, apply: opts.apply, limit: opts.limit, log }));
+      log(dryNote);
+      return;
+    case "store-photos":
+      show("store-photos:", await runStorePhotos({
+        db: repo(db), sharp, fetchImage, seller, positions: opts.positions, limit: opts.limit, includeNonPins: opts.includeNonPins, apply: opts.apply, log,
+        storage: { upload: async (p, bytes, type) => { const r = await db.storage.from(ARCHIVE_BUCKET).upload(p, bytes, { contentType: type, upsert: true }); if (r.error) throw new Error(r.error.message); } },
+      }));
+      log(dryNote);
+      return;
+    case "import-files": {
+      const dir = path.resolve(opts.dir);
+      const files = await listFiles(dir);
+      const manifestRows = opts.manifest ? parseCsv(await fs.readFile(path.resolve(opts.manifest), "utf8")) : [];
+      const readFile = async (rel) => {
+        const full = path.resolve(dir, rel);
+        if (!full.startsWith(dir + path.sep)) throw new Error("refusing path outside --dir");
+        const buf = await fs.readFile(full);
+        if (buf.length > MAX_IMAGE_BYTES) throw new Error("file too large");
+        return buf;
+      };
+      show("import-files:", await runImportFiles({
+        db: repo(db), sharp, seller, files, readFile, manifestRows, apply: opts.apply,
+        storage: { upload: async (p, bytes, type) => { const r = await db.storage.from(ARCHIVE_BUCKET).upload(p, bytes, { contentType: type, upsert: true }); if (r.error) throw new Error(r.error.message); } },
+      }));
+      log(dryNote);
+      return;
+    }
+    case "reextract":
+      show("reextract:", await runReextract({ db: repo(db), seller, apply: opts.apply, log }));
+      log(dryNote);
+      return;
+    case "queue": {
+      const stats = await runQueue({
+        db: repo(db), bulk: bulkMatcher(db), sharp, seller, positions: opts.positions, limit: opts.limit,
+        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, apply: opts.apply,
+      });
+      show("queue:", stats);
+      if (stats.batchId) log(`Open Admin → Bulk Image Matcher → "${seller.display_name}" batch to start matching. Nothing is published without review.`);
+      log(dryNote);
+      return;
+    }
+  }
+}
+
+main().catch((err) => fail(`Failed: ${err.message}`));

@@ -145,6 +145,7 @@ function pipelineDeps(): PipelineDeps {
     match: (photo, ctx) => matchPhoto(photo, {
       ...(ctx?.sets?.length ? { sets: ctx.sets } : {}),
       ...(ctx?.original ? { original: ctx.original } : {}),
+      ...(ctx?.hint ? { hint: ctx.hint } : {}),
       openai: getOpenAIClient(),
       model: SCAN_MODEL(),
       repository,

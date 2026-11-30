@@ -15,7 +15,12 @@ export interface PinMatch {
   reasoning: string;
 }
 
-export function buildCatalogueText(pins: CataloguePin[]): string {
+/**
+ * One line per candidate for the ranking prompt. `details` adds each pin's
+ * LE size and release year (bulk matching of seller listings, whose titles
+ * carry them); scans and board scans keep the original lines.
+ */
+export function buildCatalogueText(pins: CataloguePin[], opts: { details?: boolean } = {}): string {
   return pins
     .map(
       (p) => {
@@ -26,7 +31,9 @@ export function buildCatalogueText(pins: CataloguePin[]): string {
         ])];
         return `ID: ${p.id} | "${p.title}" | ${p.brand} | ${p.collection}` +
           ` | Characters: ${chars.join(", ") || "none"}` +
-          ` | ${p.edition ?? "Open Edition"}`;
+          ` | ${p.edition ?? "Open Edition"}` +
+          (opts.details && p.limitedEditionSize ? ` | LE ${p.limitedEditionSize}` : "") +
+          (opts.details && p.releaseYear ? ` | ${p.releaseYear}` : "");
       },
     )
     .join("\n");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PINANDPOP_SOURCE, normalisePinAndPop, pinhuntIdFor, writePinAndPopBatch } from "./pinandpop.mjs";
+import { PINANDPOP_SOURCE, REFRESH_ARCHIVED_KEY, fullRefresh, normalisePinAndPop, pinhuntIdFor, writePinAndPopBatch } from "./pinandpop.mjs";
 
 /**
  * In-memory stand-in for the service-role client: just the PostgREST calls
@@ -7,12 +7,12 @@ import { PINANDPOP_SOURCE, normalisePinAndPop, pinhuntIdFor, writePinAndPopBatch
  * unchanged catalogue writes nothing.
  */
 function fakeDb(seed = {}) {
-  const tables = { pins: [], pin_sets: [], pin_set_memberships: [], pin_external_ids: [], pin_images: [], ...seed };
+  const tables = { pins: [], pin_sets: [], pin_set_memberships: [], pin_external_ids: [], pin_images: [], catalogue_sources: [], ...seed };
   const writes = [];
   let n = 0;
   const newId = (t) => `${t}-${++n}`;
   const conflictKeys = {
-    pins: ["pinhunt_id"], pin_sets: ["normalised_series"], pin_set_memberships: ["pin_id", "set_id"], pin_external_ids: ["source", "external_id"],
+    pins: ["pinhunt_id"], pin_sets: ["normalised_series"], pin_set_memberships: ["pin_id", "set_id"], pin_external_ids: ["source", "external_id"], catalogue_sources: ["id"],
   };
   class Q {
     constructor(table) { Object.assign(this, { table, filters: [], op: "select", wantRows: true }); }
@@ -23,8 +23,8 @@ function fakeDb(seed = {}) {
     order() { return this; }
     range() { return this; }
     limit() { return this; }
-    insert(rows) { Object.assign(this, { op: "insert", rows, wantRows: false }); return this; }
-    upsert(rows, { onConflict, ignoreDuplicates = false } = {}) { Object.assign(this, { op: "upsert", rows, ignoreDuplicates, wantRows: false }); return this; }
+    insert(rows) { Object.assign(this, { op: "insert", rows: [rows].flat(), wantRows: false }); return this; }
+    upsert(rows, { onConflict, ignoreDuplicates = false } = {}) { Object.assign(this, { op: "upsert", rows: [rows].flat(), ignoreDuplicates, wantRows: false }); return this; }
     update(values) { Object.assign(this, { op: "update", values }); return this; }
     delete() { this.op = "delete"; return this; }
     match(r) { return this.filters.every((f) => f(r)); }
@@ -102,7 +102,7 @@ describe("writePinAndPopBatch writes only what changed", () => {
     });
   });
 
-  it("updates a changed cover in place (same id) and sends it back for review", async () => {
+  it("updates a changed cover in place (same id) and resets it to approved", async () => {
     const db = await seeded([item(1)]);
     const before = db.tables.pin_images[0];
     Object.assign(before, { status: "rejected" });
@@ -154,6 +154,62 @@ describe("writePinAndPopBatch writes only what changed", () => {
     const s = await writePinAndPopBatch(db, [item(3, { release_year: "2020" })]);
     expect(s.setsUpdated).toBe(1);
     expect(db.tables.pin_sets[0].release_year).toBe(2020);
+  });
+
+  it("restores a pin the refresh archived, with its earlier visibility, and clears the marker", async () => {
+    const db = await seeded([item(1)]);
+    const pin = db.tables.pins[0];
+    Object.assign(pin, {
+      catalogue_status: "archived", is_searchable: false, archived_at: "2026-11-29T03:30:00Z",
+      raw_import_data: { ...pin.raw_import_data, [REFRESH_ARCHIVED_KEY]: { at: "2026-11-29T03:30:00Z", catalogue_status: "trusted", is_searchable: false } },
+    });
+    const s = await writePinAndPopBatch(db, [item(1)]);
+    expect(s).toMatchObject({ restored: 1, archivedStillListed: 0, pins: 1 });
+    expect(pin).toMatchObject({ catalogue_status: "trusted", is_searchable: false, archived_at: null });
+    expect(pin.raw_import_data[REFRESH_ARCHIVED_KEY]).toBeUndefined();
+  });
+
+  it("leaves a pin an admin archived archived", async () => {
+    const db = await seeded([item(1)]);
+    Object.assign(db.tables.pins[0], { catalogue_status: "archived", is_searchable: false, archived_at: "2026-11-20T00:00:00Z" });
+    const s = await writePinAndPopBatch(db, [item(1)]);
+    expect(s).toMatchObject({ restored: 0, archivedStillListed: 1, pins: 0 });
+    expect(db.tables.pins[0]).toMatchObject({ catalogue_status: "archived", archived_at: "2026-11-20T00:00:00Z" });
+    expect(db.writes).toEqual([]);
+  });
+
+  it("clears a stale marker on a pin an admin already restored, without touching its status", async () => {
+    const db = await seeded([item(1)]);
+    const pin = db.tables.pins[0];
+    Object.assign(pin, { is_searchable: false, raw_import_data: { ...pin.raw_import_data, [REFRESH_ARCHIVED_KEY]: { at: "x", catalogue_status: "active", is_searchable: true } } });
+    const s = await writePinAndPopBatch(db, [item(1)]);
+    expect(s.restored).toBe(0);
+    expect(pin.raw_import_data[REFRESH_ARCHIVED_KEY]).toBeUndefined();
+    expect(pin).toMatchObject({ is_searchable: false, archived_at: null });
+    // and a later admin archive is then kept
+    Object.assign(pin, { catalogue_status: "archived", archived_at: "2026-12-01T00:00:00Z" });
+    expect((await writePinAndPopBatch(db, [item(1)])).archivedStillListed).toBe(1);
+  });
+
+  it("full refresh archives unlisted pins with the marker, and restores them when they're listed again", async () => {
+    const recs = Array.from({ length: 10 }, (_, i) => item(i + 1));
+    const db = await seeded(recs);
+    const raw = (id) => ({ id, name: `Pin ${id}`, series: "Lava Lamp Series", origin: "Disney Store", edition: "LE 300", release_year: "2026",
+      cover_image: `https://cdn.example/${id}.jpg`, url: `https://pinandpop.com/pins/${id}`, series_url: "https://pinandpop.com/series/lava-lamp",
+      added_at: "2026-11-10T05:51:27.000000Z" });
+    const client = (ids) => ({ requestCount: 1, async *pages() { yield { items: ids.map(raw), hasMore: false }; } });
+    const ten = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+    const first = await fullRefresh({ supabase: db, client: client(ten.slice(0, 9)), apply: true });
+    expect(first).toMatchObject({ noLongerReturned: 1, archived: 1, written: 0, unchanged: 9 });
+    const gone = db.tables.pins.find((p) => p.pinhunt_id === pinhuntIdFor(10));
+    expect(gone).toMatchObject({ catalogue_status: "archived", is_searchable: false });
+    expect(gone.raw_import_data[REFRESH_ARCHIVED_KEY]).toMatchObject({ catalogue_status: "active", is_searchable: true });
+
+    const second = await fullRefresh({ supabase: db, client: client(ten), apply: true });
+    expect(second).toMatchObject({ restored: 1, noLongerReturned: 0 });
+    expect(gone).toMatchObject({ catalogue_status: "active", is_searchable: true, archived_at: null });
+    expect(gone.raw_import_data[REFRESH_ARCHIVED_KEY]).toBeUndefined();
   });
 
   it("keys stored pins by PinHunt ID", () => {

@@ -155,6 +155,13 @@ Safety:
   visibility, verification and archive state stay as they are. Linked
   Collectible PinTrader photos and approved contributed photos survive every
   refresh, and a pin an admin archived or hid stays that way.
+- Pins the re-read archives carry a `refresh_archived` key in
+  `raw_import_data` (when, and the status and visibility they had). If Pin &
+  Pop lists one again, the next re-read restores it to that state and removes
+  the key. A pin archived any other way stays archived. To keep a
+  refresh-archived pin archived for good, remove the key from its
+  `raw_import_data`. Pins archived before 30 Nov 2026 have no key, so they
+  count as admin archives.
 - Pin & Pop reference images are updated in place when their URL changes,
   never deleted and re-inserted. The picture index (085) cascades from
   `pin_images`, so before this change each Sunday re-read wiped the whole
@@ -178,8 +185,9 @@ daily is enough.
 
 On the re-read, `written` counts new and changed pins only; `unchanged` is
 the rest (usually nearly all of them), `setsUpdated`, `imagesAdded` and
-`imagesUpdated` what else was written, and `archivedStillListed` archived pins
-Pin & Pop still lists (left archived; restore by hand if that's wrong).
+`imagesUpdated` what else was written, `restored` pins an earlier re-read
+archived that Pin & Pop lists again (brought back), and `archivedStillListed`
+pins an admin archived that Pin & Pop still lists (left archived).
 
 After new pins arrive:
 - run `vacuum analyze pins;` in the production SQL editor now and then (the

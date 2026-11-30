@@ -475,6 +475,17 @@ describe('Add a pin: back photo (#257)', () => {
     expect(submitted()).not.toHaveProperty('backImageBase64');
   });
 
+  it('the success screen has a "View My Submissions" button that opens My submissions (#735)', async () => {
+    await toPhoto();
+    await toDetailsFromHere();
+    await typeName('Lantern');
+    await submit();
+    expect(screen.getByText('Done')).toBeTruthy();
+    expect(screen.getByText('Add Another Pin')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'View My Submissions' }));
+    expect(mockPush).toHaveBeenCalledWith('/my-submissions');
+  });
+
   it('"Add Another Pin" starts fresh: no back photo, rights unticked', async () => {
     await toPhoto();
     pick().mockResolvedValueOnce({ uri: 'file:///back.jpg', width: 800, height: 800, base64: 'back64' });

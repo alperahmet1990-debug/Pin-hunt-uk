@@ -226,13 +226,15 @@ function repo(db) {
         .eq("seller_id", sellerId).eq("status", "discovered").in("position", positions).not("source_url", "is", null), skip)
         .order("created_at", { ascending: true }).limit(limit), "seller_photos");
     },
-    async itemsToPrecheck(sellerId, limit, recheckBefore) {
+    async itemsToPrecheck(sellerId, limit, recheckBefore, runStarted = null) {
       let q = db.from("seller_items")
         .select("id, external_id, title, category, pin_name, characters, edition_size, release_year")
         .eq("seller_id", sellerId);
       q = recheckBefore
         ? q.or(`catalogue_checked_at.is.null,catalogue_checked_at.lt.${recheckBefore}`)
         : q.eq("catalogue_check", "unchecked");
+      // Not one this run already tried (a failed check stays "unchecked" for the next run).
+      if (runStarted && !recheckBefore) q = q.or(`catalogue_checked_at.is.null,catalogue_checked_at.lt.${runStarted}`);
       return must(await q.order("created_at", { ascending: true }).limit(limit), "seller_items");
     },
     /** The catalogue's own text search (migration 076); service role sees every pin. PinHunt ids and image presence only. */
@@ -277,14 +279,25 @@ function repo(db) {
     },
     async queryPins({ editionSize, years, words }) {
       const cols = "pinhunt_id, title, collection, brand, origin, main_character, all_characters, release_year, limited_edition_size, image_url, status";
-      let q = words?.length
-        ? db.rpc("search_catalogue_pins", { p_tokens: words, p_character: null }).select(cols)
-        : db.from("pins").select(cols);
-      q = q.eq("status", "active").limit(300);
-      if (editionSize) q = q.eq("limited_edition_size", editionSize);
-      if (years) q = q.gte("release_year", years[0]).lte("release_year", years[1]);
-      const { data, error } = await q;
-      if (error) { console.warn(`catalogue query failed: ${error.message}`); return []; }
+      const safe = (words ?? []).filter((w) => /^[a-z0-9]+$/.test(w));
+      let q;
+      if (editionSize || years) {
+        // Filtered by LE size and/or year IN the query (the pins table, not the
+        // search function, which builds every word match before any filter and
+        // timed out on broad words). Each word must appear in a name field.
+        q = db.from("pins").select(cols).eq("status", "active");
+        if (editionSize) q = q.eq("limited_edition_size", editionSize);
+        if (years) q = q.gte("release_year", years[0]).lte("release_year", years[1]);
+        for (const w of safe) q = q.or(`title.ilike.*${w}*,collection.ilike.*${w}*,main_character.ilike.*${w}*,all_characters.ilike.*${w}*`);
+      } else {
+        // Words only: the indexed catalogue search (migration 076), and only
+        // with words long enough for its trigram index; broad short words would time out.
+        if (!safe.length || safe.some((w) => w.length < 4)) return [];
+        q = db.rpc("search_catalogue_pins", { p_tokens: safe, p_character: null }).select(cols).eq("status", "active");
+      }
+      const { data, error } = await q.limit(300);
+      // A failed query must not look like "nothing found": prematchItem marks the listing unchecked.
+      if (error) throw new Error(`catalogue query failed: ${error.message}`);
       return data ?? [];
     },
     /** Possible-new-pin listings with their photos, minus those already drafted (pin_submissions.seller_item_id, 092). */

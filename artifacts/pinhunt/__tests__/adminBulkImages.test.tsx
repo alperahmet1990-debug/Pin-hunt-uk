@@ -3,6 +3,9 @@ import { Image } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import BulkImageBatchScreen from '../app/admin/bulk-images/[batchId]';
 
+// The first render loads the whole screen cold; CI runners can take over 5 s (as adminBoardScan.test.tsx).
+jest.setTimeout(20_000);
+
 // Admin Bulk Image Matcher: review one photo at a time, confirm the
 // suggested match, and move on to the next photo automatically.
 jest.mock('expo-router', () => ({

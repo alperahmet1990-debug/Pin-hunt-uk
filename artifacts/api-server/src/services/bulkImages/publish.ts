@@ -28,6 +28,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PinRepository } from "@workspace/pin-repository";
 import { watermarkPinPhoto } from "../watermark";
 import { BUCKET, download } from "./pipeline";
+import { logRetry, withRetry, type RetryOptions } from "./retry";
 
 export const BULK_SOURCE = "pinhunt_bulk_upload";
 
@@ -79,6 +80,8 @@ function isMissingColumn(err: { code?: string; message?: string } | null): boole
 export interface PublishDeps {
   db: SupabaseClient;
   pinRepo: PinRepository;
+  /** Retry timing for temporary Storage/database errors (tests pass a no-wait sleep). */
+  retry?: RetryOptions;
 }
 
 export async function publishItem(
@@ -98,9 +101,12 @@ export async function publishItem(
     throw new PublishBlockedError("This photo isn't cleaned and matched yet.", "not_ready");
   }
 
-  const { data: pin, error: pinErr } = await deps.db.from("pins")
-    .select("id, image_url").eq("pinhunt_id", item.matched_pinhunt_id).maybeSingle();
-  if (pinErr) throw new Error(pinErr.message);
+  const retry = { onRetry: logRetry("publish"), ...deps.retry };
+  const { data: pin } = await withRetry(async () => {
+    const r = await deps.db.from("pins").select("id, image_url").eq("pinhunt_id", item.matched_pinhunt_id!).maybeSingle();
+    if (r.error) throw new Error(r.error.message);
+    return r;
+  }, retry);
   if (!pin) throw new PublishBlockedError(`Pin ${item.matched_pinhunt_id} no longer exists.`, "not_ready");
   const pinRow = pin as { id: string; image_url: string | null };
 
@@ -116,17 +122,22 @@ export async function publishItem(
   }
 
   const storage = deps.db.storage;
-  const cleaned = await download(deps.db, item.cleaned_path);
+  const cleaned = await download(deps.db, item.cleaned_path, deps.retry);
   const watermarked = await watermarkPinPhoto(cleaned);
   const publicPath = `${pinRow.id}/bulk-${item.id}.jpg`;
-  const { error: upErr } = await storage.from("pin-catalogue")
-    .upload(publicPath, watermarked, { contentType: "image/jpeg", upsert: true });
-  if (upErr) throw new Error(`Could not publish image: ${upErr.message}`);
+  await withRetry(async () => {
+    const { error: upErr } = await storage.from("pin-catalogue")
+      .upload(publicPath, watermarked, { contentType: "image/jpeg", upsert: true });
+    if (upErr) throw new Error(`Could not publish image: ${upErr.message}`);
+  }, retry);
   const publicUrl = storage.from("pin-catalogue").getPublicUrl(publicPath).data.publicUrl;
 
   // Provenance row (reused on a retry).
-  const { data: existingRow } = await deps.db.from("pin_images")
-    .select("id").eq("source", BULK_SOURCE).eq("source_record_id", item.id).maybeSingle();
+  const { data: existingRow } = await withRetry(async () => {
+    const r = await deps.db.from("pin_images").select("id").eq("source", BULK_SOURCE).eq("source_record_id", item.id).maybeSingle();
+    if (r.error) throw new Error(r.error.message);
+    return r;
+  }, retry);
   let pinImageId = (existingRow as { id: string } | null)?.id;
   const credit = await sellerCreditForBulkItem(deps.db, item.id);
   if (!pinImageId) {
@@ -161,7 +172,7 @@ export async function publishItem(
       .eq("id", pinImageId).is("attribution_text", null);
   }
 
-  await deps.pinRepo.updatePin(item.matched_pinhunt_id, { imageUrl: publicUrl, needsFrontImage: false });
+  await withRetry(() => deps.pinRepo.updatePin(item.matched_pinhunt_id!, { imageUrl: publicUrl, needsFrontImage: false }), retry);
 
   return {
     publicUrl,

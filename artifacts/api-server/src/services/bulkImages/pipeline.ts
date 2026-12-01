@@ -33,6 +33,7 @@ import sharp from "sharp";
 import { parseHint, type BulkMatchResult, type MatchHint, type PinBox } from "./match";
 import { addBatchTokens, batchSets } from "./batchStats";
 import { CALLS_PER_MATCH, reserveAiCalls, type Reservation } from "./aiBudget";
+import { logRetry, withRetry, type RetryOptions } from "./retry";
 
 export const BUCKET = "bulk-image-matcher";
 const STALE_CLAIM_MS = 10 * 60_000;
@@ -46,6 +47,8 @@ export interface PipelineDeps {
   clean: (photo: Buffer) => Promise<Buffer>;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
+  /** Retry timing for temporary Storage/database errors (tests pass a no-wait sleep). */
+  retry?: RetryOptions;
 }
 
 function envInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -104,10 +107,13 @@ export function isRunning(batchId: string): { match: boolean; clean: boolean } {
 
 // ── Storage helpers ──────────────────────────────────────────────────────────
 
-export async function download(db: SupabaseClient, path: string): Promise<Buffer> {
-  const { data, error } = await db.storage.from(BUCKET).download(path);
-  if (error || !data) throw new Error(`Could not read ${path}: ${error?.message ?? "missing"}`);
-  return Buffer.from(await data.arrayBuffer());
+export async function download(db: SupabaseClient, path: string, retry: RetryOptions = {}): Promise<Buffer> {
+  // Storage's connection pool runs out under load ("Too many connections"): retry, it's free.
+  return withRetry(async () => {
+    const { data, error } = await db.storage.from(BUCKET).download(path);
+    if (error || !data) throw new Error(`Could not read ${path}: ${error?.message ?? "missing"}`);
+    return Buffer.from(await data.arrayBuffer());
+  }, { onRetry: logRetry("download"), ...retry });
 }
 
 /** Smaller copy for the vision model: enough detail to identify, fewer tokens (the board scanner's 1280 px). */
@@ -280,7 +286,7 @@ export async function cleanItem(
 
   let calls = item.pixian_calls;
   try {
-    let original = await download(deps.db, item.original_path);
+    let original = await download(deps.db, item.original_path, deps.retry);
     const box = item.description?.box;
     if (box && !isManualCrop(item.original_path) && (env.BULK_AUTO_CROP ?? "true").toLowerCase() !== "false") {
       original = await cropToBox(original, box);
@@ -288,18 +294,23 @@ export async function cleanItem(
     calls++; // a timed-out call may still be charged, so count it before it returns
     const cleaned = await deps.clean(original);
     const cleanedPath = `${item.batch_id}/${item.id}/cleaned-${calls}.jpg`;
-    const { error: upErr } = await deps.db.storage.from(BUCKET)
-      .upload(cleanedPath, cleaned, { contentType: "image/jpeg", upsert: true });
-    if (upErr) throw new Error(`Could not store cleaned photo: ${upErr.message}`);
+    // Storage and database writes are retried on temporary errors; the paid Pixian call above never is.
+    await withRetry(async () => {
+      const { error: upErr } = await deps.db.storage.from(BUCKET)
+        .upload(cleanedPath, cleaned, { contentType: "image/jpeg", upsert: true });
+      if (upErr) throw new Error(`Could not store cleaned photo: ${upErr.message}`);
+    }, { onRetry: logRetry("store cleaned photo"), ...deps.retry });
     const { createHash } = await import("node:crypto");
-    const { error } = await deps.db.from("bulk_image_items").update({
-      status: "cleaned",
-      cleaned_path: cleanedPath,
-      cleaned_sha256: createHash("sha256").update(cleaned).digest("hex"),
-      pixian_calls: calls,
-      cleaned_at: new Date(now()).toISOString(),
-    }).eq("id", item.id).eq("status", "cleaning");
-    if (error) throw new Error(error.message);
+    await withRetry(async () => {
+      const { error } = await deps.db.from("bulk_image_items").update({
+        status: "cleaned",
+        cleaned_path: cleanedPath,
+        cleaned_sha256: createHash("sha256").update(cleaned).digest("hex"),
+        pixian_calls: calls,
+        cleaned_at: new Date(now()).toISOString(),
+      }).eq("id", item.id).eq("status", "cleaning");
+      if (error) throw new Error(error.message);
+    }, { onRetry: logRetry("save clean-up"), ...deps.retry });
     return "cleaned";
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

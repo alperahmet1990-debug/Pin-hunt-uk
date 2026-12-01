@@ -26,6 +26,7 @@
  *
  * Prints counts only. Never publishes, never replaces a pin's photo.
  */
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -129,23 +130,33 @@ function productionRepo(db) {
     async ensureListing(row) {
       const find = async () => must(await db.from("seller_items").select("id").eq("seller_id", row.seller_id).eq("source", row.source).eq("external_id", row.external_id).limit(1), "seller_items")[0]?.id;
       const existing = await find();
-      if (existing) return existing;
-      must(await db.from("seller_items").upsert([row], { onConflict: "seller_id,source,external_id", ignoreDuplicates: true }), "seller_items");
-      const id = await find();
-      if (!id) throw new Error("seller listing row not written");
-      return id;
+      if (existing) return { id: existing, created: false };
+      const id = randomUUID();
+      // ignoreDuplicates: if another writer got there first, theirs is kept and reused.
+      must(await db.from("seller_items").upsert([{ ...row, id }], { onConflict: "seller_id,source,external_id", ignoreDuplicates: true }), "seller_items");
+      const found = await find();
+      if (!found) throw new Error("seller listing row not written");
+      return { id: found, created: found === id };
     },
+    async deleteListing(id) { must(await db.from("seller_items").delete().eq("id", id), "seller_items delete"); },
     /** Insert-if-absent; an existing row is usable only while it has no bulk item and hasn't moved past queued. */
     async ensurePhoto(row) {
       const find = async () => must(await db.from("seller_photos").select("id,bulk_item_id,status").eq("seller_id", row.seller_id).eq("image_key", row.image_key).limit(1), "seller_photos")[0];
       let existing = await find();
+      let created = false;
       if (!existing) {
-        must(await db.from("seller_photos").upsert([row], { onConflict: "seller_id,image_key", ignoreDuplicates: true }), "seller_photos");
+        const id = randomUUID();
+        must(await db.from("seller_photos").upsert([{ ...row, id }], { onConflict: "seller_id,image_key", ignoreDuplicates: true }), "seller_photos");
         existing = await find();
+        created = existing?.id === id;
       }
       if (!existing || existing.bulk_item_id || !["discovered", "stored", "queued"].includes(existing.status)) return null;
-      return existing.id;
+      return { id: existing.id, created };
     },
+    async deletePhoto(id) { must(await db.from("seller_photos").delete().eq("id", id).is("bulk_item_id", null), "seller_photos delete"); },
+    /** Fallback when a created photo row can't be deleted: take it out of the queue. */
+    async retirePhoto(id) { must(await db.from("seller_photos").update({ status: "rejected", error: "promotion from staging failed" }).eq("id", id).is("bulk_item_id", null), "seller_photos retire"); },
+    async deleteBatch(id) { must(await db.from("bulk_image_batches").delete().eq("id", id), "bulk_image_batches delete"); },
     /** Links the photo row to the new bulk item, only while it has none. */
     async linkPhoto(photoId, link) {
       const rows = must(await db.from("seller_photos").update({ ...link, status: "queued" }).eq("id", photoId).is("bulk_item_id", null).select("id"), "seller_photos link");
@@ -164,7 +175,8 @@ function productionStorage(env, fetchImpl = fetch) {
       if (!res.ok) throw new Error(`storage upload failed (${res.status})`);
     },
     async remove(p) {
-      await fetchImpl(`${base}/storage/v1/object/${BULK_BUCKET}`, { method: "DELETE", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: [p] }), signal: AbortSignal.timeout(30_000) });
+      const res = await fetchImpl(`${base}/storage/v1/object/${BULK_BUCKET}`, { method: "DELETE", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: [p] }), signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`storage remove failed (${res.status})`);
     },
   };
 }
@@ -187,10 +199,16 @@ async function inProduction(o, env, log, confirm) {
   if (!(await repo.isAdmin(o.confirmedBy))) throw new Error("--confirmed-by must be an admin profile in production. Nothing was changed.");
   await confirm(ref, `add ${counts.ready} confirmed seller photos to the Bulk Image Matcher (nothing is published)`);
   const stats = await runImport({ db: repo, storage: productionStorage(env), plan, confirmedBy: o.confirmedBy, log });
-  log(`import: ${JSON.stringify({ batches: stats.batches, imported: stats.imported, failed: stats.failed, skippedPhotoTaken: stats.skippedPhotoTaken, undoFailed: stats.undoFailed })}`);
+  log(`import: ${JSON.stringify({ batches: stats.batches, imported: stats.imported, failed: stats.failed, skippedPhotoTaken: stats.skippedPhotoTaken, emptyBatchesRemoved: stats.emptyBatchesRemoved, undoFailed: stats.undoFailed })}`);
   if (stats.undoFailed) {
-    // Ids only: delete these bulk items in production (Admin → Bulk Image Matcher, or SQL) before publishing.
-    log(`WARNING: ${stats.undoFailed} item(s) could not be undone after their seller photo link failed. Production bulk item ids: ${stats.undoFailedItemIds.join(", ")}`);
+    // Ids and storage paths only: clean these up in production before publishing (runbook, "Rollback").
+    const u = stats.undo;
+    log(`WARNING: ${stats.undoFailed} clean-up step(s) failed.`);
+    if (u.itemIds.length) log(`  bulk items not deleted: ${u.itemIds.join(", ")}`);
+    if (u.storagePaths.length) log(`  ${BULK_BUCKET} objects not removed: ${u.storagePaths.join(", ")}`);
+    if (u.listingIds.length) log(`  seller_items not deleted: ${u.listingIds.join(", ")}`);
+    if (u.photoIds.length) log(`  seller_photos not deleted or retired: ${u.photoIds.join(", ")}`);
+    if (u.batchIds.length) log(`  empty bulk batches not deleted: ${u.batchIds.join(", ")}`);
     process.exitCode = 1;
   }
   log("Next: Admin → Bulk Image Matcher → the new \"promoted from staging\" batch. The photos are cleaned there; publish them from the Publish tab.");

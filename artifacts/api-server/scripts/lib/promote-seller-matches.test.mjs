@@ -46,21 +46,26 @@ function prodDb({ pins = {}, sellers = [PROD_SELLER], promoted = [], photos = []
     sellersByUsername: async (_p, names) => new Map(sellers.filter((s) => names.map((n) => n.toLowerCase()).includes(s.platform_username.toLowerCase())).map((s) => [s.platform_username.toLowerCase(), s])),
     promotedHashes: async (shas) => new Set([...promoted, ...db.items.map((i) => i.original_sha256)].filter((s) => shas.includes(s))),
     createBatch: async (row) => { db.batches.push(row); },
+    deleteBatch: async (id) => { db.batches = db.batches.filter((b) => b.id !== id); db.items = db.items.filter((i) => i.batch_id !== id); },
     insertItem: async (row) => { db.items.push(row); },
     deleteItem: async (id) => { db.deleted.push(id); db.items = db.items.filter((i) => i.id !== id); },
     sellerPhotosByKey: async (sellerId, keys) => new Map(db.photos.filter((p) => p.seller_id === sellerId && keys.includes(p.image_key)).map((p) => [p.image_key, p])),
     ensureListing: async (row) => {
       const found = db.listings.find((l) => l.seller_id === row.seller_id && l.source === row.source && l.external_id === row.external_id);
-      if (found) return found.id; // never overwritten
+      if (found) return { id: found.id, created: false }; // never overwritten
       db.listingWrites++;
       const id = `L-${row.external_id}`;
       db.listings.push({ ...row, id });
-      return id;
+      return { id, created: true };
     },
+    deleteListing: async (id) => { db.listings = db.listings.filter((l) => l.id !== id); db.photos = db.photos.filter((x) => x.item_id !== id); },
+    deletePhoto: async (id) => { db.photos = db.photos.filter((x) => !(x.id === id && !x.bulk_item_id)); },
+    retirePhoto: async (id) => { const x = db.photos.find((y) => y.id === id && !y.bulk_item_id); if (x) x.status = "rejected"; },
     ensurePhoto: async (row) => {
       let found = db.photos.find((p) => p.seller_id === row.seller_id && p.image_key === row.image_key);
-      if (!found) { found = { ...row, id: `PH-${row.image_key}`, bulk_item_id: null }; db.photos.push(found); }
-      return found.bulk_item_id || !["discovered", "stored", "queued"].includes(found.status) ? null : found.id;
+      let created = false;
+      if (!found) { found = { ...row, id: `PH-${row.image_key}`, bulk_item_id: null }; db.photos.push(found); created = true; }
+      return found.bulk_item_id || !["discovered", "stored", "queued"].includes(found.status) ? null : { id: found.id, created };
     },
     linkPhoto: async (id, link) => {
       const p = db.photos.find((x) => x.id === id && !x.bulk_item_id);
@@ -100,6 +105,14 @@ describe("export (staging)", () => {
     expect(files.get(r.file)).toEqual(ORIGINAL(1));
     expect(r.bytesSha256).toBe(sha256(ORIGINAL(1)));
     expect(() => readManifest(JSON.stringify(manifest))).not.toThrow();
+  });
+
+  it("skips a confirmed match with no staging match method, and never substitutes one", async () => {
+    const { manifest, stats } = await exportOf([stagingRow(1), stagingRow(2, { bulk_item: { match_method: null } }), stagingRow(3, { bulk_item: { match_method: "guess" } })]);
+    expect(stats).toMatchObject({ exported: 1, noMatchMethod: 2 });
+    expect(manifest.rows.map((r) => r.matchMethod)).toEqual(["suggested_top"]);
+    const tampered = { ...manifest, rows: [{ ...manifest.rows[0], matchMethod: null }] };
+    expect(() => readManifest(JSON.stringify(tampered))).toThrow(/no_match_method/);
   });
 
   it("rejects a manifest that isn't one export wrote", () => {
@@ -177,6 +190,13 @@ describe("import (production)", () => {
     expect(await runImport({ db, storage, plan: again, confirmedBy: ADMIN, newId })).toMatchObject({ batches: 0, imported: 0 });
   });
 
+  it("refuses a plan row with no match method", async () => {
+    const db = prodDb({ pins: PINS });
+    const p = (await plan(db)).map((x) => ({ ...x, row: { ...x.row, matchMethod: undefined } }));
+    await expect(runImport({ db, storage: fakeStorage(), plan: p, confirmedBy: ADMIN, newId })).rejects.toThrow(/no_match_method/);
+    expect(db.batches).toHaveLength(0);
+  });
+
   it("needs --confirmed-by", async () => {
     const db = prodDb({ pins: PINS });
     await expect(runImport({ db, storage: fakeStorage(), plan: await plan(db), confirmedBy: "me" })).rejects.toThrow(/confirmed-by/);
@@ -187,9 +207,11 @@ describe("import (production)", () => {
     db.ensurePhoto = async () => { throw new Error("unique"); };
     const storage = fakeStorage();
     const stats = await runImport({ db, storage, plan: await plan(db), confirmedBy: ADMIN, newId });
-    expect(stats).toMatchObject({ imported: 0, failed: 2, undoFailed: 0 });
+    expect(stats).toMatchObject({ imported: 0, failed: 2, undoFailed: 0, batches: 0, emptyBatchesRemoved: 1 });
     expect(db.items).toHaveLength(0);
     expect(storage.uploaded.size).toBe(0);
+    expect(db.listings).toHaveLength(0); // the listing rows this run created are removed
+    expect(db.batches).toHaveLength(0);
   });
 
   it("undoes the item when the credit link fails, and counts and names an undo that fails", async () => {
@@ -206,7 +228,49 @@ describe("import (production)", () => {
     db2.deleteItem = async () => { throw new Error("down"); };
     stats = await runImport({ db: db2, storage: fakeStorage(), plan: await plan(db2), confirmedBy: ADMIN, newId });
     expect(stats.undoFailed).toBe(2);
-    expect(stats.undoFailedItemIds).toEqual(db2.items.map((i) => i.id));
+    expect(stats.undo.itemIds).toHaveLength(2);
+    expect(stats.undo).toMatchObject({ storagePaths: [], listingIds: [], photoIds: [], batchIds: [] });
+  });
+
+  it("counts every failed undo step separately: storage, rows and the empty batch", async () => {
+    const db = prodDb({ pins: PINS });
+    db.insertItem = async () => { throw new Error("down"); };
+    db.deletePhoto = async () => { throw new Error("down"); };
+    db.retirePhoto = async () => { throw new Error("down"); };
+    db.deleteListing = async () => { throw new Error("down"); };
+    db.deleteBatch = async () => { throw new Error("down"); };
+    const storage = fakeStorage();
+    storage.remove = async () => { throw new Error("storage remove failed (500)"); };
+    const stats = await runImport({ db, storage, plan: await plan(db), confirmedBy: ADMIN, newId });
+    expect(stats).toMatchObject({ imported: 0, failed: 2, batches: 1, emptyBatchesRemoved: 0 });
+    expect(stats.undo.storagePaths).toHaveLength(2);
+    expect(stats.undo.storagePaths[0]).toMatch(/\/original\.jpg$/);
+    expect(stats.undo.photoIds).toEqual(["PH-KEY1", "PH-KEY2"]);
+    expect(stats.undo.listingIds).toEqual(["L-v1|227000000001|0", "L-v1|227000000002|0"]);
+    expect(stats.undo.batchIds).toHaveLength(1);
+    expect(stats.undo.itemIds).toEqual([]);
+    expect(stats.undoFailed).toBe(2 + 2 + 2 + 1);
+  });
+
+  it("retires a created photo row that can't be deleted, and keeps rows it didn't create", async () => {
+    const existingListing = { id: "L-OLD", seller_id: "S1", source: "ebay_active", external_id: "v1|227000000001|0", title: "kept" };
+    const db = prodDb({ pins: PINS, listings: [existingListing] });
+    db.linkPhoto = async () => false;
+    db.deletePhoto = async () => { throw new Error("down"); };
+    const stats = await runImport({ db, storage: fakeStorage(), plan: await plan(db), confirmedBy: ADMIN, newId });
+    expect(stats).toMatchObject({ imported: 0, failed: 2, undoFailed: 0 });
+    expect(db.listings).toEqual([existingListing]); // not created by the run, so not deleted
+    expect(db.photos.filter((x) => x.item_id === "L-OLD").map((x) => x.status)).toEqual(["rejected"]);
+  });
+
+  it("keeps a batch that has at least one imported photo", async () => {
+    const db = prodDb({ pins: PINS });
+    let calls = 0;
+    db.linkPhoto = async (id, link) => { calls++; if (calls === 2) return false; const x = db.photos.find((y) => y.id === id); Object.assign(x, link); return true; };
+    const stats = await runImport({ db, storage: fakeStorage(), plan: await plan(db), confirmedBy: ADMIN, newId });
+    expect(stats).toMatchObject({ imported: 1, failed: 1, batches: 1, emptyBatchesRemoved: 0 });
+    expect(db.batches).toHaveLength(1);
+    expect(db.listings).toHaveLength(1);
   });
 
   it("never overwrites an existing listing and only fills a free photo row", async () => {

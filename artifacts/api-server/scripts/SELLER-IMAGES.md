@@ -394,7 +394,33 @@ What `check` reports, per photo:
 
 - `--confirmed-by` must be an admin profile in production. The production items record you as the confirmer, and their review notes name the staging item, the staging reviewer's profile id and the date.
 - Production seller rows are insert-if-absent: an existing listing is never overwritten, and an existing photo row is only linked while it has no matcher item.
-- If linking a photo's seller row fails, its item and upload are undone. If that undo fails too, the run ends with a WARNING listing the production bulk item ids: delete those items before publishing.
+- `export` skips a confirmed match that has no recorded match method (`noMatchMethod` in its counts), and `check`/`import` refuse a manifest row without one (`no_match_method`). The method is never guessed.
+
+**When a photo fails during `import`** (an upload, the matcher item, or the seller-credit link), everything the run made for that photo is undone, newest first:
+1. the matcher item;
+2. the uploaded original in `bulk-image-matcher`;
+3. the seller photo row, if this run created it. If it can't be deleted, it's set to `rejected` instead, so it never queues;
+4. the seller listing row, if this run created it.
+
+Rows that were already in production before the run are never deleted or changed. A batch that ends with no imported photo is deleted.
+
+**If an undo step fails too**, the run prints a WARNING, exits with an error, and lists what is left, by id or storage path, under these headings:
+- `bulk items not deleted`;
+- `bulk-image-matcher objects not removed`;
+- `seller_photos not deleted or retired`;
+- `seller_items not deleted`;
+- `empty bulk batches not deleted`.
+
+Clean those up before publishing.
+
+**Rollback** (production SQL editor, by the ids the WARNING printed):
+```sql
+delete from bulk_image_items  where id in ('<item id>', ...);
+delete from seller_photos     where id in ('<photo id>', ...) and bulk_item_id is null;
+delete from seller_items      where id in ('<listing id>', ...);   -- also removes its photo rows
+delete from bulk_image_batches where id in ('<batch id>', ...);   -- also removes its items
+```
+Storage objects are removed in the dashboard: Storage → `bulk-image-matcher` → the listed paths. To undo a whole successful import, delete its "promoted from staging" batch. Its items go with it, and their seller photo rows keep `bulk_item_id` null.
 - Then open **Admin → Bulk Image Matcher → the "promoted from staging" batch**. Cleaning starts when the batch is opened; publish from the Publish tab.
 - Every run prints counts only.
 

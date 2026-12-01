@@ -465,6 +465,14 @@ describe("catalogue precheck", () => {
     expect(db.updateItem).not.toHaveBeenCalled();
   });
 
+  it("passes a scope (sold-pilot: only the sold listings it wrote) through to the item query", async () => {
+    const db = { itemsToPrecheck: vi.fn(async () => []), updateItem: vi.fn() };
+    await runPrecheck({ db, seller: SELLER, limit: 10, apply: true, scope: { soldSince: "2026-12-01T10:00:00.000Z" } });
+    expect(db.itemsToPrecheck.mock.calls[0][4]).toEqual({ soldSince: "2026-12-01T10:00:00.000Z" });
+    await runPrecheck({ db, seller: SELLER, limit: 10, apply: true });
+    expect(db.itemsToPrecheck.mock.calls[1][4]).toBeNull();
+  });
+
   it("store-photos and queue leave out listings whose pin already has a photo", async () => {
     const photo = await sharp({ create: { width: 100, height: 100, channels: 3, background: "#888" } }).png().toBuffer();
     const stored = (n, check) => ({ id: `p${n}`, sha256: `sha${n}`, storage_path: `S1/p${n}.jpg`, position: 0, item: { source: "ebay_active", external_id: `${n}`, title: `Stitch pin ${n}`, catalogue_check: check } });

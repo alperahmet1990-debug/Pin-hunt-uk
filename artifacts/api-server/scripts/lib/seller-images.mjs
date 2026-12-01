@@ -721,12 +721,16 @@ export async function precheckItem(db, item) {
  * before store-photos/queue, which then leave out listings whose pin already
  * has a catalogue photo.
  */
-export async function runPrecheck({ db, seller, limit, recheck = false, apply, log = () => {} }) {
+/**
+ * scope (optional): { soldSince } limits the check to sold listings written since
+ * that time (sold-pilot checks only what the pilot brought in).
+ */
+export async function runPrecheck({ db, seller, limit, recheck = false, apply, scope = null, log = () => {} }) {
   assertEligible(seller, "upload");
   const started = new Date().toISOString();
   const stats = { checked: 0, missing_image: 0, has_image: 0, ambiguous: 0, possible_new_pin: 0, not_a_pin: 0, unchecked: 0, examples: [] };
   while (stats.checked < limit) {
-    const rows = await db.itemsToPrecheck(seller.id, Math.min(200, limit - stats.checked), recheck ? started : null, started);
+    const rows = await db.itemsToPrecheck(seller.id, Math.min(200, limit - stats.checked), recheck ? started : null, started, scope);
     if (!rows.length) break;
     for (const item of rows) {
       const { check, candidates } = await precheckItem(db, item);

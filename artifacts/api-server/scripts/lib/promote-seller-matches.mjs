@@ -202,10 +202,14 @@ export function batchPermissionBasis(basis) {
  * imported photo is deleted. Every undo step that fails is counted in
  * undoFailed and reported by id or storage path. No AI, no Pixian, no publishing.
  * `db` writes production: createBatch(row), deleteBatch(id),
- * ensureListing(row) → {id, created}, deleteListing(id),
+ * ensureListing(row) → {id, created}, deleteListing(id, {missingOk}),
+ * listingPhotoCount(listingId) → number,
  * ensurePhoto(row) → {id, created} | null (null: the row exists and is taken),
- * deletePhoto(id), retirePhoto(id), insertItem(row), deleteItem(id),
- * linkPhoto(photoId, {bulk_batch_id, bulk_item_id}) → boolean;
+ * deletePhoto(id, {missingOk}), retirePhoto(id, {missingOk}), insertItem(row), deleteItem(id),
+ * linkPhoto(photoId, {bulk_batch_id, bulk_item_id}) → boolean.
+ * ensureListing/ensurePhoto use the `id` this run puts on the row, so a row the run
+ * may have written is known even when the call fails after writing it. Every delete
+ * throws when it removes nothing (missingOk: a row that may never have been written).
  * `storage` has upload(path, bytes) and remove(path) (both throw on failure).
  */
 export async function runImport({ db, storage, plan, confirmedBy, now = () => new Date().toISOString(), newId = randomUUID, log = () => {} }) {
@@ -215,7 +219,10 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
     if (!batchPermissionBasis(p.seller?.permission_basis)) throw new Error("a seller has no known permission basis in production. Nothing was changed.");
     if (!MATCH_METHODS.includes(p.row?.matchMethod)) throw new Error("no_match_method: a row has no staging match method. Nothing was changed.");
   }
-  const undo = { itemIds: [], storagePaths: [], listingIds: [], photoIds: [], batchIds: [] };
+  // listingIds: run-created listings left in place (delete failed, or other photo rows
+  // still use them). retiredPhotoIds: run-created photo rows that couldn't be deleted
+  // and were set to 'rejected' instead (not a failure, but left in production).
+  const undo = { itemIds: [], storagePaths: [], listingIds: [], photoIds: [], batchIds: [], retiredPhotoIds: [] };
   const stats = { batches: 0, imported: 0, failed: 0, skippedPhotoTaken: 0, emptyBatchesRemoved: 0, undoFailed: 0, undo, batchIds: [] };
   const attempt = async (fn, list, id) => {
     try {
@@ -227,6 +234,12 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
       return false;
     }
   };
+  // A run-created listing is removed only while no seller photo row uses it any more
+  // (another writer may have attached one during the run); otherwise it is kept and listed.
+  const undoListing = (id, missingOk) => attempt(async () => {
+    if ((await db.listingPhotoCount(id)) > 0) throw new Error("listing still has photo rows");
+    await db.deleteListing(id, { missingOk });
+  }, undo.listingIds, id);
   const bySeller = new Map();
   for (const p of ready) {
     const key = p.seller.id;
@@ -248,21 +261,30 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
       permission_recorded_by: confirmedBy,
     });
     let importedHere = 0;
+    const failedItemIds = [];
     for (const p of group) {
       const r = p.row;
       const itemId = newId();
       const path = `${batchId}/${itemId}/original.jpg`;
-      const made = { listing: null, photo: null, uploaded: false, item: false };
+      // maybe*: the id this run put on a row whose write may or may not have happened.
+      const made = { listing: null, photo: null, maybeListing: null, maybePhoto: null, uploaded: false, item: false };
       try {
         // 1. Seller rows first (insert-if-absent).
+        const listingId = newId();
+        made.maybeListing = listingId;
         const listing = await db.ensureListing({
+          id: listingId,
           seller_id: seller.id,
           source: r.listing.source,
           external_id: r.listing.externalId,
           ...Object.fromEntries(LISTING_FIELDS.filter((k) => r.listing[k] !== undefined).map((k) => [k, r.listing[k]])),
         });
+        made.maybeListing = null;
         if (listing.created) made.listing = listing.id;
+        const photoId = newId();
+        made.maybePhoto = photoId;
         const photo = await db.ensurePhoto({
+          id: photoId,
           item_id: listing.id,
           seller_id: seller.id,
           position: r.photo.position ?? 0,
@@ -273,9 +295,10 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
           height: r.height,
           status: "queued",
         });
+        made.maybePhoto = null;
         if (!photo) {
           stats.skippedPhotoTaken++;
-          if (made.listing) await attempt(() => db.deleteListing(made.listing), undo.listingIds, made.listing);
+          if (made.listing) await undoListing(made.listing, false);
           continue;
         }
         if (photo.created) made.photo = photo.id;
@@ -312,19 +335,30 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
       } catch {
         stats.failed++;
         // Undo, newest first. Each failed step is counted and reported.
-        if (made.item) await attempt(() => db.deleteItem(itemId), undo.itemIds, itemId);
+        if (made.item && !(await attempt(() => db.deleteItem(itemId), undo.itemIds, itemId))) failedItemIds.push(itemId);
         if (made.uploaded) await attempt(() => storage.remove(path), undo.storagePaths, path);
-        if (made.photo) {
-          const deleted = await db.deletePhoto(made.photo).then(() => true, () => false);
-          if (!deleted) await attempt(() => db.retirePhoto(made.photo), undo.photoIds, made.photo);
+        const photoRow = made.photo ?? made.maybePhoto;
+        if (photoRow) {
+          const missingOk = !made.photo;
+          const deleted = await db.deletePhoto(photoRow, { missingOk }).then(() => true, () => false);
+          if (!deleted) {
+            if (await attempt(() => db.retirePhoto(photoRow, { missingOk }), undo.photoIds, photoRow)) undo.retiredPhotoIds.push(photoRow);
+          }
         }
-        if (made.listing) await attempt(() => db.deleteListing(made.listing), undo.listingIds, made.listing);
+        const listingRow = made.listing ?? made.maybeListing;
+        if (listingRow) await undoListing(listingRow, !made.listing);
       }
       log(`import: ${stats.imported}/${ready.length}`);
     }
     if (importedHere === 0) {
-      if (await attempt(() => db.deleteBatch(batchId), undo.batchIds, batchId)) stats.emptyBatchesRemoved++;
-      else { stats.batches++; stats.batchIds.push(batchId); }
+      if (await attempt(() => db.deleteBatch(batchId), undo.batchIds, batchId)) {
+        stats.emptyBatchesRemoved++;
+        // Deleting the batch removed its items too: they're no longer left behind.
+        for (const id of failedItemIds) {
+          const i = undo.itemIds.indexOf(id);
+          if (i >= 0) { undo.itemIds.splice(i, 1); stats.undoFailed--; }
+        }
+      } else { stats.batches++; stats.batchIds.push(batchId); }
     } else {
       stats.batches++;
       stats.batchIds.push(batchId);

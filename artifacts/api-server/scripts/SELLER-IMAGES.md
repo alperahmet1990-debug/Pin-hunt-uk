@@ -308,6 +308,7 @@ Needs migration 093 in **staging**. Sold listings go into the same `seller_items
 - **Per run:** `--max-credits N` is required (at most 2,000; 1 credit per page of 200). `--max-pages` per country is at most 100, Soldgraph's limit per search. `--rate` is requests per minute (default 30, at most 60).
 - **Permission:** a seller's sold listings are kept only when **both** `ebay_api_storage_cleared` and `soldgraph_cleared` are true, as well as an active registration with permission recorded. Without both, `sold-sync` only counts. Non-eBay sellers (BALELE) are refused.
 - **Resumable:** the position (`next_page`) is saved on `authorised_sellers.sold_sync_state` after every page. Run the same backfill again to carry on. A finished backfill isn't repeated.
+- **One run per seller at a time:** don't start a `sold-sync` (or `sold-pilot`) for a seller while another is still running for them, for example a manual backfill alongside the scheduled `--all-enabled` sync. Both would save the same position and could add the same sold listing twice. Dedupe is a read-then-write in the script; the database doesn't enforce it.
 
 **Record the clearance (staging SQL editor), per seller, once the review is done:**
 
@@ -399,8 +400,10 @@ What `check` reports, per photo:
 **When a photo fails during `import`** (an upload, the matcher item, or the seller-credit link), everything the run made for that photo is undone, newest first:
 1. the matcher item;
 2. the uploaded original in `bulk-image-matcher`;
-3. the seller photo row, if this run created it. If it can't be deleted, it's set to `rejected` instead, so it never queues;
-4. the seller listing row, if this run created it.
+3. the seller photo row, if this run created it. If it can't be deleted, it's set to `rejected` instead, so it never queues. Those rows are listed after the import (`NOTE: seller_photos set to 'rejected'`): a later promote run skips those photos until you delete the rows;
+4. the seller listing row, if this run created it and no seller photo row uses it any more. One that another writer (for example seller ingestion) attached a photo to during the run is kept, and listed.
+
+A row the run may have written just before a step failed (the write succeeded but reading it back didn't) is cleaned up too: the run puts its own id on every row it writes.
 
 Rows that were already in production before the run are never deleted or changed. A batch that ends with no imported photo is deleted.
 
@@ -408,8 +411,10 @@ Rows that were already in production before the run are never deleted or changed
 - `bulk items not deleted`;
 - `bulk-image-matcher objects not removed`;
 - `seller_photos not deleted or retired`;
-- `seller_items not deleted`;
+- `seller_items kept (delete failed, or other photo rows still use them)`;
 - `empty bulk batches not deleted`.
+
+A delete that matched no row counts as a failed step, not a success. Bulk items aren't listed when deleting their empty batch removed them anyway.
 
 Clean those up before publishing.
 
@@ -417,10 +422,17 @@ Clean those up before publishing.
 ```sql
 delete from bulk_image_items  where id in ('<item id>', ...);
 delete from seller_photos     where id in ('<photo id>', ...) and bulk_item_id is null;
-delete from seller_items      where id in ('<listing id>', ...);   -- also removes its photo rows
+-- Check first: this cascades to EVERY photo row on the listing, including ones other writers added.
+-- select id, bulk_item_id, status from seller_photos where item_id in ('<listing id>', ...);
+delete from seller_items      where id in ('<listing id>', ...);
 delete from bulk_image_batches where id in ('<batch id>', ...);   -- also removes its items
 ```
-Storage objects are removed in the dashboard: Storage → `bulk-image-matcher` → the listed paths. To undo a whole successful import, delete its "promoted from staging" batch. Its items go with it, and their seller photo rows keep `bulk_item_id` null.
+Storage objects are removed in the dashboard: Storage → `bulk-image-matcher` → the listed paths.
+
+**To undo a whole successful import:**
+1. delete its "promoted from staging" batch (`delete from bulk_image_batches where id = '<batch id>';`). Its items go with it, and their seller photo rows keep `bulk_item_id` null;
+2. in Storage → `bulk-image-matcher`, delete the batch's folder `<batch id>/`. Deleting the batch row doesn't remove the uploaded originals;
+3. the seller listing and photo rows the import created stay. They're harmless (admin-only, not published); remove them only after the check query above.
 - Then open **Admin → Bulk Image Matcher → the "promoted from staging" batch**. Cleaning starts when the batch is opened; publish from the Publish tab.
 - Every run prints counts only.
 

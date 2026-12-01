@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   readManifest, runCheck, runExport, runImport, sellerProblem, sha256,
 } from "./promote-seller-matches.mjs";
-import { main, parseArgs } from "../promote-seller-matches.mjs";
+import { expectDeleted, main, parseArgs } from "../promote-seller-matches.mjs";
 
 const ORIGINAL = (n) => Buffer.from(`original-${n}`);
 const CLEANED = Buffer.from("cleaned-with-test-watermark");
@@ -59,6 +59,7 @@ function prodDb({ pins = {}, sellers = [PROD_SELLER], promoted = [], photos = []
       return { id, created: true };
     },
     deleteListing: async (id) => { db.listings = db.listings.filter((l) => l.id !== id); db.photos = db.photos.filter((x) => x.item_id !== id); },
+    listingPhotoCount: async (id) => db.photos.filter((x) => x.item_id === id).length,
     deletePhoto: async (id) => { db.photos = db.photos.filter((x) => !(x.id === id && !x.bulk_item_id)); },
     retirePhoto: async (id) => { const x = db.photos.find((y) => y.id === id && !y.bulk_item_id); if (x) x.status = "rejected"; },
     ensurePhoto: async (row) => {
@@ -227,9 +228,20 @@ describe("import (production)", () => {
     db2.linkPhoto = async () => { throw new Error("down"); };
     db2.deleteItem = async () => { throw new Error("down"); };
     stats = await runImport({ db: db2, storage: fakeStorage(), plan: await plan(db2), confirmedBy: ADMIN, newId });
-    expect(stats.undoFailed).toBe(2);
+    // The empty batch was deleted, which removed those items too: nothing is reported as left behind.
+    expect(stats).toMatchObject({ undoFailed: 0, emptyBatchesRemoved: 1 });
+    expect(stats.undo).toMatchObject({ itemIds: [], storagePaths: [], listingIds: [], photoIds: [], batchIds: [] });
+    expect(db2.items).toHaveLength(0);
+
+    // When the batch can't be deleted either, the items really are left: both are reported.
+    const db3 = prodDb({ pins: PINS });
+    db3.linkPhoto = async () => { throw new Error("down"); };
+    db3.deleteItem = async () => { throw new Error("down"); };
+    db3.deleteBatch = async () => { throw new Error("down"); };
+    stats = await runImport({ db: db3, storage: fakeStorage(), plan: await plan(db3), confirmedBy: ADMIN, newId });
     expect(stats.undo.itemIds).toHaveLength(2);
-    expect(stats.undo).toMatchObject({ storagePaths: [], listingIds: [], photoIds: [], batchIds: [] });
+    expect(stats.undo.batchIds).toHaveLength(1);
+    expect(stats.undoFailed).toBe(3);
   });
 
   it("counts every failed undo step separately: storage, rows and the empty batch", async () => {
@@ -258,9 +270,37 @@ describe("import (production)", () => {
     db.linkPhoto = async () => false;
     db.deletePhoto = async () => { throw new Error("down"); };
     const stats = await runImport({ db, storage: fakeStorage(), plan: await plan(db), confirmedBy: ADMIN, newId });
-    expect(stats).toMatchObject({ imported: 0, failed: 2, undoFailed: 0 });
-    expect(db.listings).toEqual([existingListing]); // not created by the run, so not deleted
+    expect(stats).toMatchObject({ imported: 0, failed: 2 });
+    expect(db.listings[0]).toEqual(existingListing); // not created by the run, so not deleted
     expect(db.photos.filter((x) => x.item_id === "L-OLD").map((x) => x.status)).toEqual(["rejected"]);
+    // Both retired rows are reported, and the new listing the second retired row still uses is kept and listed.
+    expect(stats.undo.retiredPhotoIds).toEqual(["PH-KEY1", "PH-KEY2"]);
+    expect(stats.undo.listingIds).toEqual(["L-v1|227000000002|0"]);
+    expect(stats.undoFailed).toBe(1);
+  });
+
+  it("keeps a run-created listing that another writer's photo row now uses", async () => {
+    const db = prodDb({ pins: PINS });
+    db.linkPhoto = async (id) => {
+      // Another writer attaches a photo to the new listing during the run.
+      const mine = db.photos.find((x) => x.id === id);
+      db.photos.push({ id: `OTHER-${id}`, seller_id: "S1", image_key: `OTHER-${id}`, status: "discovered", bulk_item_id: null, item_id: mine.item_id });
+      return false;
+    };
+    const stats = await runImport({ db, storage: fakeStorage(), plan: await plan(db), confirmedBy: ADMIN, newId });
+    expect(stats.undo.listingIds).toEqual(["L-v1|227000000001|0", "L-v1|227000000002|0"]);
+    expect(db.listings).toHaveLength(2);
+    expect(db.photos.map((x) => x.id)).toEqual(["OTHER-PH-KEY1", "OTHER-PH-KEY2"]); // run-created photo rows removed, the others kept
+  });
+
+  it("cleans up a row it wrote even when the call failed after writing it", async () => {
+    const db = prodDb({ pins: PINS });
+    // The upsert lands (with the run's own id) but the follow-up read fails.
+    db.ensurePhoto = async (row) => { db.photos.push({ ...row, bulk_item_id: null }); throw new Error("read failed"); };
+    const stats = await runImport({ db, storage: fakeStorage(), plan: await plan(db), confirmedBy: ADMIN, newId });
+    expect(stats).toMatchObject({ imported: 0, failed: 2, undoFailed: 0 });
+    expect(db.photos).toHaveLength(0);
+    expect(db.listings).toHaveLength(0);
   });
 
   it("keeps a batch that has at least one imported photo", async () => {
@@ -323,3 +363,12 @@ describe("command line and guards", () => {
     await expect(main(["check", "--in", "/nowhere"], wrongUrl)).rejects.toThrow(/SUPABASE_URL/);
   });
 });
+
+describe("production deletes", () => {
+  it("treat a delete that matched no row as a failed undo", () => {
+    expect(() => expectDeleted([], "seller photo")).toThrow(/no row was changed/);
+    expect(() => expectDeleted(null, "bulk batch")).toThrow(/no row was changed/);
+    expect(() => expectDeleted([{ id: "x" }], "bulk item")).not.toThrow();
+  });
+});
+

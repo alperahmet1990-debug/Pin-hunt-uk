@@ -231,12 +231,15 @@ describe("sold-pilot", () => {
     db.soldPhotoUrls = async () => ["https://i.ebayimg.com/images/g/IMG2/s-l1600.jpg"];
     const big = await sharp({ create: { width: 1600, height: 1600, channels: 3, background: "#888" } }).jpeg().toBuffer();
     let prechecked = 0;
+    let precheckScope;
     const report = await runSoldPilot({
       client: fakeClient([[row(1), row(2), row(3, { image: null })], [row(4)]]), db, seller: SELLER, countries: ["uk"],
-      maxCredits: 1, maxPagesPerCountry: 2, sample: 5, precheck: async () => { prechecked++; return { checked: 3 }; },
+      maxCredits: 1, maxPagesPerCountry: 2, sample: 5, precheck: async (scope) => { prechecked++; precheckScope = scope; return { checked: 3 }; },
       fetchImage: async () => big, sharp, env: ON,
     });
     expect(prechecked).toBe(1);
+    // Only what the pilot brought in: sold listings written since the pilot started.
+    expect(precheckScope).toEqual({ soldSince: report.startedAt });
     expect(report.listings).toMatchObject({ rowsReturned: 3, authorisedSellerRows: 3, newListings: 2 });
     expect(report.images).toMatchObject({ withImagePct: 66.7, resolution: { sampled: 1, minShortSide: 1600 } });
     expect(report.duplicates.alreadyActiveListingPct).toBe(33.3);

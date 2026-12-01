@@ -226,10 +226,12 @@ function repo(db) {
         .eq("seller_id", sellerId).eq("status", "discovered").in("position", positions).not("source_url", "is", null), skip)
         .order("created_at", { ascending: true }).limit(limit), "seller_photos");
     },
-    async itemsToPrecheck(sellerId, limit, recheckBefore, runStarted = null) {
+    async itemsToPrecheck(sellerId, limit, recheckBefore, runStarted = null, scope = null) {
       let q = db.from("seller_items")
         .select("id, external_id, title, category, pin_name, characters, edition_size, release_year")
         .eq("seller_id", sellerId);
+      // sold-pilot: only the sold listings this pilot wrote or updated.
+      if (scope?.soldSince) q = q.not("sold_at", "is", null).gte("updated_at", scope.soldSince);
       q = recheckBefore
         ? q.or(`catalogue_checked_at.is.null,catalogue_checked_at.lt.${recheckBefore}`)
         : q.eq("catalogue_check", "unchecked");
@@ -412,7 +414,7 @@ async function soldCommand(db) {
   // sold-pilot: writes to the staging repository only; no AI, no Pixian, nothing published.
   const report = await runSoldPilot({
     client, db: repo(db), seller, countries, maxCredits: opts.maxCredits, maxPagesPerCountry: opts.maxPages ?? 2, sample: opts.sample ?? 10,
-    precheck: () => runPrecheck({ db: repo(db), seller, limit: 5000, recheck: false, apply: true, log }),
+    precheck: (scope) => runPrecheck({ db: repo(db), seller, limit: 5000, recheck: false, apply: true, scope, log }),
     fetchImage, sharp, log,
   });
   // Error text from upstream can end up in the report: redact before it reaches disk.

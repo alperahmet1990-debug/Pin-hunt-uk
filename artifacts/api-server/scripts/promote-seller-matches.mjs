@@ -91,6 +91,11 @@ async function exportFromStaging(o, env, log, deps = {}) {
 }
 
 // ── Production (check / import) ──────────────────────────────────────────────
+/** A delete or update that matched no row is a failed undo, not a success. */
+export function expectDeleted(rows, what) {
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error(`${what}: no row was changed`);
+}
+
 function productionRepo(db) {
   return {
     async pinsByPinhuntId(ids) {
@@ -125,27 +130,34 @@ function productionRepo(db) {
     },
     async createBatch(row) { must(await db.from("bulk_image_batches").insert(row), "bulk_image_batches"); },
     async insertItem(row) { must(await db.from("bulk_image_items").insert(row), "bulk_image_items"); },
-    async deleteItem(id) { must(await db.from("bulk_image_items").delete().eq("id", id), "bulk_image_items delete"); },
+    async deleteItem(id) { expectDeleted(must(await db.from("bulk_image_items").delete().eq("id", id).select("id"), "bulk_image_items delete"), "bulk item"); },
     /** Insert-if-absent: an existing listing row is reused as it is, never overwritten. */
     async ensureListing(row) {
       const find = async () => must(await db.from("seller_items").select("id").eq("seller_id", row.seller_id).eq("source", row.source).eq("external_id", row.external_id).limit(1), "seller_items")[0]?.id;
       const existing = await find();
       if (existing) return { id: existing, created: false };
-      const id = randomUUID();
+      // The caller's id: if a step below fails after the write, the caller still knows it.
+      const id = row.id ?? randomUUID();
       // ignoreDuplicates: if another writer got there first, theirs is kept and reused.
       must(await db.from("seller_items").upsert([{ ...row, id }], { onConflict: "seller_id,source,external_id", ignoreDuplicates: true }), "seller_items");
       const found = await find();
       if (!found) throw new Error("seller listing row not written");
       return { id: found, created: found === id };
     },
-    async deleteListing(id) { must(await db.from("seller_items").delete().eq("id", id), "seller_items delete"); },
+    async deleteListing(id, { missingOk = false } = {}) {
+      const rows = must(await db.from("seller_items").delete().eq("id", id).select("id"), "seller_items delete");
+      if (!missingOk) expectDeleted(rows, "seller listing");
+    },
+    async listingPhotoCount(listingId) {
+      return must(await db.from("seller_photos").select("id").eq("item_id", listingId).limit(5), "seller_photos").length;
+    },
     /** Insert-if-absent; an existing row is usable only while it has no bulk item and hasn't moved past queued. */
     async ensurePhoto(row) {
       const find = async () => must(await db.from("seller_photos").select("id,bulk_item_id,status").eq("seller_id", row.seller_id).eq("image_key", row.image_key).limit(1), "seller_photos")[0];
       let existing = await find();
       let created = false;
       if (!existing) {
-        const id = randomUUID();
+        const id = row.id ?? randomUUID();
         must(await db.from("seller_photos").upsert([{ ...row, id }], { onConflict: "seller_id,image_key", ignoreDuplicates: true }), "seller_photos");
         existing = await find();
         created = existing?.id === id;
@@ -153,10 +165,16 @@ function productionRepo(db) {
       if (!existing || existing.bulk_item_id || !["discovered", "stored", "queued"].includes(existing.status)) return null;
       return { id: existing.id, created };
     },
-    async deletePhoto(id) { must(await db.from("seller_photos").delete().eq("id", id).is("bulk_item_id", null), "seller_photos delete"); },
+    async deletePhoto(id, { missingOk = false } = {}) {
+      const rows = must(await db.from("seller_photos").delete().eq("id", id).is("bulk_item_id", null).select("id"), "seller_photos delete");
+      if (!missingOk) expectDeleted(rows, "seller photo");
+    },
     /** Fallback when a created photo row can't be deleted: take it out of the queue. */
-    async retirePhoto(id) { must(await db.from("seller_photos").update({ status: "rejected", error: "promotion from staging failed" }).eq("id", id).is("bulk_item_id", null), "seller_photos retire"); },
-    async deleteBatch(id) { must(await db.from("bulk_image_batches").delete().eq("id", id), "bulk_image_batches delete"); },
+    async retirePhoto(id, { missingOk = false } = {}) {
+      const rows = must(await db.from("seller_photos").update({ status: "rejected", error: "promotion from staging failed" }).eq("id", id).is("bulk_item_id", null).select("id"), "seller_photos retire");
+      if (!missingOk) expectDeleted(rows, "seller photo (retire)");
+    },
+    async deleteBatch(id) { expectDeleted(must(await db.from("bulk_image_batches").delete().eq("id", id).select("id"), "bulk_image_batches delete"), "bulk batch"); },
     /** Links the photo row to the new bulk item, only while it has none. */
     async linkPhoto(photoId, link) {
       const rows = must(await db.from("seller_photos").update({ ...link, status: "queued" }).eq("id", photoId).is("bulk_item_id", null).select("id"), "seller_photos link");
@@ -199,14 +217,18 @@ async function inProduction(o, env, log, confirm) {
   if (!(await repo.isAdmin(o.confirmedBy))) throw new Error("--confirmed-by must be an admin profile in production. Nothing was changed.");
   await confirm(ref, `add ${counts.ready} confirmed seller photos to the Bulk Image Matcher (nothing is published)`);
   const stats = await runImport({ db: repo, storage: productionStorage(env), plan, confirmedBy: o.confirmedBy, log });
-  log(`import: ${JSON.stringify({ batches: stats.batches, imported: stats.imported, failed: stats.failed, skippedPhotoTaken: stats.skippedPhotoTaken, emptyBatchesRemoved: stats.emptyBatchesRemoved, undoFailed: stats.undoFailed })}`);
+  log(`import: ${JSON.stringify({ batches: stats.batches, imported: stats.imported, failed: stats.failed, skippedPhotoTaken: stats.skippedPhotoTaken, emptyBatchesRemoved: stats.emptyBatchesRemoved, undoFailed: stats.undoFailed, retiredPhotos: stats.undo.retiredPhotoIds.length })}`);
+  if (stats.undo.retiredPhotoIds.length) {
+    // Left in production as status 'rejected': later promote runs skip these photos until they're removed.
+    log(`NOTE: seller_photos set to 'rejected' instead of deleted (remove them before re-promoting these photos): ${stats.undo.retiredPhotoIds.join(", ")}`);
+  }
   if (stats.undoFailed) {
     // Ids and storage paths only: clean these up in production before publishing (runbook, "Rollback").
     const u = stats.undo;
     log(`WARNING: ${stats.undoFailed} clean-up step(s) failed.`);
     if (u.itemIds.length) log(`  bulk items not deleted: ${u.itemIds.join(", ")}`);
     if (u.storagePaths.length) log(`  ${BULK_BUCKET} objects not removed: ${u.storagePaths.join(", ")}`);
-    if (u.listingIds.length) log(`  seller_items not deleted: ${u.listingIds.join(", ")}`);
+    if (u.listingIds.length) log(`  seller_items kept (delete failed, or other photo rows still use them): ${u.listingIds.join(", ")}`);
     if (u.photoIds.length) log(`  seller_photos not deleted or retired: ${u.photoIds.join(", ")}`);
     if (u.batchIds.length) log(`  empty bulk batches not deleted: ${u.batchIds.join(", ")}`);
     process.exitCode = 1;

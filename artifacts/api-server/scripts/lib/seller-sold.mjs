@@ -406,7 +406,8 @@ export async function runSoldPilot({ client, db, seller, countries, maxCredits, 
   assertSoldEligible(seller, { apply: true });
   const startedAt = (now ?? (() => new Date().toISOString()))();
   const sync = await runSoldSync({ client, db, seller, countries, mode: "backfill", maxCredits, maxPagesPerCountry, apply: true, env, now, log });
-  const check = await precheck();
+  // Only the sold listings this pilot wrote or updated, not the seller's whole repository.
+  const check = await precheck({ soldSince: startedAt });
   const checks = await db.soldItemChecks(seller.id, startedAt);
   const urls = await db.soldPhotoUrls(seller.id, startedAt, sample);
   const resolution = await sampleResolution({ urls, fetchImage, sharp, limit: sample });

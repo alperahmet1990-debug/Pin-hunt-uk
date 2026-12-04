@@ -19,6 +19,11 @@
 //     `agent-proposed` issue (not via an app or bot), apply the allowed labels from the body's
 //     `**Suggested labels:**` line, before the queue is ranked in the same run
 //     (labels added with GITHUB_TOKEN don't trigger another run).
+//  0c. Approval sweep: on every run, also apply them to any approved
+//     agent-proposed issue still missing a priority, size, autonomy or agent
+//     label whose latest `approved` came from the owner. Back-to-back
+//     approvals cancel pending runs (the workflow keeps one pending run per
+//     concurrency group), and step 0b only sees its own event (#783).
 
 import { appendFileSync, readFileSync } from 'node:fs';
 import {
@@ -82,14 +87,81 @@ export function isOwnerApproval(event, gateAlerts = [], labels = []) {
     !gateAlerts.some(a => a.gate === 'approved');
 }
 
-async function applySuggestedLabels(issue) {
-  const existing = new Set((await ghAll(`/repos/${REPO}/labels`)).map(l => l.name));
+/**
+ * Open approved agent-proposed issues still missing a label from a group
+ * (priority, size, autonomy, agent) that their "Suggested labels" line would
+ * add. Pure; exported for tests. With `existing` (the repo's label names), an
+ * issue is kept only when it would actually gain a label, so a second run
+ * after the labels are applied selects nothing (idempotent).
+ */
+export function sweepCandidates(issues, existing = null) {
+  return issues.filter(issue => {
+    if (issue.pull_request || (issue.state && issue.state !== 'open')) return false;
+    const labels = labelNames(issue);
+    if (!labels.includes('approved') || !labels.includes('agent-proposed')) return false;
+    if (!String(issue.body ?? '').includes('**Suggested labels:**')) return false;
+    if (LABEL_GROUPS.every(g => labels.some(l => g.test(l)))) return false;
+    if (!existing) return true;
+    return suggestedLabels(issue.body, labels, existing).length > 0;
+  });
+}
+
+/**
+ * True when the latest `labeled approved` event was the repository owner, as a
+ * person, not via an app (the same rule as illegitimateGates / isOwnerApproval).
+ * Pure; exported for tests.
+ */
+export function latestApprovalByOwner(events, owner) {
+  const last = events.filter(e => e.event === 'labeled' && e.label?.name === 'approved').at(-1);
+  return Boolean(last) && !last.performed_via_github_app &&
+    last.actor?.type === 'User' && last.actor.login === owner;
+}
+
+/** Applies the suggested labels to `issue`; returns the labels added (also in a dry run). */
+async function applySuggestedLabels(issue, existing = null) {
+  existing ??= new Set((await ghAll(`/repos/${REPO}/labels`)).map(l => l.name));
   const add = suggestedLabels(issue.body, labelNames(issue), existing);
-  if (!add.length) { log(`#${issue.number}: no suggested labels to apply`); return; }
+  if (!add.length) { log(`#${issue.number}: no suggested labels to apply`); return []; }
   await act(`#${issue.number}: approved → applying suggested labels ${add.join(', ')}`, async () => {
     await addLabels(issue.number, add);
     await comment(issue.number, `Applied suggested labels: ${add.join(', ')}. Change any of them to override.`);
   });
+  return add;
+}
+
+/**
+ * Step 0c. Sweeps approved agent-proposed issues whose suggested labels were
+ * never applied, and merges the added labels into the in-memory issues so the
+ * queue ranks them in this run. Returns the numbers swept.
+ */
+async function sweepApprovals(issueLists) {
+  const owner = REPO.split('/')[0];
+  const existing = new Set((await ghAll(`/repos/${REPO}/labels`)).map(l => l.name));
+  const swept = [];
+  for (const candidate of sweepCandidates(issueLists[0], existing)) {
+    const events = await ghAll(`/repos/${REPO}/issues/${candidate.number}/events`);
+    if (!latestApprovalByOwner(events, owner)) {
+      log(`#${candidate.number}: approved, but not last added by the owner → not swept`);
+      continue;
+    }
+    // Re-fetch: labels the maintainer set in the meantime win.
+    const fresh = await gh(`/repos/${REPO}/issues/${candidate.number}`);
+    const added = await applySuggestedLabels(fresh, existing);
+    if (!added.length) continue;
+    swept.push(candidate.number);
+    mergeAddedLabels(issueLists, candidate.number, added);
+  }
+  return swept;
+}
+
+/** Adds `added` to issue `number` in every list (in place, no duplicates), so the queue sees them. Exported for tests. */
+export function mergeAddedLabels(issueLists, number, added) {
+  for (const list of issueLists) {
+    for (const issue of list.filter(i => i.number === number)) {
+      const have = new Set(labelNames(issue));
+      issue.labels = [...(issue.labels ?? []), ...added.filter(l => !have.has(l)).map(name => ({ name }))];
+    }
+  }
 }
 
 async function auditGates(item) {
@@ -143,6 +215,10 @@ async function main() {
 
   const gateAlerts = [];
   for (const item of openIssuesAndPrs) gateAlerts.push(...await auditGates(item));
+
+  // 0c. Approvals whose suggested labels were lost (e.g. a cancelled run), before ranking.
+  const swept = await sweepApprovals([openIssuesAndPrs, allIssues, openIssues]);
+  if (swept.length) log(`Approval sweep: applied suggested labels to ${swept.map(n => `#${n}`).join(', ')}`);
 
   let paused = false;
   try { await gh(`/repos/${REPO}/contents/.agents/PAUSE`); paused = true; } catch { /* not paused */ }

@@ -262,6 +262,8 @@ export const REJECTION_REASONS = [
   "anniversary_conflict",   // names a different anniversary ("50th" for a 30th pin)
   "character_conflict",     // names another character, none of the record's
   "generic_name_no_series", // short generic name with no series/edition word
+  "other_maker",            // the listing names another maker (Loungefly, PALM, …)
+  "other_resort",           // a resort-exclusive pin (Shanghai, Tokyo, Hong Kong) the record is not from
   "low_name_overlap",       // too few pin-name words
   "character_missing",      // record characters absent and name match weak
   "low_score",              // below the acceptance threshold
@@ -378,6 +380,8 @@ const V2_EXCLUDE_PATTERNS: Array<[string, RegExp]> = [
     "key chain", "keyring", "key ring", "plush", "t shirt", "tshirt", "sweatshirt", "hoodie",
     "mug", "mugs", "tumbler", "funko", "ears headband", "loungefly bag", "backpack",
     "wallet", "phone case", "sticker", "stickers", "poster", "magnet", "magnets",
+    // Things called "pin" that aren't pin badges.
+    "pull pin", "rolling pin", "pin cushion", "bowling pin", "hair pin", "safety pin", "half doll", "cork board", "corkboard",
     // French
     "porte cles", "porte cle", "porte clef", "porte clefs", "peluche", "aimant",
     "contrefacon",
@@ -579,11 +583,65 @@ const V2_WEAK_SERIES_TOKENS = new Set([
   "uncategorised", "uncategorized",
 ]);
 
+/**
+ * Film and franchise words. On a pin from a series collection ("Tsum Tsum
+ * Mystery Collection: The Nightmare Before Christmas") they appear on every
+ * pin of that film, so they can't show a listing is from that collection.
+ */
+const V2_FRANCHISE_TOKENS = new Set([
+  "mickey", "minnie", "mouse", "friends", "pixar", "nightmare", "before", "christmas", "toy", "story",
+  "finding", "nemo", "dory", "alice", "wonderland", "princess", "princesses", "frozen", "lion",
+  "king", "little", "mermaid", "beauty", "beast", "aladdin", "tangled", "monsters", "inc",
+  "bugs", "life", "incredibles", "cars", "star", "wars", "marvel", "winnie", "pooh", "lilo",
+  "stitch", "peter", "pan", "snow", "white", "dwarfs", "sleeping", "cinderella", "pinocchio",
+  "dumbo", "bambi", "fantasia", "jungle", "book", "hercules", "mulan", "pocahontas", "moana",
+  "encanto", "coco", "ratatouille", "wall", "up", "brave", "zootopia", "villains", "classics",
+]);
+
+/**
+ * Other makers. A listing that names one is that maker's product, not the
+ * Disney pin it shares a character with, unless the record names the maker.
+ */
+const V2_OTHER_MAKERS: Array<[string, RegExp]> = [
+  ["loungefly", /\bloungefly\b/],
+  ["funko", /\bfunko\b/],
+  // Not "palm tree" or "Palm Springs" on a Disney pin.
+  ["palm", /\bpalm\b(?! (?:tree|trees|springs|leaf|leaves|beach))|\bpink a la mode\b/],
+  ["her universe", /\bher universe\b/],
+  // Not the Disney Fantasy cruise ship or Tokyo's Fantasy Springs.
+  ["fantasy", /(?<!disney |dcl |cruise line )\bfantasy\b(?! springs| faire| gardens| in the sky| cruise)/],
+  ["acme", /\bacme\b|\bhotart\b/],
+  ["monogram", /\bmonogram\b/],
+  ["figpin", /\bfigpin\b/],
+  ["danbury", /\bdanbury\b|\bbradford exchange\b/],
+  ["unofficial", /\bunofficial\b|\bnot disney\b/],
+];
+
+/** Resorts whose pins are sold only there. */
+const V2_EXCLUSIVE_RESORTS: Array<[string, RegExp]> = [
+  ["shanghai", /\bshanghai\b|\bshdr\b/],
+  ["tokyo", /\btokyo\b|\btdr\b|\btdl\b|\btds\b/],
+  ["hong kong", /\bhong kong\b|\bhkdl\b/],
+];
+
 /** Variants that make the record itself a different product from the base pin. */
 const STRONG_VARIANTS = new Set<VariantTerm>([
   "jumbo", "mini", "pin_on_pin", "chaser", "artist_proof", "pin_traders_delight",
   "prototype", "completer", "framed",
 ]);
+
+/**
+ * Words in a collection name that say nothing about which series a pin is from
+ * (edition, anniversary and park words); the anniversary rule covers those.
+ */
+const V2_NOT_SERIES_TOKENS = new Set([
+  "exclusive", "exclusives", "anniversary", "edition", "limited", "release", "open", "park", "parks",
+  "disneyland", "paris", "resort", "world", "walt", "wdw", "dlr", "dlp", "tokyo", "hong", "kong", "shanghai",
+  "uncategorised", "uncategorized", "other", "misc", "various",
+]);
+function seriesWords(tokens: string[]): string[] {
+  return tokens.filter(t => !V2_NOT_SERIES_TOKENS.has(t) && !/^\d+(st|nd|rd|th)?$/.test(t));
+}
 
 function v2Tokens(normalised: string): string[] {
   return normalised.split(" ").filter(t => t.length > 2);
@@ -620,7 +678,7 @@ function anniversaryNumbers(normalised: string, bareOrdinals: boolean): Set<numb
  */
 function recordAnniversaries(pin: CataloguePin): Set<number> {
   return anniversaryNumbers(
-    normaliseTitle([pin.title, pin.collection, pin.normalisedSeries].filter(Boolean).join(" | ")),
+    normaliseTitle([pin.title, pin.collection, seriesLabel(pin)].filter(Boolean).join(" | ")),
     true,
   );
 }
@@ -634,9 +692,15 @@ export function recordEditionKind(pin: CataloguePin): EditionKind | undefined {
   return undefined;
 }
 
+/** The series label without its source prefix ("pin_and_pop | tsum-tsum-…" → "tsum-tsum-…"). */
+function seriesLabel(pin: CataloguePin): string {
+  const s = pin.normalisedSeries ?? "";
+  return s.includes("|") ? s.slice(s.lastIndexOf("|") + 1) : s;
+}
+
 function recordText(pin: CataloguePin): string {
   return normaliseTitle(
-    [pin.title, pin.collection, pin.edition, pin.normalisedSeries, pin.searchAliases, pin.description]
+    [pin.title, pin.collection, pin.edition, seriesLabel(pin), pin.searchAliases, pin.description]
       .filter(Boolean)
       .join(" | "),
   );
@@ -644,7 +708,11 @@ function recordText(pin: CataloguePin): string {
 
 /** A record that is itself a set or box (sold as one item). */
 export function isSetRecord(pin: CataloguePin): boolean {
-  const t = normaliseTitle(pin.title);
+  // "Mickey Mouse Icon Mystery Set - Mickey Mouse" is one pin from that set:
+  // look at the title without its collection prefix.
+  const prefix = normaliseTitle(pin.collection ?? "");
+  let t = normaliseTitle(pin.title);
+  if (prefix && t.startsWith(`${prefix} `)) t = t.slice(prefix.length).trim();
   return /\bset\b|\bboxed\b|\bbox set\b|\bcoffret\b|\bbooster\b/.test(t)
     || /\b([2-9]|[1-5]\d) ?pin\b/.test(t);
 }
@@ -668,7 +736,7 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
   // for set/bundle words so the quote isn't mistaken for a set listing.
   let setScanText = text;
   if (!setRecord) {
-    for (const phrase of [pin.collection, pin.normalisedSeries]) {
+    for (const phrase of [pin.collection, seriesLabel(pin)]) {
       const p = normaliseTitle(phrase ?? "");
       if (p) setScanText = ` ${setScanText} `.split(` ${p} `).join(" ").trim();
     }
@@ -690,7 +758,7 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
     ...new Set([
       ...v2Tokens(normaliseTitle(pin.collection ?? "")),
       ...v2Tokens(normaliseTitle(pin.edition ?? "")),
-      ...v2Tokens(normaliseTitle((pin.normalisedSeries ?? "").replace(/\|/g, " "))),
+      ...v2Tokens(normaliseTitle(seriesLabel(pin))),
     ]),
   ].filter(t => !V2_GENERIC_TOKENS.has(t) && !nameTokens.includes(t) && !/^\d{4}$/.test(t));
   const discHits = discTokens.filter(t => titleTokens.has(t)).length;
@@ -699,7 +767,9 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
 
   const recordChars = pinCharacterList(pin);
   const recordCharAliases = recordChars.map(c => lexiconAliases(c));
-  const charHit = recordCharAliases.some(as => as.some(a => hasPhrase(text, a)));
+  // "Hidden Mickey" is a series name, not Mickey the character.
+  const charText = text.replace(/\bhidden mickeys?\b/g, " ").replace(/\s+/g, " ").trim();
+  const charHit = recordCharAliases.some(as => as.some(a => hasPhrase(charText, a)));
   if (charHit) score += 15;
 
   const collectionNorm = normaliseTitle(pin.collection ?? "");
@@ -731,6 +801,13 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
   // ── Rules, in a fixed order ───────────────────────────────────────────────
   if (parsed.excludedTerms.length > 0) return reject("excluded_term", score, parsed.excludedTerms[0]);
   if (!parsed.isPin) return reject("not_a_pin", score);
+  const otherMaker = V2_OTHER_MAKERS.find(([, re]) => re.test(text) && !re.test(recText));
+  if (otherMaker) return reject("other_maker", score, otherMaker[0]);
+  // Resort-exclusive pins: a Shanghai, Tokyo or Hong Kong pin is not the
+  // record unless the record comes from there.
+  const recOrigin = normaliseTitle([recText, pin.origin, pin.retailer].filter(Boolean).join(" "));
+  const resort = V2_EXCLUSIVE_RESORTS.find(([, re]) => re.test(text) && !re.test(recOrigin));
+  if (resort) return reject("other_resort", score, resort[0]);
   if (parsed.bundleTerms.includes("job lot")) return reject("job_lot", score, "job lot");
 
   const recCount = setRecord ? recordSetCount(pin) : undefined;
@@ -787,7 +864,8 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
   }
 
   if (!setRecord && recordChars.length > 0 && !charHit) {
-    const others = parsed.charactersGuess.filter(c =>
+    const guessed = charText === text ? parsed.charactersGuess : parseAttributes(charText, { lang: parsed.lang }).charactersGuess;
+    const others = guessed.filter(c =>
       !lexiconAliases(c).some(a => hasPhrase(recText, a)));
     if (others.length > 0) return reject("character_conflict", score, others[0]);
   }
@@ -804,15 +882,33 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
         .flatMap(a => a.split(" ")),
     );
     const bareName = nameTokens.every(t => V2_GENERIC_TOKENS.has(t) || nameCharWords.has(t));
-    if (bareName) {
-      const collectionTokens = v2Tokens(collectionNorm).filter(
-        t => !V2_GENERIC_TOKENS.has(t) && !V2_WEAK_SERIES_TOKENS.has(t) && !nameTokens.includes(t) && !/^\d{4}$/.test(t),
-      );
-      const seen = (t: string) => titleTokens.has(t) || titleTokens.has(t.replace(/s$/, "")) || titleTokens.has(`${t}s`);
+    // A name with at most one word besides its characters ("Barrel", "Woody
+    // Hat") is no more distinctive than a bare character name: it is one pin
+    // of its collection, so the listing must name that collection too.
+    const otherWords = nameTokens.filter(t => !V2_GENERIC_TOKENS.has(t) && !nameCharWords.has(t));
+    const shortName = !bareName && otherWords.length <= 1;
+    // An exact LE size is as good as the collection name.
+    const leMatch = !!pin.limitedEditionSize && parsed.editionSize === pin.limitedEditionSize;
+    const own = v2Tokens(collectionNorm).filter(
+      t => !V2_GENERIC_TOKENS.has(t) && !V2_WEAK_SERIES_TOKENS.has(t) && !nameTokens.includes(t) && !/^\d{4}$/.test(t),
+    );
+    // Film words are on every pin of that film; use the collection's own words when it has any.
+    const notFilm = own.filter(t => !V2_FRANCHISE_TOKENS.has(t) && !nameCharWords.has(t));
+    const seen = (t: string) => titleTokens.has(t) || titleTokens.has(t.replace(/s$/, "")) || titleTokens.has(`${t}s`);
+    // The record's release year in the listing counts as one collection word.
+    const yearHit = !!pin.releaseYear && listingYears.includes(pin.releaseYear) ? 1 : 0;
+    if ((bareName || shortName) && !leMatch) {
+      const collectionTokens = [...new Set(notFilm.length > 0 ? notFilm : own)];
       const needed = Math.min(2, collectionTokens.length);
-      if (needed === 0 || collectionTokens.filter(seen).length < needed) {
+      if (needed === 0) {
+        if (bareName) return reject("generic_name_no_series", score, "collection");
+      } else if (collectionTokens.filter(seen).length + yearHit < needed) {
         return reject("generic_name_no_series", score, "collection");
       }
+    } else if (!leMatch && otherWords.length <= 2 && seriesWords(notFilm).length > 0 && !seriesWords(notFilm).some(seen) && !yearHit) {
+      // A longer name ("Scary Teddy") can still be on many pins of a film; a
+      // pin from a series ("Tsum Tsum Mystery Collection") needs one word of it.
+      return reject("generic_name_no_series", score, "series");
     }
   }
   // A short name in an anniversary collection ("Max & Roxanne" in "A Goofy

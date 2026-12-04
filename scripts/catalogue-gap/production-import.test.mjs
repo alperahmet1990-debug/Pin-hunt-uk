@@ -236,6 +236,37 @@ test("091 changes only the search_path of the coverage functions, and its rollba
   assert.deepEqual(left, EXPECTED, "091 may contain only the guard, the three functions, their grants and the schema reload");
 });
 
+test("097 only revokes anon EXECUTE on the coverage summary and set totals, and its rollback grants it back", () => {
+  const root = new URL("../../", import.meta.url);
+  const read = (rel) => fs.readFileSync(new URL(rel, root), "utf8");
+  const lines = (sql) => sql.replace(/^\s*--.*$/gm, "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const SUMMARY = "public.catalogue_coverage_summary(integer, text, text, text, text[], text)";
+  const TOTALS = "public.catalogue_coverage_set_totals(text[])";
+  // The signatures are the ones 091 grants to authenticated.
+  const m091 = read("supabase/migrations/091_coverage_search_path.sql");
+  for (const sig of [SUMMARY, TOTALS]) assert.ok(m091.includes(`grant execute on function ${sig} to authenticated, service_role;`), sig);
+  assert.deepEqual(lines(read("supabase/migrations/097_coverage_revoke_anon.sql")), [
+    "do $$",
+    "begin",
+    "if not exists (select 1 from storage.buckets where id = 'pinhunt-staging-marker') then",
+    "raise exception 'Not the staging project (no pinhunt-staging-marker bucket). Nothing was changed.';",
+    "end if;",
+    "end $$;",
+    "begin;",
+    `revoke all on function ${SUMMARY} from anon;`,
+    `revoke all on function ${TOTALS} from anon;`,
+    "notify pgrst, 'reload schema';",
+    "commit;",
+  ]);
+  assert.deepEqual(lines(read("supabase/verify/097_rollback.sql")), [
+    "begin;",
+    `grant execute on function ${SUMMARY} to anon;`,
+    `grant execute on function ${TOTALS} to anon;`,
+    "notify pgrst, 'reload schema';",
+    "commit;",
+  ]);
+});
+
 /** A fake Pin & Pop API client: serves the given items in pages of 2. */
 function fakePinAndPop(items) {
   return () => ({

@@ -22,6 +22,8 @@ export const BULK_BUCKET = "bulk-image-matcher";
 export const CONFIRMED_STATES = ["confirmed", "cleaning", "cleaned", "published"];
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PINHUNT_ID_RE = /^PHUK-\d{8}$/;
+/** bulk_image_items.match_method values (076). */
+export const MATCH_METHODS = ["suggested_top", "suggested_alternative", "manual_search"];
 /** Seller listing fields carried over so the production listing row (and its credit) exists. */
 export const LISTING_FIELDS = [
   "title", "listing_url", "listed_at", "listing_state", "ended_at", "category", "pin_name", "characters", "franchise",
@@ -46,7 +48,7 @@ export function promotionNote(row) {
  */
 export async function runExport({ db, download, writeFile, seller = null, now = () => new Date().toISOString(), log = () => {} }) {
   const rows = await db.confirmedSellerPhotos(seller);
-  const stats = { found: rows.length, exported: 0, notConfirmed: 0, noPin: 0, duplicatePhoto: 0, downloadFailed: 0 };
+  const stats = { found: rows.length, exported: 0, notConfirmed: 0, noPin: 0, noMatchMethod: 0, duplicatePhoto: 0, downloadFailed: 0 };
   const out = [];
   const seen = new Set();
   for (const r of rows) {
@@ -55,6 +57,8 @@ export async function runExport({ db, download, writeFile, seller = null, now = 
     const s = one(r.seller);
     if (!item || !CONFIRMED_STATES.includes(item.status)) { stats.notConfirmed++; continue; }
     if (!item.matched_pinhunt_id || !PINHUNT_ID_RE.test(item.matched_pinhunt_id)) { stats.noPin++; continue; }
+    // How the match was confirmed is part of the record: never guessed.
+    if (!MATCH_METHODS.includes(item.match_method)) { stats.noMatchMethod++; continue; }
     if (seen.has(item.id)) { stats.duplicatePhoto++; continue; }
     seen.add(item.id);
     let bytes;
@@ -102,6 +106,7 @@ export function readManifest(text) {
       throw new Error("manifest row is incomplete; export it again.");
     }
     if (!/^photos\/[0-9a-f]{64}\.jpg$/.test(r.file)) throw new Error("manifest photo path is not one export writes.");
+    if (!MATCH_METHODS.includes(r.matchMethod)) throw new Error("no_match_method: a manifest row has no staging match method; export it again.");
   }
   return m;
 }
@@ -177,14 +182,6 @@ export async function runCheck({ db, manifest, readFile }) {
   return { counts, plan };
 }
 
-/**
- * import: write the ready rows to production. Per seller, one new batch;
- * per photo: the original into the bulk bucket, a `confirmed` bulk item
- * carrying the staging confirmation, and the seller listing + photo rows
- * (so publishing shows the seller credit). No AI, no Pixian, no publishing.
- * `db` writes production: createBatch(row), insertItem(row), upsertListing(row) → id,
- * upsertPhoto(row), deleteItem(id); `storage` has upload(path, bytes) and remove(path).
- */
 /** Batch permission basis for a seller's basis, or null when it isn't a known value (authorised_sellers check: 090). */
 export function batchPermissionBasis(basis) {
   return ["written_permission", "licence", "other"].includes(basis) ? basis : null;
@@ -199,20 +196,37 @@ export function batchPermissionBasis(basis) {
  *   3. the `confirmed` bulk item carrying the staging confirmation;
  *   4. the photo row linked to that item (only while it has no bulk item),
  *      which is how publishing finds the seller credit.
- * If 4 fails, 3 and 2 are undone; an undo that fails is counted and its
- * item ids reported. No AI, no Pixian, no publishing.
- * `db` writes production: createBatch(row), ensureListing(row) → id,
- * ensurePhoto(row) → id | null (null: the row exists and is taken), insertItem(row),
- * linkPhoto(photoId, {bulk_batch_id, bulk_item_id}) → boolean, deleteItem(id);
- * `storage` has upload(path, bytes) and remove(path).
+ * When a photo fails, everything this run made for it is undone: the bulk
+ * item, the upload, and the listing/photo rows it created (a photo row that
+ * can't be deleted is retired to `rejected`). A batch that ends with no
+ * imported photo is deleted. Every undo step that fails is counted in
+ * undoFailed and reported by id or storage path. No AI, no Pixian, no publishing.
+ * `db` writes production: createBatch(row), deleteBatch(id),
+ * ensureListing(row) → {id, created}, deleteListing(id),
+ * ensurePhoto(row) → {id, created} | null (null: the row exists and is taken),
+ * deletePhoto(id), retirePhoto(id), insertItem(row), deleteItem(id),
+ * linkPhoto(photoId, {bulk_batch_id, bulk_item_id}) → boolean;
+ * `storage` has upload(path, bytes) and remove(path) (both throw on failure).
  */
 export async function runImport({ db, storage, plan, confirmedBy, now = () => new Date().toISOString(), newId = randomUUID, log = () => {} }) {
   if (!UUID_RE.test(String(confirmedBy ?? ""))) throw new Error("--confirmed-by <your production profile id> is required.");
   const ready = plan.filter((p) => p.result === "ready");
   for (const p of ready) {
     if (!batchPermissionBasis(p.seller?.permission_basis)) throw new Error("a seller has no known permission basis in production. Nothing was changed.");
+    if (!MATCH_METHODS.includes(p.row?.matchMethod)) throw new Error("no_match_method: a row has no staging match method. Nothing was changed.");
   }
-  const stats = { batches: 0, imported: 0, failed: 0, skippedPhotoTaken: 0, undoFailed: 0, undoFailedItemIds: [], batchIds: [] };
+  const undo = { itemIds: [], storagePaths: [], listingIds: [], photoIds: [], batchIds: [] };
+  const stats = { batches: 0, imported: 0, failed: 0, skippedPhotoTaken: 0, emptyBatchesRemoved: 0, undoFailed: 0, undo, batchIds: [] };
+  const attempt = async (fn, list, id) => {
+    try {
+      await fn();
+      return true;
+    } catch {
+      stats.undoFailed++;
+      list.push(id);
+      return false;
+    }
+  };
   const bySeller = new Map();
   for (const p of ready) {
     const key = p.seller.id;
@@ -233,22 +247,23 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
       permission_notes: `Authorised seller ${seller.platform}:${seller.platform_username} (authorised_sellers ${seller.id}). Evidence: ${seller.permission_evidence ?? ""}. Matches confirmed in staging and promoted (#823).`.slice(0, 2000),
       permission_recorded_by: confirmedBy,
     });
-    stats.batches++;
-    stats.batchIds.push(batchId);
+    let importedHere = 0;
     for (const p of group) {
       const r = p.row;
       const itemId = newId();
       const path = `${batchId}/${itemId}/original.jpg`;
+      const made = { listing: null, photo: null, uploaded: false, item: false };
       try {
-        // 1. Seller rows first (insert-if-absent): nothing to undo if they fail.
-        const listingId = await db.ensureListing({
+        // 1. Seller rows first (insert-if-absent).
+        const listing = await db.ensureListing({
           seller_id: seller.id,
           source: r.listing.source,
           external_id: r.listing.externalId,
           ...Object.fromEntries(LISTING_FIELDS.filter((k) => r.listing[k] !== undefined).map((k) => [k, r.listing[k]])),
         });
-        const photoId = await db.ensurePhoto({
-          item_id: listingId,
+        if (listing.created) made.listing = listing.id;
+        const photo = await db.ensurePhoto({
+          item_id: listing.id,
           seller_id: seller.id,
           position: r.photo.position ?? 0,
           image_key: r.photo.imageKey,
@@ -258,52 +273,61 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
           height: r.height,
           status: "queued",
         });
-        if (!photoId) { stats.skippedPhotoTaken++; continue; }
+        if (!photo) {
+          stats.skippedPhotoTaken++;
+          if (made.listing) await attempt(() => db.deleteListing(made.listing), undo.listingIds, made.listing);
+          continue;
+        }
+        if (photo.created) made.photo = photo.id;
         // 2-3. The original, then the confirmed bulk item.
         await storage.upload(path, p.bytes);
-        try {
-          await db.insertItem({
-            id: itemId,
-            batch_id: batchId,
-            created_by: confirmedBy,
-            status: "confirmed",
-            original_filename: r.originalFilename,
-            original_path: path,
-            original_sha256: r.originalSha256,
-            width: r.width,
-            height: r.height,
-            matched_pinhunt_id: r.pinhuntId,
-            match_method: r.matchMethod ?? "suggested_top",
-            confirmed_by: confirmedBy,
-            confirmed_at: now(),
-            review_notes: promotionNote(r),
-          });
-        } catch (err) {
-          await storage.remove(path).catch(() => {});
-          throw err;
-        }
+        made.uploaded = true;
+        await db.insertItem({
+          id: itemId,
+          batch_id: batchId,
+          created_by: confirmedBy,
+          status: "confirmed",
+          original_filename: r.originalFilename,
+          original_path: path,
+          original_sha256: r.originalSha256,
+          width: r.width,
+          height: r.height,
+          matched_pinhunt_id: r.pinhuntId,
+          match_method: r.matchMethod,
+          confirmed_by: confirmedBy,
+          confirmed_at: now(),
+          review_notes: promotionNote(r),
+        });
+        made.item = true;
         // 4. Link the photo row (the seller credit). Without it the item must not stay.
         let linked = false;
         try {
-          linked = await db.linkPhoto(photoId, { bulk_batch_id: batchId, bulk_item_id: itemId });
+          linked = await db.linkPhoto(photo.id, { bulk_batch_id: batchId, bulk_item_id: itemId });
         } catch {
           linked = false;
         }
-        if (!linked) {
-          try {
-            await db.deleteItem(itemId);
-            await storage.remove(path);
-          } catch {
-            stats.undoFailed++;
-            stats.undoFailedItemIds.push(itemId);
-          }
-          throw new Error("photo link failed");
-        }
+        if (!linked) throw new Error("photo link failed");
         stats.imported++;
+        importedHere++;
       } catch {
         stats.failed++;
+        // Undo, newest first. Each failed step is counted and reported.
+        if (made.item) await attempt(() => db.deleteItem(itemId), undo.itemIds, itemId);
+        if (made.uploaded) await attempt(() => storage.remove(path), undo.storagePaths, path);
+        if (made.photo) {
+          const deleted = await db.deletePhoto(made.photo).then(() => true, () => false);
+          if (!deleted) await attempt(() => db.retirePhoto(made.photo), undo.photoIds, made.photo);
+        }
+        if (made.listing) await attempt(() => db.deleteListing(made.listing), undo.listingIds, made.listing);
       }
       log(`import: ${stats.imported}/${ready.length}`);
+    }
+    if (importedHere === 0) {
+      if (await attempt(() => db.deleteBatch(batchId), undo.batchIds, batchId)) stats.emptyBatchesRemoved++;
+      else { stats.batches++; stats.batchIds.push(batchId); }
+    } else {
+      stats.batches++;
+      stats.batchIds.push(batchId);
     }
   }
   return stats;

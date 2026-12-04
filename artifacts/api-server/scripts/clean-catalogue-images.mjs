@@ -15,6 +15,11 @@
  *   node --env-file=.env.staging scripts/clean-catalogue-images.mjs review
  *   node --env-file=.env.staging scripts/clean-catalogue-images.mjs publish [--apply]
  *
+ * Production (Collectible PinTrader photos now live only there): the same
+ * commands with your production settings, PINHUNT_ENV=production and
+ * --production <production project ref> typed out. publish --apply and
+ * revert --apply then also ask you to type the ref again before writing.
+ *
  * See scripts/CLEAN-CATALOGUE-IMAGES.md for the full walkthrough.
  * Files go in ./catalogue-image-clean (or --dir), which git ignores.
  */
@@ -22,6 +27,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { requireStaging } from "./lib/staging-guard.mjs";
+import { confirmWrite, requireProduction } from "./lib/production-guard.mjs";
 import {
   STORAGE_BUCKET, parseArgs, parseIdsFile, redact, renderReviewHtml, reviewTemplate,
   runClean, runFetch, runPublish, runRevert,
@@ -58,9 +64,14 @@ const readJson = async (rel, fallback) => {
 const writeJson = (rel, value) => writeFile(rel, Buffer.from(JSON.stringify(value, null, 2) + "\n"));
 const now = () => new Date().toISOString();
 
-/** Staging only: the guard refuses production before any client exists. */
-async function connect() {
-  const target = await requireStaging();
+/**
+ * Staging by default; production only when --production names the production
+ * project ref. Either guard refuses before any client exists. A production
+ * write (publish/revert --apply) also needs the ref typed at the prompt.
+ */
+async function connect({ writes = false } = {}) {
+  const target = opts.production ? await requireProduction(process.env, opts.production) : await requireStaging();
+  if (opts.production && writes) await confirmWrite(target.ref, `${opts.command} cleaned catalogue images`);
   return createClient(target.url, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 }
 
@@ -145,10 +156,10 @@ try {
   } else if (opts.command === "publish") {
     const review = await readJson("review.json", {});
     // A dry run connects too, to check rights against the live catalogue_sources rows; it writes nothing.
-    const result = await runPublish(opts, manifest, review, { ...supabaseDeps(await connect()), readFile, now, log });
+    const result = await runPublish(opts, manifest, review, { ...supabaseDeps(await connect({ writes: opts.apply })), readFile, now, log });
     await writeJson("manifest.json", result.manifest);
   } else if (opts.command === "revert") {
-    const db = opts.apply ? supabaseDeps(await connect()) : { setPinImage: async () => false };
+    const db = opts.apply ? supabaseDeps(await connect({ writes: true })) : { setPinImage: async () => false };
     const result = await runRevert(opts, manifest, { ...db, log });
     await writeJson("manifest.json", result.manifest);
   }

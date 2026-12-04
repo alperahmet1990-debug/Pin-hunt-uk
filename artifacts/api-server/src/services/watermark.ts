@@ -22,11 +22,14 @@ import { fileURLToPath } from "node:url";
 import sharp, { type OverlayOptions } from "sharp";
 
 // The server runs from the bundled dist/index.mjs (see build.mjs); the
-// second candidate covers running this file from src/services (scripts/tsx).
+// second candidate covers running this file from src/services (scripts/tsx);
+// the third, maintainer scripts bundled into node_modules/.cache/<name>/
+// (scripts/lib/market-refresh-loader.mjs).
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FONT_FILE = [
   path.resolve(here, "../assets/fonts/Inter_700Bold.ttf"),
   path.resolve(here, "../../assets/fonts/Inter_700Bold.ttf"),
+  path.resolve(here, "../../../assets/fonts/Inter_700Bold.ttf"),
 ].find((p) => existsSync(p));
 if (!FONT_FILE) {
   throw new Error("Watermark font missing — expected artifacts/api-server/assets/fonts/Inter_700Bold.ttf");

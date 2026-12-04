@@ -21,10 +21,19 @@ const ALWAYS_GUARDED = new Set([
   "artifacts/api-server/scripts/market-usage.mjs",
   "artifacts/api-server/scripts/marketplace-leads.mjs",
   "artifacts/api-server/scripts/market-price-batch.mjs",
+  "artifacts/api-server/scripts/bulk-images-process.mjs",
+  // Re-match stored listings after a matcher change (#851); --apply also needs a typed confirmation.
+  "artifacts/api-server/scripts/market-rematch.mjs",
 ]);
 // The only scripts allowed to write to production, each behind
 // lib/production-guard.mjs and only on an explicit --production flag.
-const PRODUCTION_ALLOWED = new Set(["artifacts/api-server/scripts/market-price-batch.mjs"]);
+const PRODUCTION_ALLOWED = new Set([
+  "artifacts/api-server/scripts/market-price-batch.mjs",
+  // Re-match stored listings after a matcher change (#851); --apply also needs a typed confirmation.
+  "artifacts/api-server/scripts/market-rematch.mjs",
+  // Collectible PinTrader photos exist only in production; publish/revert also need a typed confirmation.
+  "artifacts/api-server/scripts/clean-catalogue-images.mjs",
+]);
 // Production-only entry points (no staging mode): they identify the target and
 // check the database's own production marker before any write, and confirm each
 // write (docs/catalogue-sync/PRODUCTION-CATALOGUE-RESET.md, PINANDPOP.md).
@@ -33,6 +42,10 @@ const PRODUCTION_ONLY = new Set(["artifacts/api-server/scripts/import-pinandpop-
 // (export), and writes production only after the production target, the
 // database marker and a typed confirmation (import), never with supabase-js.
 const PROMOTE = new Set(["artifacts/api-server/scripts/promote-seller-matches.mjs"]);
+// Guarded production SQL files, applied by the maintainer (MAINTAINER-AUTOMATION.md):
+// settings checked before any request, the database's own marker read before
+// anything is applied, and one typed confirmation before the first file.
+const PRODUCTION_SQL = new Set(["artifacts/api-server/scripts/apply-production-sql.mjs"]);
 
 const WRITES = /\.(insert|upsert|update|delete|upload|remove|rpc)\(|auth\.admin\.|\b(INSERT|UPDATE|DELETE)\b|\\copy/;
 // Connects itself: a Supabase client or a spawned psql (comments don't count).
@@ -97,6 +110,18 @@ describe("staging guard coverage", () => {
         expect(marker).toBeGreaterThan(client);
         expect(marker).toBeLessThan(firstWrite);
         expect(firstWrite).toBeLessThan(prodWrite);
+        continue;
+      }
+      if (PRODUCTION_SQL.has(file)) {
+        const target = src.search(/assertProductionTarget\(env, opts\.production\)/);
+        const check = src.search(/await checkTarget\(deps\)/);
+        const confirm = src.search(/await confirm\(ref, /);
+        const apply = src.search(/await applyAll\(/);
+        expect(target).toBeGreaterThan(-1);
+        expect(target).toBeLessThan(check);
+        expect(check).toBeLessThan(confirm);
+        expect(confirm).toBeLessThan(apply);
+        expect(src).not.toMatch(/createClient\(/);
         continue;
       }
       if (PRODUCTION_ONLY.has(file)) {

@@ -303,3 +303,38 @@ describe("Pin & Pop records against real sold titles (4 Dec 2026)", () => {
     expect(r.accepted).toBe(true);
   });
 });
+
+// Real eBay live titles (#856, 4 Dec 2026): a series' other pins share every
+// series word, so the pin's own name words must all be in the listing.
+describe("own name words after the series prefix (eBay live, 4 Dec 2026)", () => {
+  const rec = (title: string, collection: string, extra: Record<string, unknown> = {}) => ({
+    ...fixturePin("figment"),
+    title, collection, edition: "Open Edition", characters: [], externalIdentifiers: {},
+    limitedEditionSize: undefined, releaseYear: undefined, searchAliases: undefined, description: undefined,
+    normalisedSeries: undefined, ...extra,
+  });
+  const oswald = rec("Hidden Mickey 2014 DLR - Oswald - Yelling", "Hidden Mickey 2014", { releaseYear: 2014 });
+  const anakin = rec("Tsum Tsum Star Wars Mystery Set 3 - Anakin Skywalker", "Tsum Tsum Star Wars Mystery Set 3");
+  const yensid = rec("Character Hats Mystery Set - Yensid", "Character Hats Mystery Set");
+
+  it.each([
+    [oswald, "DLR 2014 Hidden Mickey Oswald Lucky Rabbit Expressions Quiet Green Disney Pin"],
+    [oswald, "Perplexed Oswald the Lucky Rabbit Expressions 2014 Hidden Mickey DLR Disney Pin"],
+    [anakin, "Star Wars Tsum Tsum Mystery Pack Luke Skywalker Disney Pin"],
+    [yensid, "Disney Character Hats Mystery Series enamel pin"],
+  ])("rejects another pin of the series: %#", (pin, title) => {
+    expect(matchListing(pin, title, { mode: "v2" }).accepted).toBe(false);
+  });
+
+  it.each([
+    [oswald, "Disney Oswald Lucky Rabbit Expressions Yelling Hidden Mickey 2014 Pin"],
+    [anakin, "Disney Star Wars Anakin Skywalker Tsum Tsum Series 3 Enamel Pin Single"],
+    // Small words and bracketed notes may be left out.
+    [rec("Disney Wisdom Collection - February (Mulan)", "Disney Wisdom Collection", { releaseYear: 2019 }),
+      "DS Wisdom February 2019 The Flowers That Blooms Quote Disney Pin 134594"],
+  ])("accepts the pin itself: %#", (pin, title) => {
+    const r = matchListing(pin, title, { mode: "v2" });
+    expect(r.rejectionReason).toBeUndefined();
+    expect(r.accepted).toBe(true);
+  });
+});

@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, withoutExamples } from "./seller-nightly.mjs";
+
+describe("parseNightlyArgs", () => {
+  it("defaults to a dry run, every seller, queueing off", () => {
+    const o = parseNightlyArgs([]);
+    expect(o).toMatchObject({ apply: false, sellers: DEFAULT_SELLERS, queueLimit: 0, detailsCalls: 2000, reserve: 2500 });
+  });
+  it("refuses bad values", () => {
+    expect(() => parseNightlyArgs(["--sellers", "My D Pins"])).toThrow(/isn't an eBay username/);
+    expect(() => parseNightlyArgs(["--details-calls", "9000"])).toThrow(/0 to 4000/);
+    expect(() => parseNightlyArgs(["--queue", "600"])).toThrow(/0 to 500/);
+    expect(() => parseNightlyArgs(["--wat"])).toThrow(/Unknown option/);
+  });
+});
+
+describe("eBay budget", () => {
+  it("keeps the reserve and spends nothing when the remaining count is unknown", () => {
+    expect(detailsBudget({ asked: 2000, remaining: 4970, reserve: 2500 })).toBe(2000);
+    expect(detailsBudget({ asked: 2000, remaining: 3000, reserve: 2500 })).toBe(500);
+    expect(detailsBudget({ asked: 2000, remaining: 1000, reserve: 2500 })).toBe(0);
+    expect(detailsBudget({ asked: 2000, remaining: undefined, reserve: 2500 })).toBe(0);
+  });
+  it("shares calls evenly and never above the per-command cap", () => {
+    expect(shareCalls(2000, ["a", "b", "c", "d"])).toEqual({ a: 500, b: 500, c: 500, d: 500 });
+    expect(shareCalls(4000, ["a"])).toEqual({ a: 1000 });
+  });
+});
+
+describe("planNightly", () => {
+  it("runs cheapest first per seller, adds --apply only when asked, and skips empty steps", () => {
+    const o = { sellers: ["a", "b"], storeLimit: 100, queueLimit: 0, apply: true };
+    const plan = planNightly(o, { a: 10, b: 0 });
+    expect(plan.map((s) => `${s.seller}:${s.step}`)).toEqual(["a:precheck", "a:details", "a:store-photos", "b:precheck", "b:store-photos"]);
+    expect(plan.every((s) => s.args.at(-1) === "--apply")).toBe(true);
+    expect(plan.find((s) => s.step === "details")).toMatchObject({ ebay: true, args: ["details", "--seller", "a", "--max-calls", "10", "--apply"] });
+  });
+  it("queues only when --queue is set, and a dry run never applies", () => {
+    const plan = planNightly({ sellers: ["a"], storeLimit: 0, queueLimit: 50, apply: false }, { a: 0 });
+    expect(plan.map((s) => s.step)).toEqual(["precheck", "queue"]);
+    expect(plan.some((s) => s.args.includes("--apply"))).toBe(false);
+  });
+});
+
+describe("lastJson", () => {
+  it("finds the last printed JSON object", () => {
+    expect(lastJson('precheck: 200 checked\nprecheck:\n{\n  "checked": 2,\n  "x": { "y": 1 }\n}\nDry run.')).toEqual({ checked: 2, x: { y: 1 } });
+    expect(lastJson("nothing here")).toBeNull();
+  });
+});
+
+describe("withoutExamples", () => {
+  it("drops listing examples and keeps the counts", () => {
+    expect(withoutExamples({ checked: 3, examples: ["a title"] })).toEqual({ checked: 3 });
+    expect(withoutExamples(null)).toBeNull();
+  });
+});

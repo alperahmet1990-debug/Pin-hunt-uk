@@ -47,6 +47,8 @@ test('blocks database, deploy and paid-API access', () => {
     'cd artifacts/pinhunt && eas submit',
     'flyctl deploy',
     'node scripts/rebuild-community.mjs --apply',
+    'curl -X POST https://api.supabase.com/v1/projects/abc/database/query',
+    'node --env-file=.env.production scripts/apply-production-sql.mjs --production abc 079 --apply',
   ]) {
     assert.ok(bash(command), command);
   }

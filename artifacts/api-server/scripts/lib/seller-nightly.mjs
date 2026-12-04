@@ -1,0 +1,94 @@
+/**
+ * The plan behind scripts/seller-images-nightly.mjs: which seller-images.mjs
+ * commands one unattended staging run makes, in what order, and with what
+ * budgets. Pure, so it can be tested; the CLI runs the plan.
+ *
+ * Per seller, cheapest first (scripts/SELLER-IMAGES.md):
+ *   precheck      free: catalogue search on staging, no AI/eBay/Pixian
+ *   details       eBay getItem calls, shared out of one daily budget
+ *   store-photos  photo downloads into the private staging archive
+ *   queue         only when --queue N is given: makes a matcher batch that
+ *                 waits for the maintainer's review (nothing is published)
+ */
+
+export const DEFAULT_SELLERS = ["qualitypins4u", "dream499pins", "mydpins", "disneypinlocators23"];
+/** seller-images.mjs refuses --max-calls above this per command. */
+export const HARD_MAX_CALLS = 1000;
+/** Browse calls left untouched for the app, valuation and manual runs. */
+export const DEFAULT_RESERVE = 2500;
+
+export function parseNightlyArgs(argv) {
+  const o = { sellers: DEFAULT_SELLERS, detailsCalls: 2000, reserve: DEFAULT_RESERVE, storeLimit: 500, queueLimit: 0, apply: false, logDir: null };
+  const num = (v, name, min, max) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be a whole number from ${min} to ${max}.`);
+    return n;
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const value = () => {
+      const v = argv[++i];
+      if (v == null || v.startsWith("--")) throw new Error(`${a} needs a value.`);
+      return v;
+    };
+    if (a === "--apply") o.apply = true;
+    else if (a === "--sellers") o.sellers = value().split(",").map((s) => s.trim()).filter(Boolean);
+    else if (a === "--details-calls") o.detailsCalls = num(value(), a, 0, 4000);
+    else if (a === "--reserve") o.reserve = num(value(), a, 0, 5000);
+    else if (a === "--store-limit") o.storeLimit = num(value(), a, 0, 5000);
+    else if (a === "--queue") o.queueLimit = num(value(), a, 0, 500);
+    else if (a === "--log-dir") o.logDir = value();
+    else throw new Error(`Unknown option ${a}.`);
+  }
+  if (!o.sellers.length) throw new Error("--sellers needs at least one seller.");
+  for (const s of o.sellers) if (!/^[a-z0-9._-]{2,64}$/.test(s)) throw new Error(`"${s}" isn't an eBay username.`);
+  return o;
+}
+
+/**
+ * How many getItem calls this run may make in total: the asked budget, cut
+ * down so at least `reserve` of today's Browse calls stay unused. With an
+ * unknown remaining count it spends nothing.
+ */
+export function detailsBudget({ asked, remaining, reserve }) {
+  if (!Number.isInteger(remaining)) return 0;
+  return Math.max(0, Math.min(asked, remaining - reserve));
+}
+
+/** Splits the budget across sellers (no seller above HARD_MAX_CALLS). */
+export function shareCalls(total, sellers) {
+  const each = Math.min(HARD_MAX_CALLS, Math.floor(total / sellers.length));
+  return Object.fromEntries(sellers.map((s) => [s, each]));
+}
+
+/** The commands, in order. Each is { seller, step, args, ebay }. */
+export function planNightly(o, calls) {
+  const steps = [];
+  const apply = o.apply ? ["--apply"] : [];
+  for (const seller of o.sellers) {
+    steps.push({ seller, step: "precheck", args: ["precheck", "--seller", seller, "--limit", "10000", ...apply], ebay: false });
+    if (calls[seller] > 0) steps.push({ seller, step: "details", args: ["details", "--seller", seller, "--max-calls", String(calls[seller]), ...apply], ebay: true });
+    if (o.storeLimit > 0) steps.push({ seller, step: "store-photos", args: ["store-photos", "--seller", seller, "--limit", String(o.storeLimit), ...apply], ebay: false });
+    if (o.queueLimit > 0) steps.push({ seller, step: "queue", args: ["queue", "--seller", seller, "--limit", String(o.queueLimit), ...apply], ebay: false });
+  }
+  return steps;
+}
+
+/** The last top-level JSON object a seller-images command printed, or null. */
+export function lastJson(output) {
+  const text = String(output ?? "");
+  for (let end = text.lastIndexOf("}"); end !== -1; end = text.lastIndexOf("}", end - 1)) {
+    for (let start = text.lastIndexOf("\n{", end); start !== -1; start = text.lastIndexOf("\n{", start - 1)) {
+      try { return JSON.parse(text.slice(start + 1, end + 1)); } catch { /* keep looking */ }
+    }
+    if (text.startsWith("{")) { try { return JSON.parse(text.slice(0, end + 1)); } catch { /* none */ } }
+  }
+  return null;
+}
+
+/** A command's summary without its listing examples (titles), for logs. */
+export function withoutExamples(summary) {
+  if (!summary || typeof summary !== "object") return summary ?? null;
+  const { examples, ...rest } = summary;
+  return rest;
+}

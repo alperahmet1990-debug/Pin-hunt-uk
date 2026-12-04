@@ -23,7 +23,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
-  useRouter: () => ({ back: jest.fn(), push: mockPush }),
+  useRouter: () => ({ setParams: jest.fn(), back: jest.fn(), push: mockPush }),
 }));
 jest.mock('@/components/PhotoGapsCard', () => ({ PhotoGapsCard: () => null }));
 jest.mock('@/context/ProfileContext', () => ({ useProfile: () => ({ profile: null }) }));

@@ -9,6 +9,11 @@
  *   store-photos  photo downloads into the private staging archive
  *   queue         only when --queue N is given: makes a matcher batch that
  *                 waits for the maintainer's review (nothing is published)
+ * Then, once, after every seller:
+ *   match         only with --match: bulk-images-process.mjs matches every
+ *                 batch with photos waiting (OpenAI, under the daily match
+ *                 cap), so batches are ready to review. Never confirms or
+ *                 publishes. Runs only with --apply and an OPENAI_API_KEY.
  */
 
 export const DEFAULT_SELLERS = ["qualitypins4u", "dream499pins", "mydpins", "disneypinlocators23"];
@@ -18,7 +23,7 @@ export const HARD_MAX_CALLS = 1000;
 export const DEFAULT_RESERVE = 2500;
 
 export function parseNightlyArgs(argv) {
-  const o = { sellers: DEFAULT_SELLERS, detailsCalls: 2000, reserve: DEFAULT_RESERVE, storeLimit: 500, queueLimit: 0, apply: false, logDir: null };
+  const o = { sellers: DEFAULT_SELLERS, detailsCalls: 2000, reserve: DEFAULT_RESERVE, storeLimit: 500, queueLimit: 0, match: false, apply: false, logDir: null };
   const num = (v, name, min, max) => {
     const n = Number(v);
     if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be a whole number from ${min} to ${max}.`);
@@ -37,6 +42,7 @@ export function parseNightlyArgs(argv) {
     else if (a === "--reserve") o.reserve = num(value(), a, 0, 5000);
     else if (a === "--store-limit") o.storeLimit = num(value(), a, 0, 5000);
     else if (a === "--queue") o.queueLimit = num(value(), a, 0, 500);
+    else if (a === "--match") o.match = true;
     else if (a === "--log-dir") o.logDir = value();
     else throw new Error(`Unknown option ${a}.`);
   }
@@ -61,7 +67,12 @@ export function shareCalls(total, sellers) {
   return Object.fromEntries(sellers.map((s) => [s, each]));
 }
 
-/** The commands, in order. Each is { seller, step, args, ebay }. */
+/**
+ * The commands, in order. Each is { seller, step, args, ebay }, run through
+ * seller-images.mjs unless it names another `script`. `needs` names a
+ * setting without which the step is skipped (not failed); `applyOnly` steps
+ * are skipped on a dry run, because their script has no dry run.
+ */
 export function planNightly(o, calls) {
   const steps = [];
   const apply = o.apply ? ["--apply"] : [];
@@ -71,7 +82,15 @@ export function planNightly(o, calls) {
     if (o.storeLimit > 0) steps.push({ seller, step: "store-photos", args: ["store-photos", "--seller", seller, "--limit", String(o.storeLimit), ...apply], ebay: false });
     if (o.queueLimit > 0) steps.push({ seller, step: "queue", args: ["queue", "--seller", seller, "--limit", String(o.queueLimit), ...apply], ebay: false });
   }
+  if (o.match) steps.push({ seller: "all", step: "match", script: "bulk-images-process.mjs", args: [], ebay: false, needs: "OPENAI_API_KEY", applyOnly: true });
   return steps;
+}
+
+/** Why a step is skipped this run, or null to run it. */
+export function skipReason(step, { apply, env }) {
+  if (step.applyOnly && !apply) return "dry run: runs only with --apply";
+  if (step.needs && !env[step.needs]) return `${step.needs} is not set`;
+  return null;
 }
 
 /** The last top-level JSON object a seller-images command printed, or null. */

@@ -288,6 +288,8 @@ describe("publishItem", () => {
     expect(fake.tables.pin_images[0]).toMatchObject({
       pin_id: "uuid-1", source: "pinhunt_bulk_upload", source_record_id: "item-1", content_hash: "abc",
       status: "approved", public_display_allowed: true, contributor_consent_at: permitted.permission_recorded_at,
+      // No seller behind the photo: PinHunt's own.
+      attribution_text: "PinHunt admin", attribution_required: true,
     });
 
     // The pin now shows our image; a retry doesn't need replaceExisting and adds no second row.
@@ -307,7 +309,7 @@ describe("publishItem", () => {
     expect(fake.tables.pin_images[0]).toMatchObject({ attribution_text: "DisneyPinLocators23", attribution_required: true });
   });
 
-  it("gives no credit when the seller doesn't allow public display, or there's no seller", async () => {
+  it("gives no credit (never PinHunt's) when the seller doesn't allow public display", async () => {
     const { fake, pinRepo } = await setup(null);
     fake.tables.seller_photos = [{
       bulk_item_id: "item-1",

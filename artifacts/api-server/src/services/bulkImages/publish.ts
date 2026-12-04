@@ -18,8 +18,9 @@
  *     supplier, permission basis, licence), content_hash of the cleaned photo;
  *   - a photo from an authorised seller (seller_photos.bulk_item_id, 090)
  *     whose row allows public display gets the seller's public credit in
- *     pin_images.attribution_text (092), shown as "Photo: <credit>" in the app.
- *     Without 090 or 092 the photo is published without a credit.
+ *     pin_images.attribution_text (092), shown as "Photo: <credit>" in the app;
+ *     any other photo is credited "PinHunt admin" (PINHUNT_ADMIN_CREDIT).
+ *     Without 092 the photo is published without a credit.
  *
  * Re-running after a partial failure is safe: storage uses upsert, and an
  * existing pin_images row for this item is reused.
@@ -30,6 +31,8 @@ import { watermarkPinPhoto } from "../watermark";
 import { BUCKET, download } from "./pipeline";
 
 export const BULK_SOURCE = "pinhunt_bulk_upload";
+/** The credit on a matcher photo that isn't from an authorised seller ("Photo: PinHunt admin"). */
+export const PINHUNT_ADMIN_CREDIT = "PinHunt admin";
 
 export class PublishBlockedError extends Error {
   constructor(message: string, readonly code: "no_permission" | "has_image" | "not_ready", readonly existingImageUrl?: string) {
@@ -62,6 +65,20 @@ export async function sellerCreditForBulkItem(db: SupabaseClient, bulkItemId: st
   if (!s || !s.allow_public_display || s.status !== "active") return null;
   const credit = (s.attribution_text?.trim() || s.display_name?.trim() || "").slice(0, 120);
   return credit || null;
+}
+
+/**
+ * The credit a bulk item is published with: its seller's credit; none when it
+ * came from a seller who doesn't (or no longer) allow it to be shown under
+ * their name; "PinHunt admin" when no seller is behind it at all.
+ */
+export async function photoCreditForBulkItem(db: SupabaseClient, bulkItemId: string): Promise<string | null> {
+  const seller = await sellerCreditForBulkItem(db, bulkItemId);
+  if (seller) return seller;
+  const { data, error } = await db.from("seller_photos").select("id").eq("bulk_item_id", bulkItemId).limit(1).maybeSingle();
+  // Before 090 there are no seller photos: the item can only be PinHunt's own.
+  if (error) return /seller_photos|42P01|PGRST205/.test(`${error.message ?? ""} ${(error as { code?: string }).code ?? ""}`) ? PINHUNT_ADMIN_CREDIT : null;
+  return data ? null : PINHUNT_ADMIN_CREDIT;
 }
 
 interface SellerCreditRow {
@@ -128,7 +145,7 @@ export async function publishItem(
   const { data: existingRow } = await deps.db.from("pin_images")
     .select("id").eq("source", BULK_SOURCE).eq("source_record_id", item.id).maybeSingle();
   let pinImageId = (existingRow as { id: string } | null)?.id;
-  const credit = await sellerCreditForBulkItem(deps.db, item.id);
+  const credit = await photoCreditForBulkItem(deps.db, item.id);
   if (!pinImageId) {
     const nowIso = new Date().toISOString();
     const row: Record<string, unknown> = {

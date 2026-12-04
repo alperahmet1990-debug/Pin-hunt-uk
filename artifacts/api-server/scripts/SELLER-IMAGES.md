@@ -199,6 +199,7 @@ node --env-file=.env.staging scripts/seller-images.mjs precheck --seller disneyp
   - `has_image` and `missing_image` need a **strong** match: a clear lead over the next candidate, or the only one with every distinctive word;
   - a listing is skipped only on a strong match to a pin that already has a photo;
   - hotlinked eBay images don't count as photos.
+- **Strong matches first:** `--only missing_image` on `details`, `store-photos` and `queue` works through only the listings whose pin has no catalogue photo. It takes any precheck results, comma-separated.
 - **Overrides:**
   - `--include-imaged` on `details`/`store-photos`/`queue` processes skipped listings anyway;
   - `--recheck` re-runs listings checked before, e.g. after new catalogue photos are published.

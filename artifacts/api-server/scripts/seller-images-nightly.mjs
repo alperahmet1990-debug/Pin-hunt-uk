@@ -17,7 +17,9 @@
  * seller to a matcher batch for review. --match then matches every batch
  * with photos waiting (bulk-images-process.mjs: OpenAI, under the daily match
  * cap; never confirms or publishes). It runs only with --apply and is skipped,
- * not failed, without OPENAI_API_KEY.
+ * not failed, without OPENAI_API_KEY. --variations first expands each
+ * seller's multi-variation listings into one listing per pin (one eBay call
+ * per listing, out of that seller's details budget).
  *
  * Writes a log per step and summary.json into --log-dir (default
  * ~/PinHunt-Private/seller-nightly/<date>). Exits 1 if any step failed.
@@ -31,7 +33,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireStaging } from "./lib/staging-guard.mjs";
 import { ebayBrowseQuota } from "./lib/provider-balance.mjs";
-import { detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples } from "./lib/seller-nightly.mjs";
+import { detailsAfterVariations, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples } from "./lib/seller-nightly.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const API_DIR = path.dirname(HERE);
@@ -55,15 +57,17 @@ console.log(`eBay Browse calls left today: ${browse?.remaining ?? "unknown"}; de
 
 const envFile = process.execArgv.find((a) => a.startsWith("--env-file="));
 const results = [];
+const variationCalls = {};
 for (const step of planNightly(opts, calls)) {
-  const skipped = skipReason(step, { apply: opts.apply, env: process.env });
+  const args = detailsAfterVariations(step, variationCalls[step.seller]);
+  const skipped = args ? skipReason(step, { apply: opts.apply, env: process.env }) : "the eBay budget went on variations";
   if (skipped) {
     results.push({ seller: step.seller, step: step.step, ok: true, skipped, seconds: 0, summary: null });
     console.log(`skip   ${step.seller} ${step.step} (${skipped})`);
     continue;
   }
   const started = Date.now();
-  const r = spawnSync(process.execPath, [...(envFile ? [envFile] : []), path.join(HERE, step.script ?? "seller-images.mjs"), ...step.args], {
+  const r = spawnSync(process.execPath, [...(envFile ? [envFile] : []), path.join(HERE, step.script ?? "seller-images.mjs"), ...args], {
     cwd: API_DIR,
     encoding: "utf8",
     timeout: 60 * 60 * 1000,
@@ -73,7 +77,9 @@ for (const step of planNightly(opts, calls)) {
   const output = `${r.stdout ?? ""}${r.stderr ?? ""}`;
   await fs.writeFile(path.join(logDir, `${step.seller}-${step.step}.log`), output);
   const ok = r.status === 0 && !/^Failed:/m.test(output);
-  results.push({ seller: step.seller, step: step.step, ok, seconds: Math.round((Date.now() - started) / 1000), summary: lastJson(output) });
+  const parsed = lastJson(output);
+  if (step.step === "variations") variationCalls[step.seller] = Number(parsed?.callsUsed) || 0;
+  results.push({ seller: step.seller, step: step.step, ok, seconds: Math.round((Date.now() - started) / 1000), summary: parsed });
   console.log(`${ok ? "ok    " : "FAILED"} ${step.seller} ${step.step}`);
 }
 

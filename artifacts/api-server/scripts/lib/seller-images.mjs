@@ -34,7 +34,7 @@ export const NEAR_DUPLICATE_BITS = 6;
 
 // ── Arguments ────────────────────────────────────────────────────────────────
 
-const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "precheck", "store-photos", "import-files", "queue", "drafts", "reextract", "sold-probe", "sold-sync", "sold-pilot"];
+const COMMANDS = ["probe", "probe-soldgraph", "register", "status", "discover", "details", "variations", "precheck", "store-photos", "import-files", "queue", "drafts", "reextract", "sold-probe", "sold-sync", "sold-pilot"];
 
 /**
  * An eBay username as eBay's \`sellers:{…}\` filter needs it: no spaces, and
@@ -140,7 +140,8 @@ export class CallBudgetError extends Error {
 
 /**
  * The only eBay calls this feature makes: an app token (client credentials,
- * the same as services/ebay.ts), Browse search, getItems and getItem. Every
+ * the same as services/ebay.ts), Browse search, getItems, getItem and
+ * getItemsByItemGroup. Every
  * Browse call counts against maxCalls; the run stops before exceeding it.
  */
 export function createEbayClient({ clientId, clientSecret, fetchImpl = fetch, maxCalls, sandbox = false, log = () => {} }) {
@@ -210,6 +211,10 @@ export function createEbayClient({ clientId, clientSecret, fetchImpl = fetch, ma
     },
     getItem(itemId, marketplace) {
       return get(`/buy/browse/v1/item/${encodeURIComponent(itemId)}`, {}, marketplace);
+    },
+    /** Every variation of a multi-variation listing (one call), each with its own photos and item specifics. */
+    getItemsByItemGroup(groupId, marketplace) {
+      return get("/buy/browse/v1/item/get_items_by_item_group", { item_group_id: String(groupId) }, marketplace);
     },
   };
 }
@@ -1048,6 +1053,136 @@ export async function runDetails({ ebay, db, seller, marketplace, apply, limit, 
       }
       log(`details: ${Math.min(i + GET_ITEMS_MAX, pending.length)}/${pending.length}`);
       if (budgetHit) throw budgetHit;
+    }
+  } catch (err) {
+    if (!(err instanceof CallBudgetError)) throw err;
+    stats.stoppedEarly = err.message;
+  }
+  stats.callsUsed = ebay.calls;
+  return stats;
+}
+
+// ── variations: one listing, several pins ───────────────────────────────────
+
+/**
+ * A multi-variation listing ("choose your pin") shows up in search as one
+ * entry, with the group's photos only (often all the pins together). Each
+ * variation is a pin of its own, with its own photos and item specifics, and
+ * its own Browse id v1|<listing>|<variation>. `variations` fetches them with
+ * getItemsByItemGroup (one call per listing) and keeps each as a listing of
+ * its own, so the usual precheck → store-photos → queue steps see one pin.
+ */
+export function variationGroupId(externalId) {
+  const m = /^v1\|(\d+)\|([1-9]\d*)$/.exec(String(externalId ?? ""));
+  return m ? m[1] : null;
+}
+
+/** Listings from the stored variation entries that haven't been expanded yet (only their search entry is stored). */
+export function groupsToExpand(rows) {
+  const byGroup = new Map();
+  for (const r of rows) {
+    const g = variationGroupId(r.external_id);
+    if (!g) continue;
+    if (!byGroup.has(g)) byGroup.set(g, []);
+    byGroup.get(g).push(r);
+  }
+  return [...byGroup].filter(([, members]) => members.length === 1).map(([groupId, [parent]]) => ({ groupId, parent }));
+}
+
+/** Item specifics whose values differ between the variations: what tells the pins apart (e.g. Character). */
+export function varyingAspects(items) {
+  const values = new Map();
+  for (const it of items) {
+    for (const [name, vals] of Object.entries(aspectsToSpecifics(it.localizedAspects))) {
+      if (!values.has(name)) values.set(name, new Set());
+      values.get(name).add(vals.join(", "));
+    }
+  }
+  return [...values].filter(([, v]) => v.size > 1).map(([name]) => name);
+}
+
+/** Photo keys used by more than one variation: the listing's shared photos, not one pin's. */
+export function sharedPhotoKeys(items) {
+  const count = new Map();
+  for (const it of items) for (const k of new Set(itemImageUrls(it).map(ebayImageKey))) count.set(k, (count.get(k) ?? 0) + 1);
+  return new Set([...count].filter(([, n]) => n > 1).map(([k]) => k));
+}
+
+/**
+ * One variation → a seller_items row. The title gets the variation's own
+ * values (e.g. "… – Character: Tiana"), so the title-based precheck and the
+ * matcher's hint name the pin, not the whole set.
+ */
+export function variationToItem(it, { sellerId, varying, commonDescription = "" }) {
+  const specifics = aspectsToSpecifics(it.localizedAspects);
+  const label = varying.map((name) => specifics[name]?.length ? `${name}: ${specifics[name].join(", ")}` : null).filter(Boolean).join("; ");
+  const title = label ? `${it.title ?? ""} – ${label}`.slice(0, 300) : (it.title ?? null);
+  const description = htmlToText(it.description ?? it.shortDescription ?? commonDescription ?? "");
+  return {
+    seller_id: sellerId,
+    source: "ebay_active",
+    external_id: String(it.itemId),
+    listing_url: it.itemWebUrl ?? null,
+    title,
+    description_text: description || null,
+    item_specifics: specifics,
+    category: it.categoryPath ?? null,
+    listed_at: isoOrNull(it.itemCreationDate),
+    listing_state: "active",
+    details_fetched_at: new Date().toISOString(),
+    ...extractAttributes({ title, specifics, description }),
+  };
+}
+
+/**
+ * variations: expand stored multi-variation listings into one listing per
+ * pin. Dry run: counts the listings and calls needed. With --apply (and the
+ * eBay API-terms review recorded, as for discover): one call per listing.
+ * The search entry's own photos that belong to no single variation (the
+ * group shots) are set aside ("rejected", with the reason), unless already
+ * queued, so a group shot is never matched as one pin.
+ */
+export async function runVariations({ ebay, db, seller, marketplace, apply, limit, log = () => {} }) {
+  if (apply) assertEligible(seller, "ebay_store");
+  const groups = groupsToExpand(await db.variationEntries(seller.id));
+  const todo = groups.slice(0, limit ?? groups.length);
+  const stats = { listings: groups.length, toFetch: todo.length, expanded: 0, variations: 0, newListings: 0, photosAdded: 0, groupPhotosSetAside: 0, ended: 0, stoppedEarly: null };
+  if (!apply) {
+    stats.callsNeeded = todo.length;
+    return stats;
+  }
+  try {
+    for (const { groupId, parent } of todo) {
+      let body;
+      try {
+        body = await ebay.getItemsByItemGroup(groupId, marketplace);
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        stats.ended++;
+        await db.updateItem(parent.id, { listing_state: "ended", ended_at: new Date().toISOString() });
+        continue;
+      }
+      const items = (body.items ?? []).filter((it) => variationGroupId(it.itemId) === groupId);
+      if (!items.length) continue;
+      const varying = varyingAspects(items);
+      const shared = sharedPhotoKeys(items);
+      const common = new Map();
+      for (const c of body.commonDescriptions ?? []) for (const id of c.itemIds ?? []) common.set(String(id), c.description ?? "");
+      const ids = await db.upsertItems(items.map((it) => variationToItem(it, { sellerId: seller.id, varying, commonDescription: common.get(String(it.itemId)) })));
+      // The search entry is itself one of the variations: it keeps that pin's own photos only.
+      const parentKeys = [];
+      for (const it of items) {
+        const saved = ids.get(String(it.itemId));
+        if (!saved) continue;
+        if (saved.created) stats.newListings++;
+        const urls = itemImageUrls(it).filter((u) => !shared.has(ebayImageKey(u)));
+        if (String(it.itemId) === parent.external_id) parentKeys.push(...urls.map(ebayImageKey));
+        stats.photosAdded += await db.addPhotos(urls.map((u, position) => ({ item_id: saved.itemId, seller_id: seller.id, position, image_key: ebayImageKey(u), source_url: hiResUrl(u) })));
+      }
+      stats.groupPhotosSetAside += await db.setAsideGroupPhotos(parent.id, parentKeys);
+      stats.variations += items.length;
+      stats.expanded++;
+      log(`variations: ${stats.expanded}/${todo.length} listings, ${stats.variations} pins`);
     }
   } catch (err) {
     if (!(err instanceof CallBudgetError)) throw err;

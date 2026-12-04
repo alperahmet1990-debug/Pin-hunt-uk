@@ -66,6 +66,7 @@ node --env-file=.env.staging scripts/seller-images-nightly.mjs --apply    # the 
   3. the rest, oldest first.
 
   Photos are never waiting on `details`: `store-photos` and `queue` use the photos found by search. eBay refuses `getItems` for this keyset (403 1100, re-tested 4 Dec 2026), so it's one call per listing.
+- **Variation listings, with `--variations`:** a "choose your pin" listing shows up in search as one entry with the group's photos only. Each pin in it has its own photos and item specifics, which search never returns (checked 4 Dec 2026: 5 of 5 listings, 6 to 74 photos each, none in search). `variations` runs first for each seller: one call per listing (`getItemsByItemGroup`, which our keyset may use) keeps every pin as a listing of its own, titled with what tells it apart (e.g. "… – Character: Tiana"). The group shots on the search entry are set aside (`rejected`, with the reason) unless already queued. Its calls come out of that seller's details budget. About 460 listings on staging (qualitypins4u 244, disneypinlocators23 213), so a few nights.
 - **Then, once, with `--match`:** `bulk-images-process.mjs` (§2a) matches every batch with photos waiting, including the ones just queued. It runs only with `--apply`. Without `OPENAI_API_KEY` it is skipped, not failed, and the summary says why.
 - **eBay budget:**
   - it first reads eBay's free rate-limit report;
@@ -104,6 +105,8 @@ Reuse the values the staging API service (`Pin-hunt-uk`) already holds. **No pro
 **Watching it:** the last log line of each run is a JSON summary (counts only). `"failed": 0` means every step worked; a failed run exits 1, so Render marks it failed and emails you. Per-step logs go to `/tmp` on the job and disappear with it: re-run a step by hand to see one in full.
 
 **Queueing for review:** the command doesn't use `--queue`, so it makes no matcher batches. Once review keeps up, add `--queue 50` (50 photos per seller per night) to the command.
+
+**Variation listings:** add `--variations` to the command (no new settings) to expand multi-variation listings into one listing per pin (§2).
 
 **Matching overnight:** to have batches matched before you open them:
 1. Add `OPENAI_API_KEY` to the job's environment (the staging API service's value).

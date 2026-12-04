@@ -4,6 +4,10 @@
  * budgets. Pure, so it can be tested; the CLI runs the plan.
  *
  * Per seller, cheapest first (scripts/SELLER-IMAGES.md):
+ *   variations    only with --variations: multi-variation listings, one eBay
+ *                 call each, become one listing per pin. First, so tonight's
+ *                 precheck sees the new pins; its calls come out of the
+ *                 seller's details budget
  *   precheck      free: catalogue search on staging, no AI/eBay/Pixian
  *   details       eBay getItem calls, shared out of one daily budget
  *   store-photos  photo downloads into the private staging archive
@@ -23,7 +27,7 @@ export const HARD_MAX_CALLS = 1000;
 export const DEFAULT_RESERVE = 2500;
 
 export function parseNightlyArgs(argv) {
-  const o = { sellers: DEFAULT_SELLERS, detailsCalls: 2000, reserve: DEFAULT_RESERVE, storeLimit: 500, queueLimit: 0, match: false, apply: false, logDir: null };
+  const o = { sellers: DEFAULT_SELLERS, detailsCalls: 2000, reserve: DEFAULT_RESERVE, storeLimit: 500, queueLimit: 0, match: false, variations: false, apply: false, logDir: null };
   const num = (v, name, min, max) => {
     const n = Number(v);
     if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be a whole number from ${min} to ${max}.`);
@@ -43,6 +47,7 @@ export function parseNightlyArgs(argv) {
     else if (a === "--store-limit") o.storeLimit = num(value(), a, 0, 5000);
     else if (a === "--queue") o.queueLimit = num(value(), a, 0, 500);
     else if (a === "--match") o.match = true;
+    else if (a === "--variations") o.variations = true;
     else if (a === "--log-dir") o.logDir = value();
     else throw new Error(`Unknown option ${a}.`);
   }
@@ -77,6 +82,7 @@ export function planNightly(o, calls) {
   const steps = [];
   const apply = o.apply ? ["--apply"] : [];
   for (const seller of o.sellers) {
+    if (o.variations && calls[seller] > 0) steps.push({ seller, step: "variations", args: ["variations", "--seller", seller, "--max-calls", String(calls[seller]), ...apply], ebay: true });
     steps.push({ seller, step: "precheck", args: ["precheck", "--seller", seller, "--limit", "10000", ...apply], ebay: false });
     if (calls[seller] > 0) steps.push({ seller, step: "details", args: ["details", "--seller", seller, "--max-calls", String(calls[seller]), ...apply], ebay: true });
     if (o.storeLimit > 0) steps.push({ seller, step: "store-photos", args: ["store-photos", "--seller", seller, "--limit", String(o.storeLimit), ...apply], ebay: false });
@@ -84,6 +90,21 @@ export function planNightly(o, calls) {
   }
   if (o.match) steps.push({ seller: "all", step: "match", script: "bulk-images-process.mjs", args: [], ebay: false, needs: "OPENAI_API_KEY", applyOnly: true });
   return steps;
+}
+
+/**
+ * The details step's arguments once the seller's variations step has used
+ * some of the same budget: --max-calls is cut to what's left, or null (skip)
+ * when nothing is.
+ */
+export function detailsAfterVariations(step, usedByVariations) {
+  if (step.step !== "details" || !usedByVariations) return step.args;
+  const i = step.args.indexOf("--max-calls");
+  const left = Number(step.args[i + 1]) - usedByVariations;
+  if (left <= 0) return null;
+  const args = [...step.args];
+  args[i + 1] = String(left);
+  return args;
 }
 
 /** Why a step is skipped this run, or null to run it. */

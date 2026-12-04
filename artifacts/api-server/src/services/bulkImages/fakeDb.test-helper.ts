@@ -53,6 +53,7 @@ export function createFakeDb(tables: Record<string, Row[]> = {}) {
       update(p: Row) { op = "update"; patch = p; return b; },
       eq(col: string, v: unknown) { filters.push((r) => r[col] === v); return b; },
       in(col: string, vs: unknown[]) { filters.push((r) => vs.includes(r[col])); return b; },
+      is(col: string, v: unknown) { filters.push((r) => (r[col] ?? null) === v); return b; },
       ilike(col: string, pattern: string) {
         const re = new RegExp(`^${pattern.split("%").map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i");
         filters.push((r) => re.test(String(r[col] ?? "")));

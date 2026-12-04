@@ -343,3 +343,52 @@ test("scheduled daily run: new pins every day, full re-read only on Sundays (UTC
   await run(renamed, "22"); // Sunday
   assert.equal(fake.tables.pins.find((p) => p.pinhunt_id === "PHUK-10000002").title, "Pin 2 renamed");
 });
+
+test("096 gates seller photo publishing on the caller and the seller's current permission; its rollback restores 092", () => {
+  const root = new URL("../../", import.meta.url);
+  const read = (rel) => fs.readFileSync(new URL(rel, root), "utf8");
+  const fn = (sql) => {
+    const start = sql.indexOf("create or replace function pinhunt_private.record_seller_draft_photo()");
+    assert.notEqual(start, -1, "no record_seller_draft_photo definition");
+    return sql.slice(start, sql.indexOf("$fn$;", start) + 5);
+  };
+  const mig = read("supabase/migrations/096_seller_photo_credit_hardening.sql");
+  const body = fn(mig);
+  assert.match(body, /security definer/);
+  // Caller gate comes before anything is read or written.
+  const gate = body.indexOf("auth.role(), '') = 'service_role' or coalesce(public.is_admin(), false)");
+  assert.ok(gate > -1 && gate < body.indexOf("insert into pin_images"), "caller check must come before the insert");
+  // Seller re-check.
+  for (const needle of ["s.status = 'active'", "s.revoked_at is null", "s.allow_public_display = true", "s.ebay_api_storage_cleared = true", "si.source = 'seller_upload'", "join authorised_sellers"]) {
+    assert.ok(body.includes(needle), `096 must check: ${needle}`);
+  }
+  assert.ok(body.indexOf("s.revoked_at is null") < body.indexOf("insert into pin_images"), "seller check must come before the insert");
+  for (const f of ["record_seller_draft_photo", "guard_pin_image_attribution", "guard_seller_submission_fields"]) {
+    assert.ok(mig.includes(`revoke all on function pinhunt_private.${f}() from public, anon, authenticated;`), `096 must revoke execute on ${f}`);
+  }
+  // Additive only: no table, column, policy or trigger changes.
+  assert.doesNotMatch(mig.replace(/^--.*$/gm, ""), /\b(alter table|create table|drop |create policy|alter policy|create trigger|delete from|update )/i);
+  // Rollback restores 092's function exactly.
+  const old = read("supabase/migrations/092_seller_photo_credit_and_drafts.sql");
+  const rollback = read("supabase/verify/096_rollback.sql");
+  assert.equal(fn(rollback), fn(old), "096_rollback.sql must restore 092's function exactly");
+  assert.notEqual(fn(old), body);
+});
+
+test("096 behaviour check runs only on staging, covers cases a-f and always rolls back", () => {
+  const sql = fs.readFileSync(new URL("../../supabase/verify/096_behaviour_check.sql", import.meta.url), "utf8");
+  const code = sql.replace(/^--.*$/gm, "");
+  const guard = code.indexOf("pinhunt-staging-marker");
+  assert.ok(guard > -1 && guard < code.search(/\binsert into\b/i), "staging guard must come before any insert");
+  assert.ok(code.indexOf("096 CHECK could not run: migration 096 is not applied yet.") > -1, "must refuse to run before 096");
+  for (const c of ["'a non-admin collector',            'user',    0", "'b revoked seller, admin approves', 'admin',   0",
+    "'c no public display, admin',       'admin',   0", "'d eBay item not cleared, admin',   'admin',   0",
+    "'e active seller, admin approves',  'admin',   1", "'e2 active seller, service role',   'service', 1"]) {
+    assert.ok(code.includes(c), `missing case ${c}`);
+  }
+  assert.match(code, /has_function_privilege\('authenticated', 'pinhunt_private\.record_seller_draft_photo\(\)'/);
+  // One DO block whose last statement raises, so nothing it inserted is kept.
+  assert.equal((code.match(/do \$\$/g) ?? []).length, 1);
+  assert.match(code.trim(), /raise exception '096 CHECK PASSED \(a-f; nothing kept\)';\s*end \$\$;$/);
+  assert.doesNotMatch(code, /\bcommit\b/i);
+});

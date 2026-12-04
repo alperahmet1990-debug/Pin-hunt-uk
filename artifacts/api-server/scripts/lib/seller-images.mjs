@@ -576,6 +576,13 @@ function col(row, key) {
  * Manifest columns other than the known ones are kept as item specifics.
  */
 export function planFileImport(files, manifestRows = []) {
+  for (const r of manifestRows) {
+    const url = col(r, "listing_url");
+    if (!url) continue;
+    let ok = false;
+    try { ok = new URL(url).protocol === "https:"; } catch { /* not a URL */ }
+    if (!ok) throw new Error(`import-files: manifest listing url must be an https link (row for "${col(r, "file") || "?"}")`);
+  }
   const known = new Set(Object.values(MANIFEST_COLUMNS).flat());
   const byFile = new Map();
   for (const r of manifestRows) {

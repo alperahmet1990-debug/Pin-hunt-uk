@@ -27,6 +27,7 @@ import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
+import { isSafeListingUrl } from '@/utils/safeListingUrl';
 import {
   filesToUploads, pickPhotos, uploadAll, type PendingUpload, type UploadOutcome,
 } from '@/utils/bulkImageUpload';
@@ -129,6 +130,7 @@ function pinFacts(c: Candidate): string {
 }
 
 function openLink(url: string) {
+  if (!isSafeListingUrl(url)) return;
   if (Platform.OS === 'web') window.open(url, '_blank', 'noopener');
   else Linking.openURL(url).catch(() => {});
 }
@@ -136,6 +138,7 @@ function openLink(url: string) {
 /** A small "View on Pin & Pop ↗" (or any) link. */
 function LinkText({ url, label }: { url: string; label: string }) {
   const colors = useColors();
+  if (!isSafeListingUrl(url)) return null;
   return (
     <Pressable onPress={() => openLink(url)} accessibilityRole="link" hitSlop={6}>
       <Text style={[styles.meta, { color: colors.homeCoral, textDecorationLine: 'underline' }]}>{label} ↗</Text>

@@ -390,6 +390,15 @@ describe("seller files", () => {
     expect(plan.items.find((i) => i.external_id === "d").title).toBeNull();
   });
 
+  it("rejects a non-https listing url in the manifest", () => {
+    for (const bad of ["javascript:alert(1)", "data:text/html,x", "http://www.ebay.co.uk/itm/1", "not a url"]) {
+      const rows = [{ file: "a.jpg", "item number": "1", url: bad }];
+      expect(() => planFileImport(["a.jpg"], rows)).toThrow(/https/);
+    }
+    const ok = planFileImport(["a.jpg"], [{ file: "a.jpg", "item number": "1", url: "https://www.ebay.co.uk/itm/1" }]);
+    expect(ok.items[0].listing_url).toBe("https://www.ebay.co.uk/itm/1");
+  });
+
   it("stores the seller's files, skipping exact and near duplicates", async () => {
     const red = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#c00" } }).jpeg().toBuffer();
     const half = Buffer.from(Array.from({ length: 40 * 40 * 3 }, (_, i) => (Math.floor(i / 3) % 40 < 20 ? 255 : 0)));

@@ -3,6 +3,9 @@ import { Image } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import BulkImageBatchScreen from '../app/admin/bulk-images/[batchId]';
 
+// The first render loads the whole screen cold; CI runners can take over 5 s (as adminBoardScan.test.tsx).
+jest.setTimeout(20_000);
+
 // Admin Bulk Image Matcher: review one photo at a time, confirm the
 // suggested match, and move on to the next photo automatically.
 jest.mock('expo-router', () => ({
@@ -61,7 +64,7 @@ describe('admin bulk image matcher', () => {
   it('shows the dashboard and the best match beside the uploaded photo, with the Pin & Pop reference labelled admin-only', async () => {
     await render(<BulkImageBatchScreen />);
     expect(await screen.findByText('Castle Mickey')).toBeTruthy();
-    expect(screen.getByText('Review (2)')).toBeTruthy();
+    expect(screen.getByText('Review 2')).toBeTruthy();
     expect(screen.getByText(/Confident · 91%/)).toBeTruthy();
     expect(screen.getByText(/Pin & Pop reference #123 · admin only/)).toBeTruthy();
     // Opening the batch resumes background work.
@@ -117,8 +120,8 @@ describe('crop & clean (pin photographed on a board)', () => {
     }));
 
     await render(<BulkImageBatchScreen />);
-    await fireEvent.press(await screen.findByText(/^Publish \(/));
-    await fireEvent.press(await screen.findByText('Crop & clean'));
+    await fireEvent.press(await screen.findByText(/^Publish \d/));
+    await fireEvent.press(await screen.findByLabelText('Crop & clean'));
     const surface = await screen.findByTestId('crop-surface');
 
     // The photo is shown at 1000x800 scaled to fit; read the scale back from the layout.
@@ -220,6 +223,7 @@ describe('which pin is it? (look-alikes and sets)', () => {
     await screen.findByText('Castle Mickey');
     // Nothing is fetched until asked (a picture search per photo).
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/picks'))).toBe(false);
+    await fireEvent.press(screen.getByText('Search'));
     await fireEvent.press(screen.getByText('Which pin is it? Look-alikes & sets'));
     expect(await screen.findByText('Looks like your pin')).toBeTruthy();
     await fireEvent.press(screen.getByLabelText('Choose Wardrobe'));
@@ -230,6 +234,7 @@ describe('which pin is it? (look-alikes and sets)', () => {
   it('browses a set as a picture grid, a page at a time, and narrows it', async () => {
     await render(<BulkImageBatchScreen />);
     await screen.findByText('Castle Mickey');
+    await fireEvent.press(screen.getByText('Search'));
     await fireEvent.press(screen.getByText('Which pin is it? Look-alikes & sets'));
     await fireEvent.press(await screen.findByText('Beauty and the Beast'));
     expect(await screen.findByLabelText('Choose Lumiere')).toBeTruthy();
@@ -263,29 +268,110 @@ describe('seller listings and Pin & Pop links', () => {
     });
   }
 
-  it("shows what the listing said, its eBay link, and the pins it points to, which can be used directly", async () => {
+  it("shows the listing in one line, and its own catalogue pins behind More candidates, which can be confirmed", async () => {
     mockWith(() => undefined);
     await render(<BulkImageBatchScreen />);
-    expect(await screen.findByText("From the seller's listing")).toBeTruthy();
-    expect(screen.getByText('Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin')).toBeTruthy();
-    expect(screen.getByText('Open the eBay listing ↗')).toBeTruthy();
-    expect(screen.getByText('Edition: LE 300')).toBeTruthy();
-    expect(screen.getByText(/2010 · LE 300 · Disney Studio Store Hollywood/)).toBeTruthy();
-    expect(screen.getAllByText('View on Pin & Pop ↗').length).toBeGreaterThan(0);
-    await fireEvent.press(screen.getByText('Use this pin'));
+    expect(await screen.findByText('Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin')).toBeTruthy();
+    expect(screen.getByText('eBay ↗')).toBeTruthy();
+    expect(screen.getByText('LE 300 · Disney Studio Store Hollywood')).toBeTruthy();
+    expect(screen.getAllByText('Pin & Pop ↗').length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByText('More candidates (1)'));
+    await fireEvent.press(screen.getByLabelText('Candidate 3: Rapunzel Stained Glass'));
+    expect(screen.getAllByText(/2010 · LE 300 · Disney Studio Store Hollywood/).length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByText('Confirm candidate 3'));
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/a/confirm'));
-      expect(JSON.parse(call![1].body)).toMatchObject({ pinhuntId: 'PHUK-10020206', method: 'manual_search' });
+      expect(JSON.parse(call![1].body)).toMatchObject({ pinhuntId: 'PHUK-10020206' });
     });
   });
 
   it("says when a pasted Pin & Pop pin isn't in the catalogue", async () => {
     mockWith((url) => (url.includes('/search?q=') ? { results: [], pinAndPop: {}, pinAndPopLink: { id: '999', found: false, pageUrl: 'https://pinandpop.com/pins/999' } } : undefined));
     await render(<BulkImageBatchScreen />);
-    await screen.findByText("From the seller's listing");
-    await fireEvent.changeText(screen.getByPlaceholderText(/paste a Pin & Pop link/), 'https://pinandpop.com/pins/999');
+    await screen.findByText('Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin');
     await fireEvent.press(screen.getByText('Search'));
+    await fireEvent.changeText(screen.getByPlaceholderText(/paste a Pin & Pop link/), 'https://pinandpop.com/pins/999');
+    await fireEvent.press(screen.getByText('Go'));
     expect(await screen.findByText(/isn't linked to any catalogue pin yet/)).toBeTruthy();
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes(encodeURIComponent('https://pinandpop.com/pins/999')))).toBe(true);
+  });
+});
+
+describe('faster review and reliable publishing (#824)', () => {
+  const serve = (b: unknown, other: (url: string, init?: { method?: string; body?: string }) => unknown = () => ({ status: 'confirmed' })) =>
+    fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? b : other(url, init)),
+    }));
+
+  it('confirms the confident suggestions together from a grid, leaving unticked ones for review', async () => {
+    const confidentBatch = { ...batch, items: [
+      item('a', 'Castle Mickey', { match_verified: true, topCandidate: { pinhuntId: 'PHUK-a', title: 'Castle Mickey', imageUrl: 'https://ref/a.jpg' } }),
+      item('b', 'Minnie Macaron', { match_verified: true, topCandidate: { pinhuntId: 'PHUK-b', title: 'Minnie Macaron', imageUrl: 'https://ref/b.jpg' } }),
+    ] };
+    serve(confidentBatch, (url) => (url.endsWith('/items/a') ? detail('a', 'Castle Mickey') : url.endsWith('/items/b') ? detail('b', 'Minnie Macaron') : { confirmed: 1, left: 0 }));
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Confirm all 2 confident…'));
+    await fireEvent.press(screen.getByLabelText('Minnie Macaron')); // untick
+    await fireEvent.press(screen.getByText('Confirm 1'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/batches/batch-1/confirm-confident') && i?.method === 'POST');
+      expect(JSON.parse(call![1].body)).toEqual({ itemIds: ['a'] });
+    });
+  });
+
+  it('warns about a photo of several pins and makes Enter skip it', async () => {
+    serve(batch, (url) => (url.endsWith('/items/a') ? { ...detail('a', 'Castle Mickey'), multiPin: true } : url.endsWith('/items/b') ? detail('b', 'Minnie Macaron') : { status: 'skipped' }));
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText(/This photo shows several pins/)).toBeTruthy();
+    expect(screen.getByText('Skip (Enter)')).toBeTruthy();
+    expect(screen.queryByText('Confirm match')).toBeNull();
+    await fireEvent.press(screen.getByText('Skip (Enter)'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/items/a/skip') && i?.method === 'POST')).toBe(true));
+  });
+
+  it('publishes all on the server in one request, confirming test mode, and shows its progress', async () => {
+    const cleaned = (id: string) => item(id, `Pin ${id}`, { status: 'cleaned', cleanedUrl: `https://signed/${id}-c.jpg`, matched_pinhunt_id: `PHUK-${id}`, matchedTitle: `Pin ${id}` });
+    const pub = { ...batch, services: { matching: true, pixian: true, pixianTestMode: true },
+      publishing: { running: false, total: 3, published: 2, needsReplaceDecision: 1, failed: 0, startedAt: 'x', finishedAt: 'y', lastError: null },
+      items: [cleaned('p'), cleaned('q')] };
+    serve(pub, () => ({ publishing: { running: true } }));
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText(/^Publish \d/));
+    expect(screen.getByText(/Pixian is in test mode/)).toBeTruthy();
+    expect(screen.getByText(/2 of 3 published · 1 pin has a photo already/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Publish all 2'));
+    await fireEvent.press(screen.getByText('Publish all'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/batches/batch-1/publish-all') && i?.method === 'POST');
+      expect(JSON.parse(call![1].body)).toEqual({ confirmTestMode: true });
+    });
+    // No per-photo publish requests from the browser.
+    expect(fetchMock.mock.calls.some(([u]) => /\/items\/[pq]\/publish$/.test(String(u)))).toBe(false);
+  });
+
+  it('groups problems by reason, temporary ones first with their own retry', async () => {
+    const failed = { ...batch, items: [
+      item('x', 'X', { status: 'failed', failed_stage: 'clean', error: 'Pixian said no' }),
+      item('y', 'Y', { status: 'failed', failed_stage: 'publish', error: 'Temporary error (retried): Too many connections issued to the database' }),
+      item('z', 'Z', { status: 'skipped' }),
+    ] };
+    serve(failed, () => ({ status: 'uploaded' }));
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText(/^Problems \d/));
+    expect(screen.getByText('Temporary database or storage error (1)')).toBeTruthy();
+    expect(screen.getByText('Pixian clean-up failed (1)')).toBeTruthy();
+    expect(screen.getByText('Skipped (1)')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Retry these 1'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/items/y/retry') && i?.method === 'POST')).toBe(true));
+  });
+
+  it('hides the upload box for seller batches', async () => {
+    serve({ ...batch, batch: { ...batch.batch, permission_notes: 'Authorised seller ebay:disneypinlocators23 (authorised_sellers 1). Evidence: x' } },
+      (url) => (url.includes('/items/') ? detail('a', 'Castle Mickey') : {}));
+    await render(<BulkImageBatchScreen />);
+    await screen.findByText('Castle Mickey');
+    await fireEvent.press(screen.getByText(/Show batch tools/));
+    expect(screen.queryByText(/Drop pin photos here|Add pin photos/)).toBeNull();
   });
 });

@@ -56,6 +56,8 @@ export interface PhotoDescription {
   matchedOnCrop?: boolean;
   /** The main (most central, most complete) pin, so clean-up can ignore neighbours. */
   box?: PinBox;
+  /** How many separate pins the photo shows (a set or group shot is more than 1). */
+  pinCount?: number;
 }
 
 export type MatchBand = "confident" | "possible" | "uncertain" | "none";
@@ -191,7 +193,7 @@ export function matchBand(candidates: ReadonlyArray<{ confidence: number }>, ver
 }
 
 export const DESCRIBE_PROMPT = `You identify Disney enamel pins. Look at the photo and return ONLY valid JSON (no markdown):
-{ "characters": ["<Disney character names>"], "keywords": ["<search terms: series/collection name guesses, visible text, distinctive objects>"], "text": "<any text printed on the pin, or empty>", "box": [<left>, <top>, <right>, <bottom>] }
+{ "characters": ["<Disney character names>"], "keywords": ["<search terms: series/collection name guesses, visible text, distinctive objects>"], "text": "<any text printed on the pin, or empty>", "box": [<left>, <top>, <right>, <bottom>], "pins": <how many separate, complete pins the photo shows (a set on one card counts each pin)> }
 
 The photo may show neighbouring pins at the edges (e.g. taken on a pin board). Describe ONLY the main pin: the one the photo is centred on and shows most completely. "box" is that main pin's bounding box as fractions of the image width and height (0 to 1), including its whole outline and any dangle, but no neighbouring pins.
 
@@ -208,7 +210,7 @@ export function parseBox(v: unknown): PinBox | undefined {
   return [l, t, r, b];
 }
 
-export function parseDescription(raw: string): { characters: string[]; keywords: string[]; text: string; box?: PinBox } {
+export function parseDescription(raw: string): { characters: string[]; keywords: string[]; text: string; box?: PinBox; pins?: number } {
   try {
     const s = raw.indexOf("{");
     const e = raw.lastIndexOf("}");
@@ -219,6 +221,7 @@ export function parseDescription(raw: string): { characters: string[]; keywords:
       keywords: list(parsed.keywords).slice(0, 8),
       text: typeof parsed.text === "string" ? parsed.text.trim().slice(0, 200) : "",
       box: parseBox(parsed.box),
+      ...(Number.isInteger(parsed.pins) && parsed.pins >= 1 && parsed.pins <= 50 ? { pins: parsed.pins } : {}),
     };
   } catch {
     return { characters: [], keywords: [], text: "" };
@@ -303,6 +306,7 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
     characters: described.characters,
     keywords: described.keywords,
     ...(described.box ? { box: toPinBox(described.box) } : {}),
+    ...(described.pinCount ? { pinCount: described.pinCount } : {}),
   };
 
   // Small in the frame (e.g. on a table): match on the pin, not the whole

@@ -17,9 +17,12 @@ export const isDemoMode =
 /**
  * Admin preview (scripts/research-review-preview.mjs): EXPO_PUBLIC_DEMO_ADMIN=1 makes the demo
  * account an App Creator so admin screens can be previewed against a local mock API. Demo mode
- * only, so it can never apply to a build that talks to Supabase.
+ * only, so it can never apply to a build that talks to Supabase. The screenshot harness uses
+ * `?demo_admin=1` in a route's address instead (same demo-only rule), so admin screens can be
+ * captured without a separate build.
  */
-export const isDemoAdmin = isDemoMode && process.env.EXPO_PUBLIC_DEMO_ADMIN === '1';
+export const isDemoAdmin = isDemoMode &&
+  (process.env.EXPO_PUBLIC_DEMO_ADMIN === '1' || demoQueryParam('demo_admin') === '1');
 
 /**
  * Large-collection demo (UX-051, #159): EXPO_PUBLIC_DEMO_PINS=2000 swaps the

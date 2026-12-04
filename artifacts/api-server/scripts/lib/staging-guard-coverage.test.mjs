@@ -29,6 +29,8 @@ const ALWAYS_GUARDED = new Set([
 // lib/production-guard.mjs and only on an explicit --production flag.
 const PRODUCTION_ALLOWED = new Set([
   "artifacts/api-server/scripts/market-price-batch.mjs",
+  // eBay live listings and Soldgraph refresh (#856); --apply in production also needs a typed confirmation.
+  "artifacts/api-server/scripts/market-refresh.mjs",
   // Re-match stored listings after a matcher change (#851); --apply also needs a typed confirmation.
   "artifacts/api-server/scripts/market-rematch.mjs",
   // Collectible PinTrader photos exist only in production; publish/revert also need a typed confirmation.

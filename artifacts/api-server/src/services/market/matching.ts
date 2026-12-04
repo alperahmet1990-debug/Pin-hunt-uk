@@ -639,6 +639,9 @@ const V2_NOT_SERIES_TOKENS = new Set([
   "disneyland", "paris", "resort", "world", "walt", "wdw", "dlr", "dlp", "tokyo", "hong", "kong", "shanghai",
   "uncategorised", "uncategorized", "other", "misc", "various",
 ]);
+/** Small words a listing may leave out of a pin's name. */
+const V2_NAME_STOPWORDS = new Set(["with", "and", "the", "for", "from", "his", "her", "its", "into", "version"]);
+
 function seriesWords(tokens: string[]): string[] {
   return tokens.filter(t => !V2_NOT_SERIES_TOKENS.has(t) && !/^\d+(st|nd|rd|th)?$/.test(t));
 }
@@ -923,6 +926,25 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
     return reject("generic_name_no_series", score, "anniversary");
   }
   if (nameRatio < 0.4 && !codeHit) return reject("low_name_overlap", score);
+  // A pin's own name after its series prefix ("Hidden Mickey 2014 DLR - Oswald
+  // - Yelling", "Tsum Tsum Star Wars Set 3 - Anakin Skywalker"): when it is two
+  // or three words (or one), all of them must be in the listing (or in one alias), so
+  // the series' other pins ("Oswald - Happy", "Luke Skywalker") don't match.
+  if (!setRecord && !codeHit) {
+    const collToks = new Set(v2Tokens(collectionNorm));
+    const ownWords = (s: string) => {
+      // Bracketed parts ("(Mulan)", "(CHASER)") are notes, not the name.
+      let n = normaliseTitle(s.replace(/\([^)]*\)/g, " "));
+      if (collectionNorm && n.startsWith(`${collectionNorm} `)) n = n.slice(collectionNorm.length + 1);
+      return [...new Set(v2Tokens(n).filter(t => !V2_GENERIC_TOKENS.has(t) && !V2_NAME_STOPWORDS.has(t) && !collToks.has(t) && !/^\d+$/.test(t)))];
+    };
+    const has = (t: string) => titleTokens.has(t) || titleTokens.has(t.replace(/s$/, "")) || titleTokens.has(`${t}s`);
+    const words = ownWords(pin.title);
+    if (words.length >= 1 && words.length <= 3 && !words.every(has)) {
+      const aliasOk = aliases.some(a => { const w = ownWords(a); return w.length > 0 && w.every(has); });
+      if (!aliasOk) return reject("low_name_overlap", score, "name_words");
+    }
+  }
   // Matching only the character's name is not enough when the pin name has
   // other distinctive words ("Stitch Surfing" vs "Stitch Hula").
   if (!setRecord && !codeHit) {

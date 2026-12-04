@@ -205,7 +205,43 @@ describe("parseCliArgs", () => {
     expect(() => parseCliArgs(["--all", "--sources", "soldgraph:ebay_gb_sold"])).toThrow(/no --all/);
     expect(() => parseCliArgs(["--sources", "soldgraph:ebay_gb_sold"])).toThrow(/--pinhunt-ids/);
     expect(() => parseCliArgs(["--pinhunt-ids", "PHUK-1"])).toThrow(/--sources/);
-    expect(() => parseCliArgs(["--pinhunt-ids", "PHUK-1", "--sources", "ebay_browse:ebay_gb_active"])).toThrow(/Unknown source/);
+    expect(() => parseCliArgs(["--pinhunt-ids", "PHUK-1", "--sources", "ebay_browse:ebay_fr_active"])).toThrow(/Unknown source/);
+  });
+
+  describe("eBay live sources (#856)", () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `PHUK-${String(i + 1).padStart(8, "0")}`).join("\n");
+    const many = (n: number) => () => ids(n);
+
+    it("accepts the eBay live sources and up to 500 pins when only they are given", () => {
+      const o = parseCliArgs(["--ids-file", "f", "--sources", "ebay_browse:ebay_gb_active,ebay_browse:ebay_us_active"], many(500));
+      expect(o).toMatchObject({ command: "refresh", sources: ["ebay_browse:ebay_gb_active", "ebay_browse:ebay_us_active"] });
+      expect(o.command === "refresh" && o.pinhuntIds.length).toBe(500);
+      expect(() => parseCliArgs(["--ids-file", "f", "--sources", "ebay_browse:ebay_gb_active"], many(501))).toThrow(/most per run is 500/);
+    });
+
+    it("keeps the 50-pin limit when a paid source is in the list", () => {
+      expect(() => parseCliArgs(["--ids-file", "f", "--sources", "ebay_browse:ebay_gb_active,soldgraph:ebay_gb_sold"], many(51)))
+        .toThrow(/most per run is 50 /);
+    });
+
+    it("never probes an eBay source", () => {
+      expect(() => parseCliArgs(["probe", "--pinhunt-id", "PHUK-1", "--source", "ebay_browse:ebay_gb_active"])).toThrow(/Soldgraph sources only/);
+    });
+
+    it("takes --production only as a 20-character ref", () => {
+      const ref = "abcdefghijklmnopqrst";
+      expect(parseCliArgs(["--pinhunt-ids", "PHUK-1", "--sources", "ebay_browse:ebay_gb_active", "--production", ref]))
+        .toMatchObject({ production: ref });
+      expect(() => parseCliArgs(["--pinhunt-ids", "PHUK-1", "--sources", "ebay_browse:ebay_gb_active", "--production", "prod"]))
+        .toThrow(/20-character/);
+    });
+
+    it("needs the eBay keys before --apply", () => {
+      const plan = { missingSources: [], disabledSources: [], worstCaseCredits: 0, overBudget: false, remainingCredits: 100 };
+      const opts = { confirmCredits: 0, sources: ["ebay_browse:ebay_gb_active"] };
+      expect(applyBlockers(plan, opts, {})).toEqual(["EBAY_CLIENT_ID and EBAY_CLIENT_SECRET are needed for the eBay live sources"]);
+      expect(applyBlockers(plan, opts, { EBAY_CLIENT_ID: "x", EBAY_CLIENT_SECRET: "y" })).toEqual([]);
+    });
   });
 
   it("only takes --confirm-credits with --apply, and checks numbers", () => {

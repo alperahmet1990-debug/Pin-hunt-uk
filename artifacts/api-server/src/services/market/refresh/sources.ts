@@ -4,8 +4,10 @@
  * call the client directly and the refresh can build adapters with a chosen
  * number of queries per source.
  *
- * eBay Browse (v1 asking prices) is deliberately not offered: v1 already
- * refreshes it, and this script is for the Soldgraph pilot.
+ * eBay Browse (live asking prices, #856) is offered too: free (no Soldgraph
+ * credits), searched through services/ebay.ts with the marketplace's own
+ * itemLocationCountry filter, one accepted listing per seller. Its specs have
+ * no raw route, so the single probe (Soldgraph only) refuses them.
  */
 import type { CataloguePin } from "@workspace/pin-repository";
 import type { SoldgraphClient } from "../../soldgraph/client";
@@ -17,6 +19,7 @@ import {
   type SoldgraphCountry,
 } from "../adapters/soldgraph-common";
 import type { ItemLocation } from "../region";
+import { createEbayBrowseAdapter } from "../adapters/ebay-browse";
 import {
   EBAY_SOLD_ITEM_LOCATION,
   SOLDGRAPH_EBAY_SOLD_ROUTE,
@@ -37,6 +40,8 @@ import { createAdapterRegistry } from "../registry";
 
 export interface RefreshSourceSpec {
   id: string;
+  /** "soldgraph" (paid, probe-able) or "ebay_browse" (free live listings). */
+  provider: "soldgraph" | "ebay_browse";
   route: string;
   country: SoldgraphCountry;
   mapRow: (row: RawRow, ctx: RowContext) => NormalisedListing | AdapterRejectionReason;
@@ -45,33 +50,66 @@ export interface RefreshSourceSpec {
   build(client: SoldgraphClient, maxQueries: number, clock?: () => number): MarketplaceAdapter;
 }
 
+/** Label for eBay Browse searches (they don't go through the Soldgraph client). */
+export const EBAY_BROWSE_ROUTE = "ebay_browse";
+
+/** eBay rows are mapped by the adapter itself; the probe never reaches this. */
+const noRawRows = (): AdapterRejectionReason => "invalid_row";
+
+/** eBay Browse live listings, at most `maxQueries` searches per pin. */
+function ebayBrowse(marketplace: "EBAY_GB" | "EBAY_US", maxQueries: number): MarketplaceAdapter {
+  const a = createEbayBrowseAdapter({ marketplace, oneListingPerSeller: true });
+  return { ...a, buildQueries: (pin: CataloguePin) => a.buildQueries(pin).slice(0, maxQueries) };
+}
+
+/** True when every source is free (eBay Browse): no Soldgraph client or credits. */
+export function allFreeSources(ids: readonly string[]): boolean {
+  return ids.length > 0 && ids.every(id => refreshSource(id)?.provider === "ebay_browse");
+}
+
 export const REFRESH_SOURCES: readonly RefreshSourceSpec[] = [
   {
+    provider: "soldgraph",
     id: "soldgraph:ebay_gb_sold", route: SOLDGRAPH_EBAY_SOLD_ROUTE, country: "uk", mapRow: mapEbaySoldRow,
     itemLocation: EBAY_SOLD_ITEM_LOCATION.uk,
     build: (c, maxQueries, clock) => createSoldgraphEbaySoldAdapter(c, { country: "uk", itemLocation: EBAY_SOLD_ITEM_LOCATION.uk, maxQueries, maxPages: 1, clock }),
   },
   {
+    provider: "soldgraph",
     id: "soldgraph:ebay_fr_sold", route: SOLDGRAPH_EBAY_SOLD_ROUTE, country: "fr", mapRow: mapEbaySoldRow,
     itemLocation: EBAY_SOLD_ITEM_LOCATION.fr,
     build: (c, maxQueries, clock) => createSoldgraphEbaySoldAdapter(c, { country: "fr", itemLocation: EBAY_SOLD_ITEM_LOCATION.fr, maxQueries, maxPages: 1, clock }),
   },
   {
+    provider: "soldgraph",
     id: "soldgraph:ebay_us_sold", route: SOLDGRAPH_EBAY_SOLD_ROUTE, country: "us", mapRow: mapEbaySoldRow,
     itemLocation: EBAY_SOLD_ITEM_LOCATION.us,
     build: (c, maxQueries, clock) => createSoldgraphEbaySoldAdapter(c, { country: "us", itemLocation: EBAY_SOLD_ITEM_LOCATION.us, maxQueries, maxPages: 1, clock }),
   },
   {
+    provider: "soldgraph",
     id: "soldgraph:vinted_gb_active", route: SOLDGRAPH_VINTED_ROUTE, country: "uk", mapRow: mapVintedRow, itemLocation: null,
     build: (c, maxQueries, clock) => createSoldgraphVintedAdapter(c, { country: "uk", maxQueries, maxPages: 1, clock }),
   },
   {
+    provider: "soldgraph",
     id: "soldgraph:vinted_fr_active", route: SOLDGRAPH_VINTED_ROUTE, country: "fr", mapRow: mapVintedRow, itemLocation: null,
     build: (c, maxQueries, clock) => createSoldgraphVintedAdapter(c, { country: "fr", maxQueries, maxPages: 1, clock }),
   },
   {
+    provider: "soldgraph",
     id: "soldgraph:whatnot_us_active", route: SOLDGRAPH_WHATNOT_ROUTE, country: "us", mapRow: mapWhatnotRow, itemLocation: null,
     build: (c, maxQueries, clock) => createSoldgraphWhatnotAdapter(c, { maxQueries, maxPages: 1, clock }),
+  },
+  {
+    provider: "ebay_browse",
+    id: "ebay_browse:ebay_gb_active", route: EBAY_BROWSE_ROUTE, country: "uk", mapRow: noRawRows, itemLocation: null,
+    build: (_c, maxQueries) => ebayBrowse("EBAY_GB", maxQueries),
+  },
+  {
+    provider: "ebay_browse",
+    id: "ebay_browse:ebay_us_active", route: EBAY_BROWSE_ROUTE, country: "us", mapRow: noRawRows, itemLocation: null,
+    build: (_c, maxQueries) => ebayBrowse("EBAY_US", maxQueries),
   },
 ];
 
@@ -103,7 +141,8 @@ export function locationFilters(sourceIds: readonly string[]): Map<string, ItemL
 }
 
 /** "item_location=domestic" or "no item_location filter", for terminal output. */
-export function describeFilter(spec: Pick<RefreshSourceSpec, "itemLocation" | "route">): string {
+export function describeFilter(spec: Pick<RefreshSourceSpec, "itemLocation" | "route"> & Partial<Pick<RefreshSourceSpec, "provider" | "country">>): string {
+  if (spec.provider === "ebay_browse") return `eBay seller country filter (itemLocationCountry=${spec.country === "uk" ? "GB" : "US"}), Buy It Now only`;
   if (spec.itemLocation) return `item_location=${spec.itemLocation}`;
   return spec.route === SOLDGRAPH_EBAY_SOLD_ROUTE ? "no item_location filter (rows will not count as regional evidence)" : "no item_location filter";
 }

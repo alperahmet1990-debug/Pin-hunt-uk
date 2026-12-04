@@ -179,3 +179,24 @@ See `docs/market-data/RIGHTS.md` §3. Nothing here changes what the refresh stor
 ## Scheduled refresh: off
 
 There is no scheduled refresh. Nothing runs on a timer, and no workflow or cron job exists for this. After the pilot, if you want one, it would be a separate ticket that you approve, and would run this same script with a fixed pin list (never the whole catalogue), the same caps, and the cache, so a weekly run only pays for listings older than the TTL.
+
+## eBay live listings (#856)
+
+`ebay_browse:ebay_gb_active` and `ebay_browse:ebay_us_active` search eBay's
+current Buy It Now listings (Browse API) for the same pins. They are free: no
+Soldgraph credits, so `--confirm-credits 0`, and up to 500 pins per run when
+only eBay sources are given. Each source is filtered to sellers in its own
+country, keeps one listing per seller, and goes through the same matcher as
+sold prices. A pin valued from listings only shows as an asking price (basis
+`listings` / `listings_offer_adjusted`), never mixed into sold figures, and a
+single matching listing gives no value.
+
+Needs migration 098 (both sources enabled) and `EBAY_CLIENT_ID` /
+`EBAY_CLIENT_SECRET` in the env file. Production, maintainer only:
+
+    MARKET_VALUATION_V2_ENABLED=true node --env-file=.env.production scripts/market-refresh.mjs \
+      --production <ref> --ids-file pins.txt \
+      --sources ebay_browse:ebay_gb_active,ebay_browse:ebay_us_active --apply --confirm-credits 0
+
+It prints the plan, then asks for the production ref before searching or
+writing. The probe command is Soldgraph-only.

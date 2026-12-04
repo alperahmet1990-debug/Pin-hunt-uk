@@ -22,11 +22,15 @@ const ALWAYS_GUARDED = new Set([
   "artifacts/api-server/scripts/marketplace-leads.mjs",
   "artifacts/api-server/scripts/market-price-batch.mjs",
   "artifacts/api-server/scripts/bulk-images-process.mjs",
+  // Re-match stored listings after a matcher change (#851); --apply also needs a typed confirmation.
+  "artifacts/api-server/scripts/market-rematch.mjs",
 ]);
 // The only scripts allowed to write to production, each behind
 // lib/production-guard.mjs and only on an explicit --production flag.
 const PRODUCTION_ALLOWED = new Set([
   "artifacts/api-server/scripts/market-price-batch.mjs",
+  // Re-match stored listings after a matcher change (#851); --apply also needs a typed confirmation.
+  "artifacts/api-server/scripts/market-rematch.mjs",
   // Collectible PinTrader photos exist only in production; publish/revert also need a typed confirmation.
   "artifacts/api-server/scripts/clean-catalogue-images.mjs",
 ]);

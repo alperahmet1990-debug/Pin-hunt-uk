@@ -147,7 +147,8 @@ describe("matchListing v2 rules", () => {
     ])("rejects another collection's pin: %#", (pin, title) => {
       const r = matchListing(pin, title, { mode: "v2" });
       expect(r.accepted).toBe(false);
-      expect(r.rejectionReason).toBe("generic_name_no_series");
+      // A Loungefly title is now caught earlier, as another maker's pin.
+      expect(["generic_name_no_series", "other_maker"]).toContain(r.rejectionReason);
     });
 
     it("accepts a listing that names the collection", () => {
@@ -232,5 +233,73 @@ describe("anniversary collections (staging probe, 24 Nov 2026)", () => {
     expect(v2(fixturePin("hatbox"), "Disney Haunted Mansion 50th Anniversary Hatbox Ghost Pin LE 2000").accepted).toBe(true);
     expect(v2(fixturePin("orangeBird"), "Orange Bird Sunshine pin Flower and Garden Festival 2023 10 years of fun").accepted)
       .toBe(v2(fixturePin("orangeBird"), "Orange Bird Sunshine pin Flower and Garden Festival 2023").accepted);
+  });
+});
+
+// Real Soldgraph titles from the 4 Dec 2026 production pricing run, where
+// about half of the accepted sold listings were a different item.
+describe("Pin & Pop records against real sold titles (4 Dec 2026)", () => {
+  const pp = (title: string, collection: string, characters: string[], extra: Record<string, unknown> = {}) => ({
+    ...fixturePin("figment"),
+    title,
+    collection,
+    edition: "Limited Release",
+    // Pin & Pop series ids start with the source name: "pin_and_pop | slug".
+    normalisedSeries: `pin_and_pop | ${collection.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+    searchAliases: undefined,
+    description: undefined,
+    characters,
+    externalIdentifiers: { pin_and_pop: "5856" },
+    limitedEditionSize: undefined,
+    releaseYear: undefined,
+    origin: "Walt Disney World",
+    retailer: "Walt Disney World",
+    ...extra,
+  });
+  const nbc = "Tsum Tsum Mystery Collection: The Nightmare Before Christmas";
+  const pixarParty = "Pixar Party 2016 - John Ratzenberger Mystery Set";
+
+  it.each([
+    ["other_maker", pp("Hamm with Pixar Ball", pixarParty, ["Hamm"], { releaseYear: 2016 }),
+      "Loungefly Disney Pixar Toy Story Pixar Hamm Ball Puzzle Mystery Blind Box Pin"],
+    ["other_maker", pp("Belle Jumbo Limited Edition Pin", "Stunning Silhouette", ["Belle"]),
+      "IN HAND Pink a La Mode PALM Disney Beauty and the Beast Belle Philippe Jumbo Pin"],
+    ["excluded_term", pp("Barrel", nbc, ["Barrel"]),
+      "T-Handle Spring loaded Pull Pin~1/2 in Plunger~1.5 in Weld-on Barrel Pop Latch"],
+    ["excluded_term", pp("Pluto", "Mickey Mouse Icon Character Mystery Collection", ["Pluto"]),
+      "Disney Mickey Mouse Icon Wreath Pin Collectors Cork Board with Pluto & Fifi Pin"],
+    ["generic_name_no_series", pp("Jack Skellington", nbc, ["Jack Skellington"]),
+      "Disney Nightmare Before Christmas Jack Skellington Santa Suit Enamel Pin Single"],
+    ["generic_name_no_series", pp("Scary Teddy", nbc, []),
+      "Disney Nightmare Before Christmas Nutcracker Blind Box Enamel Pin Scary Teddy"],
+    ["generic_name_no_series", pp("Sorcerer Mickey", "Mickey Mouse Icon Character Mystery Collection", ["Mickey Mouse"]),
+      "DISNEY CANDY APPLE COLLECTION SORCERER MICKEY MOUSE MYSTERY PIN"],
+    ["generic_name_no_series", pp("Emile", "Pixar Pier Mystery Pin Collection", ["Emile"]),
+      "Disney Parks Pixar A113 Mystery Ratatouille Emile Pin"],
+    ["other_resort", pp("Wall-E Eve with Plant", "Wall-E Premiere", ["WALL-E"], { limitedEditionSize: 300 }),
+      "Shanghai Disney Resort Pixar Spinner Series Wall-E Walle Eve Mo Plant Pin"],
+  ])("rejects (%s): %#", (reason, pin, title) => {
+    const r = matchListing(pin, title, { mode: "v2" });
+    expect(r.accepted).toBe(false);
+    expect(r.rejectionReason).toBe(reason);
+  });
+
+  it.each([
+    [pp("Jack Skellington", "Mickey Mouse Icon Character Mystery Collection", ["Jack Skellington"]),
+      "Disney Jack Skellington Mickey Mouse Icon Series Mystery Pin"],
+    [pp("Matterhorn Abominable Snowmen", "Disney Mascots Mystery Collection", []),
+      "Disneyland Mascots Mystery Blind Bag Pin - Matterhorn Abominable Snowmen"],
+    [pp("Heimlich", "Ice Cream Bar Mystery Collection", ["Heimlich"]),
+      "2018 Disney Mystery Ice Cream Bar - Bug's Life Heimlich Pin"],
+    [pp("Woody Hat", "Character Hats Mystery Pin Set", ["Woody"]),
+      "Disney Pixar Toy Story Woody Cowboy Hat Character Hats Mystery Pin 2012"],
+    [pp("Oswald the Lucky Rabbit - Shushing Pose (Hidden Mickey)", "2014 Hidden Mickey - Oswald Expressions", ["Oswald the Lucky Rabbit"], { releaseYear: 2014, edition: "Open Edition" }),
+      "Oswald the Lucky Rabbit Shushing Pose Hidden Mickey 2014 Open Edition Disney Pin"],
+    [pp("Orange Bird", "Disney Fantasy Cruise", ["Orange Bird"]),
+      "Disney Cruise Line Disney Fantasy Orange Bird Pin"],
+  ])("accepts the right pin: %#", (pin, title) => {
+    const r = matchListing(pin, title, { mode: "v2" });
+    expect(r.rejectionReason).toBeUndefined();
+    expect(r.accepted).toBe(true);
   });
 });

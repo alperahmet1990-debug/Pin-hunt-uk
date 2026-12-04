@@ -1,11 +1,13 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import PinDetailScreen from '../pin/[id]';
+
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) };
 
 // UXR-01 (#667): an uncached pin is fetched by id; hook order must stay stable.
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'p1' }),
-  useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
+  useRouter: () => mockRouter,
   Stack: { Screen: () => null },
 }));
 jest.mock('@/hooks/useColors', () => ({ useColors: () => new Proxy({}, { get: () => '#000000' }) }));
@@ -66,6 +68,15 @@ describe('Pin detail: uncached pin', () => {
     expect(queryByText('Pin not found.')).toBeNull();
     resolve(null);
     expect(await findByText('Pin not found.')).toBeTruthy();
+  });
+
+  it('"Go Back" from a pin opened by link (no history) goes Home instead of doing nothing', async () => {
+    mockRepo = { getPinById: jest.fn().mockResolvedValue(null) };
+    mockRouter.canGoBack.mockReturnValueOnce(false);
+    const { findByText } = await render(<PinDetailScreen />);
+    await fireEvent.press(await findByText('Go Back'));
+    expect(mockRouter.replace).toHaveBeenCalledWith('/');
+    expect(mockRouter.back).not.toHaveBeenCalled();
   });
 });
 

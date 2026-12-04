@@ -113,6 +113,7 @@ describe('Check price button', () => {
     await act(async () => { fireEvent.press(button); });
     expect(refreshPosts()).toHaveLength(1);
     expect(await screen.findByTestId('market-price-tile')).toBeTruthy();
+    expect(await screen.findByText('Updated with live eBay listings just now.')).toBeTruthy();
   });
 
   it('sold only: starts the sold request, no live call', async () => {
@@ -175,6 +176,16 @@ describe('Check price button', () => {
     await render(<ValueDisplay pinId="p1" sold={sold} />);
     await act(async () => { fireEvent.press(await screen.findByRole('button', { name: 'Check price' })); });
     expect(sold.requestPrice).not.toHaveBeenCalled();
+  });
+});
+
+describe('Add your price wording', () => {
+  it('owners see plain "Add your price", also beside a community price', async () => {
+    mockCommunity = { pinId: 'p1', currency: 'GBP', collectorCount: 2, median: 10, low: 9, high: 11, entries: [9, 11], step: 'early' };
+    await render(<ValueDisplay pinId="p1" sold={soldOff} canPrice onAddPrice={() => {}} />);
+    await card();
+    expect(await screen.findByRole('button', { name: 'Add your price' })).toBeTruthy();
+    expect(screen.queryByText(/Own this pin\?/)).toBeNull();
   });
 });
 

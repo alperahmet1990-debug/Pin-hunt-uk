@@ -202,7 +202,8 @@ function TwoPriceCard({
             : { backgroundColor: colors.homeCoral }]}
         >
           <Text style={[styles.ctaLabel, { color: community ? colors.homeCoralDeep : colors.homeSurface }]}>
-            {community ? 'Own this pin? Add your price' : 'Add your price'}
+            {/* Only shown to collectors who have the pin, so no "Own this pin?" question. */}
+            Add your price
           </Text>
         </TouchableOpacity>
       )}
@@ -333,7 +334,8 @@ export function CheckPriceButton({ pinId, market, sold, currency }: {
   const { session } = useAuth();
   const token = session?.access_token ?? null;
   const [running, setRunning] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  // Errors read as warnings; a finished check is confirmed quietly.
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -351,9 +353,9 @@ export function CheckPriceButton({ pinId, market, sold, currency }: {
     && soldReady.request.state === 'none'
     && !soldReady.valuations.some(v => v.market === soldMarket),
   );
-  if (!liveOn && !soldWanted && !soldPending && !message) return null;
   if (!liveOn && !soldWanted && !soldPending) {
-    return <Text accessibilityRole="alert" style={[styles.note, { color: colors.homeSandInk }]}>{message}</Text>;
+    if (!message) return null;
+    return <Text accessibilityRole="alert" style={[styles.note, { color: message.ok ? colors.homeMuted : colors.homeSandInk }]}>{message.text}</Text>;
   }
 
   const busy = running || soldPending;
@@ -365,8 +367,9 @@ export function CheckPriceButton({ pinId, market, sold, currency }: {
     if (liveOn) {
       const result = await refreshPinMarketValue(pinId, token!);
       if (!alive.current) return;
-      if (!result.ok) setMessage(LIVE_ERROR[result.error]);
-      else if (result.cached) setMessage('Live eBay listings were already checked in the last day.');
+      if (!result.ok) setMessage({ text: LIVE_ERROR[result.error], ok: false });
+      else if (result.cached) setMessage({ text: 'Live eBay listings were already checked in the last day.', ok: true });
+      else setMessage({ text: 'Updated with live eBay listings just now.', ok: true });
     }
     if (alive.current) setRunning(false);
   };
@@ -390,7 +393,7 @@ export function CheckPriceButton({ pinId, market, sold, currency }: {
         <Text style={[styles.ctaLabel, { color: colors.homeCoralDeep }]}>{busy ? 'Checking prices…' : 'Check price'}</Text>
       </TouchableOpacity>
       {message
-        ? <Text accessibilityRole="alert" style={[styles.note, { color: colors.homeSandInk }]}>{message}</Text>
+        ? <Text accessibilityRole="alert" style={[styles.note, { color: message.ok ? colors.homeMuted : colors.homeSandInk }]}>{message.text}</Text>
         : !busy && <Text style={[styles.note, { color: colors.homeMuted }]}>{what}</Text>}
     </View>
   );

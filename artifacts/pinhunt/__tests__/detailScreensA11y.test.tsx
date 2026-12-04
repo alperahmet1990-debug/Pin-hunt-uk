@@ -31,6 +31,7 @@ const mockTrade = {
   createdAt: '2026-10-13T10:00:00Z', updatedAt: '2026-10-13T11:05:00Z',
 };
 let mockAttribution: string | null = null;
+let mockTraders: { id: string; username: string }[] = [];
 const page = { pins: mockPins, total: 2, hasMore: false };
 const mockRepo = {
   getPinById: (id: string) => Promise.resolve(mockPins.find(p => p.id === id) ?? null),
@@ -40,7 +41,7 @@ const mockRepo = {
   getCatalogueSourceAttribution: () => Promise.resolve(mockAttribution),
   getPhotoCredit: (url: string) => Promise.resolve(url === 'https://example.test/p1.jpg' ? 'DisneyPinLocators23' : null),
   getExternalListingsForPin: () => Promise.resolve([]),
-  getUsersWithPinForTrade: () => Promise.resolve([]),
+  getUsersWithPinForTrade: () => Promise.resolve(mockTraders),
   searchPinsPage: () => Promise.resolve(page),
   getSetSummaries: () => Promise.resolve([{ name: 'Park Icons', releasedPinCount: 2 }]),
   getCatalogueBrowseIndex: () => Promise.resolve(mockPins.map(p => ({ id: p.id, title: p.title, setName: p.collection, imageUrl: p.imageUrl }))),
@@ -52,7 +53,9 @@ const mockRepo = {
   getPotentialTrades: () => Promise.resolve([]),
   getTraderRating: () => Promise.resolve(null),
 };
-const mockCollection = { p1: { pinId: 'p1', status: 'owned', quantity: 2, dateAdded: '2026-10-01' } };
+const mockCollection: Record<string, { pinId: string; status: string; quantity: number; dateAdded: string }> = {
+  p1: { pinId: 'p1', status: 'owned', quantity: 2, dateAdded: '2026-10-01' },
+};
 const mockEnsure = () => Promise.resolve();
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -215,5 +218,41 @@ describe('Pin detail: photo credit (#813)', () => {
     await render(<Screen />);
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
     expect(screen.queryByTestId('photo-credit')).toBeNull();
+  }, 30_000);
+});
+
+// Other Collectors: my own For Trade copy isn't another collector, and
+// "be the first" is only said to someone who has the pin to offer.
+describe('Pin detail: Other Collectors line', () => {
+  const meta = async (id: string) => {
+    mockParams = { id };
+    const Screen = require('../app/pin/[id]').default;
+    await render(<Screen />);
+    for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+    return screen.getByRole('button', { name: /^Other collectors:/ }).props.accessibilityLabel;
+  };
+  afterEach(() => {
+    mockTraders = [];
+    mockCollection.p1 = { pinId: 'p1', status: 'owned', quantity: 2, dateAdded: '2026-10-01' };
+  });
+
+  it('owned, nobody trading: be the first', async () => {
+    expect(await meta('p1')).toBe('Other collectors: No traders yet — be the first');
+  }, 30_000);
+
+  it('not in my collection: no "be the first"', async () => {
+    expect(await meta('p2')).toBe('Other collectors: No one is offering this yet');
+  }, 30_000);
+
+  it('only I have it for trade: not counted as another collector', async () => {
+    mockCollection.p1 = { pinId: 'p1', status: 'for_trade', quantity: 1, dateAdded: '2026-10-01' };
+    mockTraders = [{ id: 'u1', username: 'me' }];
+    expect(await meta('p1')).toBe('Other collectors: Only yours so far');
+  }, 30_000);
+
+  it('others trading: counts them, without me', async () => {
+    mockCollection.p1 = { pinId: 'p1', status: 'for_trade', quantity: 1, dateAdded: '2026-10-01' };
+    mockTraders = [{ id: 'u1', username: 'me' }, { id: 'u2', username: 'bea' }];
+    expect(await meta('p1')).toBe('Other collectors: 1 collector offering this for trade');
   }, 30_000);
 });

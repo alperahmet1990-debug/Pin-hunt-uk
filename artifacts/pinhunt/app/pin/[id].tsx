@@ -40,6 +40,7 @@ import { PLATFORM_CONFIG, CURRENCY_SYMBOLS } from '@/utils/marketplaceUrl';
 import type { CataloguePin, ExternalSaleListing } from '@workspace/pin-repository';
 import { PinImage } from '@/components/ui/PinImage';
 import { pinHeroSize } from '@/utils/pinHeroSize';
+import { editionTypeAddsInfo } from '@/utils/editionRow';
 import { formatDate as formatMarketDate } from '@/utils/format';
 import { pinCharacterNames } from '@/utils/pinCharacters';
 
@@ -59,7 +60,7 @@ export default function PinDetailScreen() {
   const { customBoards } = useBoards();
   const { pins, repository, ensureCollections } = usePinCatalogue();
 
-  const { repo: marketplaceRepo } = useMarketplace();
+  const { repo: marketplaceRepo, userId: myUserId } = useMarketplace();
 
   const cachedPin = pins.find(p => p.id === id);
   const [fetchedPin, setFetchedPin] = useState<CataloguePin | null>(null);
@@ -125,10 +126,11 @@ export default function PinDetailScreen() {
   useEffect(() => {
     if (!pin || !marketplaceRepo) return;
     marketplaceRepo.getUsersWithPinForTrade(pin.id)
-      // Same list as the Traders screen: collectors I blocked aren't counted (#17).
-      .then(traders => setTraderCount(withoutBlockedProfiles(traders, blockedIds).length))
+      // Same list as the Traders screen: collectors I blocked aren't counted (#17),
+      // and neither am I: my own For Trade copy isn't "another collector".
+      .then(traders => setTraderCount(withoutBlockedProfiles(traders, blockedIds).filter(t => t.id !== myUserId).length))
       .catch(() => {});
-  }, [pin?.id, marketplaceRepo, blockedIds]);
+  }, [pin?.id, marketplaceRepo, blockedIds, myUserId]);
 
   // Subtle catalogue-data attribution — resolved from the pin's actual
   // provenance (catalogueSource), never hard-coded. Stays null (no line
@@ -175,7 +177,8 @@ export default function PinDetailScreen() {
           ) : (
             <>
               <Text style={[styles.notFoundText, { color: colors.homeInk }]}>Pin not found.</Text>
-              <Button variant="text" label="Go Back" onPress={() => router.back()} />
+              {/* Opened from a link there may be nothing to go back to: go Home, like the header's back. */}
+              <Button variant="text" label="Go Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
             </>
           )}
         </View>
@@ -190,6 +193,12 @@ export default function PinDetailScreen() {
   // Owned and For Trade are mutually exclusive in the current data model (one
   // status + one quantity per pin); For Trade copies still count as owned.
   const statusLine = collectionStatusLine(currentStatus, quantity);
+  // "Be the first" only makes sense to someone who has the pin to offer.
+  const tradersMeta = traderCount > 0
+    ? `${traderCount} collector${traderCount !== 1 ? 's' : ''} offering this for trade`
+    : currentStatus === 'for_trade' ? 'Only yours so far'
+    : canPrice ? 'No traders yet — be the first'
+    : 'No one is offering this yet';
 
   // Pins in the same collection, excluding current
   const setmates = pins.filter(p => p.collection === pin.collection && p.id !== pin.id);
@@ -399,7 +408,8 @@ export default function PinDetailScreen() {
             <View>
               {pinCharacterNames(pin).length > 0 && <MetaRow label="Characters" value={pinCharacterNames(pin).join(', ')} />}
               {pin.origin ? <MetaRow label="Release Location" value={pin.origin} /> : null}
-              {pin.edition ? <MetaRow label="Edition Type" value={pin.edition} /> : null}
+              {/* Hidden when it only repeats Edition Size ("Open Edition" twice, "LE 2500" and "2,500"). */}
+              {editionTypeAddsInfo(pin.edition, pin.limitedEditionSize) ? <MetaRow label="Edition Type" value={pin.edition!} /> : null}
               {pin.releaseDate ? <MetaRow label="Release Date" value={formatDate(pin.releaseDate)} /> : pin.releaseYear ? <MetaRow label="Release Year" value={String(pin.releaseYear)} /> : null}
               {pin.retailPriceGBP != null ? <MetaRow label="Retail Price" value={`£${pin.retailPriceGBP.toFixed(2)}`} /> : null}
               {pin.externalIdentifiers?.pinpicsId ? <MetaRow label="Pinpics ID" value={pin.externalIdentifiers.pinpicsId} /> : null}
@@ -435,7 +445,7 @@ export default function PinDetailScreen() {
                 onPress={() => router.push({ pathname: '/traders/[pinId]', params: { pinId: pin.id } })}
                 activeOpacity={0.85}
                 accessibilityRole="button"
-                accessibilityLabel={`Other collectors: ${traderCount > 0 ? `${traderCount} offering this for trade` : 'no traders yet'}`}
+                accessibilityLabel={`Other collectors: ${tradersMeta}`}
                 style={FEATURES.marketplaceListings ? [styles.tradingRow, { borderBottomColor: colors.homeLine }] : styles.tradingRowLast}
               >
                 <View style={[styles.tradingIcon, { backgroundColor: colors.forTrade + '20' }]}>
@@ -444,7 +454,7 @@ export default function PinDetailScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.tradingLabel, { color: colors.homeInk }]}>Other Collectors</Text>
                   <Text style={[styles.tradingMeta, { color: colors.homeMuted }]}>
-                    {traderCount > 0 ? `${traderCount} collector${traderCount !== 1 ? 's' : ''} offering this for trade` : 'No traders yet — be the first'}
+                    {tradersMeta}
                   </Text>
                 </View>
                 <Feather name="chevron-right" size={15} color={colors.homeMuted} />

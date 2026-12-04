@@ -10,13 +10,15 @@
  * of the API server) into node_modules/.cache, then imports the bundle:
  *   - workspace packages (@workspace/*) and source files are bundled;
  *   - every other package (@supabase/supabase-js) stays external and is
- *     resolved from artifacts/api-server/node_modules;
+ *     resolved from artifacts/api-server/node_modules, unless the API server
+ *     can't resolve it (a workspace library's own dependency): that's bundled;
  *   - the server logger is swapped for a silent one, so nothing the client
  *     or eBay helpers log reaches the terminal.
  * Bundling makes no network call and connects to nothing.
  */
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -24,6 +26,8 @@ const API_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ENTRY = path.join(API_ROOT, "src/services/market/refresh/cli.ts");
 export const LEADS_ENTRY = path.join(API_ROOT, "src/services/market/leads/cli.ts");
 export const BATCH_ENTRY = path.join(API_ROOT, "src/services/market/price-request/batch-cli.ts");
+/** The Bulk Image Matcher's processing (bulk-images-process.mjs). */
+export const BULK_PROCESS_ENTRY = path.join(API_ROOT, "src/services/bulkImages/cli.ts");
 export const REMATCH_ENTRY = path.join(API_ROOT, "src/services/market/refresh/rematch.ts");
 const CACHE_DIR = path.join(API_ROOT, "node_modules/.cache/pinhunt-market-refresh");
 
@@ -33,6 +37,19 @@ const make = () => ({ trace: noop, debug: noop, info: noop, warn: noop, error: n
 export const logger = make();
 `;
 
+/** "@scope/pkg/sub" → "@scope/pkg"; "pkg/sub" → "pkg". */
+export const packageName = (spec) => spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+
+/**
+ * True when the API server can resolve the package itself (it's in
+ * artifacts/api-server/node_modules), so it can stay external. A package only a
+ * workspace library depends on (e.g. openai, p-limit via
+ * @workspace/integrations-openai-ai-server) isn't, so it's bundled instead.
+ */
+export function resolvableFromApi(spec, exists = fsSync.existsSync) {
+  return exists(path.join(API_ROOT, "node_modules", packageName(spec), "package.json"));
+}
+
 /** esbuild plugin: bundle workspace code, keep other packages external, silence the logger. */
 export const marketRefreshPlugin = {
   name: "pinhunt-market-refresh",
@@ -41,7 +58,7 @@ export const marketRefreshPlugin = {
       args.importer.startsWith(path.join(API_ROOT, "src")) ? { path: "silent-logger", namespace: "pinhunt-stub" } : undefined);
     build.onLoad({ filter: /.*/, namespace: "pinhunt-stub" }, () => ({ contents: SILENT_LOGGER, loader: "js" }));
     build.onResolve({ filter: /^[^./]/ }, (args) =>
-      args.path.startsWith("@workspace/") || args.path.startsWith("node:") ? undefined : { path: args.path, external: true });
+      args.path.startsWith("@workspace/") || args.path.startsWith("node:") || !resolvableFromApi(args.path) ? undefined : { path: args.path, external: true });
   },
 };
 

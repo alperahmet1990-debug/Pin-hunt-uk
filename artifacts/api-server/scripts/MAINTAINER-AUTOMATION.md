@@ -22,7 +22,7 @@ Key: **C** = critical, stays with the maintainer · **A** = automatable with exi
 | `probe`, `register` command (staging) | maintainer | A | agent runs it from the maintainer's stated evidence |
 | `discover`, `precheck`, `details`, `store-photos` (staging) | maintainer, by hand | A | `seller-images-nightly.mjs` as a Render Cron Job (§2); you create the job once |
 | `queue` a matcher batch (staging) | maintainer | A | nightly `--queue N`, sized to review capacity |
-| Start matching (open the batch in Admin) | maintainer opens the page | **G** | matching starts only in the API process, on an admin request. Needs an admin token for the runner, or a CLI processor (follow-up) |
+| Start matching (open the batch in Admin) | maintainer opens the page | A | `bulk-images-process.mjs` (§2a): batches are matched before you open them |
 | Confirm / skip matches | maintainer | **C** (approval) | unchanged; batches are ready when they open them |
 | `drafts` for new pins | maintainer | A | agent runs it; approving a draft is **C** |
 | Apply 090, 092, 096 to production | SQL editor, file by file | **C** (production write) | `apply-production-sql.mjs 090 092 096 --apply` (§3) |
@@ -102,6 +102,22 @@ Reuse the values the staging API service (`Pin-hunt-uk`) already holds. **No pro
 
 **Cost:** Render bills Cron Jobs by run time on a paid instance type. A run is mostly waiting on eBay (about 2,000 calls), so expect a few minutes to tens of minutes a day.
 
+### 2a. Matching without opening the batch
+
+```
+node --env-file=.env.staging scripts/bulk-images-process.mjs                      # every batch with photos waiting
+node --env-file=.env.staging scripts/bulk-images-process.mjs --batch <id>[,<id>]
+node --env-file=.env.staging scripts/bulk-images-process.mjs --clean              # also clean confirmed photos (Pixian test mode on staging)
+```
+
+- **What it does:** the same work as opening a batch in Admin. It uses the API's own wiring (`services/bulkImages/deps.ts`), so photos go from "uploaded" to a suggested match, or "unmatched", ready for review.
+- **Limits:** the daily caps still apply (`BULK_MATCH_DAILY_LIMIT`, `BULK_AI_DAILY_CALLS`, `BULK_CLEAN_DAILY_LIMIT`). When the match cap is reached it stops, and the rest waits for the next day.
+- **Never:** it never confirms a match and never publishes.
+- **Staging only:** the staging guard runs first. Production matching stays in the production API.
+- **Cost:** about 3 OpenAI calls per photo. With `--clean`, one Pixian call per confirmed photo, which is free and watermarked on staging (`PIXIAN_TEST_MODE`).
+- **Needs:** `OPENAI_API_KEY`. `.env.staging` has none yet (4 Dec 2026). Add it there, or pass it in front of the command.
+- **Summary line:** the last line is a JSON summary: `matched`, `newSuggested`, `newUnmatched`, `newFailed` and `stillWaiting`.
+
 ## 3. Production SQL in one command
 
 ```
@@ -132,7 +148,7 @@ Then the files run in the order given. The first failure stops the run: a guard 
 | eBay `getItems` | fetching details: ~700 calls instead of ~14,000 | rate-limit report lists `buy.browse.item.bulk` at 5,000/day; re-test with `probe` before asking eBay |
 | Soldgraph credits | batch pricing | `/usage` on 4 Dec: free plan, one-time allowance used, **947 extra requests left** |
 | Pixian credits | cleaning | Account Status on 4 Dec: **81 credits** left (pay-as-you-go pack, valid to Oct 2028) |
-| Admin token for the matcher, or a CLI processor | start matching without opening the batch page | follow-up; needs a decision on which |
+| OpenAI key in `.env.staging` (and on the Render job, to match nightly) | `bulk-images-process.mjs` without passing the key by hand | to decide |
 
 Pixian and Soldgraph balances need no new access: `provider-balance.mjs` reads both with the existing keys.
 

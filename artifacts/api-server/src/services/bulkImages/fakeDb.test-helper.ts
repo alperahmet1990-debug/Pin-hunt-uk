@@ -19,6 +19,7 @@ export function createFakeDb(tables: Record<string, Row[]> = {}) {
     let countMode = false;
     let returning = false;
     let limitN = Infinity;
+    let offset = 0;
     let orderCol: string | null = null;
     let orderAsc = true;
 
@@ -37,7 +38,7 @@ export function createFakeDb(tables: Record<string, Row[]> = {}) {
         const c = orderCol;
         matched = [...matched].sort((a, b) => (String(a[c]) < String(b[c]) ? -1 : 1) * (orderAsc ? 1 : -1));
       }
-      matched = matched.slice(0, limitN);
+      matched = matched.slice(offset, offset + limitN);
       return { data: head ? null : matched.map((r) => ({ ...r })), count: countMode ? matched.length : undefined, error: null };
     };
 
@@ -57,6 +58,7 @@ export function createFakeDb(tables: Record<string, Row[]> = {}) {
       gte(col: string, v: string) { filters.push((r) => r[col] != null && String(r[col]) >= v); return b; },
       order(col: string, o?: { ascending?: boolean }) { orderCol = col; orderAsc = o?.ascending ?? true; return b; },
       limit(n: number) { limitN = n; return b; },
+      range(from: number, to: number) { offset = from; limitN = to - from + 1; return b; },
       async maybeSingle() { const r = run(); const d = r.data as Row[] | null; return { data: d?.[0] ?? null, error: null }; },
       async single() { const r = run(); const d = r.data as Row[] | null; return d?.[0] ? { data: d[0], error: null } : { data: null, error: { message: "no rows" } }; },
       then(resolve: (v: unknown) => void, reject?: (e: unknown) => void) { try { resolve(run()); } catch (e) { reject?.(e); } },

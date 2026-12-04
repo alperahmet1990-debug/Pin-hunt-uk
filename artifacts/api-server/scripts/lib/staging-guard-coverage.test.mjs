@@ -21,6 +21,7 @@ const ALWAYS_GUARDED = new Set([
   "artifacts/api-server/scripts/market-usage.mjs",
   "artifacts/api-server/scripts/marketplace-leads.mjs",
   "artifacts/api-server/scripts/market-price-batch.mjs",
+  "artifacts/api-server/scripts/bulk-images-process.mjs",
   // Re-match stored listings after a matcher change (#851); --apply also needs a typed confirmation.
   "artifacts/api-server/scripts/market-rematch.mjs",
 ]);

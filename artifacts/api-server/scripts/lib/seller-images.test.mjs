@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import {
-  CallBudgetError, aspectsToSpecifics, runDetails, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
+  CallBudgetError, aspectsToSpecifics, refreshedHint, runDetails, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
   editionSizeFrom, extractAttributes, hamming, hiResUrl, htmlToText, itemImageUrls, looksLikeMultiPinListing,
   parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
   imagesSignature, pinVerdict, runStorePhotos, soldgraphSellerSupport, summaryToItem, walkListings,
@@ -306,6 +306,62 @@ describe("details", () => {
     expect(ebay.getItems).toHaveBeenCalledTimes(1);
     expect(updates.find(([id]) => id === "I1")[1]).toMatchObject({ characters: ["Stitch"], release_location: "Disneyland Paris", edition_size: 500, listed_at: "2026-11-01T00:00:00.000Z" });
     expect(updates.find(([id]) => id === "I3")[1]).toMatchObject({ listing_state: "ended" });
+  });
+});
+
+describe("details priority", () => {
+  it("re-matches the unmatched photos of a listing once its details arrive, and only those", async () => {
+    const ebay = { calls: 0, getItems: vi.fn(async (ids) => ({ items: ids.map((id) => ({ itemId: id, title: "Stitch 2019 LE 500 pin", image: { imageUrl: img(`G${id}`) }, localizedAspects: [{ name: "Year", value: "2019" }], description: "x" })) })) };
+    const db = {
+      itemsNeedingDetails: vi.fn(async () => [
+        { id: "U", external_id: "1", title: "t", priority: "unmatched" },
+        { id: "N", external_id: "2", title: "t", priority: "no_year_or_edition" },
+      ]),
+      updateItem: vi.fn(async () => {}),
+      addPhotos: vi.fn(async (rows) => rows.length),
+      rematchUnmatched: vi.fn(async () => 2),
+    };
+    const stats = await runDetails({ ebay, db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", apply: true });
+    expect(db.rematchUnmatched).toHaveBeenCalledTimes(1);
+    expect(db.rematchUnmatched.mock.calls[0][0]).toBe("U");
+    expect(stats).toMatchObject({ updated: 2, rematched: 2, byPriority: { unmatched: 1, no_year_or_edition: 1 } });
+  });
+
+  it("keeps the listings already fetched when the call budget runs out mid-group", async () => {
+    let calls = 0;
+    const ebay = {
+      get calls() { return calls; },
+      getItems: vi.fn(async () => { calls++; throw Object.assign(new Error("403"), { status: 403 }); }),
+      getItem: vi.fn(async (id) => {
+        if (calls >= 3) throw new CallBudgetError("Stopped: budget used up.");
+        calls++;
+        return { itemId: id, title: "Stitch pin", image: { imageUrl: img(`G${id}`) } };
+      }),
+    };
+    const db = {
+      itemsNeedingDetails: vi.fn(async () => [1, 2, 3, 4].map((n) => ({ id: `I${n}`, external_id: String(n), title: "t", priority: "unmatched" }))),
+      updateItem: vi.fn(async () => {}),
+      addPhotos: vi.fn(async (rows) => rows.length),
+      rematchUnmatched: vi.fn(async () => 1),
+    };
+    const stats = await runDetails({ ebay, db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", apply: true });
+    expect(stats).toMatchObject({ updated: 2, rematched: 2, callsUsed: 3 });
+    expect(stats.stoppedEarly).toMatch(/budget/);
+  });
+
+  it("a dry run reports the priorities and re-matches nothing", async () => {
+    const db = { itemsNeedingDetails: vi.fn(async () => [{ id: "U", external_id: "1", priority: "unmatched" }]), rematchUnmatched: vi.fn() };
+    const stats = await runDetails({ ebay: {}, db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", apply: false });
+    expect(stats.byPriority).toEqual({ unmatched: 1 });
+    expect(db.rematchUnmatched).not.toHaveBeenCalled();
+  });
+
+  it("the refreshed hint uses the new details and keeps the queue's candidates and sets", () => {
+    const old = buildHint({ title: "t" }, { sets: ["Halloween 2019"], candidates: [{ pinhuntId: "PHUK-1", score: 0.9 }], strong: true });
+    const h = refreshedHint(old, { title: "Stitch pin", characters: ["Stitch"], release_year: 2019, edition_size: 500, series: "Villains" });
+    expect(h).toMatchObject({ characters: ["Stitch"], year: 2019, editionSize: 500, candidates: ["PHUK-1"], textStrong: true, skipIfPinHasImage: true });
+    expect(h.sets).toEqual(["Halloween 2019", "Villains"]);
+    expect(refreshedHint(null, { title: "x" })).not.toHaveProperty("candidates");
   });
 });
 

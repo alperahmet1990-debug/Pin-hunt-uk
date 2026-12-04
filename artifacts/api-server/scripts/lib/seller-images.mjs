@@ -947,12 +947,43 @@ export async function runDiscover({ ebay, db, seller, marketplace, categories, a
   return stats;
 }
 
+/**
+ * The order `details` spends eBay calls in. Search results already carry every
+ * photo, so details only add the description and item specifics: the text the
+ * matcher's hint is built from. They help most where matching failed, then
+ * where the title gave no year or edition.
+ *   unmatched           a queued photo of the listing came back "unmatched"
+ *   no_year_or_edition  the title gave no release year or no edition type
+ *   rest                everything else, oldest first
+ */
+export const DETAILS_PRIORITY = ["unmatched", "no_year_or_edition", "rest"];
+
+/**
+ * The hint to match a photo again with, after its listing's details arrived:
+ * the listing's fresh values, keeping the catalogue candidates and sets the
+ * queue found for it.
+ */
+export function refreshedHint(oldHint, item) {
+  const fresh = buildHint(item);
+  const old = oldHint && typeof oldHint === "object" ? oldHint : {};
+  return {
+    ...fresh,
+    sets: [...new Set([...(Array.isArray(old.sets) ? old.sets : []), ...fresh.sets])].slice(0, 3),
+    ...(Array.isArray(old.candidates) && old.candidates.length ? { candidates: old.candidates } : {}),
+    ...(old.textStrong ? { textStrong: true } : {}),
+  };
+}
+
 /** details: full gallery, description and item specifics (getItems, 20 per call), then attributes. */
 export async function runDetails({ ebay, db, seller, marketplace, apply, limit, includeImaged = false, includeNonPins = false, only = null, log = () => {} }) {
   assertEligible(seller, "ebay_store");
   // Precheck first: listings whose pins already have photos (or aren't pins) are left out, saving getItem calls.
+  // In DETAILS_PRIORITY order: listings with an unmatched photo first.
   const pending = await db.itemsNeedingDetails(seller.id, limit ?? HARD_MAX_CALLS * GET_ITEMS_MAX, { includeImaged, includeNonPins, only });
-  const stats = { pending: pending.length, notPrechecked: pending.filter((p) => !p.catalogue_check || p.catalogue_check === "unchecked").length, updated: 0, photosAdded: 0, stoppedEarly: null };
+  const stats = { pending: pending.length, notPrechecked: pending.filter((p) => !p.catalogue_check || p.catalogue_check === "unchecked").length, updated: 0, photosAdded: 0, rematched: 0, stoppedEarly: null };
+  const byPriority = {};
+  for (const p of pending) if (p.priority) byPriority[p.priority] = (byPriority[p.priority] ?? 0) + 1;
+  if (Object.keys(byPriority).length) stats.byPriority = byPriority;
   if (!apply) {
     stats.callsNeeded = `${Math.ceil(pending.length / GET_ITEMS_MAX)} (getItems) or ${pending.length} (getItem, if getItems is restricted)`;
     return stats;
@@ -960,6 +991,7 @@ export async function runDetails({ ebay, db, seller, marketplace, apply, limit, 
   // getItems (20 per call) is a restricted method; when eBay refuses it (403),
   // the rest of the run uses getItem, one call per listing.
   let single = false;
+  let budgetHit = null;
   const fetchBatch = async (batch) => {
     if (!single) {
       try {
@@ -976,6 +1008,11 @@ export async function runDetails({ ebay, db, seller, marketplace, apply, limit, 
       try {
         out.push(await ebay.getItem(b.external_id, marketplace));
       } catch (err) {
+        // Budget used up mid-group: keep the listings already fetched, then stop.
+        if (err instanceof CallBudgetError) {
+          budgetHit = err;
+          break;
+        }
         if (err.status !== 404) throw err;
         stats.ended = (stats.ended ?? 0) + 1;
         await db.updateItem(b.id, { listing_state: "ended", ended_at: new Date().toISOString() });
@@ -1006,8 +1043,11 @@ export async function runDetails({ ebay, db, seller, marketplace, apply, limit, 
         const urls = itemImageUrls(it);
         stats.photosAdded += await db.addPhotos(urls.map((u, position) => ({ item_id: row.id, seller_id: seller.id, position, image_key: ebayImageKey(u), source_url: hiResUrl(u) })));
         stats.updated++;
+        // Its unmatched photos go back to "uploaded" with the richer hint, so the next matcher run tries again.
+        if (row.priority === "unmatched" && db.rematchUnmatched) stats.rematched += await db.rematchUnmatched(row.id, refreshedHint);
       }
       log(`details: ${Math.min(i + GET_ITEMS_MAX, pending.length)}/${pending.length}`);
+      if (budgetHit) throw budgetHit;
     }
   } catch (err) {
     if (!(err instanceof CallBudgetError)) throw err;

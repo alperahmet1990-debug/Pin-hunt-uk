@@ -60,4 +60,22 @@ What was tested, what was fixed, and what needs a decision. Branch `claude/cleve
 
 - Native iOS/Android behaviour: keyboard over the price sheet, haptics, Liquid Glass tabs, safe areas. Check on a device.
 - Real Supabase data: Pin & Pop attribution text, photo credits (migrations 092/099), real trader lists.
-- The admin catalogue-coverage view (`useCoverageFor`) has a `useMemo` that depends on a value it doesn't read. React Compiler may memoise it the same way. It's not on this page and I didn't test it.
+
+## React Compiler audit (whole app)
+
+The switch bug came from React Compiler (`experiments.reactCompiler` in `app.json`) caching a hook that read a module variable. Jest doesn't run the compiler, so tests passed while the app was broken. I compiled all 195 app source files with the compiler and looked for the same pattern.
+
+- **What was checked:**
+  - every module-level variable read during render
+  - every call the compiler caches with no inputs
+  - every `useMemo`/`useCallback` whose listed inputs the compiler drops
+- **Fixed: home market on first load.**
+  - The home market was set in an effect, after screens had already rendered. A US collector's first screens formatted dates and money as UK, and the compiler kept those results.
+  - Now set before the profile reaches screens (`ProfileContext`, `applyMarket`). Test: `__tests__/profileHomeMarketTiming.test.tsx`.
+- **Safe:**
+  - Cached no-input calls are all static: setup helpers, contact lines, `Platform.select`.
+  - Other module state is read in effects or callbacks, not during render.
+  - `useCoverageFor` (admin coverage) is skipped by the compiler because of its lint-suppression comment, so it runs as written. The same goes for 285 other functions the compiler skips; they behave as before.
+- **Known, not fixed: changing your home market mid-session.**
+  - Screens already open keep their dates in the old format until you leave them; prices switch at once.
+  - Fixing this means remounting screens, which loses your place. Rare (one setting), so left as is.

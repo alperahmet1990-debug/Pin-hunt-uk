@@ -49,6 +49,17 @@ const ProfileContext = createContext<ProfileContextValue | null>(null);
 
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
+/**
+ * Set the home market for dates and money before the profile that carries it
+ * is stored. An effect would run only after screens had rendered with the
+ * old market, and React Compiler keeps those first results (formatted dates,
+ * prices) until their inputs change, so a US collector would keep seeing UK
+ * formats. Called from async callbacks, never during render.
+ */
+function applyMarket(profile: Profile | null) {
+  setFormatMarket(profile?.homeMarket ?? 'UK');
+}
+
 export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const { session } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -73,6 +84,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     if (!userRepo) {
       // Screenshot harness only: mock-mode profile (see lib/demoMode).
       if (isDemoMode) {
+        applyMarket(DEMO_PROFILE);
         setProfile(DEMO_PROFILE);
         setAgeStatus(demoAgeStatus());
         setLoadedUserId(id);
@@ -86,6 +98,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     try {
       const [p, age] = await Promise.all([userRepo.getMyProfile(id), loadAgeStatus()]);
       if (profileRequestId.current === requestId) {
+        applyMarket(p);
         setProfile(p);
         setAgeStatus(age);
         setLoadFailed(false);
@@ -93,6 +106,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.error('[ProfileContext] loadProfile error:', err);
       if (profileRequestId.current === requestId) {
+        applyMarket(null);
         setProfile(null);
         setAgeStatus(null);
         setLoadFailed(true);
@@ -127,6 +141,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       // Invalidate an in-flight request so a previous user's profile cannot
       // be written back after sign-out or an account switch.
       profileRequestId.current += 1;
+      applyMarket(null);
       setProfile(null);
       setAgeStatus(null);
       setLoadedUserId(null);
@@ -141,6 +156,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   }, [userId, loadProfile]);
 
   // Dates, money and default price currency follow the home market (HM-03, HM-04).
+  // applyMarket sets it before the profile reaches screens; this keeps it in step otherwise.
   useEffect(() => {
     setFormatMarket(profile?.homeMarket ?? 'UK');
   }, [profile?.homeMarket]);
@@ -148,6 +164,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const updateMyProfile = useCallback(async (input: UpdateProfileInput): Promise<Profile> => {
     if (!userId || !userRepo) throw new Error('Not signed in');
     const updated = await userRepo.updateMyProfile(userId, input);
+    applyMarket(updated);
     setProfile(updated);
     return updated;
   }, [userId, userRepo]);

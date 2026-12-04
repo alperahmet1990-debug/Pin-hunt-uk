@@ -20,7 +20,7 @@ Key: **C** = critical, stays with the maintainer · **A** = automatable with exi
 |---|---|---|---|
 | Decide a seller's permission, evidence, eBay/Soldgraph clearance | maintainer | **C** (rights) | unchanged |
 | `probe`, `register` command (staging) | maintainer | A | agent runs it from the maintainer's stated evidence |
-| `discover`, `precheck`, `details`, `store-photos` (staging) | maintainer, by hand | A | `seller-images-nightly.mjs`; scheduling it is **G** (§2) |
+| `discover`, `precheck`, `details`, `store-photos` (staging) | maintainer, by hand | A | `seller-images-nightly.mjs` as a Render Cron Job (§2); you create the job once |
 | `queue` a matcher batch (staging) | maintainer | A | nightly `--queue N`, sized to review capacity |
 | Start matching (open the batch in Admin) | maintainer opens the page | **G** | matching starts only in the API process, on an admin request. Needs an admin token for the runner, or a CLI processor (follow-up) |
 | Confirm / skip matches | maintainer | **C** (approval) | unchanged; batches are ready when they open them |
@@ -66,9 +66,41 @@ node --env-file=.env.staging scripts/seller-images-nightly.mjs --apply    # the 
   - if the report can't be read, no `details` calls are made.
 - **Gates:** each step is an ordinary `seller-images.mjs` command, so every gate still applies: the staging guard, the seller's permission and eBay clearance, call caps and the seller check on every page. Nothing is published, and production is never touched.
 - **Output:** a log per step plus `summary.json` in `~/PinHunt-Private/seller-nightly/<date>/`. It exits 1 if any step failed, so a scheduler can report it.
-- **Where to schedule it** (maintainer's choice, not set up yet):
-  - **this Mac**, as a scheduled task: nothing new to set up, but it runs only while the Mac is awake;
-  - **a Render cron job:** runs anywhere, but the staging keys go into Render and it is paid.
+- **Where it runs:** a Render **Cron Job** (maintainer decision, 4 Dec 2026), set up below.
+
+### Render Cron Job `seller-images-nightly-staging`
+
+You create it in the Render dashboard: **New → Cron Job**, from this repository, branch `main`. Agents don't create or deploy Render services.
+
+| Setting | Value |
+|---|---|
+| Name | `seller-images-nightly-staging` |
+| Schedule | `30 5 * * *` (05:30 UTC daily). eBay's daily Browse allowance resets at 08:00 UTC, so the run uses that day's leftover calls, still keeping the reserve |
+| Build command | `NODE_ENV=development npx --yes pnpm@9.15.9 install --frozen-lockfile` (the same install as the API service; the seller tool needs `sharp`, `@supabase/supabase-js` and `esbuild`) |
+| Command | `node artifacts/api-server/scripts/seller-images-nightly.mjs --apply --log-dir /tmp/seller-nightly` |
+
+**Environment, staging only:**
+- `NODE_VERSION=24`
+- `PINHUNT_ENV=staging`
+- `STAGING_PROJECT_REF`, `PRODUCTION_PROJECT_REF`
+- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, both **staging**
+- `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`
+
+Reuse the values the staging API service (`Pin-hunt-uk`) already holds. **No production key, OpenAI, Pixian or Soldgraph key goes on this job**: it doesn't need them, so it can't spend them or reach production.
+
+**Safety:**
+- The staging guard runs first, and again in every step. It refuses unless the target holds the staging marker bucket.
+- Each step keeps the seller checks: active registration, permission, eBay clearance.
+- The details budget keeps 2,500 of the day's Browse calls in reserve, and is 0 if the quota can't be read.
+- Nothing is published, and the job has no production key.
+
+**Watching it:** the last log line of each run is a JSON summary (counts only). `"failed": 0` means every step worked; a failed run exits 1, so Render marks it failed and emails you. Per-step logs go to `/tmp` on the job and disappear with it: re-run a step by hand to see one in full.
+
+**Queueing for review:** the command doesn't use `--queue`, so it makes no matcher batches. Once review keeps up, add `--queue 50` (50 photos per seller per night) to the command.
+
+**Stopping it:** suspend the Cron Job in Render. Revoking a seller (`authorised_sellers.status`) stops that seller on the next run.
+
+**Cost:** Render bills Cron Jobs by run time on a paid instance type. A run is mostly waiting on eBay (about 2,000 calls), so expect a few minutes to tens of minutes a day.
 
 ## 3. Production SQL in one command
 
@@ -96,7 +128,7 @@ Then the files run in the order given. The first failure stops the run: a guard 
 | Request | Why | Status |
 |---|---|---|
 | Supabase personal access token in `.env.production` | `apply-production-sql.mjs` (§3) | to create |
-| Choice of scheduler for §2 | unattended staging runs | to decide |
+| Render Cron Job for §2 (staging keys only) | unattended staging runs | decided 4 Dec 2026: Render; maintainer creates it |
 | eBay `getItems` | fetching details: ~700 calls instead of ~14,000 | rate-limit report lists `buy.browse.item.bulk` at 5,000/day; re-test with `probe` before asking eBay |
 | Soldgraph credits | batch pricing | `/usage` on 4 Dec: free plan, one-time allowance used, **947 extra requests left** |
 | Pixian credits | cleaning | Account Status on 4 Dec: **81 credits** left (pay-as-you-go pack, valid to Oct 2028) |

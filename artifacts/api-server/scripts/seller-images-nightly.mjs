@@ -18,7 +18,8 @@
  *
  * Writes a log per step and summary.json into --log-dir (default
  * ~/PinHunt-Private/seller-nightly/<date>). Exits 1 if any step failed.
- * See scripts/MAINTAINER-AUTOMATION.md.
+ * Scheduled as the Render Cron Job `seller-images-nightly-staging`
+ * (scripts/MAINTAINER-AUTOMATION.md §2).
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
@@ -27,7 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireStaging } from "./lib/staging-guard.mjs";
 import { ebayBrowseQuota } from "./lib/provider-balance.mjs";
-import { detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls } from "./lib/seller-nightly.mjs";
+import { detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, withoutExamples } from "./lib/seller-nightly.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const API_DIR = path.dirname(HERE);
@@ -70,5 +71,7 @@ for (const step of planNightly(opts, calls)) {
 const failed = results.filter((r) => !r.ok);
 const summary = { day, apply: opts.apply, ebayBrowseRemainingBefore: browse?.remaining ?? null, detailsBudget: budget, results, failed: failed.length };
 await fs.writeFile(path.join(logDir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
+// Also to stdout, so a scheduled run's log (e.g. Render) holds the outcome: counts only, no listing examples.
+console.log(JSON.stringify({ ...summary, results: results.map(({ summary: s, ...r }) => ({ ...r, summary: withoutExamples(s) })) }));
 console.log(`Logs and summary.json in ${logDir}. ${failed.length ? `${failed.length} step(s) failed.` : "All steps ok."}`);
 process.exit(failed.length ? 1 : 0);

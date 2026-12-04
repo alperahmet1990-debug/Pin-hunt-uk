@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls } from "./seller-nightly.mjs";
+import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, withoutExamples } from "./seller-nightly.mjs";
 
 describe("parseNightlyArgs", () => {
   it("defaults to a dry run, every seller, queueing off", () => {
@@ -46,5 +46,12 @@ describe("lastJson", () => {
   it("finds the last printed JSON object", () => {
     expect(lastJson('precheck: 200 checked\nprecheck:\n{\n  "checked": 2,\n  "x": { "y": 1 }\n}\nDry run.')).toEqual({ checked: 2, x: { y: 1 } });
     expect(lastJson("nothing here")).toBeNull();
+  });
+});
+
+describe("withoutExamples", () => {
+  it("drops listing examples and keeps the counts", () => {
+    expect(withoutExamples({ checked: 3, examples: ["a title"] })).toEqual({ checked: 3 });
+    expect(withoutExamples(null)).toBeNull();
   });
 });

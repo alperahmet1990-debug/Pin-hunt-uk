@@ -85,3 +85,10 @@ export function lastJson(output) {
   }
   return null;
 }
+
+/** A command's summary without its listing examples (titles), for logs. */
+export function withoutExamples(summary) {
+  if (!summary || typeof summary !== "object") return summary ?? null;
+  const { examples, ...rest } = summary;
+  return rest;
+}

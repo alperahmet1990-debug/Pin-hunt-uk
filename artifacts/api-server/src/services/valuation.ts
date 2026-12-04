@@ -89,7 +89,7 @@ async function loadPin(pinhuntId: string): Promise<CataloguePin | null> {
 // Moved to ./market/matching (#407). v1 behaviour is unchanged and pinned by
 // market/matching.v1-regression.test.ts. Re-exported for existing importers.
 
-import { buildSearchQueries, scoreListing } from "./market/matching";
+import { buildSearchQueries, matchListing, scoreListing } from "./market/matching";
 export { buildSearchQueries, scoreListing };
 
 // ─── Statistics ───────────────────────────────────────────────────────────────
@@ -154,7 +154,9 @@ async function collectListings(
   for (const listing of byItemId.values()) {
     if (listing.itemPrice == null || listing.itemPrice <= 0) continue;
     const relevance = scoreListing(pin, listing);
-    if (relevance == null) {
+    // v1 scores relevance; the v2 rules decide whether it is the same pin at
+    // all (other makers, other series, sets), as for sold prices.
+    if (relevance == null || !matchListing(pin, listing.title, { mode: "v2", lang: "en" }).accepted) {
       rejected.push(listing);
       continue;
     }

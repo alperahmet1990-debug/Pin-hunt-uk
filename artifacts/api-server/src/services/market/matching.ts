@@ -640,7 +640,7 @@ const V2_NOT_SERIES_TOKENS = new Set([
   "uncategorised", "uncategorized", "other", "misc", "various",
 ]);
 /** Small words a listing may leave out of a pin's name. */
-const V2_NAME_STOPWORDS = new Set(["with", "and", "the", "for", "from", "his", "her", "its", "into", "version"]);
+const V2_NAME_STOPWORDS = new Set(["with", "and", "the", "for", "from", "his", "her", "its", "into", "version", "only", "event"]);
 
 function seriesWords(tokens: string[]): string[] {
   return tokens.filter(t => !V2_NOT_SERIES_TOKENS.has(t) && !/^\d+(st|nd|rd|th)?$/.test(t));
@@ -890,14 +890,25 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
     // of its collection, so the listing must name that collection too.
     const otherWords = nameTokens.filter(t => !V2_GENERIC_TOKENS.has(t) && !nameCharWords.has(t));
     const shortName = !bareName && otherWords.length <= 1;
-    // An exact LE size is as good as the collection name.
-    const leMatch = !!pin.limitedEditionSize && parsed.editionSize === pin.limitedEditionSize;
+    // The listing names the exact LE size (see leMatch below).
+    const leSizeMatch = !!pin.limitedEditionSize && parsed.editionSize === pin.limitedEditionSize;
     const own = v2Tokens(collectionNorm).filter(
       t => !V2_GENERIC_TOKENS.has(t) && !V2_WEAK_SERIES_TOKENS.has(t) && !nameTokens.includes(t) && !/^\d{4}$/.test(t),
     );
     // Film words are on every pin of that film; use the collection's own words when it has any.
     const notFilm = own.filter(t => !V2_FRANCHISE_TOKENS.has(t) && !nameCharWords.has(t));
     const seen = (t: string) => titleTokens.has(t) || titleTokens.has(t.replace(/s$/, "")) || titleTokens.has(`${t}s`);
+    // An exact LE size stands in for the series name only when the series has
+    // no words of its own: eBay has many LE 300 "Scar" or "Monsters Inc" pins
+    // (live listings, 4 Dec 2026), so "Dark Tales Series" must still be named.
+    // A character plus words of the pin's own ("Si & Am and Gemini", "Wall-E
+    // Swivel Eyes"; film words don't count), all in the listing, with the
+    // exact LE size, is enough too.
+    const nameHasChar = nameTokens.some(t => nameCharWords.has(t));
+    const ownNameWords = otherWords.filter(t => !V2_FRANCHISE_TOKENS.has(t));
+    const leMatch = leSizeMatch && (
+      seriesWords(notFilm).length === 0 || (nameHasChar && ownNameWords.length > 0 && ownNameWords.every(seen))
+    );
     // The record's release year in the listing counts as one collection word.
     const yearHit = !!pin.releaseYear && listingYears.includes(pin.releaseYear) ? 1 : 0;
     if ((bareName || shortName) && !leMatch) {
@@ -938,10 +949,28 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
       if (collectionNorm && n.startsWith(`${collectionNorm} `)) n = n.slice(collectionNorm.length + 1);
       return [...new Set(v2Tokens(n).filter(t => !V2_GENERIC_TOKENS.has(t) && !V2_NAME_STOPWORDS.has(t) && !collToks.has(t) && !/^\d+$/.test(t)))];
     };
-    const has = (t: string) => titleTokens.has(t) || titleTokens.has(t.replace(/s$/, "")) || titleTokens.has(`${t}s`);
+    // A record character found in the listing under any of its names ("Fée
+    // Clochette" for Tinker Bell) counts as its English words.
+    const foundCharWords = new Set(
+      recordChars.filter((_, i) => recordCharAliases[i].some(al => hasPhrase(charText, al)))
+        .flatMap(c => v2Tokens(normaliseTitle(c))),
+    );
+    const has = (t: string) =>
+      foundCharWords.has(t) || titleTokens.has(t) || titleTokens.has(t.replace(/s$/, "")) || titleTokens.has(`${t}s`);
     const words = ownWords(pin.title);
-    if (words.length >= 1 && words.length <= 3 && !words.every(has)) {
-      const aliasOk = aliases.some(a => { const w = ownWords(a); return w.length > 0 && w.every(has); });
+    // Four or five words: all but one ("Pin Trading Day - Cheshire Cat" needs
+    // more than the character). Two words written as one ("Head Hunters",
+    // "Headhunters") both count.
+    const enough = (w: string[]) => {
+      const ok = w.map(has);
+      for (let i = 0; i + 1 < w.length; i++) {
+        if (titleTokens.has(`${w[i]}${w[i + 1]}`) || titleTokens.has(`${w[i]}${w[i + 1]}`.replace(/s$/, ""))) ok[i] = ok[i + 1] = true;
+      }
+      const hits = ok.filter(Boolean).length;
+      return w.length <= 3 ? hits === w.length : hits >= w.length - 1;
+    };
+    if (words.length >= 1 && words.length <= 5 && !enough(words)) {
+      const aliasOk = aliases.some(a => { const w = ownWords(a); return w.length > 0 && w.length <= 5 && enough(w); });
       if (!aliasOk) return reject("low_name_overlap", score, "name_words");
     }
   }

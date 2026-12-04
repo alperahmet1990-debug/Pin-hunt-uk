@@ -4,12 +4,19 @@ import SetDetailScreen from '../app/set/[collection]';
 
 const mockBack = jest.fn();
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
+let mockCanGoBack = true;
 let mockCanContribute = false;
 let resolveLoad: () => void = () => {};
 let mockPins: Array<{ id: string; title: string; collection: string; imageUrl?: string }> = [];
 let mockCatalogueLoading = false;
 // Stable across renders, like the real context's callback.
-const mockEnsureCollections = () => new Promise<void>(resolve => { resolveLoad = resolve; });
+let mockEnsureImpl: (() => Promise<void>) | null = null;
+const mockEnsureCalls = jest.fn();
+const mockEnsureCollections = () => {
+  mockEnsureCalls();
+  return mockEnsureImpl ? mockEnsureImpl() : new Promise<void>(resolve => { resolveLoad = resolve; });
+};
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -20,7 +27,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ collection: 'Classics 2024' }),
-  useRouter: () => ({ back: mockBack, push: mockPush }),
+  useRouter: () => ({ back: mockBack, push: mockPush, replace: mockReplace, canGoBack: () => mockCanGoBack }),
   Stack: { Screen: () => null },
 }));
 jest.mock('@/components/QuickAddSheet', () => ({ QuickAddSheet: () => null }));
@@ -46,6 +53,11 @@ describe('Set detail while loading', () => {
     mockCatalogueLoading = false;
     mockCanContribute = false;
     mockPush.mockClear();
+    mockReplace.mockClear();
+    mockBack.mockClear();
+    mockEnsureCalls.mockClear();
+    mockEnsureImpl = null;
+    mockCanGoBack = true;
   });
 
   it('shows the back button, set name and placeholder tiles instead of a blank screen', async () => {
@@ -106,5 +118,32 @@ describe('Set detail while loading', () => {
     mockPins = [{ id: 'p1', title: 'Mickey Classic', collection: 'Classics 2024' }];
     await act(async () => { resolveLoad(); });
     expect(screen.queryByTestId('set-contribute-photos')).toBeNull();
+  });
+
+  it('shows an error with Retry when the set fails to load, and Retry loads again', async () => {
+    mockEnsureImpl = () => Promise.reject(new Error('Failed to fetch'));
+    await render(<SetDetailScreen />);
+    await act(async () => {});
+    expect(screen.queryByText('Set not found')).toBeNull();
+    expect(screen.getByText("You're offline")).toBeTruthy();
+    expect(mockEnsureCalls).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.press(screen.getByText('Try again')); });
+    expect(mockEnsureCalls).toHaveBeenCalledTimes(2);
+  });
+
+  it('Go Back replaces to Home when there is no history (deep link)', async () => {
+    mockCanGoBack = false;
+    await render(<SetDetailScreen />);
+    await act(async () => { resolveLoad(); });
+    await act(async () => { fireEvent.press(screen.getByText('Go Back')); });
+    expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it('Go Back goes back when there is history', async () => {
+    await render(<SetDetailScreen />);
+    await act(async () => { resolveLoad(); });
+    await act(async () => { fireEvent.press(screen.getByText('Go Back')); });
+    expect(mockBack).toHaveBeenCalled();
   });
 });

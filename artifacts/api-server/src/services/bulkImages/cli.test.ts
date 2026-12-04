@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
-import { allowedStages, runProcess } from "./cli";
+import { allowedStages, runProcess, supabaseSettings } from "./cli";
 import { BUCKET } from "./pipeline";
 import type { BulkMatchResult } from "./match";
 import { createFakeDb } from "./fakeDb.test-helper";
@@ -17,6 +17,14 @@ describe("allowedStages", () => {
       run: ["match"], skipped: [{ stage: "clean", reason: "PIXIAN_API_ID / PIXIAN_API_SECRET are not set" }],
     });
     expect(allowedStages(["match"], {}).run).toEqual([]);
+  });
+});
+
+describe("supabaseSettings", () => {
+  it("names the missing settings", () => {
+    expect(() => supabaseSettings({})).toThrow("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not set");
+    expect(() => supabaseSettings({ SUPABASE_URL: "u" })).toThrow("SUPABASE_SERVICE_ROLE_KEY is not set");
+    expect(supabaseSettings({ SUPABASE_URL: "u", SUPABASE_SERVICE_ROLE_KEY: "k" })).toEqual({ url: "u", key: "k" });
   });
 });
 

@@ -44,6 +44,13 @@ export function allowedStages(stages: Stage[], env: NodeJS.ProcessEnv = process.
   return { run, skipped };
 }
 
+/** The Supabase settings, or a clear error naming what's missing (values are never printed). */
+export function supabaseSettings(env: NodeJS.ProcessEnv = process.env): { url: string; key: string } {
+  const missing = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter((k) => !env[k]);
+  if (missing.length) throw new Error(`${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set`);
+  return { url: env.SUPABASE_URL as string, key: env.SUPABASE_SERVICE_ROLE_KEY as string };
+}
+
 async function statusCounts(db: SupabaseClient, batchId: string): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   for (let from = 0; ; from += 1000) {
@@ -74,11 +81,15 @@ export async function runProcess(o: ProcessOptions, injected?: { db: SupabaseCli
   const { run, skipped } = injected ? { run: o.stages, skipped: [] } : allowedStages(o.stages);
   if (run.length === 0) return { stages: run, skipped, batches: [] };
 
-  const db = injected?.db ?? createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-  const deps = injected?.deps ?? createPipelineDeps({
-    db,
-    repository: createSupabasePinRepository(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!),
-  });
+  let db: SupabaseClient;
+  let deps: PipelineDeps;
+  if (injected) {
+    ({ db, deps } = injected);
+  } else {
+    const { url, key } = supabaseSettings();
+    db = createClient(url, key, { auth: { persistSession: false } });
+    deps = createPipelineDeps({ db, repository: createSupabasePinRepository(url, key) });
+  }
 
   const ids = o.batchIds?.length ? o.batchIds : await batchesWithWork(db, run);
   const batches: BatchReport[] = [];

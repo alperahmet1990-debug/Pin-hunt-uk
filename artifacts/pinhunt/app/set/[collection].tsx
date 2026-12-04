@@ -28,6 +28,8 @@ import { variantTitle } from '@/utils/variantTitle';
 import { usePinActions } from '@/components/PinActionsSheet';
 import { Button } from '@/components/ui/Button';
 import { useFeature } from '@/hooks/useFeature';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { toUserError, type UserError } from '@/utils/userError';
 
 type PinFilter = 'all' | 'owned' | 'missing';
 
@@ -51,21 +53,26 @@ export default function SetDetailScreen() {
 
   const [filter, setFilter] = useState<PinFilter>('all');
   const [setLoading, setSetLoading] = useState(true);
+  const [loadError, setLoadError] = useState<UserError | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setSetLoading(true);
+    setLoadError(null);
     if (!collectionParam) {
       setSetLoading(false);
       return;
     }
     ensureCollections([collectionParam])
-      .catch(() => {})
+      .catch(e => {
+        if (!cancelled) setLoadError(toUserError(e, 'set-load'));
+      })
       .finally(() => {
         if (!cancelled) setSetLoading(false);
       });
     return () => { cancelled = true; };
-  }, [collectionParam, ensureCollections]);
+  }, [collectionParam, ensureCollections, retryKey]);
 
   // Validated set summary (expected totals for ongoing sets, e.g. monthly series)
   const [setSummary, setSetSummary] = useState<PinSetSummary | null>(null);
@@ -182,6 +189,15 @@ export default function SetDetailScreen() {
       ];
 
   if (!loading && setPins.length === 0) {
+    if (loadError) {
+      return (
+        <ScreenContainer edges={{ top: false, bottom: true }}>
+          <Stack.Screen options={{ headerShown: false }} />
+          <ScreenHeader />
+          <ErrorState error={loadError} onRetry={() => setRetryKey(k => k + 1)} />
+        </ScreenContainer>
+      );
+    }
     return (
       <ScreenContainer edges={{ top: false, bottom: true }}>
         <Stack.Screen options={{ headerShown: false }} />
@@ -191,7 +207,7 @@ export default function SetDetailScreen() {
           title="Set not found"
           subtitle="This set is not in the catalogue yet."
           actionLabel="Go Back"
-          onAction={() => router.back()}
+          onAction={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
         />
       </ScreenContainer>
     );

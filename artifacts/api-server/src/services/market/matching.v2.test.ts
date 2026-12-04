@@ -385,3 +385,39 @@ describe("LE size and longer names (eBay live, 4 Dec 2026)", () => {
     expect(r.accepted).toBe(true);
   });
 });
+
+describe("limited editions from a named series (sold, 4 Dec 2026)", () => {
+  const rec = (title: string, collection: string, extra: Record<string, unknown> = {}) => ({
+    ...fixturePin("figment"),
+    title, collection, edition: "Limited Edition", characters: [], externalIdentifiers: {},
+    limitedEditionSize: undefined, releaseYear: undefined, searchAliases: undefined, description: undefined,
+    normalisedSeries: undefined, ...extra,
+  });
+  const yzma = rec("The Emperor's New Groove (Yzma)", "Dark Tales Series", { limitedEditionSize: 300, releaseYear: 2017, characters: ["Yzma"] });
+  const skeleton = rec("Glow in the Dark Skeleton", "Variations of Stitch", { limitedEditionSize: 135, releaseYear: 2010 });
+  const felix = rec("Fix-It-Felix", "Wreck it Ralph Racing Cart", { limitedEditionSize: 300, releaseYear: 2012 });
+  const vanellope = rec("Back to School ID - Vanellope Von Schweetz", "Back to School ID", { limitedEditionSize: 400, releaseYear: 2013 });
+  const palpatine = rec("Star Wars Celebration 5 Event- Hologram Stitch as Emperor Palpatine", "Star Wars Celebration 5", { limitedEditionSize: 1980, releaseYear: 2010 });
+
+  it.each([
+    [yzma, "Disney Yzma Emperor's New Groove Single Character Pin Franchise"],
+    [skeleton, "Powell Peralta Skateboards Lapel Pin Skateboard Skeleton 3 Glow in the Dark"],
+    [felix, "Disney Wreck It Ralph Fix It Felix Pixel 8 Bit Pin"],
+    [vanellope, "Disney trading pin  WRECK-IT RALPH VANELLOPE VON SCHWEETZ"],
+    [palpatine, "Disney Star Wars Stitch as Emperor Palpatine Pin New Star Wars Character Pin"],
+  ])("rejects a pin that names neither the series, the LE size nor the year: %#", (pin, title) => {
+    expect(matchListing(pin, title, { mode: "v2" }).accepted).toBe(false);
+  });
+
+  it.each([
+    [rec("Fix-It-Felix Medal", "Wreck it Ralph", { limitedEditionSize: 300, releaseYear: 2012 }), "Disney Wreck it Ralph Fix It Felix Medal LE 300 Pin"],
+    [vanellope, "Disney DSSH School ID Vanellope Von Schweetz Wreck It Ralph Sugar Rush Pin B"],
+    [palpatine, "Disney Star Wars Celebration V Stitch As Emperor Palpatine Pin On Card LE 1980"],
+    [rec("Year of the Snake - Kaa", "Chinese Zodiac 2017 Collection", { limitedEditionSize: 250, releaseYear: 2017, characters: ["Kaa"] }),
+      "LE 250 WDI Kaa Chinese Lunar New Year of the Snake Zodiac Jungle Book Disney Pin"],
+  ])("accepts the pin itself: %#", (pin, title) => {
+    const r = matchListing(pin, title, { mode: "v2" });
+    expect(r.rejectionReason).toBeUndefined();
+    expect(r.accepted).toBe(true);
+  });
+});

@@ -595,7 +595,7 @@ const V2_FRANCHISE_TOKENS = new Set([
   "bugs", "life", "incredibles", "cars", "star", "wars", "marvel", "winnie", "pooh", "lilo",
   "stitch", "peter", "pan", "snow", "white", "dwarfs", "sleeping", "cinderella", "pinocchio",
   "dumbo", "bambi", "fantasia", "jungle", "book", "hercules", "mulan", "pocahontas", "moana",
-  "encanto", "coco", "ratatouille", "wall", "up", "brave", "zootopia", "villains", "classics",
+  "encanto", "coco", "ratatouille", "wall", "up", "brave", "zootopia", "villains", "classics", "wreck", "ralph",
 ]);
 
 /**
@@ -892,8 +892,14 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
     const shortName = !bareName && otherWords.length <= 1;
     // The listing names the exact LE size (see leMatch below).
     const leSizeMatch = !!pin.limitedEditionSize && parsed.editionSize === pin.limitedEditionSize;
+    // A title that starts with its collection ("Back to School ID - Vanellope")
+    // still has that collection to check: only the rest of the title is name.
+    const titleNorm = normaliseTitle(pin.title);
+    const nameOnly = collectionNorm && titleNorm.startsWith(`${collectionNorm} `)
+      ? v2Tokens(titleNorm.slice(collectionNorm.length + 1))
+      : nameTokens;
     const own = v2Tokens(collectionNorm).filter(
-      t => !V2_GENERIC_TOKENS.has(t) && !V2_WEAK_SERIES_TOKENS.has(t) && !nameTokens.includes(t) && !/^\d{4}$/.test(t),
+      t => !V2_GENERIC_TOKENS.has(t) && !V2_WEAK_SERIES_TOKENS.has(t) && !nameOnly.includes(t) && !/^\d{4}$/.test(t),
     );
     // Film words are on every pin of that film; use the collection's own words when it has any.
     const notFilm = own.filter(t => !V2_FRANCHISE_TOKENS.has(t) && !nameCharWords.has(t));
@@ -923,6 +929,13 @@ function matchV2(pin: CataloguePin, title: string, lang: MatchLang | "auto"): Ma
       // A longer name ("Scary Teddy") can still be on many pins of a film; a
       // pin from a series ("Tsum Tsum Mystery Collection") needs one word of it.
       return reject("generic_name_no_series", score, "series");
+    } else if (pin.limitedEditionSize && !leSizeMatch && seriesWords(notFilm).length > 0 && !seriesWords(notFilm).some(seen) && !yearHit) {
+      // A limited edition from a named series, whatever its name's length
+      // ("The Emperor's New Groove (Yzma)" in "Dark Tales Series", "Glow in
+      // the Dark Skeleton" in "Variations of Stitch"): open-edition pins of the
+      // same subject sell far more often, so the listing must give the exact
+      // LE size, a word of the series or the release year (sold, 4 Dec 2026).
+      return reject("generic_name_no_series", score, "le_series");
     }
   }
   // A short name in an anniversary collection ("Max & Roxanne" in "A Goofy

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples } from "./seller-nightly.mjs";
+import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples, detailsAfterVariations } from "./seller-nightly.mjs";
 
 describe("parseNightlyArgs", () => {
   it("defaults to a dry run, every seller, queueing off", () => {
@@ -57,6 +57,21 @@ describe("--match", () => {
     expect(skipReason(step, { apply: true, env: {} })).toBe("OPENAI_API_KEY is not set");
     expect(skipReason(step, { apply: true, env: { OPENAI_API_KEY: "k" } })).toBeNull();
     expect(skipReason(planNightly(parseNightlyArgs(["--sellers", "aa"]), { aa: 0 })[0], { apply: false, env: {} })).toBeNull();
+  });
+});
+
+describe("--variations", () => {
+  it("is off by default; with it, each seller starts with variations on the same budget", () => {
+    expect(parseNightlyArgs([]).variations).toBe(false);
+    const plan = planNightly(parseNightlyArgs(["--variations", "--apply", "--sellers", "aa,bb"]), { aa: 100, bb: 0 });
+    expect(plan.map((s) => `${s.seller}:${s.step}`)).toEqual(["aa:variations", "aa:precheck", "aa:details", "aa:store-photos", "bb:precheck", "bb:store-photos"]);
+    expect(plan[0]).toMatchObject({ ebay: true, args: ["variations", "--seller", "aa", "--max-calls", "100", "--apply"] });
+  });
+  it("details gets what variations left", () => {
+    const details = planNightly(parseNightlyArgs(["--variations", "--sellers", "aa"]), { aa: 100 }).find((s) => s.step === "details");
+    expect(detailsAfterVariations(details, 0)).toEqual(details.args);
+    expect(detailsAfterVariations(details, 30)).toEqual(["details", "--seller", "aa", "--max-calls", "70"]);
+    expect(detailsAfterVariations(details, 100)).toBeNull();
   });
 });
 

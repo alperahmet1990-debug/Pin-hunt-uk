@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import {
-  CallBudgetError, aspectsToSpecifics, refreshedHint, runDetails, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
+  CallBudgetError, aspectsToSpecifics, refreshedHint, runDetails, runVariations, groupsToExpand, varyingAspects, variationGroupId, variationToItem, assertEligible, buildHint, createEbayClient, dhash, ebayImageKey,
   editionSizeFrom, extractAttributes, hamming, hiResUrl, htmlToText, itemImageUrls, looksLikeMultiPinListing,
   parseArgs, parseCsv, pinNameFromTitle, planFileImport, runDiscover, runImportFiles, runProbe, runQueue,
   imagesSignature, pinVerdict, runStorePhotos, soldgraphSellerSupport, summaryToItem, walkListings,
@@ -362,6 +362,65 @@ describe("details priority", () => {
     expect(h).toMatchObject({ characters: ["Stitch"], year: 2019, editionSize: 500, candidates: ["PHUK-1"], textStrong: true, skipIfPinHasImage: true });
     expect(h.sets).toEqual(["Halloween 2019", "Villains"]);
     expect(refreshedHint(null, { title: "x" })).not.toHaveProperty("candidates");
+  });
+});
+
+describe("variations", () => {
+  const variation = (v, character, keys) => ({
+    itemId: `v1|900|${v}`, title: "Tiana's Bayou Mystery Pins", itemWebUrl: "https://www.ebay.co.uk/itm/900",
+    image: { imageUrl: img(keys[0]) }, additionalImages: keys.slice(1).map((k) => ({ imageUrl: img(k) })),
+    localizedAspects: [{ name: "Character", value: character }, { name: "Brand", value: "Disney" }, { name: "Year", value: "2024" }],
+  });
+
+  it("finds listings whose variations aren't stored yet", () => {
+    expect(variationGroupId("v1|900|12")).toBe("900");
+    expect(variationGroupId("v1|900|0")).toBeNull();
+    const rows = [{ id: "A", external_id: "v1|900|12" }, { id: "B", external_id: "v1|800|1" }, { id: "C", external_id: "v1|800|2" }, { id: "D", external_id: "v1|700|0" }];
+    expect(groupsToExpand(rows)).toEqual([{ groupId: "900", parent: rows[0] }]);
+  });
+
+  it("names the pin from the item specifics that differ between variations", () => {
+    const items = [variation(1, "Tiana", ["T1"]), variation(2, "Louis", ["L1"])];
+    expect(varyingAspects(items)).toEqual(["Character"]);
+    const row = variationToItem(items[1], { sellerId: "S", varying: ["Character"] });
+    expect(row).toMatchObject({ external_id: "v1|900|2", title: "Tiana's Bayou Mystery Pins – Character: Louis", release_year: 2024, source: "ebay_active" });
+    expect(row.details_fetched_at).toBeTruthy();
+  });
+
+  it("dry run: counts listings and calls only", async () => {
+    const db = { variationEntries: vi.fn(async () => [{ id: "A", external_id: "v1|900|1" }, { id: "B", external_id: "v1|901|3" }]) };
+    const stats = await runVariations({ ebay: {}, db, seller: SELLER, marketplace: "EBAY_GB", apply: false });
+    expect(stats).toMatchObject({ listings: 2, toFetch: 2, callsNeeded: 2, expanded: 0 });
+  });
+
+  it("keeps each pin as a listing with its own photos, skips shared photos, and sets the group shots aside", async () => {
+    let calls = 0;
+    const ebay = {
+      get calls() { return calls; },
+      getItemsByItemGroup: vi.fn(async (g) => {
+        calls++;
+        if (g === "901") throw Object.assign(new Error("gone"), { status: 404 });
+        return { items: [variation(1, "Tiana", ["T1", "SET"]), variation(2, "Louis", ["L1", "L2", "SET"])] };
+      }),
+    };
+    const photos = [];
+    const db = {
+      variationEntries: vi.fn(async () => [{ id: "P", external_id: "v1|900|1" }, { id: "E", external_id: "v1|901|1" }]),
+      upsertItems: vi.fn(async (rows) => new Map(rows.map((r) => [r.external_id, { itemId: r.external_id === "v1|900|1" ? "P" : "N2", created: r.external_id !== "v1|900|1" }]))),
+      addPhotos: vi.fn(async (rows) => { photos.push(...rows); return rows.length; }),
+      setAsideGroupPhotos: vi.fn(async () => 3),
+      updateItem: vi.fn(async () => {}),
+    };
+    const stats = await runVariations({ ebay, db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", apply: true });
+    expect(stats).toMatchObject({ expanded: 1, variations: 2, newListings: 1, photosAdded: 3, groupPhotosSetAside: 3, ended: 1, callsUsed: 2 });
+    expect(photos.map((p) => [p.item_id, p.image_key])).toEqual([["P", "ebay:T1"], ["N2", "ebay:L1"], ["N2", "ebay:L2"]]);
+    expect(db.setAsideGroupPhotos).toHaveBeenCalledWith("P", ["ebay:T1"]);
+    expect(db.updateItem).toHaveBeenCalledWith("E", expect.objectContaining({ listing_state: "ended" }));
+  });
+
+  it("needs the eBay API-terms review before keeping anything", async () => {
+    const db = { variationEntries: vi.fn(async () => []) };
+    await expect(runVariations({ ebay: {}, db, seller: { ...SELLER, ebay_api_storage_cleared: false }, marketplace: "EBAY_GB", apply: true })).rejects.toThrow(/marketplace terms/);
   });
 });
 

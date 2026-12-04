@@ -14,6 +14,8 @@
  *   discover         list active eBay listings (counts only until the eBay API-terms review is recorded)
  *   details          full gallery, description and item specifics (getItems, 20 per call),
  *                    listings with an unmatched photo first; those photos are matched again
+ *   variations       multi-variation listings ("choose your pin"): one call per listing fetches every
+ *                    pin with its own photos and keeps each as a listing of its own
  *   precheck         free catalogue check per listing (no AI/eBay/Pixian): pins that already have a photo are skipped later
  *   store-photos     download discovered eBay photos into the private bucket (needs the review)
  *   import-files     the seller's own photos (+ optional CSV manifest): the route that needs no eBay API
@@ -42,7 +44,7 @@ import { loadMarketRefresh } from "./lib/market-refresh-loader.mjs";
 import { DEFAULT_SOLD_COUNTRIES, assertSoldEligible, parseCountries, runSoldPilot, runSoldSync, soldSyncEnabled } from "./lib/seller-sold.mjs";
 import { redact } from "./lib/catalogue-image-clean.mjs";
 import {
-  ATTRIBUTE_KEYS, DEFAULT_CATEGORY, characterLexicon, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles,
+  ATTRIBUTE_KEYS, DEFAULT_CATEGORY, characterLexicon, createEbayClient, parseArgs, parseCsv, runDetails, runDiscover, runImportFiles, runVariations,
   runDrafts, runPrecheck, runProbe, runQueue, runReextract, runStorePhotos, soldgraphSellerSupport,
 } from "./lib/seller-images.mjs";
 
@@ -212,6 +214,25 @@ function repo(db) {
       must(await db.from("seller_photos").upsert(rows, { onConflict: "seller_id,image_key", ignoreDuplicates: true }), "seller_photos");
       return must(await db.from("seller_photos").select("id, status, position, image_key")
         .eq("seller_id", rows[0].seller_id).in("image_key", rows.map((r) => r.image_key)), "seller_photos");
+    },
+    /** The seller's stored entries of multi-variation listings (Browse id v1|<listing>|<variation>, variation ≠ 0). */
+    async variationEntries(sellerId) {
+      const out = [];
+      for (let from = 0; ; from += 1000) {
+        const rows = must(await db.from("seller_items").select("id, external_id")
+          .eq("seller_id", sellerId).eq("source", "ebay_active").eq("listing_state", "active")
+          .like("external_id", "v1|%").not("external_id", "like", "%|0")
+          .order("created_at", { ascending: true }).range(from, from + 999), "seller_items");
+        out.push(...(rows ?? []));
+        if ((rows ?? []).length < 1000) return out;
+      }
+    },
+    /** The search entry's group shots (not one pin's photos): set aside unless already queued. */
+    async setAsideGroupPhotos(itemId, keepKeys) {
+      let q = db.from("seller_photos").update({ status: "rejected", error: "Multi-variation listing: a photo of the whole listing, not one pin (see `variations`)." })
+        .eq("item_id", itemId).in("status", ["discovered", "stored"]);
+      if (keepKeys.length) q = q.not("image_key", "in", `(${keepKeys.map((k) => `"${k}"`).join(",")})`);
+      return (must(await q.select("id"), "seller_photos update") ?? []).length;
     },
     async updatePhoto(id, patch) {
       must(await db.from("seller_photos").update(patch).eq("id", id), "seller_photos update");
@@ -570,6 +591,10 @@ async function main() {
         ebay: ebay(opts.maxCalls ?? 50), db: repo(db), seller, marketplace, apply: opts.apply, limit: opts.limit,
         includeImaged: !!opts.includeImaged, only: opts.only ?? null, includeNonPins: opts.includeNonPins, log,
       }));
+      log(dryNote);
+      return;
+    case "variations":
+      show("variations:", await runVariations({ ebay: ebay(opts.maxCalls ?? 50), db: repo(db), seller, marketplace, apply: opts.apply, limit: opts.limit, log }));
       log(dryNote);
       return;
     case "precheck":

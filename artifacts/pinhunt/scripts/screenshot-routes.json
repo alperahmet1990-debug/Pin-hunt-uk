@@ -291,6 +291,22 @@
     "scrollTo": "Where it lives"
   },
   {
+    "name": "pin-check-price",
+    "path": "/pin/dp-001",
+    "api": {
+      "GET /market-value": { "status": 200, "body": { "estimates": [], "comparables": [], "ebayConfigured": true, "refreshEnabled": true } },
+      "/market-valuations": { "status": 200, "body": { "valuations": [] } },
+      "GET /price-request": { "status": 200, "body": { "state": "none", "checkedAt": null, "nextRequestAt": null, "requestsOpen": true, "markets": ["UK", "US"] } }
+    },
+    "scrollTo": "Where it lives"
+  },
+  {
+    "name": "pin-us-view",
+    "path": "/pin/dp-001",
+    "click": "US $",
+    "scrollTo": "Where it lives"
+  },
+  {
     "name": "set-detail",
     "path": "/set/Classics%202024"
   },

@@ -67,10 +67,25 @@ export function validateCsv(rows) {
   return { report, recs };
 }
 
-async function count(db, table, build = (q) => q) {
-  const { count: n, error } = await build(db.from(table).select("*", { count: "exact", head: true }));
-  if (error) throw new Error(`${table}: ${error.message}`);
-  return n ?? 0;
+/**
+ * Row count for the "production now/after" log lines. Only informational, so
+ * it never stops a run: an exact count of ~117k pins can hit the database's
+ * statement timeout (HTTP 500 every day from 1 Dec 2026), so it falls back to
+ * Postgres's estimate, then to null ("unknown").
+ */
+export async function count(db, table, build = (q) => q, log = () => {}) {
+  let first = null;
+  for (const mode of ["exact", "estimated"]) {
+    try {
+      const { count: n, error } = await build(db.from(table).select("*", { count: mode, head: true }));
+      if (!error && n != null) return mode === "exact" ? n : `~${n}`;
+      first ??= error?.message ?? "no count returned";
+    } catch (e) {
+      first ??= e.message;
+    }
+  }
+  log(`warning: couldn't count ${table} (${first}); shown as null. The sync carries on.`);
+  return null;
 }
 
 /** Old (non-Pin & Pop) pins whose PinHunt ID falls in the Pin & Pop range and would clash. */
@@ -109,9 +124,9 @@ export async function main(argv = process.argv.slice(2), env = process.env, { fe
   log("target confirmed: PRODUCTION (settings, address, database marker, no staging marker).");
 
   const before = {
-    pins: await count(db, "pins"),
-    pinAndPopPins: await count(db, "pins", (q) => q.eq("catalogue_source", PINANDPOP_SOURCE)),
-    pinAndPopImages: await count(db, "pin_images", (q) => q.eq("source", PINANDPOP_SOURCE)),
+    pins: await count(db, "pins", undefined, log),
+    pinAndPopPins: await count(db, "pins", (q) => q.eq("catalogue_source", PINANDPOP_SOURCE), log),
+    pinAndPopImages: await count(db, "pin_images", (q) => q.eq("source", PINANDPOP_SOURCE), log),
   };
   log("production now:", JSON.stringify(before));
 
@@ -187,9 +202,9 @@ export async function main(argv = process.argv.slice(2), env = process.env, { fe
   }
 
   const after = {
-    pins: await count(db, "pins"),
-    pinAndPopPins: await count(db, "pins", (q) => q.eq("catalogue_source", PINANDPOP_SOURCE)),
-    pinAndPopImages: await count(db, "pin_images", (q) => q.eq("source", PINANDPOP_SOURCE)),
+    pins: await count(db, "pins", undefined, log),
+    pinAndPopPins: await count(db, "pins", (q) => q.eq("catalogue_source", PINANDPOP_SOURCE), log),
+    pinAndPopImages: await count(db, "pin_images", (q) => q.eq("source", PINANDPOP_SOURCE), log),
   };
   log("production after:", JSON.stringify(after));
   log("Next: in the production SQL editor run `vacuum analyze pins;` so searches stay fast.");

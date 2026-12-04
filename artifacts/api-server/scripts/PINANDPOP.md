@@ -175,7 +175,12 @@ Safety:
   interrupted run left missing are re-added on the next run. A changed cover
   goes back to `approved`, the status new reference images get.
 
-After a run, the job's **Logs** show `sync:` and `full refresh:` with counts. A
+After a run, the job's **Logs** show `sync:` and `full refresh:` with counts.
+The `production now:` / `production after:` counts are log-only: if the exact
+count times out (every run 1-4 Dec 2026 failed on it, HTTP 500, until `pins`
+was vacuumed) they show Postgres's estimate as `~n`, or `null` with a warning,
+and the sync carries on. Repeated `~`/`null` counts mean `pins` needs
+`vacuum analyze`. A
 failed run shows a red **Failed** in the job's Events, and the next run tries
 again.
 

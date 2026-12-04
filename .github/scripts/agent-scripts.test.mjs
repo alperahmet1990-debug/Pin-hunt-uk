@@ -154,3 +154,59 @@ test('approve with one label: only the owner adding approved to an agent-propose
   assert.equal(isOwnerApproval(base, [], ['approved', 'P1']), false, 'approved issue without agent-proposed');
   assert.equal(isOwnerApproval(base), false, 'no labels known');
 });
+
+test('approval sweep: picks approved agent-proposed issues whose suggested labels were never applied (#783)', async () => {
+  const { sweepCandidates } = await import('./agent-ops.mjs');
+  const existing = new Set(['P2', 'size:S', 'autonomy:L2', 'agent:ui', 'area:sets']);
+  const line = '**Suggested labels:** `agent:ui` `autonomy:L2` `size:S` `P2` `area:sets` · x';
+  const issue = (number, labels, body = line, extra = {}) => ({ number, state: 'open', body, labels: labels.map(name => ({ name })), ...extra });
+  const lost = issue(674, ['approved', 'agent-proposed']);
+  const done = issue(670, ['approved', 'agent-proposed', 'P2', 'size:S', 'autonomy:L2', 'agent:ui', 'area:sets']);
+  const notApproved = issue(1, ['agent-proposed']);
+  const notProposed = issue(2, ['approved']);
+  const noLine = issue(3, ['approved', 'agent-proposed'], '### Problem');
+  const pr = issue(4, ['approved', 'agent-proposed'], line, { pull_request: {} });
+  const closed = issue(5, ['approved', 'agent-proposed'], line, { state: 'closed' });
+  const partly = issue(6, ['approved', 'agent-proposed', 'P1', 'size:S', 'autonomy:L2']); // agent group missing
+  const all = [lost, done, notApproved, notProposed, noLine, pr, closed, partly];
+  assert.deepEqual(sweepCandidates(all).map(i => i.number), [674, 6]);
+  assert.deepEqual(sweepCandidates(all, existing).map(i => i.number), [674, 6]);
+
+  // A group missing but nothing on the line can fill it: not selected again and again.
+  const unfillable = issue(7, ['approved', 'agent-proposed', 'P1', 'size:S', 'autonomy:L2', 'area:sets'], '**Suggested labels:** `area:sets`');
+  assert.deepEqual(sweepCandidates([unfillable], existing), []);
+});
+
+test('approval sweep: only an approval last added by the owner, as a person, counts', async () => {
+  const { latestApprovalByOwner } = await import('./agent-ops.mjs');
+  const ev = (actor, extra = {}) => ({ event: 'labeled', label: { name: 'approved' }, actor, ...extra });
+  const owner = { login: 'owner', type: 'User' };
+  assert.equal(latestApprovalByOwner([ev(owner)], 'owner'), true);
+  assert.equal(latestApprovalByOwner([ev(owner, { performed_via_github_app: { slug: 'claude' } })], 'owner'), false, 'via an app');
+  assert.equal(latestApprovalByOwner([ev({ login: 'github-actions[bot]', type: 'Bot' })], 'owner'), false, 'bot');
+  assert.equal(latestApprovalByOwner([ev({ login: 'someone', type: 'User' })], 'owner'), false, 'not the owner');
+  assert.equal(latestApprovalByOwner([ev(owner), ev(owner, { performed_via_github_app: { slug: 'claude' } })], 'owner'), false, 'older human approval, then an app re-add');
+  assert.equal(latestApprovalByOwner([ev(owner, { performed_via_github_app: { slug: 'claude' } }), ev(owner)], 'owner'), true, 'a later human re-add wins');
+  assert.equal(latestApprovalByOwner([{ event: 'labeled', label: { name: 'P1' }, actor: owner }], 'owner'), false, 'no approval event');
+  assert.equal(latestApprovalByOwner([], 'owner'), false);
+});
+
+test('approval sweep: is idempotent, and a swept issue is ranked in the same run', async () => {
+  const { sweepCandidates, mergeAddedLabels, suggestedLabels } = await import('./agent-ops.mjs');
+  const { rankQueue } = await import('./queue.mjs');
+  const existing = new Set(['P2', 'size:S', 'autonomy:L2', 'agent:ui', 'area:sets']);
+  const body = '**Suggested labels:** `agent:ui` `autonomy:L2` `size:S` `P2` `area:sets`\n\n### Blocked by\n\n';
+  const lost = { number: 674, title: 'Set page', state: 'open', body, labels: [{ name: 'approved' }, { name: 'agent-proposed' }] };
+  const allIssues = [{ ...lost, labels: [...lost.labels] }];
+  const openIssues = [lost];
+
+  assert.equal(rankQueue(allIssues, []).ranked.length, 0, 'not eligible before the sweep');
+  const added = suggestedLabels(lost.body, lost.labels.map(l => l.name), existing);
+  mergeAddedLabels([openIssues, allIssues], 674, added);
+  assert.deepEqual(rankQueue(allIssues, []).ranked.map(r => r.number), [674], 'ranked in the same run');
+
+  // Second run: nothing left to add, so no second comment.
+  assert.deepEqual(sweepCandidates(openIssues, existing), []);
+  mergeAddedLabels([openIssues], 674, added);
+  assert.equal(openIssues[0].labels.length, 2 + added.length, 'no duplicate labels');
+});

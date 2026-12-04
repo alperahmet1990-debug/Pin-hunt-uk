@@ -423,6 +423,14 @@ delete from bulk_image_batches where id in ('<batch id>', ...);   -- also remove
 ```
 Storage objects are removed in the dashboard: Storage → `bulk-image-matcher` → the listed paths. To undo a whole successful import, delete its "promoted from staging" batch. Its items go with it, and their seller photo rows keep `bulk_item_id` null.
 - Then open **Admin → Bulk Image Matcher → the "promoted from staging" batch**. Cleaning starts when the batch is opened; publish from the Publish tab.
+- **Production without an API server:** clean and publish the promoted batches from the terminal instead (same clean and publish code as Admin; never replaces a pin's existing photo):
+  ```
+  # read-only plan
+  node --env-file=<production settings file> scripts/bulk-images-publish.mjs --production <ref>
+  # clean (live Pixian) and publish; asks you to type the ref
+  node --env-file=<production settings file> scripts/bulk-images-publish.mjs --production <ref> --apply --published-by <your production admin profile id>
+  ```
+  `--batch <id>` limits it to named batches; `--no-clean` publishes only photos already cleaned.
 - Every run prints counts only.
 
 ## Another seller

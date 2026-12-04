@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, withoutExamples } from "./seller-nightly.mjs";
+import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples } from "./seller-nightly.mjs";
 
 describe("parseNightlyArgs", () => {
   it("defaults to a dry run, every seller, queueing off", () => {
@@ -39,6 +39,24 @@ describe("planNightly", () => {
     const plan = planNightly({ sellers: ["a"], storeLimit: 0, queueLimit: 50, apply: false }, { a: 0 });
     expect(plan.map((s) => s.step)).toEqual(["precheck", "queue"]);
     expect(plan.some((s) => s.args.includes("--apply"))).toBe(false);
+  });
+});
+
+describe("--match", () => {
+  it("is off by default, and adds one match step after every seller", () => {
+    expect(parseNightlyArgs([]).match).toBe(false);
+    const o = parseNightlyArgs(["--match", "--apply", "--sellers", "aa,bb"]);
+    const plan = planNightly(o, { aa: 0, bb: 0 });
+    expect(plan.map((s) => `${s.seller}:${s.step}`)).toEqual(["aa:precheck", "aa:store-photos", "bb:precheck", "bb:store-photos", "all:match"]);
+    expect(plan.at(-1)).toMatchObject({ script: "bulk-images-process.mjs", args: [], needs: "OPENAI_API_KEY", applyOnly: true });
+    expect(planNightly(parseNightlyArgs(["--apply"]), {}).some((s) => s.step === "match")).toBe(false);
+  });
+  it("is skipped on a dry run and without the OpenAI key, and runs otherwise", () => {
+    const step = planNightly(parseNightlyArgs(["--match", "--sellers", "aa"]), { aa: 0 }).at(-1);
+    expect(skipReason(step, { apply: false, env: { OPENAI_API_KEY: "k" } })).toMatch(/dry run/);
+    expect(skipReason(step, { apply: true, env: {} })).toBe("OPENAI_API_KEY is not set");
+    expect(skipReason(step, { apply: true, env: { OPENAI_API_KEY: "k" } })).toBeNull();
+    expect(skipReason(planNightly(parseNightlyArgs(["--sellers", "aa"]), { aa: 0 })[0], { apply: false, env: {} })).toBeNull();
   });
 });
 

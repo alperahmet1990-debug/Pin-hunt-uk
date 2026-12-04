@@ -14,7 +14,10 @@
  * --reserve (default 2500) of today's 5,000 Browse calls stay unused, read
  * from eBay's free rate-limit report first. If that report can't be read, no
  * details calls are made. --queue N (default 0: off) adds up to N photos per
- * seller to a matcher batch for review.
+ * seller to a matcher batch for review. --match then matches every batch
+ * with photos waiting (bulk-images-process.mjs: OpenAI, under the daily match
+ * cap; never confirms or publishes). It runs only with --apply and is skipped,
+ * not failed, without OPENAI_API_KEY.
  *
  * Writes a log per step and summary.json into --log-dir (default
  * ~/PinHunt-Private/seller-nightly/<date>). Exits 1 if any step failed.
@@ -28,7 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireStaging } from "./lib/staging-guard.mjs";
 import { ebayBrowseQuota } from "./lib/provider-balance.mjs";
-import { detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, withoutExamples } from "./lib/seller-nightly.mjs";
+import { detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples } from "./lib/seller-nightly.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const API_DIR = path.dirname(HERE);
@@ -53,8 +56,14 @@ console.log(`eBay Browse calls left today: ${browse?.remaining ?? "unknown"}; de
 const envFile = process.execArgv.find((a) => a.startsWith("--env-file="));
 const results = [];
 for (const step of planNightly(opts, calls)) {
+  const skipped = skipReason(step, { apply: opts.apply, env: process.env });
+  if (skipped) {
+    results.push({ seller: step.seller, step: step.step, ok: true, skipped, seconds: 0, summary: null });
+    console.log(`skip   ${step.seller} ${step.step} (${skipped})`);
+    continue;
+  }
   const started = Date.now();
-  const r = spawnSync(process.execPath, [...(envFile ? [envFile] : []), path.join(HERE, "seller-images.mjs"), ...step.args], {
+  const r = spawnSync(process.execPath, [...(envFile ? [envFile] : []), path.join(HERE, step.script ?? "seller-images.mjs"), ...step.args], {
     cwd: API_DIR,
     encoding: "utf8",
     timeout: 60 * 60 * 1000,

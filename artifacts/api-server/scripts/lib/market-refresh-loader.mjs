@@ -29,6 +29,8 @@ export const BATCH_ENTRY = path.join(API_ROOT, "src/services/market/price-reques
 /** The Bulk Image Matcher's processing (bulk-images-process.mjs). */
 export const BULK_PROCESS_ENTRY = path.join(API_ROOT, "src/services/bulkImages/cli.ts");
 export const REMATCH_ENTRY = path.join(API_ROOT, "src/services/market/refresh/rematch.ts");
+/** Clean and publish confirmed matcher photos without the API (bulk-images-publish.mjs). */
+export const BULK_PUBLISH_ENTRY = path.join(API_ROOT, "src/services/bulkImages/publishCli.ts");
 const CACHE_DIR = path.join(API_ROOT, "node_modules/.cache/pinhunt-market-refresh");
 
 const SILENT_LOGGER = `

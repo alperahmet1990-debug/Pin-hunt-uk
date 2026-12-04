@@ -10,8 +10,8 @@ import { unlabelledImages, unlabelledPressables, type Node } from './helpers/a11
 let mockParams: Record<string, string> = {};
 const mockPush = jest.fn();
 const mockPins = [
-  { id: 'p1', title: 'Mickey Classic', collection: 'Park Icons', characters: ['Mickey'], brand: 'Disneyland Paris', imageUrl: 'https://example.test/p1.jpg', limitedEditionSize: 500, estimatedValueGBP: 12 },
-  { id: 'p2', title: 'Dumbo Blue Sky', collection: 'Park Icons', characters: ['Dumbo'], brand: 'Disneyland Paris' },
+  { id: 'p1', title: 'Mickey Classic', collection: 'Park Icons', characters: ['Mickey'], brand: 'Disneyland Paris', imageUrl: 'https://example.test/p1.jpg', limitedEditionSize: 500, estimatedValueGBP: 12, catalogueSource: 'pinandpop' },
+  { id: 'p2', title: 'Dumbo Blue Sky', collection: 'Park Icons', characters: ['Dumbo'], brand: 'Disneyland Paris', catalogueSource: 'pinandpop' },
 ];
 const mockConversation = {
   id: 'c1', participantAId: 'u1', participantBId: 'u2', createdAt: '2026-10-13T10:00:00Z',
@@ -30,13 +30,14 @@ const mockTrade = {
   ],
   createdAt: '2026-10-13T10:00:00Z', updatedAt: '2026-10-13T11:05:00Z',
 };
+let mockAttribution: string | null = null;
 const page = { pins: mockPins, total: 2, hasMore: false };
 const mockRepo = {
   getPinById: (id: string) => Promise.resolve(mockPins.find(p => p.id === id) ?? null),
   getPinsByIds: (ids: string[]) => Promise.resolve(mockPins.filter(p => ids.includes(p.id))),
   getPinsBySeries: () => Promise.resolve(mockPins),
   getCatalogueSourceDisplayName: () => Promise.resolve(null),
-  getCatalogueSourceAttribution: () => Promise.resolve(null),
+  getCatalogueSourceAttribution: () => Promise.resolve(mockAttribution),
   getPhotoCredit: (url: string) => Promise.resolve(url === 'https://example.test/p1.jpg' ? 'DisneyPinLocators23' : null),
   getExternalListingsForPin: () => Promise.resolve([]),
   getUsersWithPinForTrade: () => Promise.resolve([]),
@@ -184,6 +185,28 @@ describe('Pin detail: photo credit (#813)', () => {
     await render(<Screen />);
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
     expect(screen.getByTestId('photo-credit').props.children).toEqual(['Photo: ', 'DisneyPinLocators23']);
+  }, 30_000);
+
+  it('Pin & Pop data with a seller photo: the sources footer names both', async () => {
+    mockAttribution = 'Catalogue data from Pin & Pop';
+    mockParams = { id: 'p1' };
+    const Screen = require('../app/pin/[id]').default;
+    await render(<Screen />);
+    for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+    expect(screen.getByTestId('source-attribution').props.children).toBe('Catalogue data from Pin & Pop');
+    expect(screen.getByTestId('source-photo-credit').props.children).toEqual(['Photo: ', 'DisneyPinLocators23']);
+    mockAttribution = null;
+  }, 30_000);
+
+  it('Pin & Pop data with an uncredited photo: the attribution alone, as before', async () => {
+    mockAttribution = 'Catalogue data from Pin & Pop';
+    mockParams = { id: 'p2' };
+    const Screen = require('../app/pin/[id]').default;
+    await render(<Screen />);
+    for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+    expect(screen.getByTestId('source-attribution')).toBeTruthy();
+    expect(screen.queryByTestId('source-photo-credit')).toBeNull();
+    mockAttribution = null;
   }, 30_000);
 
   it('shows no credit line when the photo has none', async () => {

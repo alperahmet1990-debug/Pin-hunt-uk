@@ -15,7 +15,7 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import { usePriceCurrency } from '@/hooks/usePriceCurrency';
-import { useSoldPrices, type RequestError, type SoldMarket, type SoldValuation } from '@/hooks/useSoldPrices';
+import { useSoldPrices, type RequestError, type SoldMarket, type SoldPrices, type SoldValuation } from '@/hooks/useSoldPrices';
 import { radius, spacing } from '@/constants/theme';
 import { formatPrice } from '@/utils/priceFormat';
 import { formatDate } from '@/utils/format';
@@ -40,14 +40,23 @@ function shortDate(iso: string | null): string | null {
   return formatDate(iso, 'medium') || null;
 }
 
-export function SoldPriceCard({ pinId }: { pinId: string }) {
+interface SoldPriceCardProps {
+  pinId: string;
+  /** Shared sold-price state from the pin page, so the VALUE card's "Check price" and this card stay in step (#706). */
+  sold?: SoldPrices;
+  /** The VALUE card's "Check price" button starts the request instead (#706): keep one button on the page. */
+  hideRequestButton?: boolean;
+}
+
+export function SoldPriceCard({ pinId, sold, hideRequestButton = false }: SoldPriceCardProps) {
   const colors = useColors();
   // The shared session switch (same one as the VALUE card): GBP is UK, USD is US.
   const [currency, setCurrency, homeCurrency] = usePriceCurrency();
   const home: SoldMarket = homeCurrency === 'USD' ? 'US' : 'UK';
   const market: SoldMarket = currency === 'USD' ? 'US' : 'UK';
   const setMarket = (m: SoldMarket) => setCurrency(m === 'US' ? 'USD' : 'GBP');
-  const data = useSoldPrices(pinId);
+  const own = useSoldPrices(sold ? null : pinId);
+  const data = sold ?? own;
 
   if (data.status !== 'ready') return null;
   const { valuations, request, error, timedOut, requestPrice } = data;
@@ -113,10 +122,10 @@ export function SoldPriceCard({ pinId }: { pinId: string }) {
           <Text style={[styles.title, { color: colors.homeInk }]}>No sold price yet</Text>
           <Text style={[styles.body, { color: colors.homeMuted }]}>
             {request.requestsOpen
-              ? `We can check recent ${searchedNames(request.markets)} sales for this pin.`
+              ? `We can check recent ${searchedNames(request.markets)} sales for this pin.${hideRequestButton ? ' Tap Check price below.' : ''}`
               : `No recent ${MARKET_NAME[market]} sales are recorded for this pin yet.`}
           </Text>
-          {request.requestsOpen && (
+          {request.requestsOpen && !hideRequestButton && (
             <TouchableOpacity
               onPress={requestPrice}
               activeOpacity={0.85}

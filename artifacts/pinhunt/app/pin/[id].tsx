@@ -32,6 +32,7 @@ import { getPinLocationService } from '@/lib/pinLocationService';
 import { YourPriceRow, useHasMyPrice } from '@/components/YourPriceRow';
 import { ScreenContainer, Chip, MetaRow, ValueDisplay, PrimaryActionBar, SetProgressBar, CompactPinTile } from '@/components/ui';
 import { SoldPriceCard } from '@/components/SoldPriceCard';
+import { useSoldPrices } from '@/hooks/useSoldPrices';
 import { ScreenHeader, useHeaderTopInset } from '@/components/ui/ScreenHeader';
 import type { PrimaryActionBarAction } from '@/components/ui';
 import { radius, spacing } from '@/constants/theme';
@@ -98,6 +99,8 @@ export default function PinDetailScreen() {
   const setCountReady = !!pinSet && setLoad.name === pinSet && setLoad.state === 'loaded';
   const entry = pin ? getEntry(pin.id) : undefined;
   const hasMyPrice = useHasMyPrice(pin?.id);
+  // One sold-price state for the sold card and the VALUE card's "Check price" (#706).
+  const sold = useSoldPrices(pin?.id ?? null);
   const [manageSheetPin, setManageSheetPin] = useState<CataloguePin | null>(null);
   // "Your price" (CV-03, #514), opened from the value card.
   const [priceSheetOpen, setPriceSheetOpen] = useState(false);
@@ -414,13 +417,14 @@ export default function PinDetailScreen() {
 
           {/* ── 5. Value ── */}
           {/* eBay sold prices (valuation v2); renders nothing while switched off on the server. */}
-          <SoldPriceCard pinId={pin.id} />
+          <SoldPriceCard pinId={pin.id} sold={sold} hideRequestButton />
           <ValueDisplay
             pinId={pin.id}
             catalogueEstimateGBP={pin.estimatedValueGBP ?? null}
             canPrice={canPrice}
             onAddPrice={hasMyPrice ? undefined : () => setPriceSheetOpen(true)}
             yourPrice={canPrice ? <YourPriceRow pinId={pin.id} onEdit={() => setPriceSheetOpen(true)} /> : null}
+            sold={sold}
           />
 
           {/* ── 6. Trading content — can I find another collector for this pin? ── */}
@@ -557,10 +561,21 @@ export default function PinDetailScreen() {
             </View>
           )}
 
+          {/* Where the page's content comes from. With catalogue data from one
+              source (Pin & Pop, licence text verbatim) and a photo credited to
+              someone else, both are named here so the data credit isn't read
+              as covering the photo. */}
           {sourceDisplayName && (
-            <Text style={[styles.attribution, { color: colors.homeMuted }]}>
-              {sourceDisplayName}
-            </Text>
+            <View testID="pin-sources" style={styles.sources}>
+              <Text testID="source-attribution" style={[styles.attributionLine, { color: colors.homeMuted }]}>
+                {sourceDisplayName}
+              </Text>
+              {!!photoCredit && (
+                <Text testID="source-photo-credit" style={[styles.attributionLine, { color: colors.homeMuted }]}>
+                  Photo: {photoCredit}
+                </Text>
+              )}
+            </View>
           )}
         </View>
       </ScrollView>
@@ -655,5 +670,6 @@ const styles = StyleSheet.create({
   setTiles: { gap: spacing.md, paddingTop: spacing.md, paddingRight: spacing.xs },
   seeAllRow: { marginTop: spacing.xs },
   photoCredit: { fontSize: 11, fontFamily: 'Inter_500Medium', textAlign: 'center', marginBottom: -spacing.xs },
-  attribution: { fontSize: 11, fontFamily: 'Inter_400Regular', textAlign: 'center', marginTop: -spacing.sm },
+  sources: { marginTop: -spacing.sm, gap: 2 },
+  attributionLine: { fontSize: 11, fontFamily: 'Inter_400Regular', textAlign: 'center' },
 });

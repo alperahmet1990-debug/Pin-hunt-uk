@@ -1,7 +1,9 @@
 /**
  * Pin market valuation routes.
  *
- * GET  /api/pins/:pinId/market-value          Saved UK + US estimates
+ * GET  /api/pins/:pinId/market-value          Saved UK + US estimates, plus
+ *                                              refreshEnabled: whether the refresh
+ *                                              route below is on (PRICE-02, #706)
  * POST /api/pins/:pinId/market-value/refresh  Search eBay and recalculate
  *
  * :pinId is the public pinhunt id. eBay credentials never leave the server.
@@ -75,7 +77,10 @@ router.get("/pins/:pinId/market-value", async (req, res) => {
       res.status(404).json({ error: "Pin not found" });
       return;
     }
-    res.json({ ...result, ebayConfigured: ebayConfigured() });
+    const configured = ebayConfigured();
+    // The app shows "Check price" only when this is true, so production looks
+    // the same while the flag is off (#706).
+    res.json({ ...result, ebayConfigured: configured, refreshEnabled: refreshEnabled() && configured });
   } catch (err) {
     req.log.error({ err }, "market-value read failed");
     res.status(500).json({ error: "Failed to load market value" });

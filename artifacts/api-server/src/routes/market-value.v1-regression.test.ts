@@ -50,7 +50,7 @@ describe.each(["", "true"])("v1 market-value endpoints (MARKET_VALUATION_V2_ENAB
   it("GET /pins/:pinId/market-value returns the v1 shape, without sign-in", async () => {
     const res = await request(app).get("/api/pins/PHUK-00000001/market-value");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ...RESULT, ebayConfigured: true });
+    expect(res.body).toEqual({ ...RESULT, ebayConfigured: true, refreshEnabled: true });
     expect(v1.getMarketValueForPin).toHaveBeenCalledWith("PHUK-00000001");
   });
 

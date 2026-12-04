@@ -26,6 +26,8 @@
  * Usage (from artifacts/api-server, Node 22.18+):
  *   node --env-file=.env.staging scripts/seller-images.mjs probe --seller disneypinlocators23 [--out probe.json]
  *   node --env-file=.env.staging scripts/seller-images.mjs queue --seller disneypinlocators23 --limit 50 [--apply]
+ *   details, store-photos and queue take --only missing_image (or any precheck results, comma-separated)
+ *   to work through the strong matches whose pin has no catalogue photo first.
  *
  * See scripts/SELLER-IMAGES.md for the full walkthrough.
  */
@@ -213,12 +215,13 @@ function repo(db) {
     async updatePhoto(id, patch) {
       must(await db.from("seller_photos").update(patch).eq("id", id), "seller_photos update");
     },
-    async itemsNeedingDetails(sellerId, limit, { includeImaged = false, includeNonPins = false } = {}) {
+    async itemsNeedingDetails(sellerId, limit, { includeImaged = false, includeNonPins = false, only = null } = {}) {
       // Listings the precheck set aside cost no getItem calls.
       const skip = [...(includeImaged ? [] : ["has_image"]), ...(includeNonPins ? [] : ["not_a_pin"])];
       let q = db.from("seller_items").select("id, external_id, title, category, catalogue_check")
         .eq("seller_id", sellerId).eq("source", "ebay_active").is("details_fetched_at", null);
       if (skip.length) q = q.not("catalogue_check", "in", `(${skip.join(",")})`);
+      if (only?.length) q = q.in("catalogue_check", only);
       return must(await q.order("created_at", { ascending: true }).limit(limit), "seller_items");
     },
     async photosToStore(sellerId, positions, limit, skip = {}) {
@@ -336,9 +339,11 @@ function repo(db) {
  * they don't use up --limit. Same embedded-filter form as queue's --set filter;
  * runStorePhotos/runQueue check again in code.
  */
-function skipPrechecked(q, { includeImaged = false, includeNonPins = false } = {}) {
+function skipPrechecked(q, { includeImaged = false, includeNonPins = false, only = null } = {}) {
   const skip = [...(includeImaged ? [] : ["has_image"]), ...(includeNonPins ? [] : ["not_a_pin"])];
-  return skip.length ? q.not("seller_items.catalogue_check", "in", `(${skip.join(",")})`) : q;
+  if (skip.length) q = q.not("seller_items.catalogue_check", "in", `(${skip.join(",")})`);
+  // --only: just these precheck results (e.g. missing_image, the strong matches with no catalogue photo).
+  return only?.length ? q.in("seller_items.catalogue_check", only) : q;
 }
 
 function bulkMatcher(db) {
@@ -510,7 +515,7 @@ async function main() {
     case "details":
       show("details:", await runDetails({
         ebay: ebay(opts.maxCalls ?? 50), db: repo(db), seller, marketplace, apply: opts.apply, limit: opts.limit,
-        includeImaged: !!opts.includeImaged, includeNonPins: opts.includeNonPins, log,
+        includeImaged: !!opts.includeImaged, only: opts.only ?? null, includeNonPins: opts.includeNonPins, log,
       }));
       log(dryNote);
       return;
@@ -521,7 +526,7 @@ async function main() {
     case "store-photos":
       show("store-photos:", await runStorePhotos({
         db: repo(db), sharp, fetchImage, seller, positions: opts.positions, limit: opts.limit,
-        includeNonPins: opts.includeNonPins, includeImaged: !!opts.includeImaged, apply: opts.apply, log,
+        includeNonPins: opts.includeNonPins, includeImaged: !!opts.includeImaged, only: opts.only ?? null, apply: opts.apply, log,
         storage: { upload: async (p, bytes, type) => { const r = await db.storage.from(ARCHIVE_BUCKET).upload(p, bytes, { contentType: type, upsert: true }); if (r.error) throw new Error(r.error.message); } },
       }));
       log(dryNote);
@@ -558,7 +563,7 @@ async function main() {
     case "queue": {
       const stats = await runQueue({
         db: repo(db), bulk: bulkMatcher(db), sharp, seller, positions: opts.positions, limit: opts.limit,
-        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, includeImaged: !!opts.includeImaged, apply: opts.apply,
+        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, includeImaged: !!opts.includeImaged, only: opts.only ?? null, apply: opts.apply,
       });
       if (stats.notPrechecked) log(`${stats.notPrechecked} of these listings haven't been through precheck, so pins that already have a photo may still be matched. Run precheck first to save AI calls.`);
       show("queue:", stats);

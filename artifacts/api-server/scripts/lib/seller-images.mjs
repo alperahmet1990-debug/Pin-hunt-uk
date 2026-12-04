@@ -86,6 +86,11 @@ export function parseArgs(argv) {
         i++;
         break;
       case "--set": o.set = take(i, a); i++; break;
+      case "--only":
+        o.only = take(i, a).split(",").map((v) => v.trim()).filter(Boolean);
+        for (const v of o.only) if (!CATALOGUE_CHECKS.includes(v)) throw new Error(`--only takes precheck results: ${CATALOGUE_CHECKS.join(", ")}`);
+        i++;
+        break;
       case "--dir": o.dir = take(i, a); i++; break;
       case "--submitted-by": o.submittedBy = take(i, a); i++; break;
       case "--manifest": o.manifest = take(i, a); i++; break;
@@ -695,6 +700,9 @@ export function classifyCatalogueMatch(item, pins) {
   return { check: "ambiguous", candidates };
 }
 
+/** Every precheck result, for --only. */
+export const CATALOGUE_CHECKS = ["missing_image", "possible_new_pin", "ambiguous", "unchecked", "has_image", "not_a_pin"];
+
 /** Catalogue checks that mean "don't spend on this listing" (override with --include-imaged / --include-non-pins). */
 export function skippedByPrecheck(check, { includeImaged = false, includeNonPins = false } = {}) {
   return (check === "has_image" && !includeImaged) || (check === "not_a_pin" && !includeNonPins);
@@ -947,10 +955,10 @@ export async function runDiscover({ ebay, db, seller, marketplace, categories, a
 }
 
 /** details: full gallery, description and item specifics (getItems, 20 per call), then attributes. */
-export async function runDetails({ ebay, db, seller, marketplace, apply, limit, includeImaged = false, includeNonPins = false, log = () => {} }) {
+export async function runDetails({ ebay, db, seller, marketplace, apply, limit, includeImaged = false, includeNonPins = false, only = null, log = () => {} }) {
   assertEligible(seller, "ebay_store");
   // Precheck first: listings whose pins already have photos (or aren't pins) are left out, saving getItem calls.
-  const pending = await db.itemsNeedingDetails(seller.id, limit ?? HARD_MAX_CALLS * GET_ITEMS_MAX, { includeImaged, includeNonPins });
+  const pending = await db.itemsNeedingDetails(seller.id, limit ?? HARD_MAX_CALLS * GET_ITEMS_MAX, { includeImaged, includeNonPins, only });
   const stats = { pending: pending.length, notPrechecked: pending.filter((p) => !p.catalogue_check || p.catalogue_check === "unchecked").length, updated: 0, photosAdded: 0, stoppedEarly: null };
   if (!apply) {
     stats.callsNeeded = `${Math.ceil(pending.length / GET_ITEMS_MAX)} (getItems) or ${pending.length} (getItem, if getItems is restricted)`;
@@ -1036,10 +1044,10 @@ async function keepPhoto({ db, storage, sharp, seller, photo, bytes, known }) {
 }
 
 /** store-photos: download discovered eBay photos (1600 px) into seller-archive. Needs the API-terms review. */
-export async function runStorePhotos({ db, storage, sharp, fetchImage, seller, positions, limit, includeNonPins = false, includeImaged = false, apply, log = () => {} }) {
+export async function runStorePhotos({ db, storage, sharp, fetchImage, seller, positions, limit, includeNonPins = false, includeImaged = false, only = null, apply, log = () => {} }) {
   assertEligible(seller, "ebay_store");
   // Look further than `limit`, so set-aside non-pins don't leave the run short.
-  const candidates = await db.photosToStore(seller.id, positions, Math.min(limit * 3, limit + 3000), { includeImaged, includeNonPins });
+  const candidates = await db.photosToStore(seller.id, positions, Math.min(limit * 3, limit + 3000), { includeImaged, includeNonPins, only });
   const todo = [];
   const notPins = [];
   let alreadyImaged = 0;
@@ -1110,9 +1118,9 @@ export async function runImportFiles({ db, storage, sharp, seller, files, readFi
  * the listing's hint; matching starts when an App Creator opens the batch.
  * Nothing is matched, cleaned or published here.
  */
-export async function runQueue({ db, bulk, sharp, seller, positions, limit, set, includeLots, includeNonPins = false, includeImaged = false, apply }) {
+export async function runQueue({ db, bulk, sharp, seller, positions, limit, set, includeLots, includeNonPins = false, includeImaged = false, only = null, apply }) {
   assertEligible(seller, "queue");
-  const candidates = await db.photosToQueue(seller.id, positions, Math.min(limit * 3, QUEUE_MAX * 3), set, { includeImaged, includeNonPins });
+  const candidates = await db.photosToQueue(seller.id, positions, Math.min(limit * 3, QUEUE_MAX * 3), set, { includeImaged, includeNonPins, only });
   const stats = { considered: candidates.length, queued: 0, skippedLots: 0, skippedNotPins: 0, skippedPinHasImage: 0, notPrechecked: 0, alreadyInMatcher: 0, batchId: null };
   const chosen = [];
   const notPins = [];

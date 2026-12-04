@@ -147,7 +147,8 @@ describe("matchListing v2 rules", () => {
     ])("rejects another collection's pin: %#", (pin, title) => {
       const r = matchListing(pin, title, { mode: "v2" });
       expect(r.accepted).toBe(false);
-      expect(r.rejectionReason).toBe("generic_name_no_series");
+      // A Loungefly title is now caught earlier, as another maker's pin.
+      expect(["generic_name_no_series", "other_maker"]).toContain(r.rejectionReason);
     });
 
     it("accepts a listing that names the collection", () => {
@@ -232,5 +233,191 @@ describe("anniversary collections (staging probe, 24 Nov 2026)", () => {
     expect(v2(fixturePin("hatbox"), "Disney Haunted Mansion 50th Anniversary Hatbox Ghost Pin LE 2000").accepted).toBe(true);
     expect(v2(fixturePin("orangeBird"), "Orange Bird Sunshine pin Flower and Garden Festival 2023 10 years of fun").accepted)
       .toBe(v2(fixturePin("orangeBird"), "Orange Bird Sunshine pin Flower and Garden Festival 2023").accepted);
+  });
+});
+
+// Real Soldgraph titles from the 4 Dec 2026 production pricing run, where
+// about half of the accepted sold listings were a different item.
+describe("Pin & Pop records against real sold titles (4 Dec 2026)", () => {
+  const pp = (title: string, collection: string, characters: string[], extra: Record<string, unknown> = {}) => ({
+    ...fixturePin("figment"),
+    title,
+    collection,
+    edition: "Limited Release",
+    // Pin & Pop series ids start with the source name: "pin_and_pop | slug".
+    normalisedSeries: `pin_and_pop | ${collection.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+    searchAliases: undefined,
+    description: undefined,
+    characters,
+    externalIdentifiers: { pin_and_pop: "5856" },
+    limitedEditionSize: undefined,
+    releaseYear: undefined,
+    origin: "Walt Disney World",
+    retailer: "Walt Disney World",
+    ...extra,
+  });
+  const nbc = "Tsum Tsum Mystery Collection: The Nightmare Before Christmas";
+  const pixarParty = "Pixar Party 2016 - John Ratzenberger Mystery Set";
+
+  it.each([
+    ["other_maker", pp("Hamm with Pixar Ball", pixarParty, ["Hamm"], { releaseYear: 2016 }),
+      "Loungefly Disney Pixar Toy Story Pixar Hamm Ball Puzzle Mystery Blind Box Pin"],
+    ["other_maker", pp("Belle Jumbo Limited Edition Pin", "Stunning Silhouette", ["Belle"]),
+      "IN HAND Pink a La Mode PALM Disney Beauty and the Beast Belle Philippe Jumbo Pin"],
+    ["excluded_term", pp("Barrel", nbc, ["Barrel"]),
+      "T-Handle Spring loaded Pull Pin~1/2 in Plunger~1.5 in Weld-on Barrel Pop Latch"],
+    ["excluded_term", pp("Pluto", "Mickey Mouse Icon Character Mystery Collection", ["Pluto"]),
+      "Disney Mickey Mouse Icon Wreath Pin Collectors Cork Board with Pluto & Fifi Pin"],
+    ["generic_name_no_series", pp("Jack Skellington", nbc, ["Jack Skellington"]),
+      "Disney Nightmare Before Christmas Jack Skellington Santa Suit Enamel Pin Single"],
+    ["generic_name_no_series", pp("Scary Teddy", nbc, []),
+      "Disney Nightmare Before Christmas Nutcracker Blind Box Enamel Pin Scary Teddy"],
+    ["generic_name_no_series", pp("Sorcerer Mickey", "Mickey Mouse Icon Character Mystery Collection", ["Mickey Mouse"]),
+      "DISNEY CANDY APPLE COLLECTION SORCERER MICKEY MOUSE MYSTERY PIN"],
+    ["generic_name_no_series", pp("Emile", "Pixar Pier Mystery Pin Collection", ["Emile"]),
+      "Disney Parks Pixar A113 Mystery Ratatouille Emile Pin"],
+    ["other_resort", pp("Wall-E Eve with Plant", "Wall-E Premiere", ["WALL-E"], { limitedEditionSize: 300 }),
+      "Shanghai Disney Resort Pixar Spinner Series Wall-E Walle Eve Mo Plant Pin"],
+  ])("rejects (%s): %#", (reason, pin, title) => {
+    const r = matchListing(pin, title, { mode: "v2" });
+    expect(r.accepted).toBe(false);
+    expect(r.rejectionReason).toBe(reason);
+  });
+
+  it.each([
+    [pp("Jack Skellington", "Mickey Mouse Icon Character Mystery Collection", ["Jack Skellington"]),
+      "Disney Jack Skellington Mickey Mouse Icon Series Mystery Pin"],
+    [pp("Matterhorn Abominable Snowmen", "Disney Mascots Mystery Collection", []),
+      "Disneyland Mascots Mystery Blind Bag Pin - Matterhorn Abominable Snowmen"],
+    [pp("Heimlich", "Ice Cream Bar Mystery Collection", ["Heimlich"]),
+      "2018 Disney Mystery Ice Cream Bar - Bug's Life Heimlich Pin"],
+    [pp("Woody Hat", "Character Hats Mystery Pin Set", ["Woody"]),
+      "Disney Pixar Toy Story Woody Cowboy Hat Character Hats Mystery Pin 2012"],
+    [pp("Oswald the Lucky Rabbit - Shushing Pose (Hidden Mickey)", "2014 Hidden Mickey - Oswald Expressions", ["Oswald the Lucky Rabbit"], { releaseYear: 2014, edition: "Open Edition" }),
+      "Oswald the Lucky Rabbit Shushing Pose Hidden Mickey 2014 Open Edition Disney Pin"],
+    [pp("Orange Bird", "Disney Fantasy Cruise", ["Orange Bird"]),
+      "Disney Cruise Line Disney Fantasy Orange Bird Pin"],
+  ])("accepts the right pin: %#", (pin, title) => {
+    const r = matchListing(pin, title, { mode: "v2" });
+    expect(r.rejectionReason).toBeUndefined();
+    expect(r.accepted).toBe(true);
+  });
+});
+
+// Real eBay live titles (#856, 4 Dec 2026): a series' other pins share every
+// series word, so the pin's own name words must all be in the listing.
+describe("own name words after the series prefix (eBay live, 4 Dec 2026)", () => {
+  const rec = (title: string, collection: string, extra: Record<string, unknown> = {}) => ({
+    ...fixturePin("figment"),
+    title, collection, edition: "Open Edition", characters: [], externalIdentifiers: {},
+    limitedEditionSize: undefined, releaseYear: undefined, searchAliases: undefined, description: undefined,
+    normalisedSeries: undefined, ...extra,
+  });
+  const oswald = rec("Hidden Mickey 2014 DLR - Oswald - Yelling", "Hidden Mickey 2014", { releaseYear: 2014 });
+  const anakin = rec("Tsum Tsum Star Wars Mystery Set 3 - Anakin Skywalker", "Tsum Tsum Star Wars Mystery Set 3");
+  const yensid = rec("Character Hats Mystery Set - Yensid", "Character Hats Mystery Set");
+
+  it.each([
+    [oswald, "DLR 2014 Hidden Mickey Oswald Lucky Rabbit Expressions Quiet Green Disney Pin"],
+    [oswald, "Perplexed Oswald the Lucky Rabbit Expressions 2014 Hidden Mickey DLR Disney Pin"],
+    [anakin, "Star Wars Tsum Tsum Mystery Pack Luke Skywalker Disney Pin"],
+    [yensid, "Disney Character Hats Mystery Series enamel pin"],
+  ])("rejects another pin of the series: %#", (pin, title) => {
+    expect(matchListing(pin, title, { mode: "v2" }).accepted).toBe(false);
+  });
+
+  it.each([
+    [oswald, "Disney Oswald Lucky Rabbit Expressions Yelling Hidden Mickey 2014 Pin"],
+    [anakin, "Disney Star Wars Anakin Skywalker Tsum Tsum Series 3 Enamel Pin Single"],
+    // Small words and bracketed notes may be left out.
+    [rec("Disney Wisdom Collection - February (Mulan)", "Disney Wisdom Collection", { releaseYear: 2019 }),
+      "DS Wisdom February 2019 The Flowers That Blooms Quote Disney Pin 134594"],
+  ])("accepts the pin itself: %#", (pin, title) => {
+    const r = matchListing(pin, title, { mode: "v2" });
+    expect(r.rejectionReason).toBeUndefined();
+    expect(r.accepted).toBe(true);
+  });
+});
+
+describe("LE size and longer names (eBay live, 4 Dec 2026)", () => {
+  const rec = (title: string, collection: string, extra: Record<string, unknown> = {}) => ({
+    ...fixturePin("figment"),
+    title, collection, edition: "Limited Edition", characters: [], externalIdentifiers: {},
+    limitedEditionSize: undefined, releaseYear: undefined, searchAliases: undefined, description: undefined,
+    normalisedSeries: undefined, ...extra,
+  });
+  const ursula = rec("The Little Mermaid (Ursula)", "Dark Tales Series", { limitedEditionSize: 300, characters: ["Ursula"] });
+  const scar = rec("The Lion King (Scar)", "Dark Tales Series", { limitedEditionSize: 300, characters: ["Scar"] });
+  const monsters = rec("Monsters Inc.", "Pixar Party 2016", { limitedEditionSize: 300 });
+  const cheshire = rec("Pin Trading Day - Cheshire Cat", "Uncategorised", { limitedEditionSize: 500, characters: ["Cheshire Cat"] });
+  const rapunzel = rec("Rapunzel with Flynn Tied Up ONLY", "D23 Expo 2017: Disney Designer Collection Boxed Set", {
+    limitedEditionSize: 1000, characters: ["Rapunzel", "Flynn Rider"],
+  });
+
+  it.each([
+    // Another LE 300 pin of the film: the series must still be named.
+    [ursula, "Disney WDI MOG Vanity Vanessa Ursula The Little Mermaid LE 300 Pin"],
+    [scar, "Disney WDI MOG Lion King 30th Anniversary Scar Villain Pin LE 300"],
+    [monsters, "Disney Pixar DSF DSSH Beloved Tales Monsters Inc Sully Boo LE 300 Pin"],
+    // Four or five own words: the character alone is not enough.
+    [cheshire, "Disney Auctions Cheshire Cat Standing on Head LE 500 Pin"],
+    [rapunzel, "Disney Tangled 10th Anniversary Rapunzel Flynn Lanterns LE 1000 Pin"],
+  ])("rejects a lookalike: %#", (pin, title) => {
+    expect(matchListing(pin, title, { mode: "v2" }).accepted).toBe(false);
+  });
+
+  it.each([
+    [scar, "Disney DSSH The Lion King Scar Dark Tales Series LE 300 Disney Pin", "en"],
+    // A character plus the pin's own words, with the exact LE size.
+    [rec("Si & Am and Gemini", "Zodiac Signs / Horoscope", { limitedEditionSize: 300, characters: ["Si", "Am"] }),
+      "Disney Lady and the Tramp Si & Am Gemini Zodiac Horoscope Le 300 Shopping Pin", "en"],
+    [rec("Wall-E Swivel Eyes", "Wall-E Premiere", { limitedEditionSize: 300, characters: ["WALL-E"] }),
+      "DSF DSSH WALL-E Swivel Eyes PIXAR LE 300 PIN", "en"],
+    // Two words written as one.
+    [rec("Jungle Cruise Head Hunters", "Disney Mascots Mystery Collection", { edition: "Open Edition" }),
+      "DLR Disneyland Mascots Mystery Pack Jungle Cruise Headhunters Disney Pin 116270", "en"],
+    // A character under its French name.
+    [rec("Tinker Bell Pixie Dust", "Peter Pan 70th Anniversary", { edition: "Open Edition", characters: ["Tinker Bell"] }),
+      "Pin's Disney Fée Clochette Pixie Dust Peter Pan 70e anniversaire", "fr"],
+  ] as const)("accepts the pin itself: %#", (pin, title, lang) => {
+    const r = matchListing(pin, title, { mode: "v2", lang });
+    expect(r.rejectionReason).toBeUndefined();
+    expect(r.accepted).toBe(true);
+  });
+});
+
+describe("limited editions from a named series (sold, 4 Dec 2026)", () => {
+  const rec = (title: string, collection: string, extra: Record<string, unknown> = {}) => ({
+    ...fixturePin("figment"),
+    title, collection, edition: "Limited Edition", characters: [], externalIdentifiers: {},
+    limitedEditionSize: undefined, releaseYear: undefined, searchAliases: undefined, description: undefined,
+    normalisedSeries: undefined, ...extra,
+  });
+  const yzma = rec("The Emperor's New Groove (Yzma)", "Dark Tales Series", { limitedEditionSize: 300, releaseYear: 2017, characters: ["Yzma"] });
+  const skeleton = rec("Glow in the Dark Skeleton", "Variations of Stitch", { limitedEditionSize: 135, releaseYear: 2010 });
+  const felix = rec("Fix-It-Felix", "Wreck it Ralph Racing Cart", { limitedEditionSize: 300, releaseYear: 2012 });
+  const vanellope = rec("Back to School ID - Vanellope Von Schweetz", "Back to School ID", { limitedEditionSize: 400, releaseYear: 2013 });
+  const palpatine = rec("Star Wars Celebration 5 Event- Hologram Stitch as Emperor Palpatine", "Star Wars Celebration 5", { limitedEditionSize: 1980, releaseYear: 2010 });
+
+  it.each([
+    [yzma, "Disney Yzma Emperor's New Groove Single Character Pin Franchise"],
+    [skeleton, "Powell Peralta Skateboards Lapel Pin Skateboard Skeleton 3 Glow in the Dark"],
+    [felix, "Disney Wreck It Ralph Fix It Felix Pixel 8 Bit Pin"],
+    [vanellope, "Disney trading pin  WRECK-IT RALPH VANELLOPE VON SCHWEETZ"],
+    [palpatine, "Disney Star Wars Stitch as Emperor Palpatine Pin New Star Wars Character Pin"],
+  ])("rejects a pin that names neither the series, the LE size nor the year: %#", (pin, title) => {
+    expect(matchListing(pin, title, { mode: "v2" }).accepted).toBe(false);
+  });
+
+  it.each([
+    [rec("Fix-It-Felix Medal", "Wreck it Ralph", { limitedEditionSize: 300, releaseYear: 2012 }), "Disney Wreck it Ralph Fix It Felix Medal LE 300 Pin"],
+    [vanellope, "Disney DSSH School ID Vanellope Von Schweetz Wreck It Ralph Sugar Rush Pin B"],
+    [palpatine, "Disney Star Wars Celebration V Stitch As Emperor Palpatine Pin On Card LE 1980"],
+    [rec("Year of the Snake - Kaa", "Chinese Zodiac 2017 Collection", { limitedEditionSize: 250, releaseYear: 2017, characters: ["Kaa"] }),
+      "LE 250 WDI Kaa Chinese Lunar New Year of the Snake Zodiac Jungle Book Disney Pin"],
+  ])("accepts the pin itself: %#", (pin, title) => {
+    const r = matchListing(pin, title, { mode: "v2" });
+    expect(r.rejectionReason).toBeUndefined();
+    expect(r.accepted).toBe(true);
   });
 });

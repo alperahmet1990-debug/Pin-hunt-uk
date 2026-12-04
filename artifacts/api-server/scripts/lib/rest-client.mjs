@@ -3,7 +3,7 @@
  * (PostgREST) with the built-in fetch, so maintainer scripts run with plain
  * `node` and no install. It supports only what scripts/lib/pinandpop.mjs uses:
  *
- *   from(t).select(cols, { count: "exact", head: true })
+ *   from(t).select(cols, { count: "exact" | "estimated" | "planned", head: true })
  *     .eq(c, v) .neq(c, v) .gte(c, v) .is(c, null) .in(c, values) .or(expr)
  *     .order(c, { ascending }) .limit(n) .range(from, to)
  *   from(t).insert(rows)
@@ -36,7 +36,7 @@ class Query {
   }
   select(cols = "*", opts = {}) {
     this.cols = cols.replace(/\s+/g, "");
-    if (opts.count === "exact") this.prefer.push("count=exact");
+    if (["exact", "estimated", "planned"].includes(opts.count)) this.prefer.push(`count=${opts.count}`);
     if (opts.head) this.head = true;
     if (this.method !== "GET") this.prefer.push("return=representation");
     return this;

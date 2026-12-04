@@ -38,6 +38,8 @@ const BASH_RULES = [
   [/\b[a-z0-9-]+\.supabase\.(co|in)\b/i, 'Agents must not contact a hosted Supabase project.'],
   [/\b(api\.openai\.com|vision\.googleapis\.com|api\.pixian\.ai|api\.ebay\.com|api\.sandbox\.ebay\.com)\b/i,
     'Agents must not call paid or production third-party APIs.'],
+  [/\bapi\.supabase\.com\b|\bapply-production-sql\.mjs\b[^;&|]*--apply\b/i,
+    'Agents must not use the Supabase Management API or apply production SQL.'],
   [/(^|[;&|(]\s*)(npx\s+|pnpm\s+(exec\s+|dlx\s+)?)?eas(-cli)?(\s|$)/, 'EAS builds, submits and updates are not allowed for agents.'],
   [/\bexpo\s+(publish|upload)\b/, 'Publishing is not allowed for agents.'],
   [/(^|[;&|(]\s*)(npx\s+|pnpm\s+(exec\s+|dlx\s+)?)?(vercel|netlify|flyctl|fly|railway|render|heroku|gcloud|aws|az|replit|wrangler|firebase)(\s|$)/,

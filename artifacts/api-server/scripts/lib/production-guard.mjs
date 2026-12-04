@@ -1,8 +1,8 @@
 /**
  * Production guard: the only way a maintainer script may write to the
- * production Supabase project. Today only scripts/market-price-batch.mjs uses
- * it, behind its --production flag. Every other script stays staging-only
- * (staging-guard.mjs). Agents never run a script against production: the
+ * production Supabase project. scripts/market-price-batch.mjs and
+ * scripts/clean-catalogue-images.mjs use it, each behind its --production
+ * flag. Every other script stays staging-only (staging-guard.mjs). Agents never run a script against production: the
  * operating model lists production data changes as human-only.
  *
  * It refuses unless the target is positively identified as production and the

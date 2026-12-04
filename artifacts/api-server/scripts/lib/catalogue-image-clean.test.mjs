@@ -18,6 +18,12 @@ const entry = (id, extra = {}) => ({
 const log = () => {};
 
 describe("parseArgs", () => {
+  it("takes the production project ref, and needs a value for it", () => {
+    expect(parseArgs(["fetch", "--production", "abcdefghijklmnopqrst"]).production).toBe("abcdefghijklmnopqrst");
+    expect(parseArgs(["fetch"]).production).toBeNull();
+    expect(() => parseArgs(["fetch", "--production"])).toThrow(/--production needs a value/);
+  });
+
   it("reads commands and flags", () => {
     expect(parseArgs(["fetch", "--pinhunt-ids", "PHUK-1, PHUK-2", "--limit", "3", "--dir", "out"]))
       .toMatchObject({ command: "fetch", pinhuntIds: ["PHUK-1", "PHUK-2"], limit: 3, dir: "out" });

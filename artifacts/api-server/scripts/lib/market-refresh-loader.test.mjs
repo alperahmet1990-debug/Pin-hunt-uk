@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { LEADS_ENTRY, bundleMarketRefresh, loadMarketRefresh } from "./market-refresh-loader.mjs";
+import { BULK_PROCESS_ENTRY, LEADS_ENTRY, bundleMarketRefresh, loadMarketRefresh, packageName, resolvableFromApi } from "./market-refresh-loader.mjs";
 
 const read = (rel) => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
@@ -49,4 +49,22 @@ describe("market refresh loader", () => {
       expect(src).not.toMatch(/console\.(log|error)\((?!redact)/);
     }
   });
+});
+
+describe("which packages stay external", () => {
+  it("names the package of a specifier", () => {
+    expect(packageName("openai")).toBe("openai");
+    expect(packageName("openai/resources")).toBe("openai");
+    expect(packageName("@supabase/supabase-js")).toBe("@supabase/supabase-js");
+    expect(packageName("@scope/pkg/sub/path")).toBe("@scope/pkg");
+  });
+  it("keeps a package external only when the API server can resolve it", () => {
+    expect(resolvableFromApi("@supabase/supabase-js", (p) => p.includes("@supabase/supabase-js"))).toBe(true);
+    expect(resolvableFromApi("openai", () => false)).toBe(false);
+  });
+  it("bundles the matcher command, with openai inside the bundle", async () => {
+    const code = await bundleMarketRefresh(BULK_PROCESS_ENTRY);
+    expect(code).toContain("runProcess");
+    expect(code).not.toMatch(/from\s+["']openai["']/);
+  }, 60_000);
 });

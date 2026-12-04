@@ -58,6 +58,12 @@ function fakeBrowse({ total, children = null }) {
 }
 
 describe("parseArgs", () => {
+  it("--only takes known precheck results and passes them through", () => {
+    expect(parseArgs(["queue", "--seller", "x", "--limit", "5", "--only", "missing_image, ambiguous"]).only).toEqual(["missing_image", "ambiguous"]);
+    expect(() => parseArgs(["queue", "--seller", "x", "--limit", "5", "--only", "nonsense"])).toThrow(/--only takes precheck results/);
+    expect(() => parseArgs(["queue", "--seller", "x", "--limit", "5", "--only"])).toThrow(/needs a value/);
+  });
+
   it("needs a seller, limits on writes, and rejects unknown options", () => {
     expect(() => parseArgs(["probe"])).toThrow(/--seller/);
     expect(parseArgs(["probe-soldgraph"]).command).toBe("probe-soldgraph");
@@ -481,13 +487,24 @@ describe("catalogue precheck", () => {
     const bulk = { existingHashes: async () => new Set(), createBatch: async () => "B1", addItem: async () => "bi" };
     expect(await runQueue({ db, bulk, sharp, seller: SELLER, positions: [0], limit: 10, apply: false }))
       .toMatchObject({ skippedPinHasImage: 1, notPrechecked: 1, toQueue: 2 });
-    expect(db.photosToQueue.mock.calls[0][4]).toEqual({ includeImaged: false, includeNonPins: false });
+    expect(db.photosToQueue.mock.calls[0][4]).toEqual({ includeImaged: false, includeNonPins: false, only: null });
     expect(await runQueue({ db, bulk, sharp, seller: SELLER, positions: [0], limit: 10, includeImaged: true, apply: false }))
       .toMatchObject({ skippedPinHasImage: 0, toQueue: 3 });
 
     const storeDb = { photosToStore: vi.fn(async () => [{ id: "a", source_url: "u", item: { title: "Stitch pin", catalogue_check: "has_image" } }, { id: "b", source_url: "u", item: { title: "Stitch pin", catalogue_check: "missing_image" } }]) };
     const st = await runStorePhotos({ db: storeDb, seller: { ...SELLER, ebay_api_storage_cleared: true }, positions: [0], limit: 10, apply: false });
     expect(st).toMatchObject({ selected: 1, skippedPinHasImage: 1 });
+  });
+
+  it("--only reaches the database selection for details, store-photos and queue", async () => {
+    const only = ["missing_image"];
+    const db = { photosToQueue: vi.fn(async () => []), photosToStore: vi.fn(async () => []), itemsNeedingDetails: vi.fn(async () => []) };
+    await runQueue({ db, bulk: { existingHashes: async () => new Set() }, sharp, seller: SELLER, positions: [0], limit: 10, only, apply: false });
+    await runStorePhotos({ db, seller: { ...SELLER, ebay_api_storage_cleared: true }, positions: [0], limit: 10, only, apply: false });
+    await runDetails({ db, ebay: {}, seller: { ...SELLER, ebay_api_storage_cleared: true }, limit: 10, only, apply: false });
+    expect(db.photosToQueue.mock.calls[0][4].only).toEqual(only);
+    expect(db.photosToStore.mock.calls[0][3].only).toEqual(only);
+    expect(db.itemsNeedingDetails.mock.calls[0][2].only).toEqual(only);
   });
 });
 
@@ -526,7 +543,7 @@ describe("details after precheck", () => {
   it("passes the precheck skips to the query and reports unchecked listings", async () => {
     const db = { itemsNeedingDetails: vi.fn(async () => [{ id: "I1", external_id: "1", catalogue_check: "missing_image" }, { id: "I2", external_id: "2", catalogue_check: "unchecked" }]) };
     const stats = await runDetails({ ebay: {}, db, seller: { ...SELLER, ebay_api_storage_cleared: true }, marketplace: "EBAY_GB", apply: false });
-    expect(db.itemsNeedingDetails.mock.calls[0][2]).toEqual({ includeImaged: false, includeNonPins: false });
+    expect(db.itemsNeedingDetails.mock.calls[0][2]).toEqual({ includeImaged: false, includeNonPins: false, only: null });
     expect(stats).toMatchObject({ pending: 2, notPrechecked: 1 });
   });
 });

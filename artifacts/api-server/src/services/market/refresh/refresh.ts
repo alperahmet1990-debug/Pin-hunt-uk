@@ -43,6 +43,7 @@ import {
   buildRefreshAdapters,
   firstQuery,
   locationFilters,
+  allFreeSources,
   refreshSource,
   rowContext,
   sourceParams,
@@ -59,6 +60,8 @@ import type {
 } from "./types";
 
 export const MAX_PINS = 50;
+/** eBay Browse only (no credits): a larger list per run. */
+export const MAX_FREE_PINS = 500;
 export const DEFAULT_SOLD_TTL_DAYS = 7;
 export const DEFAULT_ACTIVE_TTL_DAYS = 2;
 export const DEFAULT_QUERIES_PER_SOURCE = 1;
@@ -90,6 +93,8 @@ export class RefreshUsageError extends Error {
 
 export interface RefreshOptions {
   command: "refresh";
+  /** Production project ref (market-refresh.mjs uses the production guard); absent = staging. */
+  production?: string;
   pinhuntIds: string[];
   sources: string[];
   queriesPerSource: number;
@@ -107,6 +112,8 @@ export interface RefreshOptions {
 
 export interface ProbeOptions {
   command: "probe";
+  /** Production project ref (market-refresh.mjs uses the production guard); absent = staging. */
+  production?: string;
   pinhuntId: string;
   source: string;
   /** Search text to use instead of the pin's own query (for checking a shorter search). */
@@ -117,6 +124,8 @@ export interface ProbeOptions {
 
 export interface PurgeOptions {
   command: "purge";
+  /** Production project ref (market-refresh.mjs uses the production guard); absent = staging. */
+  production?: string;
   source: string | null;
   apply: boolean;
 }
@@ -136,13 +145,13 @@ function intFlag(flag: string, raw: string, min: number, max: number): number {
   return n;
 }
 
-function checkIds(ids: string[]): string[] {
+function checkIds(ids: string[], max = MAX_PINS): string[] {
   const unique = [...new Set(ids)];
   const bad = unique.filter(id => !PINHUNT_ID_RE.test(id));
   if (bad.length) throw new RefreshUsageError(`Not a PinHunt ID: ${bad.slice(0, 3).join(", ")}`);
   if (unique.length === 0) throw new RefreshUsageError("Give the pins with --pinhunt-ids or --ids-file.");
-  if (unique.length > MAX_PINS) {
-    throw new RefreshUsageError(`${unique.length} pins given; the most per run is ${MAX_PINS}.`);
+  if (unique.length > max) {
+    throw new RefreshUsageError(`${unique.length} pins given; the most per run is ${max}${max === MAX_PINS ? ` (${MAX_FREE_PINS} with eBay live sources only)` : ""}.`);
   }
   return unique;
 }
@@ -199,6 +208,11 @@ export function parseCliArgs(argv: string[], readFile: (p: string) => string = p
   const apply = flags.delete("--apply");
   const confirmRaw = take("--confirm-credits");
   const confirmCredits = confirmRaw === undefined ? null : intFlag("--confirm-credits", confirmRaw, 0, 10_000);
+  const productionRaw = take("--production");
+  if (productionRaw !== undefined && !/^[a-z0-9]{20}$/.test(productionRaw)) {
+    throw new RefreshUsageError("--production needs the 20-character production project ref, typed exactly.");
+  }
+  const production = productionRaw === undefined ? {} : { production: productionRaw };
 
   let out: CliOptions;
   if (command === "refresh") {
@@ -209,18 +223,20 @@ export function parseCliArgs(argv: string[], readFile: (p: string) => string = p
     if (file) ids.push(...parseIdsText(readFile(file)));
     const sources = (take("--sources") ?? "").split(",").map(s => s.trim()).filter(Boolean);
     if (sources.length === 0) throw new RefreshUsageError(`Give --sources (any of: ${REFRESH_SOURCE_IDS.join(", ")}).`);
+    const sourceIds = [...new Set(sources.map(checkSource))];
     const q = take("--queries-per-source");
     const sold = take("--sold-ttl-days");
     const active = take("--active-ttl-days");
     out = {
       command: "refresh",
-      pinhuntIds: checkIds(ids),
-      sources: [...new Set(sources.map(checkSource))],
+      pinhuntIds: checkIds(ids, allFreeSources(sourceIds) ? MAX_FREE_PINS : MAX_PINS),
+      sources: sourceIds,
       queriesPerSource: q === undefined ? DEFAULT_QUERIES_PER_SOURCE : intFlag("--queries-per-source", q, 1, MAX_QUERIES_PER_SOURCE),
       soldTtlDays: sold === undefined ? DEFAULT_SOLD_TTL_DAYS : intFlag("--sold-ttl-days", sold, 1, 90),
       activeTtlDays: active === undefined ? DEFAULT_ACTIVE_TTL_DAYS : intFlag("--active-ttl-days", active, 1, 90),
       apply,
       confirmCredits,
+      ...production,
     };
   } else if (command === "probe") {
     const id = take("--pinhunt-id");
@@ -231,6 +247,9 @@ export function parseCliArgs(argv: string[], readFile: (p: string) => string = p
     if (query !== undefined && (query.length < 3 || query.length > 120)) {
       throw new RefreshUsageError("--query must be 3 to 120 characters.");
     }
+    if (refreshSource(checkSource(source))?.provider !== "soldgraph") {
+      throw new RefreshUsageError("probe is for Soldgraph sources only.");
+    }
     out = {
       command: "probe",
       pinhuntId: checkIds([id])[0],
@@ -238,11 +257,12 @@ export function parseCliArgs(argv: string[], readFile: (p: string) => string = p
       ...(query ? { query } : {}),
       apply,
       confirmCredits,
+      ...production,
     };
   } else {
     const source = take("--source");
     if (confirmCredits !== null) throw new RefreshUsageError("purge makes no provider calls; drop --confirm-credits.");
-    out = { command: "purge", source: source === undefined ? null : checkPurgeSource(source), apply };
+    out = { command: "purge", source: source === undefined ? null : checkPurgeSource(source), apply, ...production };
   }
   if (flags.size) throw new RefreshUsageError(`Unknown flag for ${command}: ${[...flags.keys()].join(", ")}.`);
   if (!apply && confirmCredits !== null) {
@@ -495,10 +515,13 @@ async function prepare(opts: RefreshOptions, deps: RefreshDeps, now: number): Pr
 /** Reasons --apply must not run, in the order they are reported. */
 export function applyBlockers(
   plan: Pick<RefreshPlan, "missingSources" | "disabledSources" | "worstCaseCredits" | "overBudget" | "remainingCredits">,
-  opts: { confirmCredits: number | null; creditCeiling?: number },
+  opts: { confirmCredits: number | null; creditCeiling?: number; sources?: readonly string[] },
   env: NodeJS.ProcessEnv,
 ): string[] {
   const out: string[] = [];
+  if ((opts.sources ?? []).some(id => refreshSource(id)?.provider === "ebay_browse") && !(env.EBAY_CLIENT_ID && env.EBAY_CLIENT_SECRET)) {
+    out.push("EBAY_CLIENT_ID and EBAY_CLIENT_SECRET are needed for the eBay live sources");
+  }
   if (plan.missingSources.length) out.push(`no market_sources row for: ${plan.missingSources.join(", ")}`);
   if (plan.disabledSources.length) out.push(`market_sources not enabled for: ${plan.disabledSources.join(", ")}`);
   if (plan.worstCaseCredits > 0) {

@@ -17,6 +17,8 @@ import type { CataloguePin } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { Button } from '@/components/ui/Button';
 import { PinImage } from '@/components/ui/PinImage';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { useCollection } from '@/context/CollectionContext';
 import { getPinImageSource } from '@/utils/pinImage';
 import type { ImageInsights } from '@/utils/identifyPin';
 import { radius, spacing } from '@/constants/theme';
@@ -53,6 +55,7 @@ const STRIP_TILE = 88;
 
 export function ScanResult({ photoUri, candidates, insights, showDetails, onConfirm, onOpenPin, onAddPhoto, onNoneOfThese, recoveryOpen, notSure = false }: ScanResultProps) {
   const colors = useColors();
+  const { getEntry } = useCollection();
   const { width } = useWindowDimensions();
   const [state, setState] = useState(() => initialResult(candidates, notSure));
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -60,6 +63,9 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
   const best = candidates[state.best];
   const others = alternatives(state, candidates.length);
   const picking = awaitingPick(state);
+  const entry = picking ? undefined : getEntry(best.pin.id);
+  const entryStatus = entry && entry.status !== 'none' ? entry.status : undefined;
+  const entryQty = Math.max(1, entry?.quantity ?? 1);
 
   // "Not it" with nothing else to compare: go straight to the options
   // rather than making the collector tap "None of these" too.
@@ -120,6 +126,14 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
             {best.pin.collection ? (
               <Text style={[styles.set, { color: colors.homeMuted }]} numberOfLines={1}>{best.pin.collection}</Text>
             ) : null}
+            {entryStatus && (
+              <View style={styles.status} testID="scan-match-status">
+                <StatusBadge status={entryStatus} />
+                {entryStatus === 'owned' && entryQty > 1 && (
+                  <Text style={[styles.set, { color: colors.homeMuted }]}>You own {entryQty}</Text>
+                )}
+              </View>
+            )}
           </View>
 
           <View style={styles.actions}>
@@ -246,6 +260,7 @@ const styles = StyleSheet.create({
   identity: { gap: 2 },
   title: { fontSize: 17, lineHeight: 22, fontFamily: 'Inter_700Bold' },
   set: { fontSize: 13, fontFamily: 'Inter_500Medium' },
+  status: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
   actions: { flexDirection: 'row', gap: GAP },
   actionHalf: { flex: 1 },
   addPhoto: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm, alignItems: 'center' },

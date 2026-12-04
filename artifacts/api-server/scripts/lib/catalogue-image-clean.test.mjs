@@ -232,6 +232,8 @@ describe("publish", () => {
     expect(d.setPinImage).toHaveBeenCalledWith("uuid-OK", `https://cdn.test/${objectPath}`, "https://img.test/OK.jpg");
     expect(d.insertPinImage).toHaveBeenCalledWith(expect.objectContaining({
       pin_id: "uuid-OK", source: "ok_source", status: "approved", public_display_allowed: true, is_primary: false,
+      // Not a partner's source: credited to PinHunt.
+      attribution_text: "PinHunt admin",
       description: "Cleaned with Pixian on 2026-10-16. Original: https://img.test/OK.jpg",
     }));
     expect(m.pins[0].publishedUrl).toBe(`https://cdn.test/${objectPath}`);
@@ -292,5 +294,13 @@ describe("redact", () => {
   it("removes secret values from output", () => {
     expect(redact("auth failed for key-abc123 and sec-xyz789", ["key-abc123", "sec-xyz789", undefined, ""]))
       .toBe("auth failed for [redacted] and [redacted]");
+  });
+});
+
+describe("photoCreditFor", () => {
+  it("credits Collectible PinTrader's photos to them, anything else to PinHunt admin", async () => {
+    const { photoCreditFor } = await import("./catalogue-image-clean.mjs");
+    expect(photoCreditFor("collectible_pintrader")).toBe("Collectible PinTrader");
+    expect(photoCreditFor("ok_source")).toBe("PinHunt admin");
   });
 });

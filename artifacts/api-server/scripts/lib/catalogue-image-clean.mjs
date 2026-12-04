@@ -281,6 +281,15 @@ export function planPublish(manifest, review, sources) {
 const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
 /**
+ * The public photo credit ("Photo: <credit>", pin_images.attribution_text,
+ * 092) for a cleaned catalogue photo, by the source of the original: the
+ * Collectible PinTrader name for theirs, "PinHunt admin" for anything else.
+ */
+export const PHOTO_CREDITS = { collectible_pintrader: "Collectible PinTrader" };
+export const PINHUNT_ADMIN_CREDIT = "PinHunt admin";
+export const photoCreditFor = (source) => PHOTO_CREDITS[source] ?? PINHUNT_ADMIN_CREDIT;
+
+/**
  * Uploads each cleaned image as a new Storage object, records it in
  * pin_images (with the original URL), and points pins.image_url at it.
  * The original object and its pin_images row are never touched. Without
@@ -323,6 +332,7 @@ export async function runPublish(opts, manifest, review, deps) {
         status: "approved",
         public_display_allowed: true,
         attribution_required: true,
+        attribution_text: photoCreditFor(e.source),
         description: `Cleaned with Pixian on ${deps.now().slice(0, 10)}. Original: ${e.originalUrl}`,
       }).catch((err) => deps.log(`  warning ${e.pinhuntId}: published, but the pin_images record failed: ${err.message}`));
     } catch (err) {

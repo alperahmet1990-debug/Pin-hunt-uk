@@ -252,7 +252,11 @@ export default function CollectionScreen() {
       setTraderSort('recent');
       setIsoFilter('all');
       setIsoSort('recent');
+      // Clear the param once applied, so tapping the same Home tile again
+      // later is a fresh change and re-selects the tab (UXR-09).
+      router.setParams({ tab: undefined });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- router is stable; only react to the param
   }, [params.tab]);
 
   const topPad = Platform.OS === 'web' ? Math.max(insets.top, 40) : insets.top;

@@ -16,7 +16,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ tab: 'iso' }),
-  useRouter: () => ({ back: jest.fn(), push: mockPush }),
+  useRouter: () => ({ setParams: jest.fn(), back: jest.fn(), push: mockPush }),
 }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(), impactAsync: jest.fn(), ImpactFeedbackStyle: {} }));
 jest.mock('@/components/PhotoGapsCard', () => ({ PhotoGapsCard: () => null }));

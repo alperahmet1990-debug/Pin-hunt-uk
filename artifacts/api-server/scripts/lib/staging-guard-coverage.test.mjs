@@ -24,7 +24,11 @@ const ALWAYS_GUARDED = new Set([
 ]);
 // The only scripts allowed to write to production, each behind
 // lib/production-guard.mjs and only on an explicit --production flag.
-const PRODUCTION_ALLOWED = new Set(["artifacts/api-server/scripts/market-price-batch.mjs"]);
+const PRODUCTION_ALLOWED = new Set([
+  "artifacts/api-server/scripts/market-price-batch.mjs",
+  // Collectible PinTrader photos exist only in production; publish/revert also need a typed confirmation.
+  "artifacts/api-server/scripts/clean-catalogue-images.mjs",
+]);
 // Production-only entry points (no staging mode): they identify the target and
 // check the database's own production marker before any write, and confirm each
 // write (docs/catalogue-sync/PRODUCTION-CATALOGUE-RESET.md, PINANDPOP.md).

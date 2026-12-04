@@ -22,7 +22,7 @@ export function parseArgs(argv) {
   if (!COMMANDS.includes(command)) {
     throw new Error(`Unknown command "${command ?? ""}". Use one of: ${COMMANDS.join(", ")}.`);
   }
-  const out = { command, dir: "catalogue-image-clean", test: false, paid: false, apply: false, all: false, limit: DEFAULT_LIMIT, pinhuntIds: [], idsFile: null, source: null };
+  const out = { command, dir: "catalogue-image-clean", test: false, paid: false, apply: false, all: false, limit: DEFAULT_LIMIT, pinhuntIds: [], idsFile: null, source: null, production: null };
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = () => {
@@ -36,6 +36,7 @@ export function parseArgs(argv) {
     else if (flag === "--all") out.all = true;
     else if (flag === "--dir") out.dir = value();
     else if (flag === "--source") out.source = value();
+    else if (flag === "--production") out.production = value();
     else if (flag === "--ids-file") out.idsFile = value();
     else if (flag === "--pinhunt-ids") out.pinhuntIds = value().split(",").map((s) => s.trim()).filter(Boolean);
     else if (flag === "--limit") {

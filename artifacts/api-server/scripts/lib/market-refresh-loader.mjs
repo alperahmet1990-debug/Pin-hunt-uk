@@ -24,6 +24,7 @@ const API_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ENTRY = path.join(API_ROOT, "src/services/market/refresh/cli.ts");
 export const LEADS_ENTRY = path.join(API_ROOT, "src/services/market/leads/cli.ts");
 export const BATCH_ENTRY = path.join(API_ROOT, "src/services/market/price-request/batch-cli.ts");
+export const REMATCH_ENTRY = path.join(API_ROOT, "src/services/market/refresh/rematch.ts");
 const CACHE_DIR = path.join(API_ROOT, "node_modules/.cache/pinhunt-market-refresh");
 
 const SILENT_LOGGER = `

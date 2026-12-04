@@ -338,3 +338,50 @@ describe("own name words after the series prefix (eBay live, 4 Dec 2026)", () =>
     expect(r.accepted).toBe(true);
   });
 });
+
+describe("LE size and longer names (eBay live, 4 Dec 2026)", () => {
+  const rec = (title: string, collection: string, extra: Record<string, unknown> = {}) => ({
+    ...fixturePin("figment"),
+    title, collection, edition: "Limited Edition", characters: [], externalIdentifiers: {},
+    limitedEditionSize: undefined, releaseYear: undefined, searchAliases: undefined, description: undefined,
+    normalisedSeries: undefined, ...extra,
+  });
+  const ursula = rec("The Little Mermaid (Ursula)", "Dark Tales Series", { limitedEditionSize: 300, characters: ["Ursula"] });
+  const scar = rec("The Lion King (Scar)", "Dark Tales Series", { limitedEditionSize: 300, characters: ["Scar"] });
+  const monsters = rec("Monsters Inc.", "Pixar Party 2016", { limitedEditionSize: 300 });
+  const cheshire = rec("Pin Trading Day - Cheshire Cat", "Uncategorised", { limitedEditionSize: 500, characters: ["Cheshire Cat"] });
+  const rapunzel = rec("Rapunzel with Flynn Tied Up ONLY", "D23 Expo 2017: Disney Designer Collection Boxed Set", {
+    limitedEditionSize: 1000, characters: ["Rapunzel", "Flynn Rider"],
+  });
+
+  it.each([
+    // Another LE 300 pin of the film: the series must still be named.
+    [ursula, "Disney WDI MOG Vanity Vanessa Ursula The Little Mermaid LE 300 Pin"],
+    [scar, "Disney WDI MOG Lion King 30th Anniversary Scar Villain Pin LE 300"],
+    [monsters, "Disney Pixar DSF DSSH Beloved Tales Monsters Inc Sully Boo LE 300 Pin"],
+    // Four or five own words: the character alone is not enough.
+    [cheshire, "Disney Auctions Cheshire Cat Standing on Head LE 500 Pin"],
+    [rapunzel, "Disney Tangled 10th Anniversary Rapunzel Flynn Lanterns LE 1000 Pin"],
+  ])("rejects a lookalike: %#", (pin, title) => {
+    expect(matchListing(pin, title, { mode: "v2" }).accepted).toBe(false);
+  });
+
+  it.each([
+    [scar, "Disney DSSH The Lion King Scar Dark Tales Series LE 300 Disney Pin", "en"],
+    // A character plus the pin's own words, with the exact LE size.
+    [rec("Si & Am and Gemini", "Zodiac Signs / Horoscope", { limitedEditionSize: 300, characters: ["Si", "Am"] }),
+      "Disney Lady and the Tramp Si & Am Gemini Zodiac Horoscope Le 300 Shopping Pin", "en"],
+    [rec("Wall-E Swivel Eyes", "Wall-E Premiere", { limitedEditionSize: 300, characters: ["WALL-E"] }),
+      "DSF DSSH WALL-E Swivel Eyes PIXAR LE 300 PIN", "en"],
+    // Two words written as one.
+    [rec("Jungle Cruise Head Hunters", "Disney Mascots Mystery Collection", { edition: "Open Edition" }),
+      "DLR Disneyland Mascots Mystery Pack Jungle Cruise Headhunters Disney Pin 116270", "en"],
+    // A character under its French name.
+    [rec("Tinker Bell Pixie Dust", "Peter Pan 70th Anniversary", { edition: "Open Edition", characters: ["Tinker Bell"] }),
+      "Pin's Disney Fée Clochette Pixie Dust Peter Pan 70e anniversaire", "fr"],
+  ] as const)("accepts the pin itself: %#", (pin, title, lang) => {
+    const r = matchListing(pin, title, { mode: "v2", lang });
+    expect(r.rejectionReason).toBeUndefined();
+    expect(r.accepted).toBe(true);
+  });
+});

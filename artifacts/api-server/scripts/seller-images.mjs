@@ -12,7 +12,8 @@
  *   register         record the seller and their written permission
  *   status           what the repository holds for a seller
  *   discover         list active eBay listings (counts only until the eBay API-terms review is recorded)
- *   details          full gallery, description and item specifics (getItems, 20 per call)
+ *   details          full gallery, description and item specifics (getItems, 20 per call),
+ *                    listings with an unmatched photo first; those photos are matched again
  *   precheck         free catalogue check per listing (no AI/eBay/Pixian): pins that already have a photo are skipped later
  *   store-photos     download discovered eBay photos into the private bucket (needs the review)
  *   import-files     the seller's own photos (+ optional CSV manifest): the route that needs no eBay API
@@ -218,11 +219,63 @@ function repo(db) {
     async itemsNeedingDetails(sellerId, limit, { includeImaged = false, includeNonPins = false, only = null } = {}) {
       // Listings the precheck set aside cost no getItem calls.
       const skip = [...(includeImaged ? [] : ["has_image"]), ...(includeNonPins ? [] : ["not_a_pin"])];
-      let q = db.from("seller_items").select("id, external_id, title, category, catalogue_check")
-        .eq("seller_id", sellerId).eq("source", "ebay_active").is("details_fetched_at", null);
-      if (skip.length) q = q.not("catalogue_check", "in", `(${skip.join(",")})`);
-      if (only?.length) q = q.in("catalogue_check", only);
-      return must(await q.order("created_at", { ascending: true }).limit(limit), "seller_items");
+      const base = () => {
+        let q = db.from("seller_items").select("id, external_id, title, category, catalogue_check")
+          .eq("seller_id", sellerId).eq("source", "ebay_active").is("details_fetched_at", null);
+        if (skip.length) q = q.not("catalogue_check", "in", `(${skip.join(",")})`);
+        if (only?.length) q = q.in("catalogue_check", only);
+        return q;
+      };
+      // In DETAILS_PRIORITY order (lib/seller-images.mjs).
+      const out = [];
+      const seen = new Set();
+      const add = (rows, priority) => {
+        for (const r of rows ?? []) {
+          if (out.length >= limit || seen.has(r.id)) continue;
+          seen.add(r.id);
+          out.push({ ...r, priority });
+        }
+      };
+      // 1. Listings with a queued photo the matcher couldn't place.
+      const unmatched = new Set();
+      for (let from = 0; ; from += 1000) {
+        const rows = must(await db.from("seller_photos").select("item_id, bulk_image_items!inner(status)")
+          .eq("seller_id", sellerId).not("bulk_item_id", "is", null).eq("bulk_image_items.status", "unmatched")
+          .order("id", { ascending: true }).range(from, from + 999), "seller_photos");
+        for (const r of rows ?? []) unmatched.add(r.item_id);
+        if ((rows ?? []).length < 1000) break;
+      }
+      const ids = [...unmatched];
+      for (let i = 0; i < ids.length && out.length < limit; i += 200) {
+        add(must(await base().in("id", ids.slice(i, i + 200)).order("created_at", { ascending: true }).limit(limit), "seller_items"), "unmatched");
+      }
+      // 2. Titles that gave no year or no edition; 3. the rest.
+      if (out.length < limit) add(must(await base().or("release_year.is.null,edition_type.is.null").order("created_at", { ascending: true }).limit(limit), "seller_items"), "no_year_or_edition");
+      if (out.length < limit) add(must(await base().not("release_year", "is", null).not("edition_type", "is", null).order("created_at", { ascending: true }).limit(limit), "seller_items"), "rest");
+      return out;
+    },
+    /**
+     * After a listing's details arrived: its photos the matcher left
+     * "unmatched" go back to "uploaded" with a hint built from the fresh
+     * details (makeHint), so the next matcher run tries them again. Only
+     * unmatched photos: nothing suggested, confirmed or published changes.
+     */
+    async rematchUnmatched(itemId, makeHint) {
+      const item = must(await db.from("seller_items")
+        .select("title, pin_name, characters, franchise, release_year, edition_size, release_location, set_name, series")
+        .eq("id", itemId).single(), "seller_items");
+      const photos = must(await db.from("seller_photos").select("bulk_item_id").eq("item_id", itemId).not("bulk_item_id", "is", null), "seller_photos");
+      const bulkIds = [...new Set((photos ?? []).map((p) => p.bulk_item_id))];
+      if (!bulkIds.length) return 0;
+      const rows = must(await db.from("bulk_image_items").select("id, description").in("id", bulkIds).eq("status", "unmatched"), "bulk_image_items");
+      let n = 0;
+      for (const b of rows ?? []) {
+        const description = { ...(b.description ?? {}), hint: makeHint(b.description?.hint, item) };
+        const done = must(await db.from("bulk_image_items").update({ status: "uploaded", match_attempts: 0, description })
+          .eq("id", b.id).eq("status", "unmatched").select("id"), "bulk_image_items update");
+        n += (done ?? []).length;
+      }
+      return n;
     },
     async photosToStore(sellerId, positions, limit, skip = {}) {
       return must(await skipPrechecked(db.from("seller_photos").select("id, source_url, position, item:seller_items!inner(title, category, catalogue_check)")

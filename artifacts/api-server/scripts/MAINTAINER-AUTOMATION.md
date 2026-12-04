@@ -60,6 +60,12 @@ node --env-file=.env.staging scripts/seller-images-nightly.mjs --apply    # the 
 ```
 
 - **Order, per seller:** precheck (free), then `details` (eBay), then `store-photos` (downloads), then `queue` (only with `--queue N`). Cheapest first, so `details` never spends calls on pins that already have photos.
+- **Which listings get details first:** search results already carry every photo (checked 4 Dec 2026: 12 of 12 listings had the same photos from search as from `getItem`). Details only add the description and item specifics, which become the matcher's hint. So `details` spends its calls in this order:
+  1. listings with a queued photo the matcher left **unmatched**; those photos then go back to "uploaded" with the richer hint, and `--match` tries them again;
+  2. listings whose title gave no year or edition;
+  3. the rest, oldest first.
+
+  Photos are never waiting on `details`: `store-photos` and `queue` use the photos found by search. eBay refuses `getItems` for this keyset (403 1100, re-tested 4 Dec 2026), so it's one call per listing.
 - **Then, once, with `--match`:** `bulk-images-process.mjs` (§2a) matches every batch with photos waiting, including the ones just queued. It runs only with `--apply`. Without `OPENAI_API_KEY` it is skipped, not failed, and the summary says why.
 - **eBay budget:**
   - it first reads eBay's free rate-limit report;
@@ -153,7 +159,7 @@ Then the files run in the order given. The first failure stops the run: a guard 
 |---|---|---|
 | Supabase personal access token in `.env.production` | `apply-production-sql.mjs` (§3) | to create |
 | Render Cron Job for §2 (staging keys only) | unattended staging runs | decided 4 Dec 2026: Render; maintainer creates it |
-| eBay `getItems` | fetching details: ~700 calls instead of ~14,000 | rate-limit report lists `buy.browse.item.bulk` at 5,000/day; re-test with `probe` before asking eBay |
+| eBay `getItems` | fetching details: ~700 calls instead of ~14,000 | still refused (403 1100) on 4 Dec 2026. Not needed for photos (search has them all); details are ordered so the calls go where they help (§2) |
 | Soldgraph credits | batch pricing | `/usage` on 4 Dec: free plan, one-time allowance used, **947 extra requests left** |
 | Pixian credits | cleaning | Account Status on 4 Dec: **81 credits** left (pay-as-you-go pack, valid to Oct 2028) |
 | OpenAI key on the Render job | nightly matching (`--match`, §2) | in `.env.staging` since 4 Dec 2026; on the job: to decide |

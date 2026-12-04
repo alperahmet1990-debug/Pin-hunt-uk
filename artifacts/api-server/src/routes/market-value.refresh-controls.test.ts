@@ -60,6 +60,17 @@ describe("POST market-value/refresh controls", () => {
     expect(svc.getMarketValueForPin).not.toHaveBeenCalled();
   });
 
+  it("GET market-value reports refreshEnabled from the flag and eBay config (#706)", async () => {
+    const get = () => request(app).get("/api/pins/PHUK-00000001/market-value");
+    expect((await get()).body.refreshEnabled).toBe(true);
+    vi.stubEnv("MARKET_VALUE_REFRESH_ENABLED", "");
+    expect((await get()).body.refreshEnabled).toBe(false);
+    vi.stubEnv("MARKET_VALUE_REFRESH_ENABLED", "true");
+    svc.ebayConfigured.mockReturnValue(false);
+    expect((await get()).body.refreshEnabled).toBe(false);
+    expect(svc.refreshMarketValueForPin).not.toHaveBeenCalled();
+  });
+
   it("unauthenticated request still gets 401 with the flag on", async () => {
     expect((await request(app).post("/api/pins/PHUK-1/market-value/refresh")).status).toBe(401);
     expect((await post("bad")).status).toBe(401);

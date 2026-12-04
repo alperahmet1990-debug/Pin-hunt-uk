@@ -22,9 +22,16 @@ import { CURRENCY_SYMBOL, formatPrice } from '@/utils/priceFormat';
 
 export const priceNoteKey = (userId: string) => `@pinhunt_price_note_v1:${userId}`;
 
-/** "12", "12.5", "£12.50" → 12.5; anything else → null. */
+/**
+ * "12", "12.5", "£12.50", "12,50" → 12.5; "1,200" → 1200; anything else → null.
+ * A comma before one or two final digits is a decimal comma (how many
+ * European collectors type prices): "12,50" is 12.50, never 1,250.
+ * Other commas must group thousands ("1,200", "1,200.50").
+ */
 export function parsePriceInput(text: string): number | null {
-  const cleaned = text.replace(/[£$,\s]/g, '');
+  let cleaned = text.replace(/[£$\s]/g, '');
+  if (/^\d+,\d{1,2}$/.test(cleaned)) cleaned = cleaned.replace(',', '.');
+  else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(cleaned)) cleaned = cleaned.replace(/,/g, '');
   if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
   const n = Number(cleaned);
   return n > 0 && n <= 100000 ? n : null;
@@ -164,7 +171,12 @@ function Editor({ pinId, onDone, showHeading = true }: Props) {
         </TouchableOpacity>
       </View>
 
-      {error && <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text>}
+      {/* Save stays disabled for an unreadable amount, so say why right away. */}
+      {(error || (text.trim() && amount == null)) && (
+        <Text accessibilityRole="alert" style={[styles.error, { color: colors.destructive }]}>
+          {error ?? 'Enter a price above 0, like 12 or 12.50.'}
+        </Text>
+      )}
 
       {showNote && !saved && (
         <View style={[styles.note, { backgroundColor: colors.homeAqua }]}>

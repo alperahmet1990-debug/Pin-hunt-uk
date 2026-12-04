@@ -49,10 +49,14 @@ beforeEach(async () => {
 });
 
 describe('reading a typed price', () => {
-  it.each([['12', 12], ['12.5', 12.5], ['£12.50', 12.5], ['1,200', 1200]])('%s → %s', (text, n) => {
+  it.each([
+    ['12', 12], ['12.5', 12.5], ['£12.50', 12.5], ['1,200', 1200],
+    // A decimal comma is a decimal point, never thousands (12,50 must not become 1,250).
+    ['12,50', 12.5], ['12,5', 12.5], ['£ 8,99', 8.99], ['1,200.50', 1200.5], ['12,000', 12000],
+  ])('%s → %s', (text, n) => {
     expect(parsePriceInput(text)).toBe(n);
   });
-  it.each(['', '0', 'abc', '12.555', '-4', '100001'])('refuses %p', text => {
+  it.each(['', '0', 'abc', '12.555', '-4', '100001', '12,5,0', '1,20,0', ',50', '12,'])('refuses %p', text => {
     expect(parsePriceInput(text)).toBeNull();
   });
 });
@@ -74,6 +78,18 @@ describe('Your price (CV-03)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Save your price' }));
     await waitFor(() => expect(mockService!.setMyPinPrice).toHaveBeenCalledWith('p1', 'GBP', 15));
     expect(await screen.findByText('Saved. Community price: £13.50 from 3 collectors.')).toBeTruthy();
+  });
+
+  it('an unreadable amount says why Save is off; a decimal comma saves as decimals', async () => {
+    await render(<YourPriceEditor pinId="p1" />);
+    await screen.findByTestId('your-price-editor');
+    await fireEvent.changeText(screen.getByLabelText('Your price in pounds'), '12.555');
+    expect(screen.getByText('Enter a price above 0, like 12 or 12.50.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save your price' })).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('Your price in pounds'), '12,50');
+    expect(screen.queryByText('Enter a price above 0, like 12 or 12.50.')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Save your price' }));
+    await waitFor(() => expect(mockService!.setMyPinPrice).toHaveBeenCalledWith('p1', 'GBP', 12.5));
   });
 
   it('edits and removes an existing price', async () => {

@@ -50,6 +50,8 @@ export interface MarketValuePayload {
   estimates: MarketEstimate[];
   comparables: ComparableListing[];
   ebayConfigured: boolean;
+  /** The server lets signed-in collectors re-check live eBay listings (MARKET_VALUE_REFRESH_ENABLED, #706). */
+  refreshEnabled?: boolean;
 }
 
 function formatMoney(value: number, currency: string): string {
@@ -79,14 +81,27 @@ interface MarketValueSectionProps {
   showHeadline?: boolean;
 }
 
+// A "Check price" refresh updates every mounted reader of the same pin.
+const refreshed = new Map<string, Set<(payload: MarketValuePayload) => void>>();
+
 /**
  * The saved eBay market value for a pin (read-only: never triggers an eBay
  * search). Null while loading or when there is none. Pass null as pinId to
- * skip the request.
+ * skip the request. Updates in place after refreshPinMarketValue().
  */
 export function usePinMarketValue(pinId: string | null): MarketValuePayload | null {
   const { session } = useAuth();
   const [data, setData] = useState<MarketValuePayload | null>(null);
+  useEffect(() => {
+    if (!pinId) return;
+    const listeners = refreshed.get(pinId) ?? new Set();
+    refreshed.set(pinId, listeners);
+    listeners.add(setData);
+    return () => {
+      listeners.delete(setData);
+      if (listeners.size === 0) refreshed.delete(pinId);
+    };
+  }, [pinId]);
   useEffect(() => {
     if (!pinId) return;
     let cancelled = false;
@@ -105,6 +120,39 @@ export function usePinMarketValue(pinId: string | null): MarketValuePayload | nu
   return data;
 }
 
+export type LiveRefreshError = 'daily_limit' | 'just_checked' | 'unavailable';
+export type LiveRefreshResult = { ok: true; cached: boolean } | { ok: false; error: LiveRefreshError };
+
+/**
+ * Re-check live eBay listings for one pin (POST market-value/refresh,
+ * PRICE-01 #705). The server answers from its stored value when that is
+ * recent (cached: true) and caps eBay calls per collector. On success every
+ * usePinMarketValue(pinId) reader gets the new payload.
+ */
+export async function refreshPinMarketValue(pinId: string, token: string): Promise<LiveRefreshResult> {
+  try {
+    const r = await fetch(`${API_BASE}/pins/${encodeURIComponent(pinId)}/market-value/refresh`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = (await r.json().catch(() => ({}))) as Partial<MarketValuePayload> & { cached?: boolean; error?: string };
+    if (r.ok && Array.isArray(body.estimates)) {
+      const payload: MarketValuePayload = {
+        estimates: body.estimates,
+        comparables: body.comparables ?? [],
+        ebayConfigured: body.ebayConfigured ?? true,
+        refreshEnabled: true,
+      };
+      refreshed.get(pinId)?.forEach(listener => listener(payload));
+      return { ok: true, cached: body.cached === true };
+    }
+    if (r.status === 429) return { ok: false, error: body.error === 'daily_limit' ? 'daily_limit' : 'just_checked' };
+    return { ok: false, error: 'unavailable' };
+  } catch {
+    return { ok: false, error: 'unavailable' };
+  }
+}
+
 /** The confident eBay UK estimate in a payload, or null (B-P1-19). */
 export function ukEstimateOf(data: MarketValuePayload | null) {
   const estimate = data ? confidentUkEstimate(data.estimates ?? [], data.comparables ?? []) : null;
@@ -115,7 +163,8 @@ export function ukEstimateOf(data: MarketValuePayload | null) {
 /**
  * "Typical UK price" from eBay asking prices (B-P1-19). Renders nothing
  * unless the GB estimate is confident and backed by GB listings — no US
- * figure and no manual refresh. Read-only: it never triggers an eBay search.
+ * figure. Read-only: it never triggers an eBay search (the VALUE card's
+ * "Check price" button does that, #706).
  */
 export function MarketValueSection({ pinId, embedded = false, data: given, showHeadline = true }: MarketValueSectionProps) {
   const colors = useColors();

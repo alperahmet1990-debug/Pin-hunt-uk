@@ -1,12 +1,21 @@
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { CommunityPrice, PriceCurrency } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { radius, spacing } from '@/constants/theme';
-import { MarketValueSection, formatUpdated, ukEstimateOf, usePinMarketValue } from '@/components/MarketValueSection';
+import {
+  MarketValueSection,
+  formatUpdated,
+  refreshPinMarketValue,
+  ukEstimateOf,
+  usePinMarketValue,
+  type LiveRefreshError,
+  type MarketValuePayload,
+} from '@/components/MarketValueSection';
+import { useAuth } from '@/context/AuthContext';
 import { useCommunityPrice } from '@/hooks/useCommunityPrice';
-import { useSoldPrices } from '@/hooks/useSoldPrices';
+import { useSoldPrices, type SoldPrices } from '@/hooks/useSoldPrices';
 import { usePriceCurrency } from '@/hooks/usePriceCurrency';
 import {
   agreementLine,
@@ -30,6 +39,8 @@ interface ValueDisplayProps {
   onAddPrice?: () => void;
   /** Shown under the tiles as "Your price · Edit" (CV-03). */
   yourPrice?: React.ReactNode;
+  /** Shared sold-price state from the pin page, so "Check price" and the sold card stay in step (#706). */
+  sold?: SoldPrices;
 }
 
 /**
@@ -48,14 +59,15 @@ export function ValueDisplay(props: ValueDisplayProps) {
 // ─── Two prices (#511) ────────────────────────────────────────────────────────
 
 function TwoPriceCard({
-  pinId, catalogueEstimateGBP, canPrice, onAddPrice, yourPrice, currency, community,
+  pinId, catalogueEstimateGBP, canPrice, onAddPrice, yourPrice, currency, community, sold: givenSold,
 }: ValueDisplayProps & { currency: PriceCurrency; community: CommunityPrice | null }) {
   const colors = useColors();
   const [, setCurrency, homeCurrency] = usePriceCurrency();
   const peeking = currency !== homeCurrency;
   const market = usePinMarketValue(pinId);
   // The sold-price card above this one already shows a sold value for the market (UXR-36).
-  const sold = useSoldPrices(pinId);
+  const ownSold = useSoldPrices(givenSold ? null : pinId);
+  const sold = givenSold ?? ownSold;
   const soldMarket = currency === 'GBP' ? 'UK' : 'US';
   const soldShown = sold.status === 'ready' && sold.valuations.some(v => v.market === soldMarket);
   // Today's market figure is eBay UK asking prices (B-P1-19); US has none yet.
@@ -67,6 +79,9 @@ function TwoPriceCard({
     ? agreementLine(marketMid, community.median, currency)
     : null;
   const showAdd = Boolean(canPrice && onAddPrice);
+  // US: we have no eBay US asking prices, so with no dollar community price
+  // either, one plain explanation beats two empty boxes.
+  const usEmpty = currency === 'USD' && !community && !soldShown;
 
   return (
     <View
@@ -109,6 +124,15 @@ function TwoPriceCard({
         </View>
       )}
 
+      {usEmpty ? (
+        <View testID="us-prices-empty" style={[styles.usEmpty, { borderColor: colors.homeLine }]}>
+          <Text style={[styles.usEmptyTitle, { color: colors.homeInk }]}>No US prices for this pin yet</Text>
+          <Text style={[styles.usEmptyBody, { color: colors.homeMuted }]}>
+            PinHunt doesn’t track eBay US asking prices yet, and no collector has priced this pin in dollars.
+            {canPrice ? ' Add yours to start its US community price.' : ''}
+          </Text>
+        </View>
+      ) : (
       <View style={styles.pair}>
         {uk && marketStep ? (
           <PriceTile
@@ -152,11 +176,12 @@ function TwoPriceCard({
           />
         )}
       </View>
+      )}
 
       {agreement && (
         <Text style={[styles.agree, { color: colors.homeInk, backgroundColor: colors.homeAqua }]}>{agreement}</Text>
       )}
-      {!uk && !community && (
+      {!uk && !community && !usEmpty && (
         <Text style={[styles.note, { color: colors.homeMuted }]}>
           {canPrice ? 'This pin hasn’t been priced yet. Your price starts its community price.' : 'This pin hasn’t been priced yet.'}
         </Text>
@@ -177,11 +202,13 @@ function TwoPriceCard({
             : { backgroundColor: colors.homeCoral }]}
         >
           <Text style={[styles.ctaLabel, { color: community ? colors.homeCoralDeep : colors.homeSurface }]}>
-            {community ? 'Own this pin? Add your price' : 'Add your price'}
+            {/* Only shown to collectors who have the pin, so no "Own this pin?" question. */}
+            Add your price
           </Text>
         </TouchableOpacity>
       )}
       {yourPrice}
+      <CheckPriceButton pinId={pinId} market={market} sold={sold} currency={currency} />
 
       {/* The asking-price explanation and listings, without repeating the price. */}
       {uk && <MarketValueSection pinId={pinId} embedded data={market} showHeadline={false} />}
@@ -248,8 +275,12 @@ function EmptyTile({ kind, title, body }: { kind: 'market' | 'community'; title:
 // ─── Earlier single-estimate layout (community prices not available) ─────────
 
 /** One cohesive value card: PinHunt's own estimate headlines it, with a typical UK eBay asking-price range underneath when one is reliable — replaces the old "Market Valuation" + "Estimated Market Value" pair of competing cards. */
-function LegacyValueDisplay({ pinId, catalogueEstimateGBP, collectorValue }: ValueDisplayProps) {
+function LegacyValueDisplay({ pinId, catalogueEstimateGBP, collectorValue, sold: givenSold }: ValueDisplayProps) {
   const colors = useColors();
+  const [currency] = usePriceCurrency();
+  const market = usePinMarketValue(pinId);
+  const ownSold = useSoldPrices(givenSold ? null : pinId);
+  const sold = givenSold ?? ownSold;
 
   return (
     <View style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
@@ -272,7 +303,98 @@ function LegacyValueDisplay({ pinId, catalogueEstimateGBP, collectorValue }: Val
       )}
 
       {/* Draws its own divider, and nothing at all without a confident UK price (B-P1-19). */}
-      <MarketValueSection pinId={pinId} embedded />
+      <MarketValueSection pinId={pinId} embedded data={market} />
+      <CheckPriceButton pinId={pinId} market={market} sold={sold} currency={currency} />
+    </View>
+  );
+}
+
+// ─── "Check price" (PRICE-02, #706) ───────────────────────────────────────────
+
+const LIVE_ERROR: Record<LiveRefreshError, string> = {
+  daily_limit: 'You’ve used today’s price checks. Try again tomorrow.',
+  just_checked: 'This pin was just checked. Try again in a minute.',
+  unavailable: 'Price checks aren’t available right now.',
+};
+
+/**
+ * One button for both price checks: live eBay listings (our own eBay key,
+ * when the server allows refreshes) and recent sold prices (the "Get a price"
+ * request, when it is open and this market has no sold price yet). Hidden
+ * when neither is available, so the page looks as before with the flags off.
+ * Sold and asking prices stay in their own places; nothing is blended.
+ */
+export function CheckPriceButton({ pinId, market, sold, currency }: {
+  pinId: string;
+  market: MarketValuePayload | null;
+  sold: SoldPrices;
+  currency: PriceCurrency;
+}) {
+  const colors = useColors();
+  const { session } = useAuth();
+  const token = session?.access_token ?? null;
+  const [running, setRunning] = useState(false);
+  // Errors read as warnings; a finished check is confirmed quietly.
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  useEffect(() => { setMessage(null); }, [pinId]);
+
+  const liveOn = Boolean(token && market?.refreshEnabled);
+  const soldReady = sold.status === 'ready' ? sold : null;
+  const soldMarket = currency === 'USD' ? 'US' : 'UK';
+  const soldPending = soldReady?.request.state === 'pending';
+  const soldWanted = Boolean(
+    soldReady
+    && soldReady.request.requestsOpen
+    && soldReady.request.state === 'none'
+    && !soldReady.valuations.some(v => v.market === soldMarket),
+  );
+  if (!liveOn && !soldWanted && !soldPending) {
+    if (!message) return null;
+    return <Text accessibilityRole="alert" style={[styles.note, { color: message.ok ? colors.homeMuted : colors.homeSandInk }]}>{message.text}</Text>;
+  }
+
+  const busy = running || soldPending;
+  const onPress = async () => {
+    if (busy) return;
+    setMessage(null);
+    setRunning(true);
+    if (soldWanted) soldReady!.requestPrice();
+    if (liveOn) {
+      const result = await refreshPinMarketValue(pinId, token!);
+      if (!alive.current) return;
+      if (!result.ok) setMessage({ text: LIVE_ERROR[result.error], ok: false });
+      else if (result.cached) setMessage({ text: 'Live eBay listings were already checked in the last day.', ok: true });
+      else setMessage({ text: 'Updated with live eBay listings just now.', ok: true });
+    }
+    if (alive.current) setRunning(false);
+  };
+
+  const what = liveOn && soldWanted
+    ? 'Checks live eBay listings and recent eBay sales.'
+    : liveOn ? 'Checks live eBay UK listings.' : 'Checks recent eBay sales.';
+
+  return (
+    <View testID="check-price" style={styles.check}>
+      <TouchableOpacity
+        onPress={onPress}
+        disabled={busy}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: busy, busy }}
+        accessibilityLabel={busy ? 'Checking prices' : 'Check price'}
+        style={[styles.cta, styles.checkCta, { borderColor: colors.homeLine, opacity: busy ? 0.7 : 1 }]}
+      >
+        {busy && <ActivityIndicator size="small" color={colors.homeCoralDeep} />}
+        <Text style={[styles.ctaLabel, { color: colors.homeCoralDeep }]}>{busy ? 'Checking prices…' : 'Check price'}</Text>
+      </TouchableOpacity>
+      {message
+        ? <Text accessibilityRole="alert" style={[styles.note, { color: message.ok ? colors.homeMuted : colors.homeSandInk }]}>{message.text}</Text>
+        : !busy && <Text style={[styles.note, { color: colors.homeMuted }]}>{what}</Text>}
     </View>
   );
 }
@@ -312,6 +434,11 @@ const styles = StyleSheet.create({
   note: { fontSize: 12.5, fontFamily: 'Inter_400Regular', textAlign: 'center', lineHeight: 18 },
   cta: { minHeight: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md },
   ctaLabel: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  check: { gap: spacing.xs },
+  checkCta: { borderWidth: 1, flexDirection: 'row', gap: spacing.sm },
+  usEmpty: { borderWidth: 1.5, borderStyle: 'dashed', borderRadius: radius.lg, padding: spacing.md, gap: 4 },
+  usEmptyTitle: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
+  usEmptyBody: { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 18 },
   legacyAmount: { fontSize: 34, fontFamily: 'Inter_700Bold', letterSpacing: -0.5 },
   amountEmpty: { fontSize: 15, fontFamily: 'Inter_500Medium', marginTop: 6 },
   collectorRow: {

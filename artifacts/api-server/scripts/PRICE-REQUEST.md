@@ -133,6 +133,13 @@ Record the result on #411 for UK and on a new note for US. Update `docs/market-d
 
 To switch it all off: set `MARKET_PRICE_REQUEST_ENABLED=false`, which hides the button. Set `MARKET_VALUATION_V2_ENABLED=false` as well to hide the whole tile. `SOLDGRAPH_ENABLED=false` stops every paid call at once.
 
+**Which switches is the deployed server serving?** A read-only check, safe to run against production: it makes the same requests the app makes, without signing in, so nothing is searched or paid for.
+```
+node scripts/check-price-setup.mjs --api https://YOUR-API-HOST/api [--pin PHUK-00000001]
+PINHUNT_TOKEN=<a signed-in user's access token> node scripts/check-price-setup.mjs --api https://YOUR-API-HOST/api
+```
+It reports the live eBay refresh (`MARKET_VALUE_REFRESH_ENABLED`), the sold-price switches, and (with a token) the published markets and whether Soldgraph is on. It also prints a read-only SQL query for migration 079, this month's hard-stop budget and the enabled sold sources.
+
 **How to check it works (staging first).**
 1. Signed in on a staging build, open a pin with no value. The tile shows **Get a price**. Tap it: it shows "Checking recent sales…", then a price or "No recent sales found".
 2. Tap it again from another account: the answer comes back at once, without a new search. In SQL:

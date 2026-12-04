@@ -35,23 +35,19 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { getOpenAIClient, isAiConfigured } from "@workspace/integrations-openai-ai-server";
+import { isAiConfigured } from "@workspace/integrations-openai-ai-server";
 import {
   createSupabasePinRepository,
   createSupabaseUserRepository,
   type CataloguePin,
   type PinRepository,
 } from "@workspace/pin-repository";
-import { normalizePinPhoto, pixianConfigured } from "../services/pixian";
-import { matchPhoto } from "../services/bulkImages/match";
+import { pixianConfigured } from "../services/pixian";
 import { BUCKET, cropToBox, download, forMatching, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
 import { parseBox } from "../services/bulkImages/match";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
-import { pinAndPopReferenceImagesOrThrow } from "../services/scanReferenceImages";
-import { createReferenceCache } from "../services/bulkImages/referenceCache";
+import { createPipelineDeps } from "../services/bulkImages/deps";
 
-/** Reference pictures for the picture check: cached across photos, one longer retry (services/bulkImages/referenceCache.ts). */
-const referenceImagesCached = createReferenceCache((ids, ms) => pinAndPopReferenceImagesOrThrow(ids, undefined, ms));
 import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
@@ -117,7 +113,6 @@ const fail = (res: Response, err: unknown) => {
 
 // ── Pipeline wiring ──────────────────────────────────────────────────────────
 
-const SCAN_MODEL = () => process.env.OPENAI_BULK_MATCH_MODEL ?? process.env.OPENAI_SCAN_MODEL ?? "gpt-5.6-luna";
 
 /** pinhunt id → pins.id (UUID) for a handful of pins. */
 async function pinUuids(db: SupabaseClient, pinhuntIds: string[]): Promise<Map<string, string>> {
@@ -142,24 +137,7 @@ async function pinAndPopRefs(pinhuntIds: string[]) {
 }
 
 function pipelineDeps(): PipelineDeps {
-  const db = getServiceClient();
-  const repository = getPinRepo();
-  return {
-    db,
-    match: (photo, ctx) => matchPhoto(photo, {
-      ...(ctx?.sets?.length ? { sets: ctx.sets } : {}),
-      ...(ctx?.original ? { original: ctx.original } : {}),
-      ...(ctx?.hint ? { hint: ctx.hint } : {}),
-      openai: getOpenAIClient(),
-      model: SCAN_MODEL(),
-      repository,
-      // Pin & Pop reference images for the picture check, as board scanning gets them (5 s limit).
-      referenceImages: referenceImagesCached,
-      // The picture index (migration 085), when switched on: pins that look like the photo.
-      ...(pictureIndexConfigured() ? { pictureSearch: lookalikePins } : {}),
-    }),
-    clean: (photo) => normalizePinPhoto(photo, "image/jpeg"),
-  };
+  return createPipelineDeps({ db: getServiceClient(), repository: getPinRepo() });
 }
 
 /** Start/resume background work, if the upstream services are configured. */

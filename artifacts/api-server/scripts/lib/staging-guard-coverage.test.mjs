@@ -21,6 +21,7 @@ const ALWAYS_GUARDED = new Set([
   "artifacts/api-server/scripts/market-usage.mjs",
   "artifacts/api-server/scripts/marketplace-leads.mjs",
   "artifacts/api-server/scripts/market-price-batch.mjs",
+  "artifacts/api-server/scripts/bulk-images-process.mjs",
 ]);
 // The only scripts allowed to write to production, each behind
 // lib/production-guard.mjs and only on an explicit --production flag.

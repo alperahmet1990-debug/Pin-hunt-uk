@@ -28,7 +28,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "cd artifacts/api-server && pnpm run build && export SUPABASE_ANON_KEY=\"$(grep '^EXPO_PUBLIC_SUPABASE_ANON_KEY=' ../pinhunt/.env.staging | cut -d= -f2- | tr -d ' \"')\" && BULK_IMAGE_MATCHER_ENABLED=true pnpm run start:staging"
+        "cd artifacts/api-server && pnpm run build && BULK_IMAGE_MATCHER_ENABLED=true pnpm run start:staging"
       ],
       "port": 3000,
       "autoPort": false

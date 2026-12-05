@@ -24,12 +24,19 @@ import { setFormatMarket } from '@/utils/format';
 import { DEMO_PROFILE, demoAgeStatus, isDemoMode } from '@/lib/demoMode';
 import { useAuth } from '@/context/AuthContext';
 import { ageGateFor, needsUsernameFor } from '@/utils/profileState';
+import { STARTUP_TIMEOUT_MS, TimeoutError, withTimeout } from '@/lib/withTimeout';
 
 // ─── Context shape ────────────────────────────────────────────────────────────
 
 interface ProfileContextValue {
   profile: Profile | null;
   loading: boolean;
+  /**
+   * The profile didn't arrive within STARTUP_TIMEOUT_MS (#892). The app shows
+   * that it can't reach PinHunt; refreshProfile() tries again, and a late
+   * answer still counts.
+   */
+  loadTimedOut: boolean;
   /** True when signed in but username has not yet been set. */
   needsUsername: boolean;
   /** Signed in, and the account hasn't confirmed its age yet (LP-8). */
@@ -66,6 +73,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadTimedOut, setLoadTimedOut] = useState(false);
   const [ageStatus, setAgeStatus] = useState<AgeStatus | null>(null);
   const profileRequestId = useRef(0);
 
@@ -95,24 +103,46 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     const requestId = ++profileRequestId.current;
     setLoading(true);
     setLoadedUserId(null);
+    setLoadTimedOut(false);
+    const isCurrent = () => profileRequestId.current === requestId;
+    const request = Promise.all([userRepo.getMyProfile(id), loadAgeStatus()]);
+    const apply = ([p, age]: [Profile | null, AgeStatus | null]) => {
+      applyMarket(p);
+      setProfile(p);
+      setAgeStatus(age);
+      setLoadFailed(false);
+    };
     try {
-      const [p, age] = await Promise.all([userRepo.getMyProfile(id), loadAgeStatus()]);
-      if (profileRequestId.current === requestId) {
-        applyMarket(p);
-        setProfile(p);
-        setAgeStatus(age);
-        setLoadFailed(false);
-      }
+      const result = await withTimeout(request, STARTUP_TIMEOUT_MS);
+      if (isCurrent()) apply(result);
     } catch (err) {
+      if (err instanceof TimeoutError) {
+        // Not "failed" yet: keep the profile unknown (loadFailed stops a
+        // redirect to complete-profile) and show the can't-reach screen. A
+        // late answer for this request still applies.
+        if (isCurrent()) {
+          setLoadFailed(true);
+          setLoadTimedOut(true);
+        }
+        request.then(
+          (result) => {
+            if (!isCurrent()) return;
+            apply(result);
+            setLoadTimedOut(false);
+          },
+          () => {},
+        );
+        return;
+      }
       console.error('[ProfileContext] loadProfile error:', err);
-      if (profileRequestId.current === requestId) {
+      if (isCurrent()) {
         applyMarket(null);
         setProfile(null);
         setAgeStatus(null);
         setLoadFailed(true);
       }
     } finally {
-      if (profileRequestId.current === requestId) {
+      if (isCurrent()) {
         setLoadedUserId(id);
         setLoading(false);
       }
@@ -217,6 +247,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       value={{
         profile,
         loading: effectiveLoading,
+        loadTimedOut: loadTimedOut && profileIsCurrent,
         needsUsername,
         needsAgeConfirmation,
         ageDeclined,

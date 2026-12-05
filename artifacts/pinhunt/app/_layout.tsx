@@ -17,6 +17,8 @@ import { BlockedUsersProvider } from '@/context/BlockedUsersContext';
 import { resolveGuardTarget } from '@/utils/recoveryLink';
 import { stackHeaderOptions } from '@/utils/stackHeader';
 import { useColors } from '@/hooks/useColors';
+import { useStartupState } from '@/hooks/useStartupState';
+import { StartupLoading, StartupUnreachable } from '@/components/StartupStatus';
 import { pruneOldBannerDismissals } from '@/utils/tradeBannerDismissals';
 import {
   Inter_400Regular,
@@ -41,13 +43,15 @@ const queryClient = new QueryClient();
 //   • Session + username → /(tabs) (if still in auth group)
 //   • Recovery session → /(auth)/update-password only, until the password is set
 function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { session, isRecovery, loading: authLoading } = useAuth();
-  const { needsUsername, needsAgeConfirmation, ageDeclined, loading: profileLoading } = useProfile();
+  const { session, isRecovery } = useAuth();
+  const { needsUsername, needsAgeConfirmation, ageDeclined } = useProfile();
+  const startup = useStartupState();
   const segments = useSegments();
   const router = useRouter();
   const pendingRedirect = useRef<string | null>(null);
 
-  const loading = authLoading || profileLoading;
+  // Route only once the session and profile are known (#892).
+  const loading = startup.status !== 'ready';
 
   useEffect(() => {
     if (loading) return;
@@ -77,7 +81,8 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, isRecovery, loading, needsUsername, needsAgeConfirmation, ageDeclined, segments]);
 
-  if (loading) return null;
+  if (startup.status === 'unreachable') return <StartupUnreachable onRetry={startup.retry} />;
+  if (startup.status === 'loading') return <StartupLoading />;
 
   return <>{children}</>;
 }

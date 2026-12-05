@@ -40,7 +40,8 @@ const PRODUCTION_ALLOWED = new Set([
   // Collectible PinTrader photos exist only in production; publish/revert also need a typed confirmation.
   "artifacts/api-server/scripts/clean-catalogue-images.mjs",
   // Promoted seller photos wait in production's matcher with no API to publish them; --apply needs a typed confirmation.
-  "artifacts/api-server/scripts/bulk-images-publish.mjs",
+  "artifacts/api-server/scripts/bulk-images-publish.mjs",  // Promoted photos published before the pin box was carried across: replaced with cropped ones; --apply needs a typed confirmation.
+  "artifacts/api-server/scripts/bulk-images-recrop.mjs",
 ]);
 // Production-only entry points (no staging mode): they identify the target and
 // check the database's own production marker before any write, and confirm each

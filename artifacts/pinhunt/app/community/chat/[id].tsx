@@ -169,6 +169,8 @@ export default function ChatScreen() {
   const [contextPost, setContextPost] = useState<CommunityPost | null>(null);
   const [loading, setLoading] = useState(true); const [error, setError] = useState<UserError | null>(null);
   const [msgText, setMsgText] = useState(''); const [sending, setSending] = useState(false);
+  // A background poll failed: keep the conversation on screen and say so.
+  const [stale, setStale] = useState(false);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
   const [photoPickerPending, setPhotoPickerPending] = useState(false);
   const [tradeConfirmOpen, setTradeConfirmOpen] = useState(false);
@@ -208,9 +210,9 @@ export default function ChatScreen() {
         if (c?.contextPostId) setContextPost(await repo.getCommunityPost(c.contextPostId));
       }
       const hasNew = isInitial || msgs.some(m => m.senderId !== userId && !seenIdsRef.current.has(m.id));
-      seenIdsRef.current = new Set(msgs.map(m => m.id)); setMessages(msgs);
+      seenIdsRef.current = new Set(msgs.map(m => m.id)); setMessages(msgs); setStale(false);
       if (hasNew) { if (isFocusedRef.current) markRead(id); else pendingReadRef.current = true; }
-    } catch (e) { setError(toUserError(e, 'chat')); }
+    } catch (e) { if (isInitial) setError(toUserError(e, 'chat')); else setStale(true); }
     finally { setLoading(false); }
   }, [repo, userId, id, markRead]);
   useEffect(() => { load(true); }, [repo, userId, id]);
@@ -229,24 +231,26 @@ export default function ChatScreen() {
       forTradePinIds?: string[];
       photoUrls?: string[];
     },
-  ) => {
-    if (!repo || !userId || !id) return;
+  ): Promise<boolean> => {
+    if (!repo || !userId || !id) return false;
     try {
       setSending(true);
       const msg = await repo.sendConversationMessage(id, userId, body, options);
       setMessages(prev => [...prev, msg]);
-      setMsgText('');
       // Offset 0 is the newest end of the inverted list.
       listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      return true;
     } catch (e) {
       Alert.alert("Message not sent", userErrorLine(e, 'chat-send'));
+      return false;
     } finally {
       setSending(false);
     }
   };
 
-  const handleSend = () => {
-    if (msgText.trim()) void send(msgText.trim());
+  // Only a text send clears the box; sharing pins or a photo keeps the draft.
+  const handleSend = async () => {
+    if (msgText.trim() && await send(msgText.trim())) setMsgText('');
   };
 
   const choosePhoto = async () => {
@@ -488,6 +492,15 @@ export default function ChatScreen() {
                 </TouchableOpacity>
               </View>
             )}
+            {stale && (
+              <Text
+                testID="chat-stale"
+                accessibilityRole="alert"
+                style={[styles.staleText, { color: colors.homeMuted, backgroundColor: colors.homeBackground }]}
+              >
+                Can't refresh right now
+              </Text>
+            )}
             <View style={[styles.inputBar, {
               borderTopColor: colors.homeLine,
               backgroundColor: colors.homeBackground,
@@ -676,7 +689,7 @@ export default function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' }, messageList: { flex: 1 }, messageGap: { height: spacing.sm }, listTop: { gap: spacing.sm, paddingBottom: spacing.sm }, emptyMessages: { alignItems: 'center', paddingVertical: 40 }, emptyMsgText: { fontSize: 14, fontFamily: 'Inter_400Regular' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' }, messageList: { flex: 1 }, messageGap: { height: spacing.sm }, listTop: { gap: spacing.sm, paddingBottom: spacing.sm }, staleText: { fontSize: 13, fontFamily: 'Inter_400Regular', textAlign: 'center', paddingVertical: spacing.xs }, emptyMessages: { alignItems: 'center', paddingVertical: 40 }, emptyMsgText: { fontSize: 14, fontFamily: 'Inter_400Regular' },
   contextBanner: { flexDirection: 'row', gap: spacing.sm, padding: spacing.sm + 2, borderWidth: 1, borderRadius: radius.sm }, contextText: { flex: 1, fontSize: 12, fontFamily: 'Inter_400Regular', lineHeight: 17 }, agreedCard: { padding: spacing.md - 1, borderWidth: 1, borderRadius: radius.sm, gap: 3 }, agreedTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 14 }, agreeButton: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7, padding: spacing.md - 1, borderWidth: 1, borderRadius: radius.sm }, agreeText: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   bubbleRow: { flexDirection: 'row' }, bubbleRowMe: { justifyContent: 'flex-end' }, bubble: { maxWidth: '78%', padding: spacing.sm + 2, borderRadius: radius.lg, borderWidth: 1, gap: spacing.xs + 2 }, bubbleMe: { borderWidth: 0 }, bubbleText: { fontSize: 14, fontFamily: 'Inter_400Regular', lineHeight: 19 }, bubbleTime: { fontSize: 10, fontFamily: 'Inter_400Regular', textAlign: 'right' }, removedRow: { flexDirection: 'row', alignItems: 'center', gap: 6 }, removedText: { fontStyle: 'italic' }, photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 }, sharedPhoto: { width: 118, height: 118, borderRadius: radius.sm - 2 }, pinCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: 7, borderRadius: radius.sm - 1 }, pinImage: { width: 44, height: 44, borderRadius: 6 }, pinTitle: { fontSize: 12, fontFamily: 'Inter_600SemiBold' }, tradeTag: { marginTop: 2, fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: .5 },
   proposeBar: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth },

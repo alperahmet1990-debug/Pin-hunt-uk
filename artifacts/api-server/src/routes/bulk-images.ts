@@ -50,7 +50,11 @@ import { pixianConfigured } from "../services/pixian";
 import { BUCKET, cropToBox, download, forMatching, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
 import { parseBox } from "../services/bulkImages/match";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
+import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
+
+/** Pixian's free test mode returns watermarked results: fine for staging trials, never for production images. */
+const pixianTestMode = () => (process.env.PIXIAN_TEST_MODE ?? "").toLowerCase() === "true";
 
 import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
@@ -289,13 +293,18 @@ router.get("/admin/bulk-images/batches/:id", guard, async (req, res) => {
       const { data: rows } = await db.from("pins").select("pinhunt_id, title").in("pinhunt_id", missing);
       for (const r of (rows ?? []) as Array<{ pinhunt_id: string; title: string }>) titles.set(r.pinhunt_id, r.title);
     }
+    // Reference thumbnails for the confident suggestions, for the "Confirm all confident" grid (one lookup).
+    const confidentTops = items.filter((i) => i.status === "suggested" && i.match_band === "confident")
+      .map((i) => ((i.candidates as Array<{ pinhuntId: string; imageUrl?: string | null }> | null) ?? [])[0]?.pinhuntId).filter(Boolean) as string[];
+    const topRefs = confidentTops.length ? await pinAndPopRefs(confidentTops).catch(() => ({} as Awaited<ReturnType<typeof pinAndPopRefs>>)) : {};
     res.json({
       batch,
       summary: summarise(items),
       running: isRunning(batch.id),
       accuracyRunning: batchAccuracyRunning(batch.id),
       paused: pausedReasons(batch.id),
-      services: { matching: isAiConfigured(), pixian: pixianConfigured() },
+      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode() },
+      publishing: publishProgress(batch.id),
       items: items.map(({ original_path, cleaned_path, candidates, ...rest }) => {
         const list = (Array.isArray(candidates) ? candidates : []) as Array<{ pinhuntId: string; title: string }>;
         const top = list[0];
@@ -304,7 +313,10 @@ router.get("/admin/bulk-images/batches/:id", guard, async (req, res) => {
           ...rest,
           originalUrl: urls.get(original_path) ?? null,
           cleanedUrl: cleaned_path ? urls.get(cleaned_path) ?? null : null,
-          topCandidate: top ? { pinhuntId: top.pinhuntId, title: top.title } : null,
+          topCandidate: top ? {
+            pinhuntId: top.pinhuntId, title: top.title,
+            imageUrl: (top as { imageUrl?: string | null }).imageUrl ?? (topRefs as Record<string, { imageUrl?: string }>)[top.pinhuntId]?.imageUrl ?? null,
+          } : null,
           matchedTitle: matched?.title ?? (rest.matched_pinhunt_id ? titles.get(rest.matched_pinhunt_id as string) ?? null : null),
         };
       }),
@@ -503,6 +515,10 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
         originalUrl: urls.get(original_path) ?? null,
         cleanedUrl: cleaned_path ? urls.get(cleaned_path) ?? null : null,
       },
+      // The photo shows several pins (a set or group shot): never one pin's photo. Skip it (splitting is coming).
+      multiPin: ((item.description as { pinCount?: number } | null)?.pinCount ?? 1) > 1
+        || /\b(?:pin\s+set|boxed\s+set|set\s+of\s+\d+|\d+\s*(?:x\s*)?pins|mystery\s+set|complete\s+set|lot|bundle)\b/i
+          .test(String((item.description as { hint?: { title?: string } } | null)?.hint?.title ?? "")),
       // Authorised seller imports: what the listing said, and the catalogue pins it pointed to.
       listing: listing && {
         source: listing.source, externalId: listing.external_id, url: listing.listing_url, title: listing.title,
@@ -563,10 +579,12 @@ async function draftsFor(db: SupabaseClient, itemIds: string[]): Promise<Map<str
 }
 
 async function unmatchedItems(db: SupabaseClient, batchId: string) {
-  const { data, error } = await db.from("bulk_image_items").select("id, original_path, original_filename")
+  const { data, error } = await db.from("bulk_image_items").select("id, original_path, original_filename, description")
     .eq("batch_id", batchId).eq("status", "unmatched").order("created_at", { ascending: true }).limit(5000);
   if (error) throw new Error(error.message);
-  return (data ?? []) as Array<{ id: string; original_path: string; original_filename: string | null }>;
+  // A photo of several pins (a set or group shot) never becomes one new pin.
+  return ((data ?? []) as Array<{ id: string; original_path: string; original_filename: string | null; description: { pinCount?: number } | null }>)
+    .filter((r) => (r.description?.pinCount ?? 1) <= 1);
 }
 
 /** A draft pin made by the matcher, or null (not pending, or not from a photo). */
@@ -714,11 +732,11 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
     const apply = (req.body ?? {}).apply === true;
     const { data, error } = await db.from("bulk_image_items")
-      .select("id, status, match_band, top_confidence, candidates, description, cleaned_path")
+      .select("id, status, match_band, match_verified, top_confidence, candidates, description, cleaned_path")
       .eq("batch_id", batch.id).eq("status", "suggested").limit(5000);
     if (error) throw new Error(error.message);
-    type Row = { id: string; status: string; match_band: string | null; top_confidence: number | null; candidates: Array<{ pinhuntId: string }> | null; description: { hint?: { candidates?: string[] } } | null; cleaned_path: string | null };
-    const rows = ((data ?? []) as unknown as Row[]).map((r) => ({ ...r, hintCandidates: r.description?.hint?.candidates ?? null }));
+    type Row = { id: string; status: string; match_band: string | null; match_verified: boolean | null; top_confidence: number | null; candidates: Array<{ pinhuntId: string }> | null; description: { pinCount?: number; hint?: { candidates?: string[] } } | null; cleaned_path: string | null };
+    const rows = ((data ?? []) as unknown as Row[]).map((r) => ({ ...r, pinCount: r.description?.pinCount ?? null, hintCandidates: r.description?.hint?.candidates ?? null }));
     const strong = rows.filter((r) => autoConfirmTarget(r));
     // The listing behind each photo, and the pins they'd be confirmed to.
     const listings = new Map<string, AutoConfirmListing>();
@@ -750,7 +768,7 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
           status: nextStatus, failed_stage: null, error: null,
           matched_pinhunt_id: pinhuntId, match_method: "suggested_top",
           confirmed_by: req.adminId, confirmed_at: new Date().toISOString(),
-          review_notes: "Auto-confirmed: photo match 99% or more, and the seller's listing points to the same pin.",
+          review_notes: "Auto-confirmed: photo match 99% or more, checked against a reference picture, and the seller's listing points to the same pin.",
         }).eq("id", row.id).eq("status", "suggested").select("id");
         if (upErr) throw new Error(upErr.message);
         confirmed += (done ?? []).length;
@@ -774,31 +792,84 @@ router.post("/admin/bulk-images/items/:id/confirm", guard, async (req: AdminRequ
     if (!pinhuntId || typeof pinhuntId !== "string") { res.status(400).json({ error: "pinhuntId is required" }); return; }
     const pin = await getPinRepo().getPinByPinhuntId(pinhuntId);
     if (!pin) { res.status(404).json({ error: "We couldn't find that pin." }); return; }
-    const inCandidates = (item.candidates ?? []).findIndex((c) => c.pinhuntId === pinhuntId);
-    const matchMethod = method === "manual_search" || inCandidates === -1
-      ? "manual_search"
-      : inCandidates === 0 ? "suggested_top" : "suggested_alternative";
-    // A cleaned result is kept: re-confirming goes straight back to "cleaned".
-    const nextStatus = item.cleaned_path ? "cleaned" : "confirmed";
-    const { error } = await db.from("bulk_image_items").update({
-      status: nextStatus,
-      failed_stage: null,
-      error: null,
-      matched_pinhunt_id: pinhuntId,
-      match_method: matchMethod,
-      confirmed_by: req.adminId,
-      confirmed_at: new Date().toISOString(),
-    }).eq("id", item.id).eq("status", item.status);
+    const out = await confirmOne(db, item, pinhuntId, pin.collection, method, req.adminId!);
+    if (out.nextStatus === "confirmed") void kick(item.batch_id, ["clean"]).catch(() => {});
+    if (out.rematching > 0) void kick(item.batch_id, ["match"]).catch(() => {});
+    res.json({ status: out.nextStatus, matchMethod: out.matchMethod, set: out.set, rematching: out.rematching });
+  } catch (err) { fail(res, err); }
+});
+
+/** Confirm one reviewable photo as a pin (one photo, or "Confirm all confident"). */
+async function confirmOne(
+  db: SupabaseClient,
+  item: { id: string; batch_id: string; status: string; cleaned_path: string | null; candidates: Array<{ pinhuntId: string }> },
+  pinhuntId: string,
+  collection: string,
+  method: string | undefined,
+  adminId: string,
+) {
+  const inCandidates = (item.candidates ?? []).findIndex((c) => c.pinhuntId === pinhuntId);
+  const matchMethod = method === "manual_search" || inCandidates === -1
+    ? "manual_search"
+    : inCandidates === 0 ? "suggested_top" : "suggested_alternative";
+  // A cleaned result is kept: re-confirming goes straight back to "cleaned".
+  const nextStatus = item.cleaned_path ? "cleaned" : "confirmed";
+  const { error } = await db.from("bulk_image_items").update({
+    status: nextStatus,
+    failed_stage: null,
+    error: null,
+    matched_pinhunt_id: pinhuntId,
+    match_method: matchMethod,
+    confirmed_by: adminId,
+    confirmed_at: new Date().toISOString(),
+  }).eq("id", item.id).eq("status", item.status);
+  if (error) throw new Error(error.message);
+  // Learn the batch's set from its confirmations: once two come from the
+  // same set, the photos not decided yet are matched again with it first.
+  const learnt = await learnBatchSet(db, item.batch_id, collection, item.id).catch((err) => {
+    console.warn("[bulk-images] couldn't learn the batch's set:", err instanceof Error ? err.message : err);
+    return { learned: null, rematching: 0 };
+  });
+  return { nextStatus, matchMethod, set: learnt.learned, rematching: learnt.rematching };
+}
+
+/**
+ * Confirm the batch's confident suggestions in one go (the ones the admin
+ * ticked in the grid). Only photos still "suggested" with a picture-checked
+ * "confident" band are confirmed, each as its top suggestion; anything else
+ * in the list is left for one-by-one review.
+ */
+router.post("/admin/bulk-images/batches/:id/confirm-confident", guard, async (req: AdminRequest, res) => {
+  try {
+    const batch = await loadBatch(String(req.params.id));
+    if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
+    const ids = (Array.isArray(req.body?.itemIds) ? req.body.itemIds : []).filter((x: unknown): x is string => typeof x === "string").slice(0, 500);
+    if (!ids.length) { res.status(400).json({ error: "itemIds is required" }); return; }
+    const db = getServiceClient();
+    const { data, error } = await db.from("bulk_image_items")
+      .select("id, batch_id, status, cleaned_path, candidates, match_band, match_verified, description")
+      .eq("batch_id", batch.id).in("id", ids);
     if (error) throw new Error(error.message);
-    if (nextStatus === "confirmed") void kick(item.batch_id, ["clean"]).catch(() => {});
-    // Learn the batch's set from its confirmations: once two come from the
-    // same set, the photos not decided yet are matched again with it first.
-    const learnt = await learnBatchSet(db, item.batch_id, pin.collection, item.id).catch((err) => {
-      console.warn("[bulk-images] couldn't learn the batch's set:", err instanceof Error ? err.message : err);
-      return { learned: null, rematching: 0 };
-    });
-    if (learnt.rematching > 0) void kick(item.batch_id, ["match"]).catch(() => {});
-    res.json({ status: nextStatus, matchMethod, set: learnt.learned, rematching: learnt.rematching });
+    const repo = getPinRepo();
+    let confirmed = 0;
+    let left = 0;
+    let toClean = false;
+    let rematch = false;
+    for (const it of (data ?? []) as Array<{ id: string; batch_id: string; status: string; cleaned_path: string | null; candidates: Array<{ pinhuntId: string }>; match_band: string | null; match_verified: boolean; description: { pinCount?: number } | null }>) {
+      const top = it.candidates?.[0]?.pinhuntId;
+      // Group shots are never confirmed in bulk: one photo of several pins isn't one pin's photo.
+      if (it.status !== "suggested" || it.match_band !== "confident" || !it.match_verified || !top || (it.description?.pinCount ?? 1) > 1) { left++; continue; }
+      const pin = await repo.getPinByPinhuntId(top);
+      if (!pin) { left++; continue; }
+      const out = await confirmOne(db, it, top, pin.collection, undefined, req.adminId!).catch(() => null);
+      if (!out) { left++; continue; }
+      confirmed++;
+      if (out.nextStatus === "confirmed") toClean = true;
+      if (out.rematching > 0) rematch = true;
+    }
+    if (toClean) void kick(batch.id, ["clean"]).catch(() => {});
+    if (rematch) void kick(batch.id, ["match"]).catch(() => {});
+    res.json({ confirmed, left });
   } catch (err) { fail(res, err); }
 });
 
@@ -932,6 +1003,54 @@ router.post("/admin/bulk-images/items/:id/rematch", guard, async (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
+/**
+ * Counts only, for polling while work runs: no items, no signed URLs. The
+ * page reloads the full batch only when these change.
+ */
+router.get("/admin/bulk-images/batches/:id/summary", guard, async (req, res) => {
+  try {
+    const batch = await loadBatch(String(req.params.id));
+    if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
+    const { data, error } = await getServiceClient().from("bulk_image_items")
+      .select("status, failed_stage").eq("batch_id", batch.id).limit(5000);
+    if (error) throw new Error(error.message);
+    res.json({
+      summary: summarise((data ?? []) as Array<{ status: string; failed_stage: string | null }>),
+      running: isRunning(batch.id),
+      accuracyRunning: batchAccuracyRunning(batch.id),
+      paused: pausedReasons(batch.id),
+      publishing: publishProgress(batch.id),
+      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode() },
+    });
+  } catch (err) { fail(res, err); }
+});
+
+/**
+ * Publish every cleaned photo of the batch on the server, one at a time
+ * (BULK_PUBLISH_CONCURRENCY, at most 2), retrying temporary errors. Pins that
+ * already have a photo are left for a one-by-one decision. While Pixian runs
+ * in test mode the results are watermarked, so the request must confirm it.
+ */
+router.post("/admin/bulk-images/batches/:id/publish-all", guard, async (req: AdminRequest, res) => {
+  try {
+    const batch = await loadBatch(String(req.params.id));
+    if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
+    if (!batch.permission_public_display) {
+      res.status(409).json({ error: "This batch has no recorded permission for public display, so its photos can't be published.", code: "no_permission" });
+      return;
+    }
+    if (pixianTestMode() && req.body?.confirmTestMode !== true) {
+      res.status(409).json({
+        error: "Pixian is in test mode: these clean-ups carry Pixian's watermark. Publish them only on staging, never production.",
+        code: "test_mode",
+      });
+      return;
+    }
+    const progress = startPublishAll(batch, req.adminId!, { db: getServiceClient(), pinRepo: getPinRepo() });
+    res.status(202).json({ publishing: progress });
+  } catch (err) { fail(res, err); }
+});
+
 router.post("/admin/bulk-images/items/:id/publish", guard, async (req: AdminRequest, res) => {
   const db = getServiceClient();
   let itemId: string | null = null;
@@ -949,17 +1068,7 @@ router.post("/admin/bulk-images/items/:id/publish", guard, async (req: AdminRequ
       { replaceExisting: req.body?.replaceExisting === true },
       { db, pinRepo: getPinRepo() },
     );
-    const { error } = await db.from("bulk_image_items").update({
-      status: "published",
-      failed_stage: null,
-      error: null,
-      published_pin_image_id: result.pinImageId,
-      published_image_url: result.publicUrl,
-      replaced_image_url: result.replacedImageUrl,
-      published_by: req.adminId,
-      published_at: new Date().toISOString(),
-    }).eq("id", item.id);
-    if (error) throw new Error(error.message);
+    await recordPublished(db, item.id, result, req.adminId!);
     res.json({ status: "published", publicUrl: result.publicUrl, replacedImageUrl: result.replacedImageUrl });
   } catch (err) {
     if (err instanceof PublishBlockedError) {

@@ -6,7 +6,7 @@
  * calculations themselves live in utils/findTradesEngine so they can move
  * server-side later without touching this hook's shape.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMarketplace } from './useMarketplace';
 import { useCollection } from '@/context/CollectionContext';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
@@ -48,6 +48,8 @@ export interface FindTradesData {
   discoveryItems: DiscoveryItem[];
   discoveryInterests: CollectionInterest[];
   loading: boolean;
+  /** True while a pull-to-refresh reload runs over already-shown results. */
+  refreshing: boolean;
   /** Plain-English failure (UX-046); raw messages are only logged. */
   error: UserError | null;
   refresh: () => void;
@@ -71,13 +73,17 @@ export function useFindTrades(): FindTradesData {
   const [discoveryInterests, setDiscoveryInterests] = useState<CollectionInterest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<UserError | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  // Once results are on screen a reload keeps them visible (pull-to-refresh).
+  const hasResults = useRef(false);
   const [refreshToken, setRefreshToken] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     async function run() {
       if (!repo || !userId || !catRepo) { setLoading(false); return; }
-      setLoading(true);
+      const reloading = hasResults.current;
+      if (reloading) setRefreshing(true); else setLoading(true);
       setError(null);
       try {
         const entries = Object.entries(collection);
@@ -95,26 +101,37 @@ export function useFindTrades(): FindTradesData {
         // ── 2. Potential trades — scan only collectors already surfaced by ISO ──
         const candidateTraderIds = [...new Set(isoInventory.map(i => i.traderId))];
         const candidateResults = await Promise.all(candidateTraderIds.map(async traderId => {
-          const rows = await repo.getPotentialTrades({ viewerId: userId, collectorId: traderId });
-          return {
-            traderId,
-            theyHaveCount: rows.filter(r => r.direction === 'they_have_i_want').length,
-            iHaveCount: rows.filter(r => r.direction === 'i_have_they_want').length,
-          };
-        }));
+          // One failing trader is dropped, not allowed to fail the page.
+          try {
+            const rows = await repo.getPotentialTrades({ viewerId: userId, collectorId: traderId });
+            return {
+              traderId,
+              theyHaveCount: rows.filter(r => r.direction === 'they_have_i_want').length,
+              iHaveCount: rows.filter(r => r.direction === 'i_have_they_want').length,
+            };
+          } catch {
+            return null;
+          }
+        }))
+          .then(results => results.filter((c): c is NonNullable<typeof c> => c !== null));
         const reciprocalIds = new Set(
           candidateResults.filter(c => c.theyHaveCount > 0 && c.iHaveCount > 0).map(c => c.traderId),
         );
         const rankedReciprocal = rankReciprocalCandidates(candidateResults).slice(0, MAX_POTENTIAL_TRADE_CARDS);
-        const potentialTradeCards = await Promise.all(rankedReciprocal.map(async r => {
+        const potentialTradeCards = (await Promise.all(rankedReciprocal.map(async r => {
           const username = isoInventory.find(i => i.traderId === r.traderId)?.traderUsername;
-          const profile = username ? await repo.getPublicProfile(username) : null;
+          let profile: PublicProfile | null = null;
+          try {
+            profile = username ? await repo.getPublicProfile(username) : null;
+          } catch {
+            return null; // drop this trader, keep the page
+          }
           const samplePins = isoInventory
             .filter(i => i.traderId === r.traderId)
             .slice(0, 2)
             .map(i => ({ title: i.title, imageUrl: i.imageUrl }));
           return { traderId: r.traderId, profile, theyHaveCount: r.theyHaveCount, iHaveCount: r.iHaveCount, samplePins };
-        }));
+        }))).filter((c): c is NonNullable<typeof c> => c !== null);
 
         // ── 3. Complete Your Sets ───────────────────────────────────────────
         const ownedPinDetails = ownedOrTradeIds.length ? await catRepo.getPinsByIds(ownedOrTradeIds) : [];
@@ -169,10 +186,11 @@ export function useFindTrades(): FindTradesData {
         setSetOpportunities(setOps);
         setDiscoveryItems(discovery);
         setDiscoveryInterests(interests);
+        hasResults.current = true;
       } catch (e) {
         if (!cancelled) setError(toUserError(e, 'find-trades'));
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) { setLoading(false); setRefreshing(false); }
       }
     }
     run();
@@ -190,6 +208,7 @@ export function useFindTrades(): FindTradesData {
     discoveryItems,
     discoveryInterests,
     loading,
+    refreshing,
     error,
     refresh,
   };

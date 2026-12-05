@@ -17,7 +17,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('expo-router', () => ({
   // These cover the All pins view (UX-067 opens on Boards; All is one tap from it).
   useLocalSearchParams: () => ({ tab: 'all' }),
-  useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ setParams: jest.fn(), back: jest.fn(), push: jest.fn() }),
 }));
 jest.mock('@/components/PhotoGapsCard', () => ({ PhotoGapsCard: () => null }));
 jest.mock('@/context/ProfileContext', () => ({ useProfile: () => ({ profile: null }) }));

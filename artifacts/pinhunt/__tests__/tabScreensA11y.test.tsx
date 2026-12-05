@@ -29,7 +29,7 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ setParams: jest.fn(), push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
   useLocalSearchParams: () => mockParams,
   useFocusEffect: () => {},
   Stack: { Screen: () => null },

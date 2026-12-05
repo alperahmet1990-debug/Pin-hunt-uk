@@ -24,6 +24,7 @@
  */
 import React from 'react';
 import {
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -64,6 +65,7 @@ export default function FindTradesScreen() {
     setOpportunities,
     discoveryItems,
     loading,
+    refreshing,
     error,
     refresh,
   } = useFindTrades();
@@ -99,6 +101,7 @@ export default function FindTradesScreen() {
           style={{ flex: 1 }}
           contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxxl }}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.homeCoral} />}
         >
           {loading ? (
             <FindTradesSkeleton colors={colors} />

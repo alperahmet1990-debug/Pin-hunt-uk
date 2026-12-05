@@ -153,6 +153,8 @@ export interface CropDescription {
   text: string;
   /** The main pin's box as fractions of the described image, when the model gave a sane one. */
   box?: Box;
+  /** How many separate pins the image shows, when the model said (bulk photos: a set or group shot is > 1). */
+  pinCount?: number;
 }
 
 /**
@@ -182,6 +184,7 @@ export async function describeCrop(image: Buffer, deps: Pick<MatchDeps, "openai"
     keywords: d.keywords,
     text: d.text,
     ...(d.box ? { box: { x: d.box[0], y: d.box[1], w: d.box[2] - d.box[0], h: d.box[3] - d.box[1] } } : {}),
+    ...(d.pins ? { pinCount: d.pins } : {}),
   };
 }
 

@@ -2,6 +2,11 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { ScanResult, type ScanCandidate } from '../ScanResult';
 
+let mockEntries: Record<string, { status: string; quantity: number }> = {};
+jest.mock('@/context/CollectionContext', () => ({
+  useCollection: () => ({ getEntry: (id: string) => mockEntries[id] }),
+}));
+
 // UX-005 (#112): single-answer scan result.
 const pin = (id: string, title: string, imageUrl?: string) =>
   ({ id, title, collection: 'Park Icons', imageUrl } as unknown as ScanCandidate['pin']);
@@ -127,5 +132,39 @@ describe('ScanResult', () => {
   it('shows no "Add your photo" when the screen does not handle it', async () => {
     await setup({ candidates: [three[1]] }).view;
     expect(screen.queryByTestId('scan-add-photo')).toBeNull();
+  });
+
+  describe('collection status (UXR-05)', () => {
+    beforeEach(() => { mockEntries = {}; });
+    it('shows Owned, with the quantity when more than 1', async () => {
+      mockEntries = { p1: { status: 'owned', quantity: 3 } };
+      await setup().view;
+      expect(screen.getByText('Owned')).toBeTruthy();
+      expect(screen.getByText('You own 3')).toBeTruthy();
+    });
+    it('shows plain Owned for a single copy', async () => {
+      mockEntries = { p1: { status: 'owned', quantity: 1 } };
+      await setup().view;
+      expect(screen.getByText('Owned')).toBeTruthy();
+      expect(screen.queryByText(/You own/)).toBeNull();
+    });
+    it('shows ISO for a wanted pin, not For Trade', async () => {
+      mockEntries = { p1: { status: 'wanted', quantity: 1 } };
+      await setup().view;
+      expect(screen.getByText('ISO')).toBeTruthy();
+      expect(screen.queryByText('For Trade')).toBeNull();
+      expect(screen.queryByText('Owned')).toBeNull();
+    });
+    it('shows For Trade for a for_trade pin, not ISO', async () => {
+      mockEntries = { p1: { status: 'for_trade', quantity: 1 } };
+      await setup().view;
+      expect(screen.getByText('For Trade')).toBeTruthy();
+      expect(screen.queryByText('ISO')).toBeNull();
+    });
+    it('shows nothing extra for a pin with no status', async () => {
+      mockEntries = { p1: { status: 'none', quantity: 1 } };
+      await setup().view;
+      expect(screen.queryByTestId('scan-match-status')).toBeNull();
+    });
   });
 });

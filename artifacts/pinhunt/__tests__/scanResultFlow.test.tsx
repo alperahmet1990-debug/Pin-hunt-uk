@@ -38,7 +38,7 @@ jest.mock('@/utils/identifyPin', () => ({
 }));
 jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
 jest.mock('@/hooks/useMyAccess', () => ({ useMyAccess: () => ({ isAdmin: false, isAppCreator: false, isContributor: false, loading: false }) }));
-jest.mock('@/context/CollectionContext', () => ({ useCollection: () => ({ markViewed: jest.fn() }) }));
+jest.mock('@/context/CollectionContext', () => ({ useCollection: () => ({ markViewed: jest.fn(), getEntry: () => undefined }) }));
 jest.mock('@/context/PinCatalogueContext', () => ({ usePinCatalogue: () => ({ pins: mockPins, repository: null }) }));
 jest.mock('@/components/QuickAddSheet', () => ({
   QuickAddSheet: ({ pin, onAdded }: { pin: { id: string } | null; onAdded?: (pinId: string, status: string) => void }) => {

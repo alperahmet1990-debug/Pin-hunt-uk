@@ -7,7 +7,7 @@
  * session: it isn't saved, and it resets when the home market changes.
  * Pounds and dollars are never converted.
  */
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { PriceCurrency } from '@workspace/pin-repository';
 import { formatMarket, setFormatMarket, subscribeFormatMarket, type HomeMarket } from '@/utils/format';
 
@@ -35,14 +35,23 @@ export function resetPriceCurrencyForTests() {
   notify();
 }
 
-/** [currency shown, change it (peek), the home market's currency] */
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+const homeSnapshot = (): PriceCurrency => currencyForMarket(formatMarket());
+const shownSnapshot = (): PriceCurrency => peek ?? homeSnapshot();
+
+/**
+ * [currency shown, change it (peek), the home market's currency]
+ *
+ * Read through useSyncExternalStore, not a render-time read of `peek`: the
+ * app builds with React Compiler (app.json), which memoises a hook whose
+ * tracked values don't change, so a plain read kept showing the old currency
+ * and the UK £ / US $ switch did nothing on device.
+ */
 export function usePriceCurrency(): [PriceCurrency, (c: PriceCurrency) => void, PriceCurrency] {
-  const [, rerender] = useState(0);
-  useEffect(() => {
-    const listener = () => rerender(n => n + 1);
-    listeners.add(listener);
-    return () => { listeners.delete(listener); };
-  }, []);
-  const home = currencyForMarket(formatMarket());
-  return [peek ?? home, setPriceCurrency, home];
+  const shown = useSyncExternalStore(subscribe, shownSnapshot, shownSnapshot);
+  const home = useSyncExternalStore(subscribe, homeSnapshot, homeSnapshot);
+  return [shown, setPriceCurrency, home];
 }

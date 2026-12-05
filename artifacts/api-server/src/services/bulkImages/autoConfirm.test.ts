@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { autoConfirmTarget, autoConfirmVerdict, listingBestPin, type AutoConfirmItem, type AutoConfirmListing } from "./autoConfirm";
 
 const item = (over: Partial<AutoConfirmItem> = {}): AutoConfirmItem => ({
-  status: "suggested", match_band: "confident", top_confidence: 99,
+  status: "suggested", match_band: "confident", top_confidence: 99, match_verified: true,
   candidates: [{ pinhuntId: "PHUK-00000001" }, { pinhuntId: "PHUK-00000002" }], ...over,
 });
 const listing = (over: Partial<AutoConfirmListing> = {}): AutoConfirmListing => ({
@@ -22,6 +22,12 @@ describe("auto-confirm", () => {
     expect(autoConfirmVerdict(item({ match_band: "possible" }), listing(), pin)).toEqual({ ok: false, reason: "not_confident" });
     expect(autoConfirmVerdict(item({ status: "flagged" }), listing(), pin)).toEqual({ ok: false, reason: "not_suggested" });
     expect(autoConfirmTarget(item({ candidates: [] }))).toBeNull();
+  });
+
+  it("never confirms a match not checked against a reference picture, or a photo of several pins", () => {
+    expect(autoConfirmVerdict(item({ match_verified: false }), listing(), pin)).toEqual({ ok: false, reason: "not_verified" });
+    expect(autoConfirmVerdict(item({ match_verified: null }), listing(), pin)).toEqual({ ok: false, reason: "not_verified" });
+    expect(autoConfirmVerdict(item({ pinCount: 3 }), listing(), pin)).toEqual({ ok: false, reason: "several_pins" });
   });
 
   it("needs the listing to agree: a sibling the listing points to instead stays in Review", () => {

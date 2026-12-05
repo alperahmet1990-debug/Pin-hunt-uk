@@ -3,7 +3,12 @@ import { render, screen } from '@testing-library/react-native';
 import { ValueDisplay } from '../components/ui/ValueDisplay';
 
 // A catalogued pin with no estimate must not read "Not yet catalogued" (#461).
-jest.mock('@/components/MarketValueSection', () => ({ MarketValueSection: () => null }));
+jest.mock('@/components/MarketValueSection', () => ({
+  MarketValueSection: () => null,
+  usePinMarketValue: () => null,
+  refreshPinMarketValue: jest.fn(),
+}));
+jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: null }) }));
 
 describe('ValueDisplay (#461)', () => {
   it('says "No value yet" when there is no estimate', async () => {

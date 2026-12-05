@@ -1,12 +1,14 @@
 import React from 'react';
 import { Image } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import BulkImageBatchScreen from '../app/admin/bulk-images/[batchId]';
+import BulkImageBatchScreen, { editionFromListing, newPinParams } from '../app/admin/bulk-images/[batchId]';
 
 // Admin Bulk Image Matcher: review in a grid (Quick review) or one photo at a
 // time, confirm the suggested match, and move on to the next photo.
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
+  useRouter: () => ({ push: mockPush, back: jest.fn() }),
+  useFocusEffect: () => {},
   useLocalSearchParams: () => ({ batchId: 'batch-1' }),
   Stack: { Screen: () => null },
 }));
@@ -325,5 +327,45 @@ describe('quick review (grid)', () => {
     await fireEvent.press(screen.getByText('Confirm'));
     await waitFor(() => expect(confirmed()).toHaveLength(1));
     expect(JSON.parse(String(confirmed()[0][1].body))).toMatchObject({ pinhuntId: 'PHUK-a2' });
+  });
+});
+
+describe('create new pin from a no-match photo', () => {
+  const listing = {
+    source: 'ebay', externalId: '123', url: 'https://www.ebay.com/itm/123', title: 'Disney Pin Minnie Witch LE 2000 2025',
+    itemSpecifics: {}, photoPosition: 0, check: 'possible_new_pin', candidates: [],
+    read: { pinName: 'Witch Minnie', characters: ['Minnie Mouse'], franchise: 'Disney', year: 2025,
+      editionType: 'Limited Edition', editionSize: 2000, location: 'Walt Disney World', series: 'Halloween 2025', set: null },
+  };
+
+  it('maps what the listing said to the pin editor fields', () => {
+    expect(newPinParams('item-1', listing, 'QualityPins4U')).toEqual({
+      id: 'new', bulkItemId: 'item-1', prefillTitle: 'Witch Minnie', prefillCharacters: 'Minnie Mouse', prefillYear: '2025',
+      prefillEditionType: 'limited_edition', prefillEditionSize: '2000', prefillOrigin: 'Walt Disney World',
+      prefillSeries: 'Halloween 2025', prefillBrand: 'Disney',
+      prefillSourceNotes: 'From QualityPins4U\'s listing "Disney Pin Minnie Witch LE 2000 2025": https://www.ebay.com/itm/123',
+    });
+    expect(newPinParams('item-2', null)).toEqual({ id: 'new', bulkItemId: 'item-2' });
+    expect(editionFromListing('Limited Release', null)).toBe('limited_release');
+    expect(editionFromListing(null, 500)).toBe('limited_edition');
+    expect(editionFromListing('Open Edition', null)).toBe('open_edition');
+    expect(editionFromListing(null, null)).toBeUndefined();
+  });
+
+  it('offers Create new pin on a no-match card and opens the pre-filled editor', async () => {
+    mockPush.mockReset();
+    const none = { ...batch, items: [item('a', 'Castle Mickey', { status: 'unmatched', match_band: 'none', topCandidate: null, top_confidence: null })] };
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? none
+        : url.endsWith('/items/a') ? { item: { ...detail('a', 'x').item, status: 'unmatched', candidates: [] }, pinAndPop: {}, listing }
+        : { status: 'confirmed' }),
+    }));
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Create new pin'));
+    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({
+      pathname: '/admin/pin/[id]',
+      params: expect.objectContaining({ id: 'new', bulkItemId: 'a', prefillTitle: 'Witch Minnie' }),
+    }));
   });
 });

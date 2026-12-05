@@ -6,6 +6,10 @@
  * source notes (FAC, SKU, external IDs), verification status, catalogue status.
  *
  * "Save and Add Another" path is available on create.
+ *
+ * Opened from the Bulk Image Matcher (bulkItemId + prefill params from the
+ * seller's listing): saving creates the pin, then confirms that matcher photo
+ * to it, so the photo is cleaned and published through the matcher as usual.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -31,6 +35,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { pickSubmissionImage } from '@/utils/submissionImage';
 import { uploadCataloguePhoto } from '@/utils/cataloguePhoto';
 import { useAuth } from '@/context/AuthContext';
+import { API_BASE } from '@/lib/apiBase';
 import type {
   CataloguePin,
   CataloguePinStatus,
@@ -129,6 +134,9 @@ export default function AdminPinEditorScreen() {
     prefillNotes,
     prefillFrontPath,
     prefillBackPath,
+    // Bulk Image Matcher "Create new pin": the photo to confirm once saved.
+    bulkItemId,
+    prefillSourceNotes,
   } = useLocalSearchParams<{
     id: string;
     submissionId?: string;
@@ -145,6 +153,8 @@ export default function AdminPinEditorScreen() {
     prefillNotes?: string;
     prefillFrontPath?: string;
     prefillBackPath?: string;
+    bulkItemId?: string;
+    prefillSourceNotes?: string;
   }>();
   const isNew = routeId === 'new';
   const colors = useColors();
@@ -217,7 +227,7 @@ export default function AdminPinEditorScreen() {
 
   // ── Pre-fill from submission params (Approve & Add to Catalogue flow) ───────
   useEffect(() => {
-    if (!isNew || !submissionId) return;
+    if (!isNew || !(submissionId || bulkItemId)) return;
     if (prefillTitle)       setTitle(prefillTitle);
     if (prefillBrand)       setBrand(prefillBrand);
     if (prefillSeries)      setCollection(prefillSeries);
@@ -229,8 +239,10 @@ export default function AdminPinEditorScreen() {
     if (prefillSku)         setSku(prefillSku);
     if (prefillCharacters)  setCharacters(prefillCharacters);
     if (prefillNotes)       setDescription(prefillNotes);
+    if (prefillSourceNotes) setSourceNotes(prefillSourceNotes);
     // Submissions approved by an admin are marked verified — the admin is
-    // asserting the data is correct before adding it to the catalogue.
+    // asserting the data is correct before adding it to the catalogue. The
+    // same holds for a pin the admin creates from a matcher photo.
     setVerificationStatus('verified');
 
     // Fetch signed URLs for submission images so admin can review them.
@@ -246,7 +258,7 @@ export default function AdminPinEditorScreen() {
       }
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [submissionId]);
+  }, [submissionId, bulkItemId]);
 
   // ── Keep prefill submission images from expiring ────────────────────────────
   // The prefill URIs above are signed URLs with a 1h TTL. Re-sign them when
@@ -451,6 +463,22 @@ export default function AdminPinEditorScreen() {
             status: 'approved',
             approvedPinhuntId: pinhuntId.trim(),
           });
+        }
+
+        // ── Bulk Image Matcher: confirm the photo to the new pin ─────────────
+        if (bulkItemId) {
+          const res = await fetch(`${API_BASE}/admin/bulk-images/items/${bulkItemId}/confirm`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${session?.access_token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pinhuntId: pinhuntId.trim(), method: 'manual_search' }),
+          });
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            Alert.alert(
+              'Pin saved, photo not confirmed',
+              `${data.error ?? `Request failed (${res.status})`}. Find ${pinhuntId.trim()} with the matcher's search to confirm the photo.`,
+            );
+          }
         }
       } else {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -820,10 +848,10 @@ export default function AdminPinEditorScreen() {
                 }]}
               >
                 <Feather name="save" size={16} color="#fff" />
-                <Text style={styles.btnLabel}>{isNew ? 'Add to Catalogue' : 'Save Changes'}</Text>
+                <Text style={styles.btnLabel}>{isNew ? (bulkItemId ? 'Add to Catalogue and use the photo' : 'Add to Catalogue') : 'Save Changes'}</Text>
               </TouchableOpacity>
 
-              {isNew && !submissionAlreadyApproved && (
+              {isNew && !submissionAlreadyApproved && !bulkItemId && (
                 <TouchableOpacity
                   onPress={() => handleSave(true)}
                   activeOpacity={0.85}

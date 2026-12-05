@@ -5,6 +5,8 @@
  *   Upload     drag-and-drop (web) or choose photos; a few at a time.
  *   Review     Quick review: a grid of photos beside their best match,
  *              confident ones pre-ticked, "Confirm ticked" confirms them all.
+ *              No match? "Create new pin" opens the pin editor pre-filled
+ *              from the seller's listing; saving confirms the photo to it.
  *              One at a time: each photo beside its best catalogue match. Enter
  *              confirms, 1–5 picks another candidate, S skips, F flags,
  *              / searches the catalogue. Advances automatically.
@@ -23,7 +25,7 @@ import {
   ActivityIndicator, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity,
   useWindowDimensions, View, type GestureResponderEvent,
 } from 'react-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
@@ -137,6 +139,42 @@ function openLink(url: string) {
   else Linking.openURL(url).catch(() => {});
 }
 
+/** "Limited Edition 2000" / "LE" / "Limited Release" → the catalogue's edition values. */
+export function editionFromListing(type: string | null, size: number | null): string | undefined {
+  const t = (type ?? '').toLowerCase();
+  if (/limited release/.test(t)) return 'limited_release';
+  if (/limited edition|\ble\b/.test(t)) return 'limited_edition';
+  if (/open/.test(t)) return 'open_edition';
+  if (/mystery/.test(t)) return 'mystery';
+  if (/hidden/.test(t)) return 'hidden_disney';
+  return size ? 'limited_edition' : undefined;
+}
+
+/**
+ * Route params for "Create new pin": the pin editor pre-filled from what was
+ * read from the seller's listing. Saving there confirms this photo to the
+ * new pin (bulkItemId).
+ */
+export function newPinParams(itemId: string, listing: ListingInfo | null | undefined, supplier?: string): Record<string, string> {
+  const p: Record<string, string> = { id: 'new', bulkItemId: itemId };
+  if (!listing) return p;
+  const r = listing.read;
+  const set = (k: string, v: string | number | null | undefined) => { if (v != null && String(v).trim()) p[k] = String(v).trim(); };
+  set('prefillTitle', r.pinName ?? listing.title);
+  set('prefillCharacters', r.characters.join(', '));
+  set('prefillYear', r.year);
+  set('prefillEditionType', editionFromListing(r.editionType, r.editionSize));
+  set('prefillEditionSize', r.editionSize);
+  set('prefillOrigin', r.location);
+  set('prefillSeries', r.series ?? r.set);
+  set('prefillBrand', r.franchise);
+  set('prefillSourceNotes', [
+    `From ${supplier ? `${supplier}'s ` : 'the seller\'s '}listing${listing.title ? ` "${listing.title}"` : ''}`,
+    listing.url,
+  ].filter(Boolean).join(': '));
+  return p;
+}
+
 /** A small "View on Pin & Pop ↗" (or any) link. */
 function LinkText({ url, label }: { url: string; label: string }) {
   const colors = useColors();
@@ -198,6 +236,9 @@ export default function BulkImageBatchScreen() {
     api(`/admin/bulk-images/batches/${batchId}/process`, { method: 'POST', body: {} }).catch(() => {});
     load();
   }, [session?.access_token, api, batchId, load]);
+
+  // Coming back from "Create new pin" (or anywhere else): show the latest.
+  useFocusEffect(useCallback(() => { if (data) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [load]));
 
   // Refresh while anything is still being worked on.
   const busy = !!data && (data.items.some((i) => WORKING.includes(i.status)) || data.running.match || data.running.clean || !!data.accuracyRunning);
@@ -277,7 +318,7 @@ export default function BulkImageBatchScreen() {
           <TabButton label={`Problems (${problems})`} on={tab === 'problems'} onPress={() => setTab('problems')} />
         </View>
 
-        {tab === 'review' && <ReviewPanel items={data.items} patchItem={patchItem} reload={load} />}
+        {tab === 'review' && <ReviewPanel items={data.items} supplier={data.batch.supplier_name} patchItem={patchItem} reload={load} />}
         {tab === 'publish' && (
           <PublishPanel items={data.items.filter((i) => i.status === 'cleaned' || i.status === 'confirmed' || i.status === 'cleaning')}
             canPublish={data.batch.permission_public_display} patchItem={patchItem} reload={load} />
@@ -559,11 +600,15 @@ function UploadPanel({ batchId, token, onUploaded }: { batchId: string; token?: 
 
 // ── Review ───────────────────────────────────────────────────────────────────
 
-function ReviewPanel({ items, patchItem, reload }: {
-  items: ListItem[]; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void;
+function ReviewPanel({ items, supplier, patchItem, reload }: {
+  items: ListItem[]; supplier?: string; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void;
 }) {
   const colors = useColors();
   const api = useApi();
+  const router = useRouter();
+  const createPin = useCallback((itemId: string, listing: ListingInfo | null | undefined) => {
+    router.push({ pathname: '/admin/pin/[id]' as never, params: newPinParams(itemId, listing, supplier) });
+  }, [router, supplier]);
   const [filter, setFilter] = useState<ReviewFilter>('all');
   const [mode, setMode] = useState<'quick' | 'detail'>('quick');
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -714,7 +759,7 @@ function ReviewPanel({ items, patchItem, reload }: {
 
       {mode === 'quick' ? (
         <QuickReview queue={queue} patchItem={patchItem} reload={reload} fetchDetail={fetchDetail}
-          onOpen={(id) => { setCurrentId(id); setMode('detail'); }} />
+          onOpen={(id) => { setCurrentId(id); setMode('detail'); }} onCreatePin={createPin} />
       ) : !currentId ? (
         <Text style={[styles.meta, { color: colors.homeMuted }]}>Nothing to review here right now.</Text>
       ) : !detail ? (
@@ -785,6 +830,7 @@ function ReviewPanel({ items, patchItem, reload }: {
             <Btn icon="skip-forward" label="Skip" onPress={skip} disabled={busy} />
             <Btn icon="flag" label="Flag as uncertain" onPress={flag} disabled={busy || detail.item.status === 'flagged'} />
             <Btn icon="refresh-cw" label="Match again" onPress={matchAgain} disabled={busy} />
+            <Btn icon="plus-circle" label="Create new pin" onPress={() => createPin(detail.item.id, detail.listing)} disabled={busy} />
           </View>
           {actionError && <Text style={{ color: colors.destructive, fontSize: 13 }}>{actionError}</Text>}
 
@@ -841,12 +887,13 @@ const QUICK_PAGE = 12;
  * them all. Tap a candidate thumbnail to switch the pin; "More" opens the
  * one-at-a-time view (listing details, search, look-alikes).
  */
-function QuickReview({ queue, patchItem, reload, fetchDetail, onOpen }: {
+function QuickReview({ queue, patchItem, reload, fetchDetail, onOpen, onCreatePin }: {
   queue: ListItem[];
   patchItem: (id: string, p: Partial<ListItem>) => void;
   reload: () => void;
   fetchDetail: (id: string) => Promise<ItemDetail>;
   onOpen: (id: string) => void;
+  onCreatePin: (itemId: string, listing: ListingInfo | null | undefined) => void;
 }) {
   const colors = useColors();
   const api = useApi();
@@ -978,7 +1025,7 @@ function QuickReview({ queue, patchItem, reload, fetchDetail, onOpen }: {
                   <Text style={[styles.meta, { color: colors.homeMuted }]} numberOfLines={1}>{[pinFacts(c), c.collection].filter(Boolean).join(' · ')}</Text>
                 </View>
               ) : (
-                <Text style={[styles.meta, { color: colors.homeMuted }]}>{d ? 'No likely match — open to search.' : 'Loading…'}</Text>
+                <Text style={[styles.meta, { color: colors.homeMuted }]}>{d ? 'No likely match: create the pin, or open More to search.' : 'Loading…'}</Text>
               )}
 
               {cands.length > 1 && (
@@ -998,11 +1045,19 @@ function QuickReview({ queue, patchItem, reload, fetchDetail, onOpen }: {
                 </View>
               )}
 
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                <Btn kind="primary" icon="check" label="Confirm" onPress={() => run([it.id], 'confirm')} disabled={working || !c} />
-                <Btn icon="skip-forward" label="Skip" onPress={() => run([it.id], 'skip')} disabled={working} />
-                <Btn icon="maximize-2" label="More" onPress={() => onOpen(it.id)} disabled={working} />
-              </View>
+              {d && !c ? (
+                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                  <Btn kind="primary" icon="plus-circle" label="Create new pin" onPress={() => onCreatePin(it.id, d.listing)} disabled={working} />
+                  <Btn icon="skip-forward" label="Skip" onPress={() => run([it.id], 'skip')} disabled={working} />
+                  <Btn icon="maximize-2" label="More" onPress={() => onOpen(it.id)} disabled={working} />
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <Btn kind="primary" icon="check" label="Confirm" onPress={() => run([it.id], 'confirm')} disabled={working || !c} />
+                  <Btn icon="skip-forward" label="Skip" onPress={() => run([it.id], 'skip')} disabled={working} />
+                  <Btn icon="maximize-2" label="More" onPress={() => onOpen(it.id)} disabled={working} />
+                </View>
+              )}
               {errors[it.id] && <Text style={{ color: colors.destructive, fontSize: 12 }}>{errors[it.id]}</Text>}
             </View>
           );

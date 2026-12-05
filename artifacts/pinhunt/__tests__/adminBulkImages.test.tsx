@@ -391,3 +391,43 @@ describe('auto-confirm', () => {
     expect(await screen.findByText('Auto-confirmed 2 photos.')).toBeTruthy();
   });
 });
+
+describe('no match: draft pins', () => {
+  const draftPin = { pinhuntId: 'PHUK-55555555', title: 'Witch Minnie', collection: 'Halloween 2025', brand: 'Disney', edition: 'limited_edition', characters: ['Minnie Mouse'], imageUrl: null, releaseYear: 2025, limitedEditionSize: 2000, origin: 'Walt Disney World' };
+  const drafts = {
+    unmatched: 2, canDraft: 1,
+    drafts: [{
+      itemId: 'a', photoUrl: 'https://signed/a.jpg', filename: 'a.jpg', listing: { title: 'Witch Minnie LE 2000', url: 'https://www.ebay.com/itm/1' },
+      pin: draftPin,
+      similar: [{ pinhuntId: 'PHUK-10000009', title: 'Witch Minnie 2024', collection: 'Halloween 2024', brand: 'Disney', edition: null, characters: [], imageUrl: null, releaseYear: 2024 }],
+    }],
+  };
+  beforeEach(() => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? batch
+        : url.endsWith('/batches/batch-1/drafts') ? drafts
+        : url.includes('/items/') ? detail('a', 'Castle Mickey') : { status: 'approved' }),
+    }));
+  });
+  const posted = (suffix: string) => fetchMock.mock.calls.find(([u, i]) => String(u).endsWith(suffix) && i?.method === 'POST');
+
+  it('makes drafts, and approves one with the edited details', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText(/^No match \(/));
+    await fireEvent.press(await screen.findByText('Make drafts (1)'));
+    await waitFor(() => expect(posted('/batches/batch-1/drafts')).toBeTruthy());
+    await fireEvent.changeText(await screen.findByLabelText('LE size'), '2500');
+    await fireEvent.press(screen.getByText('Approve new pin'));
+    await waitFor(() => expect(posted('/drafts/PHUK-55555555/approve')).toBeTruthy());
+    expect(JSON.parse(String(posted('/drafts/PHUK-55555555/approve')![1].body))).toMatchObject({ title: 'Witch Minnie', limitedEditionSize: '2500', characters: 'Minnie Mouse' });
+  });
+
+  it('can use an existing catalogue pin instead, or reject the draft', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText(/^No match \(/));
+    await fireEvent.press(await screen.findByText("It's this pin"));
+    await waitFor(() => expect(posted('/drafts/PHUK-55555555/use-existing')).toBeTruthy());
+    expect(JSON.parse(String(posted('/drafts/PHUK-55555555/use-existing')![1].body))).toEqual({ pinhuntId: 'PHUK-10000009' });
+  });
+});

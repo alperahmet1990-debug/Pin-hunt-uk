@@ -46,6 +46,7 @@ import { collectionUpdateAppliedKey, collectionUpdateOfferedKey, collectionUpdat
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import { choiceKey, matchPinChoices, mergeChoices, toTradeItemInputs, tradeHasPins, tradeItemChoices } from '@/utils/tradeItems';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -273,6 +274,7 @@ function RatingPrompt({ tradeId, onDone, colors, repo, userId }: {
 function MessageBubble({ msg, isMe, colors }: {
   msg: TradeMessage; isMe: boolean; colors: ReturnType<typeof useColors>;
 }) {
+  const market = useFormatMarket();
   return (
     <View style={[styles.bubbleRow, isMe && styles.bubbleRowMe]}>
       <View style={[
@@ -284,7 +286,7 @@ function MessageBubble({ msg, isMe, colors }: {
           {msg.message}
         </Text>
         <Text style={[styles.bubbleTime, { color: isMe ? colors.homeSurface + '99' : colors.homeMuted }]}>
-          {formatDate(msg.createdAt, 'time')}
+          {formatDate(msg.createdAt, 'time', { market })}
         </Text>
       </View>
     </View>
@@ -294,6 +296,7 @@ function MessageBubble({ msg, isMe, colors }: {
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
 export default function TradeScreen() {
+  const market = useFormatMarket();
   const { id }  = useLocalSearchParams<{ id: string }>();
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
@@ -660,10 +663,10 @@ export default function TradeScreen() {
               <View testID="trade-timeline" style={[styles.timeline, { borderColor: colors.homeLine, backgroundColor: colors.homeSurface }]}>
                 <Text accessibilityRole="header" style={[styles.timelineTitle, { color: colors.homeInk }]}>Timeline</Text>
                 {tradeTimeline(trade, userId, otherUsername ? `@${otherUsername}` : 'The other collector').map(step => (
-                  <View key={step.key} style={styles.timelineRow} accessible accessibilityLabel={step.at ? `${step.label}, ${formatDate(step.at)}` : step.label}>
+                  <View key={step.key} style={styles.timelineRow} accessible accessibilityLabel={step.at ? `${step.label}, ${formatDate(step.at, 'medium', { market })}` : step.label}>
                     <View style={[styles.timelineDot, { backgroundColor: colors.homeCoral }]} />
                     <Text style={[styles.timelineText, { color: colors.homeInk }]}>{step.label}</Text>
-                    {step.at ? <Text style={[styles.timelineTime, { color: colors.homeMuted }]}>{formatDate(step.at)}</Text> : null}
+                    {step.at ? <Text style={[styles.timelineTime, { color: colors.homeMuted }]}>{formatDate(step.at, 'medium', { market })}</Text> : null}
                   </View>
                 ))}
               </View>

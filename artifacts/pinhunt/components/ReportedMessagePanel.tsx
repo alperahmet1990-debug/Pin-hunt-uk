@@ -14,6 +14,7 @@ import { MESSAGE_REMOVAL_REASON_MAX } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { isValidRemovalReason, requestMessageRemoval } from '@/utils/removeReportedMessage';
 
 type Phase =
@@ -31,6 +32,7 @@ export function ReportedMessagePanel({
   messageId: string;
   repo: Pick<IUserPinRepository, 'getReportedMessage'>;
 }) {
+  const market = useFormatMarket();
   const colors = useColors();
   const { session } = useAuth();
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
@@ -112,7 +114,7 @@ export function ReportedMessagePanel({
         </View>
         {view.removal ? (
           <Text style={[styles.note, { color: colors.homeMuted }]}>
-            {formatDate(view.removal.createdAt, 'medium')}{view.removal.reason ? ` · ${view.removal.reason}` : ''}
+            {formatDate(view.removal.createdAt, 'medium', { market })}{view.removal.reason ? ` · ${view.removal.reason}` : ''}
           </Text>
         ) : null}
       </View>
@@ -123,7 +125,7 @@ export function ReportedMessagePanel({
   return (
     <View style={{ gap: 8 }} testID="reported-message">
       <View style={[styles.box, { borderColor: colors.homeLine, backgroundColor: colors.homeBackground }]}>
-        <Text style={[styles.note, { color: colors.homeMuted }]}>Sent {formatDate(msg.createdAt, 'medium')}</Text>
+        <Text style={[styles.note, { color: colors.homeMuted }]}>Sent {formatDate(msg.createdAt, 'medium', { market })}</Text>
         {msg.body.trim() ? (
           <Text style={[styles.body, { color: colors.homeInk }]} selectable>{msg.body}</Text>
         ) : null}

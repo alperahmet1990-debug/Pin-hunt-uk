@@ -5,8 +5,10 @@ import * as Updates from 'expo-updates';
 import { useColors } from '@/hooks/useColors';
 import { buildInfoLines } from '@/utils/buildInfo';
 import { companyLine } from '@/utils/legal';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 export default function AboutScreen() {
+  const market = useFormatMarket();
   const colors = useColors();
   const name = Constants.expoConfig?.name ?? 'PinHunt';
   // Which version and over-the-air update is running (#286), so a tester can
@@ -19,7 +21,7 @@ export default function AboutScreen() {
     channel: Updates.channel,
     runtimeVersion: Updates.runtimeVersion,
     createdAt: Updates.createdAt,
-  });
+  }, market);
   return (
     <ScrollView
       style={{ backgroundColor: colors.homeBackground }}

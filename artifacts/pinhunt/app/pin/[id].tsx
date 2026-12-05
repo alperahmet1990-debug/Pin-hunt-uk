@@ -41,7 +41,8 @@ import type { CataloguePin, ExternalSaleListing } from '@workspace/pin-repositor
 import { PinImage } from '@/components/ui/PinImage';
 import { pinHeroSize } from '@/utils/pinHeroSize';
 import { editionTypeAddsInfo } from '@/utils/editionRow';
-import { formatDate as formatMarketDate } from '@/utils/format';
+import { formatDate as formatMarketDate, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { pinCharacterNames } from '@/utils/pinCharacters';
 
 const SET_TILE = 78;
@@ -49,6 +50,7 @@ const SET_TILE = 78;
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
 export default function PinDetailScreen() {
+  const market = useFormatMarket();
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useColors();
   const screen = useWindowDimensions();
@@ -410,7 +412,7 @@ export default function PinDetailScreen() {
               {pin.origin ? <MetaRow label="Release Location" value={pin.origin} /> : null}
               {/* Hidden when it only repeats Edition Size ("Open Edition" twice, "LE 2500" and "2,500"). */}
               {editionTypeAddsInfo(pin.edition, pin.limitedEditionSize) ? <MetaRow label="Edition Type" value={pin.edition!} /> : null}
-              {pin.releaseDate ? <MetaRow label="Release Date" value={formatDate(pin.releaseDate)} /> : pin.releaseYear ? <MetaRow label="Release Year" value={String(pin.releaseYear)} /> : null}
+              {pin.releaseDate ? <MetaRow label="Release Date" value={formatDate(pin.releaseDate, market)} /> : pin.releaseYear ? <MetaRow label="Release Year" value={String(pin.releaseYear)} /> : null}
               {pin.retailPriceGBP != null ? <MetaRow label="Retail Price" value={`£${pin.retailPriceGBP.toFixed(2)}`} /> : null}
               {pin.externalIdentifiers?.pinpicsId ? <MetaRow label="Pinpics ID" value={pin.externalIdentifiers.pinpicsId} /> : null}
               {pin.externalIdentifiers?.sku ? <MetaRow label="SKU / Ref" value={pin.externalIdentifiers.sku} /> : null}
@@ -605,8 +607,8 @@ export default function PinDetailScreen() {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function formatDate(dateStr: string) {
-  return formatMarketDate(dateStr, 'long');
+function formatDate(dateStr: string, market: HomeMarket) {
+  return formatMarketDate(dateStr, 'long', { market });
 }
 
 // ─── Styles ───────────────────────────────────────────────────────────────────

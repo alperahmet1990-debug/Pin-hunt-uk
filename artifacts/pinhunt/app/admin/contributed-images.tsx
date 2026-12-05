@@ -45,6 +45,7 @@ import type {
   PinAndPopReference,
 } from '@workspace/pin-repository';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 type PendingImage = ContributedPinImage & {
   signedUrl: string;
@@ -61,6 +62,7 @@ const REASON_LABEL: Record<ContributedImageReason, string> = {
 };
 
 export default function AdminContributedImagesScreen() {
+  const market = useFormatMarket();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
@@ -227,7 +229,7 @@ export default function AdminContributedImagesScreen() {
                 )}
 
                 <Text style={[styles.cardMeta, { color: colors.homeMuted }]}>
-                  Consented {formatDate(img.contributorConsentAt, 'medium')}
+                  Consented {formatDate(img.contributorConsentAt, 'medium', { market })}
                 </Text>
 
                 <TextInput

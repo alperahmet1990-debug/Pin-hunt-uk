@@ -15,15 +15,17 @@ import { useToast } from '@/components/ui/Toast';
 import { useBlockedUsers } from '@/context/BlockedUsersContext';
 import { userErrorLine } from '@/utils/userError';
 import type { UserBlock } from '@workspace/pin-repository';
-import { formatDate } from '@/utils/format';
+import { formatDate, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
-function blockedSince(iso: string): string {
+function blockedSince(iso: string, market: HomeMarket): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'Blocked';
-  return `Blocked ${formatDate(d, 'medium')}`;
+  return `Blocked ${formatDate(d, 'medium', { market })}`;
 }
 
 export default function BlockedUsersScreen() {
+  const market = useFormatMarket();
   const colors = useColors();
   const toast = useToast();
   const { blockedUsers, loading, refresh, unblock, block } = useBlockedUsers();
@@ -95,7 +97,7 @@ export default function BlockedUsersScreen() {
                   <Avatar uri={row.avatarUrl} name={row.username ?? '?'} size={40} />
                   <View style={styles.rowText}>
                     <Text numberOfLines={1} style={[styles.name, { color: colors.homeInk }]}>{name}</Text>
-                    <Text numberOfLines={1} style={[styles.since, { color: colors.homeMuted }]}>{blockedSince(row.createdAt)}</Text>
+                    <Text numberOfLines={1} style={[styles.since, { color: colors.homeMuted }]}>{blockedSince(row.createdAt, market)}</Text>
                   </View>
                   <Button
                     label="Unblock"

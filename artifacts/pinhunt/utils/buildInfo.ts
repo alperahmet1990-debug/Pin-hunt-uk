@@ -4,7 +4,7 @@
  * channel and native runtime. Pure, so it is easy to test; About passes in
  * the live values from expo-constants and expo-updates.
  */
-import { formatDate } from './format';
+import { formatDate, type HomeMarket } from './format';
 export interface BuildInfoInput {
   version: string;
   /** expo-updates is active (false in Expo Go, dev and web). */
@@ -19,14 +19,14 @@ export interface BuildInfoInput {
 
 const short = (id: string) => id.replace(/-/g, '').slice(0, 7);
 
-function when(d: Date): string {
+function when(d: Date, market: HomeMarket): string {
   // Build times are given in UK time for everyone.
-  const date = formatDate(d, 'medium', { timeZone: 'Europe/London' });
-  const time = formatDate(d, 'time', { timeZone: 'Europe/London' });
+  const date = formatDate(d, 'medium', { market, timeZone: 'Europe/London' });
+  const time = formatDate(d, 'time', { market, timeZone: 'Europe/London' });
   return `${date}, ${time}`;
 }
 
-export function buildInfoLines(info: BuildInfoInput): string[] {
+export function buildInfoLines(info: BuildInfoInput, market: HomeMarket): string[] {
   const lines = [`Version ${info.version}`];
   if (!info.updatesEnabled) {
     lines.push('Development build (no over-the-air updates)');
@@ -35,7 +35,7 @@ export function buildInfoLines(info: BuildInfoInput): string[] {
   if (info.isEmbeddedLaunch || !info.updateId) {
     lines.push('Update: none yet (running the installed build)');
   } else {
-    lines.push(`Update ${short(info.updateId)}${info.createdAt ? ` · published ${when(info.createdAt)}` : ''}`);
+    lines.push(`Update ${short(info.updateId)}${info.createdAt ? ` · published ${when(info.createdAt, market)}` : ''}`);
   }
   const channel = info.channel ? `Channel ${info.channel}` : null;
   const runtime = info.runtimeVersion ? `runtime ${info.runtimeVersion.slice(0, 7)}` : null;

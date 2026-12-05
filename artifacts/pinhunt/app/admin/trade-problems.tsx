@@ -19,19 +19,21 @@ import type { ProblemTrade, TradeItem } from '@workspace/pin-repository';
 import { tradeItemsSummary } from '@/components/TradeItemsCard';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
-import { formatDate } from '@/utils/format';
+import { formatDate, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 type Outcome = 'completed' | 'cancelled';
 
 const name = (username?: string) => (username ? `@${username}` : 'Deleted user');
-const day = (iso?: string) => (iso ? formatDate(iso, 'numeric') : 'No');
+const day = (iso: string | undefined, market: HomeMarket) => (iso ? formatDate(iso, 'numeric', { market }) : 'No');
 
-function sideLine(username: string | undefined, posted?: string, received?: string, carrier?: string, tracking?: string) {
+function sideLine(market: HomeMarket, username: string | undefined, posted?: string, received?: string, carrier?: string, tracking?: string) {
   const parcel = [carrier, tracking].filter(Boolean).join(' · ');
-  return `${name(username)}: posted ${day(posted)}${parcel ? ` (${parcel})` : ''}, received ${day(received)}`;
+  return `${name(username)}: posted ${day(posted, market)}${parcel ? ` (${parcel})` : ''}, received ${day(received, market)}`;
 }
 
 export default function TradeProblemsScreen() {
+  const market = useFormatMarket();
   const colors = useColors();
   const { repo } = useMarketplace();
   const [items, setItems] = useState<ProblemTrade[]>([]);
@@ -86,7 +88,7 @@ export default function TradeProblemsScreen() {
           {name(item.initiatorUsername)} and {name(item.recipientUsername)}
         </Text>
         <Text style={[styles.meta, { color: colors.homeMuted }]}>
-          Reported by {name(reporter)} on {day(item.reportedAt)}
+          Reported by {name(reporter)} on {day(item.reportedAt, market)}
         </Text>
         <Text style={[styles.reason, { color: colors.homeInk }]}>{item.reason ?? 'No reason given.'}</Text>
         {(tradePins[item.id]?.length ?? 0) > 0 ? (
@@ -102,10 +104,10 @@ export default function TradeProblemsScreen() {
           <Text style={[styles.meta, { color: colors.homeMuted }]}>No agreed pins recorded.</Text>
         )}
         <Text selectable style={[styles.meta, { color: colors.homeMuted }]}>
-          {sideLine(item.initiatorUsername, item.initiatorPostedAt, item.initiatorReceivedAt, item.initiatorCarrier, item.initiatorTracking)}
+          {sideLine(market, item.initiatorUsername, item.initiatorPostedAt, item.initiatorReceivedAt, item.initiatorCarrier, item.initiatorTracking)}
         </Text>
         <Text selectable style={[styles.meta, { color: colors.homeMuted }]}>
-          {sideLine(item.recipientUsername, item.recipientPostedAt, item.recipientReceivedAt, item.recipientCarrier, item.recipientTracking)}
+          {sideLine(market, item.recipientUsername, item.recipientPostedAt, item.recipientReceivedAt, item.recipientCarrier, item.recipientTracking)}
         </Text>
 
         {open ? (

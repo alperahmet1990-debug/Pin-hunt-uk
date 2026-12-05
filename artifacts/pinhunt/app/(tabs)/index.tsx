@@ -46,6 +46,7 @@ import type { PinHuntEvent } from '@/types/event';
 import type { CommunityPost } from '@workspace/pin-repository';
 import { tabScreenBottomPad } from '@/utils/tabBarSpace';
 import { formatDayMonth } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 type Colors = ReturnType<typeof useColors>;
 type IconName = React.ComponentProps<typeof Feather>['name'];
@@ -268,10 +269,11 @@ function SlimLine({ testID, text, a11y, onPress, colors, icon }: { testID: strin
 }
 
 function EventTile({ event, onPress, colors }: { event: PinHuntEvent; onPress: () => void; colors: Colors }) {
+  const market = useFormatMarket();
   const dated = event.hasScheduledDate && !event.rumour;
   // The block has room for one date: the start. The spoken label keeps the range.
-  const { day, month } = formatDayMonth(new Date(`${event.eventDate}T00:00:00`));
-  const range = formatEventDateParts(event);
+  const { day, month } = formatDayMonth(new Date(`${event.eventDate}T00:00:00`), market);
+  const range = formatEventDateParts(event, market);
   const when = dated ? `${range.day} ${range.month}` : event.rumour ? (event.whenText ?? 'Date to be confirmed') : 'Community post';
   return <TouchableOpacity accessibilityRole="button" accessibilityLabel={[event.title, when, event.location].filter(Boolean).join(', ')} onPress={onPress} activeOpacity={0.85} style={[styles.half, styles.eventTile, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
     <View style={[styles.dateBlock, { backgroundColor: colors.homeAqua }]}>

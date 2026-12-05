@@ -38,6 +38,7 @@ import { API_BASE } from '@/lib/apiBase';
 import { checkAnswerLabel, submissionDisplayName } from '@/utils/suggestPin';
 import { originalChanges } from '@/utils/submissionProvenance';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 // Theme-independent status colours for module-level lookup tables.
 const statusPalette = palette.light;
@@ -89,6 +90,7 @@ function InfoRow({ label, value }: { label: string; value?: string | number | st
 }
 
 export default function AdminReviewScreen() {
+  const market = useFormatMarket();
   const { id }  = useLocalSearchParams<{ id: string }>();
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
@@ -517,7 +519,7 @@ export default function AdminReviewScreen() {
               <View style={[styles.row, { borderBottomColor: colors.homeLine }]}>
                 <Text style={[styles.rowLabel, { color: colors.homeMuted }]}>Submitted</Text>
                 <Text style={[styles.rowValue, { color: colors.homeInk }]}>
-                  {formatDate(submission.createdAt, 'long')}
+                  {formatDate(submission.createdAt, 'long', { market })}
                 </Text>
               </View>
             </View>

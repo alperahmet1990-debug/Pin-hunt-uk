@@ -220,6 +220,27 @@ const SCAN_COOLDOWN_MS = 5_000;
 const MAX_IMAGE_BASE64_CHARS = 8_000_000; // ~6MB image
 const lastScanAt = new Map<string, number>();
 
+/**
+ * Several pins in one photo (a board, a lanyard, a pile): the scan matches
+ * one pin, so it stops after the describe step and asks for one pin at a
+ * time. Counted by the describe call that runs anyway, so spotting it costs
+ * no extra AI call, and the ranking and picture-check calls are skipped.
+ */
+export const SEVERAL_PINS_MIN = 2;
+
+/** The describe step's count of separate pins, or null when it gave none. */
+export function describedPinCount(parsed: unknown): number | null {
+  const raw = (parsed as { pins?: unknown } | null)?.pins;
+  const n = typeof raw === "string" ? (raw.trim() === "" ? null : Number(raw.trim())) : raw;
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n < 1000 ? n : null;
+}
+
+/**
+ * The photo each user was last told shows several pins. "Identify anyway"
+ * on that same photo straight afterwards isn't held back by the cooldown.
+ */
+const severalPinsWarned = new Map<string, string>();
+
 // Vision-capable OpenAI model used for all 3 scan stages. Configurable so
 // the tier can change without a redeploy; gpt-5.6-luna is OpenAI's current
 // "efficient, high-volume workloads" tier — a real, current model, not a
@@ -232,10 +253,17 @@ router.post("/scan/identify", requireUser, async (req, res) => {
     return;
   }
 
-  const { imageBase64, mimeType = "image/jpeg" } = req.body as {
+  const { imageBase64, mimeType = "image/jpeg", checkSeveralPins: rawCheckSeveral } = req.body as {
     imageBase64: string;
     mimeType?: string;
+    /**
+     * Stop and say so when the photo shows several pins. Opt-in, so app
+     * builds that can't show that answer (and Add a pin's duplicate check)
+     * get a normal scan, as before. "Identify anyway" sends it as false.
+     */
+    checkSeveralPins?: unknown;
   };
+  const checkSeveralPins = rawCheckSeveral === true;
 
   if (!imageBase64) {
     res.status(400).json({ error: "imageBase64 is required" });
@@ -257,8 +285,11 @@ router.post("/scan/identify", requireUser, async (req, res) => {
     return;
   }
 
+  // "Identify anyway" right after the several-pins answer for this photo.
+  const anywayAfterWarning = !checkSeveralPins && severalPinsWarned.get(userId) === photoHash;
+  if (anywayAfterWarning) severalPinsWarned.delete(userId);
   const last = lastScanAt.get(userId);
-  if (last && Date.now() - last < SCAN_COOLDOWN_MS) {
+  if (!anywayAfterWarning && last && Date.now() - last < SCAN_COOLDOWN_MS) {
     // How long is left, so the app offers "Try again" only once it's allowed.
     const retryAfterSeconds = Math.max(1, Math.ceil((SCAN_COOLDOWN_MS - (Date.now() - last)) / 1000));
     res.set("Retry-After", String(retryAfterSeconds));
@@ -335,7 +366,9 @@ router.post("/scan/identify", requireUser, async (req, res) => {
         {
           role: "system",
           content: `You identify Disney enamel pins. Look at the photo and return ONLY valid JSON (no markdown):
-{ "characters": ["<Disney character names>"], "keywords": ["<search terms: series/collection name guesses, visible text, distinctive objects>"], "text": "<any words or numbers printed on the pin, exactly as written, or empty>" }
+{ "pins": <number of separate pins the photo is of>, "characters": ["<Disney character names>"], "keywords": ["<search terms: series/collection name guesses, visible text, distinctive objects>"], "text": "<any words or numbers printed on the pin, exactly as written, or empty>" }
+
+"pins": count separate, physically distinct pins that the photo is OF. One pin always counts as 1, however complex it is: dangles, chains, sliders, spinners, hinges, stacked or 3D layers, pin-on-pin pieces, lenticular or light-up parts, a frame or border, several characters or a whole scene, or a backing card it is attached to. Do not count pins that are cut off by the edge of the photo, out of focus, or small in the background when one pin is clearly the subject. Count 2 or more only when several separate pins are clearly the subject side by side, as on a pin board, lanyard, corkboard, a booster set on its card, or a pile. If unsure, use 1. When pins is 2 or more, describe the most prominent pin in the other fields.
 
 IMPORTANT: many Disney pins are objects THEMED after a character (a dessert, dress, ear hat or flower in a character's colours with their signature props) without showing the character's face. Read the props and palette: e.g. a fan + comb + jade green suggests Mulan; a glass slipper + powder blue suggests Cinderella. Include your best character guesses in "characters" even when no face is visible — up to 4, most likely first.
 For keywords, include the object type AND close synonyms/series words (e.g. macaron → pastry, pastries, treats, dessert). Up to 8 keywords. Use empty arrays only if you truly cannot tell.`,
@@ -361,6 +394,7 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
 
     let description = { characters: [] as string[], keywords: [] as string[] };
     let describedText = "";
+    let pinCount: number | null = null;
     try {
       const raw = describeResp?.choices[0]?.message?.content ?? "{}";
       const s = raw.indexOf("{");
@@ -371,8 +405,24 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
         keywords: Array.isArray(parsed.keywords) ? parsed.keywords.map(String) : [],
       };
       describedText = typeof parsed.text === "string" ? parsed.text.slice(0, 120) : "";
+      pinCount = describedPinCount(parsed);
     } catch { /* fall through with empty description */ }
-    console.log("[scan] stage-1 description:", JSON.stringify(description));
+    console.log("[scan] stage-1 description:", JSON.stringify({ ...description, pins: pinCount }));
+
+    // Several pins in the photo: ask for one at a time rather than return a
+    // match for whichever pin the model picked. No count (a timed-out or
+    // garbled description) carries on as a normal scan. Vision and the
+    // look-alike search were started alongside and are simply not used.
+    if (checkSeveralPins && pinCount !== null && pinCount >= SEVERAL_PINS_MIN) {
+      logTimings("several_pins");
+      // The describe call was billed, so it counts towards the daily cap;
+      // with no result saved, "identify anyway" on this photo runs in full.
+      void recordUsage(userId, "scan", photoHash);
+      severalPinsWarned.set(userId, photoHash);
+      if (severalPinsWarned.size > 5000) severalPinsWarned.clear();
+      res.json({ matches: [], status: "several_pins", severalPins: true, pinCount });
+      return;
+    }
 
     const visionSignals = await visionPromise;
     timer.mark("visionWait");

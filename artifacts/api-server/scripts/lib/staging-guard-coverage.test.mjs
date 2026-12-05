@@ -26,6 +26,8 @@ const ALWAYS_GUARDED = new Set([
   "artifacts/api-server/scripts/market-rematch.mjs",
   // Clean and publish matcher photos without the API; --apply in production also needs a typed confirmation.
   "artifacts/api-server/scripts/bulk-images-publish.mjs",
+  // Replaces promoted matcher photos with re-cleaned, cropped ones; --apply needs a typed confirmation.
+  "artifacts/api-server/scripts/bulk-images-recrop.mjs",
 ]);
 // The only scripts allowed to write to production, each behind
 // lib/production-guard.mjs and only on an explicit --production flag.

@@ -312,7 +312,7 @@ export default function ScanScreen() {
     setSeveralPins(null);
   }
 
-  async function runIdentify(image: CapturedImage, run = ++identifyRun.current, options: IdentifyOptions = {}) {
+  async function runIdentify(image: CapturedImage, run = ++identifyRun.current, options: IdentifyOptions = { checkSeveralPins: true }) {
     clearResult();
     setScanState('identifying');
 
@@ -392,14 +392,14 @@ export default function ScanScreen() {
   /** Identify the current photo again (after Cancel, or Try again). */
   const handleIdentify = () => {
     if (!captured?.base64) return;
-    runIdentify(captured, ++identifyRun.current, onePinPhoto.current === captured.uri ? { allowSeveralPins: true } : {});
+    runIdentify(captured, ++identifyRun.current, { checkSeveralPins: onePinPhoto.current !== captured.uri });
   };
 
   /** "It's one pin": identify this photo without the several-pins check. */
   const identifyAnyway = () => {
     if (!captured?.base64) return;
     onePinPhoto.current = captured.uri;
-    runIdentify(captured, ++identifyRun.current, { allowSeveralPins: true });
+    runIdentify(captured, ++identifyRun.current, { checkSeveralPins: false });
   };
 
   /** Stop waiting for this identification; the photo is kept if it's ready. */

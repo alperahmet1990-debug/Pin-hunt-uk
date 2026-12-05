@@ -80,9 +80,11 @@ describe("describedPinCount", () => {
 });
 
 describe("POST /api/scan/identify with several pins in the photo", () => {
+  const check = { checkSeveralPins: true };
+
   it("stops after the describe call and asks for one pin at a time", async () => {
     create.mockResolvedValueOnce(reply('{"pins":6,"characters":["Woody","Buzz Lightyear"],"keywords":["sheriff star"],"text":""}'));
-    const res = await scan();
+    const res = await scan(check);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ matches: [], status: "several_pins", severalPins: true, pinCount: 6 });
     // No ranking or picture-check call: one paid AI call in all.
@@ -92,9 +94,18 @@ describe("POST /api/scan/identify with several pins in the photo", () => {
     expect(usage.recorded[0].result ?? null).toBeNull();
   });
 
+  it("gives an app that doesn't ask for the check (older builds, Add a pin) a normal scan, even of a board", async () => {
+    fullScan('{"pins":6,"characters":["Woody"],"keywords":["star"],"text":""}');
+    const res = await scan();
+    expect(res.status).toBe(200);
+    expect(res.body.severalPins).toBeUndefined();
+    expect(res.body.matches[0]).toMatchObject({ pinId: "PHUK-10000001" });
+    expect(create).toHaveBeenCalledTimes(3);
+  });
+
   it("asks the describe step to count pins, and to count a complex single pin as one", async () => {
     create.mockResolvedValueOnce(reply('{"pins":2,"characters":[],"keywords":[],"text":""}'));
-    await scan();
+    await scan(check);
     const prompt = String(create.mock.calls[0][0].messages[0].content);
     expect(prompt).toContain('"pins"');
     for (const word of ["dangles", "sliders", "spinners", "several characters", "backing card", "cut off by the edge", "If unsure, use 1"]) {
@@ -104,7 +115,7 @@ describe("POST /api/scan/identify with several pins in the photo", () => {
 
   it("identifies a single pin as before, however many characters it shows", async () => {
     fullScan('{"pins":1,"characters":["Woody","Jessie","Bullseye"],"keywords":["riding"],"text":""}');
-    const res = await scan();
+    const res = await scan(check);
     expect(res.status).toBe(200);
     expect(res.body.severalPins).toBeUndefined();
     expect(res.body.matches[0]).toMatchObject({ pinId: "PHUK-10000001" });
@@ -113,7 +124,7 @@ describe("POST /api/scan/identify with several pins in the photo", () => {
 
   it("carries on as a normal scan when the description gives no count", async () => {
     fullScan('{"characters":["Woody"],"keywords":["star"],"text":""}');
-    const res = await scan();
+    const res = await scan(check);
     expect(res.status).toBe(200);
     expect(res.body.severalPins).toBeUndefined();
     expect(res.body.matches).toHaveLength(1);
@@ -121,28 +132,28 @@ describe("POST /api/scan/identify with several pins in the photo", () => {
 
   it("identifies anyway when asked, straight away, without the cooldown", async () => {
     create.mockResolvedValueOnce(reply('{"pins":3,"characters":["Woody"],"keywords":[],"text":""}'));
-    const first = await scan();
+    const first = await scan(check);
     expect(first.body.severalPins).toBe(true);
 
     // The same second: a normal rescan would hit the 5 s cooldown.
     fullScan('{"pins":3,"characters":["Woody"],"keywords":["star"],"text":""}');
-    const anyway = await scan({ allowSeveralPins: true });
+    const anyway = await scan({ checkSeveralPins: false });
     expect(anyway.status).toBe(200);
     expect(anyway.body.severalPins).toBeUndefined();
     expect(anyway.body.matches[0]).toMatchObject({ pinId: "PHUK-10000001" });
   });
 
-  it("only skips the cooldown for the photo that was warned about, once", async () => {
+  it("only skips the cooldown for the photo that was warned about", async () => {
     create.mockResolvedValueOnce(reply('{"pins":3,"characters":[],"keywords":[],"text":""}'));
-    await scan();
-    // A different photo with the flag is still held by the cooldown.
-    const other = await scan({ allowSeveralPins: true }, "BBBB");
+    await scan(check);
+    // A different photo is still held by the cooldown.
+    const other = await scan({ checkSeveralPins: false }, "BBBB");
     expect(other.status).toBe(429);
   });
 
-  it("ignores a flag that isn't exactly true", async () => {
-    create.mockResolvedValueOnce(reply('{"pins":4,"characters":[],"keywords":[],"text":""}'));
-    const res = await scan({ allowSeveralPins: "yes" });
-    expect(res.body.severalPins).toBe(true);
+  it("only checks when the flag is exactly true", async () => {
+    fullScan('{"pins":4,"characters":["Woody"],"keywords":["star"],"text":""}');
+    const res = await scan({ checkSeveralPins: "yes" });
+    expect(res.body.severalPins).toBeUndefined();
   });
 });

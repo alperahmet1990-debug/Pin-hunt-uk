@@ -137,7 +137,7 @@ describe('Scan result (UX-005)', () => {
 
   it('sends the shrunk JPEG, not the original photo (UX-050)', async () => {
     await scanToResult();
-    expect(mockIdentify).toHaveBeenCalledWith('small', 'image/jpeg', undefined, {});
+    expect(mockIdentify).toHaveBeenCalledWith('small', 'image/jpeg', undefined, { checkSeveralPins: true });
   });
 
   it('tapping a match with no catalogue photo still opens Pin detail', async () => {
@@ -263,8 +263,8 @@ describe('Several pins in one photo', () => {
     expect(screen.queryByRole('button', { name: 'Identify Pin' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Take a photo of one pin' })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Search by name' })).toHaveLength(1);
-    // The first scan checks for several pins.
-    expect(mockIdentify.mock.calls[0][3]).toEqual({});
+    // The first scan asks the server to check for several pins.
+    expect(mockIdentify.mock.calls[0][3]).toEqual({ checkSeveralPins: true });
   });
 
   it('"identify anyway" scans the same photo without the check and shows the match', async () => {
@@ -276,7 +276,7 @@ describe('Several pins in one photo', () => {
     expect(await screen.findByRole('header', { name: 'Is this your pin?' }, { timeout: 3000 })).toBeTruthy();
     expect(mockIdentify).toHaveBeenCalledTimes(2);
     expect(mockIdentify.mock.calls[1][0]).toBe(mockIdentify.mock.calls[0][0]);
-    expect(mockIdentify.mock.calls[1][3]).toEqual({ allowSeveralPins: true });
+    expect(mockIdentify.mock.calls[1][3]).toEqual({ checkSeveralPins: false });
     expect(screen.queryByRole('header', { name: 'This looks like several pins' })).toBeNull();
   });
 
@@ -292,7 +292,7 @@ describe('Several pins in one photo', () => {
     await screen.findByRole('button', { name: 'Try again' }, { timeout: 3000 });
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('header', { name: 'Is this your pin?' }, { timeout: 3000 });
-    expect(mockIdentify.mock.calls[2][3]).toEqual({ allowSeveralPins: true });
+    expect(mockIdentify.mock.calls[2][3]).toEqual({ checkSeveralPins: false });
   });
 
   it('says "several pins" without a number when the server gives none', async () => {
@@ -428,7 +428,7 @@ describe('Auto-identify after capture (UX-008a)', () => {
     // The re-run gets the default two-match result.
     await screen.findByRole('header', { name: 'Is this your pin?' });
     expect(mockIdentify).toHaveBeenCalledTimes(2);
-    expect(mockIdentify).toHaveBeenLastCalledWith('small', 'image/jpeg', undefined, {});
+    expect(mockIdentify).toHaveBeenLastCalledWith('small', 'image/jpeg', undefined, { checkSeveralPins: true });
   });
 });
 

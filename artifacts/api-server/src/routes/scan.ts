@@ -253,13 +253,17 @@ router.post("/scan/identify", requireUser, async (req, res) => {
     return;
   }
 
-  const { imageBase64, mimeType = "image/jpeg", allowSeveralPins: rawAllowSeveral } = req.body as {
+  const { imageBase64, mimeType = "image/jpeg", checkSeveralPins: rawCheckSeveral } = req.body as {
     imageBase64: string;
     mimeType?: string;
-    /** "It's one pin, identify anyway": skip the several-pins check. */
-    allowSeveralPins?: unknown;
+    /**
+     * Stop and say so when the photo shows several pins. Opt-in, so app
+     * builds that can't show that answer (and Add a pin's duplicate check)
+     * get a normal scan, as before. "Identify anyway" sends it as false.
+     */
+    checkSeveralPins?: unknown;
   };
-  const allowSeveralPins = rawAllowSeveral === true;
+  const checkSeveralPins = rawCheckSeveral === true;
 
   if (!imageBase64) {
     res.status(400).json({ error: "imageBase64 is required" });
@@ -282,7 +286,7 @@ router.post("/scan/identify", requireUser, async (req, res) => {
   }
 
   // "Identify anyway" right after the several-pins answer for this photo.
-  const anywayAfterWarning = allowSeveralPins && severalPinsWarned.get(userId) === photoHash;
+  const anywayAfterWarning = !checkSeveralPins && severalPinsWarned.get(userId) === photoHash;
   if (anywayAfterWarning) severalPinsWarned.delete(userId);
   const last = lastScanAt.get(userId);
   if (!anywayAfterWarning && last && Date.now() - last < SCAN_COOLDOWN_MS) {
@@ -409,7 +413,7 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
     // match for whichever pin the model picked. No count (a timed-out or
     // garbled description) carries on as a normal scan. Vision and the
     // look-alike search were started alongside and are simply not used.
-    if (!allowSeveralPins && pinCount !== null && pinCount >= SEVERAL_PINS_MIN) {
+    if (checkSeveralPins && pinCount !== null && pinCount >= SEVERAL_PINS_MIN) {
       logTimings("several_pins");
       // The describe call was billed, so it counts towards the daily cap;
       // with no result saved, "identify anyway" on this photo runs in full.

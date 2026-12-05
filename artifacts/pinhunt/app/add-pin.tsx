@@ -610,8 +610,7 @@ export default function AddPinScreen() {
     if (!front || frontFromHandoff.current) { setAiStatus('off'); return; }
     const run = ++aiRun.current;
     setAiStatus('running');
-    // A duplicate check, not a scan: always match (no several-pins stop).
-    identifyPin(front.base64, 'image/jpeg', session?.access_token, { allowSeveralPins: true })
+    identifyPin(front.base64, 'image/jpeg', session?.access_token)
       .then(async ({ matches, imageInsights }) => {
         const resolved = (await Promise.all(matches.slice(0, 3).map(async m => {
           let pin = pins.find(p => p.id === m.pinId) ?? null;

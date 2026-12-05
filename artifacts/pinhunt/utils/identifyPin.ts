@@ -21,8 +21,8 @@ export interface IdentifyResult {
   scanId: string | null;
   /**
    * The photo shows several separate pins (a board, a lanyard): the server
-   * stopped before matching and asks for one pin at a time. False for older
-   * servers and for scans sent with allowSeveralPins.
+   * stopped before matching and asks for one pin at a time. Only when the
+   * scan was sent with checkSeveralPins; false for older servers.
    */
   severalPins: boolean;
   /** How many pins the server counted when severalPins is true, else null. */
@@ -30,8 +30,12 @@ export interface IdentifyResult {
 }
 
 export interface IdentifyOptions {
-  /** "It's one pin, identify anyway": skip the several-pins check. */
-  allowSeveralPins?: boolean;
+  /**
+   * Ask the server to stop and say so when the photo shows several pins.
+   * Leave it off for "It's one pin, identify anyway" and for callers that
+   * always want matches (Add a pin's duplicate check).
+   */
+  checkSeveralPins?: boolean;
 }
 
 /** The scan request is abandoned after this long so the spinner can't hang. */
@@ -111,7 +115,7 @@ export async function identifyPin(
         'Content-Type': 'application/json',
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
-      body: JSON.stringify({ imageBase64, mimeType, ...(options.allowSeveralPins ? { allowSeveralPins: true } : {}) }),
+      body: JSON.stringify({ imageBase64, mimeType, ...(options.checkSeveralPins ? { checkSeveralPins: true } : {}) }),
       signal: controller.signal,
     });
     if (!res.ok) {

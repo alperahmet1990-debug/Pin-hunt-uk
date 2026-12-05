@@ -115,7 +115,7 @@ describe('identifyPin', () => {
       expect(jest.getTimerCount()).toBe(0);
     });
   });
-  it('reports a several-pins answer, and asks the server to skip the check only when told to', async () => {
+  it('asks for the several-pins check only when told to, and reports the answer', async () => {
     const fetchMock = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ matches: [], status: 'several_pins', severalPins: true, pinCount: 5 }),
@@ -125,8 +125,10 @@ describe('identifyPin', () => {
     expect(result).toMatchObject({ severalPins: true, pinCount: 5, matches: [] });
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ imageBase64: 'abc', mimeType: 'image/jpeg' });
 
-    await identifyPin('abc', 'image/jpeg', undefined, { allowSeveralPins: true });
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ imageBase64: 'abc', mimeType: 'image/jpeg', allowSeveralPins: true });
+    await identifyPin('abc', 'image/jpeg', undefined, { checkSeveralPins: true });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ imageBase64: 'abc', mimeType: 'image/jpeg', checkSeveralPins: true });
+    await identifyPin('abc', 'image/jpeg', undefined, { checkSeveralPins: false });
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ imageBase64: 'abc', mimeType: 'image/jpeg' });
   });
 
   it('treats an older server (no severalPins) as a normal scan', async () => {

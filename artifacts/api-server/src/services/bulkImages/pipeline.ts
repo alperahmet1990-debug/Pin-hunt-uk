@@ -202,6 +202,8 @@ export async function matchItem(
     const photo = await forMatching(original);
     // A source hint (seller import) is kept in description.hint, so re-matching uses it again.
     const hint = parseHint((item.description as { hint?: unknown } | null | undefined)?.hint);
+    // A pin split from a group photo keeps its link to that photo (split.ts) through every re-match.
+    const split = (item.description as { split?: unknown } | null | undefined)?.split;
     const result = await deps.match(photo, { ...(sets.length ? { sets } : {}), original, ...(hint ? { hint } : {}) });
     // The picture check couldn't run (reference lookup or downloads failed, or
     // the comparison call errored): that's temporary, and an unchecked guess
@@ -220,7 +222,7 @@ export async function matchItem(
     const { error } = await deps.db.from("bulk_image_items").update({
       status,
       candidates: result.candidates,
-      description: hint ? { ...result.description, hint } : result.description,
+      description: { ...result.description, ...(hint ? { hint } : {}), ...(split ? { split } : {}) },
       ...(setAside ? { review_notes: `Set aside: ${top!.pinhuntId} already has a catalogue photo.` } : {}),
       top_confidence: result.topConfidence,
       match_band: result.band,

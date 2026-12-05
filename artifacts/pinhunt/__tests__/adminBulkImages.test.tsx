@@ -375,3 +375,70 @@ describe('faster review and reliable publishing (#824)', () => {
     expect(screen.queryByText(/Drop pin photos here|Add pin photos/)).toBeNull();
   });
 });
+
+describe('splitting a photo of several pins', () => {
+  const serve = (b: unknown, other: (url: string, init?: { method?: string; body?: string }) => unknown) =>
+    fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? b : other(url, init)),
+    }));
+  const preview = {
+    width: 800, height: 600, truncated: false,
+    boxes: [
+      { box: { x: 0.05, y: 0.2, w: 0.25, h: 0.3 }, label: 'Kermit' },
+      { box: { x: 0.4, y: 0.2, w: 0.25, h: 0.3 }, label: 'Fozzie' },
+      { box: { x: 0.7, y: 0.2, w: 0.25, h: 0.3 }, label: 'Backing card' },
+    ],
+  };
+
+  it('finds the pins, lets a box be left out, and splits into the rest', async () => {
+    serve(batch, (url) => (
+      url.endsWith('/items/a') ? { ...detail('a', 'Castle Mickey'), multiPin: true, canSplit: true }
+        : url.endsWith('/items/b') ? detail('b', 'Minnie Macaron')
+          : url.endsWith('/split/preview') ? preview
+            : url.endsWith('/items/a/split') ? { itemIds: ['n1', 'n2'] } : {}));
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText(/Split it into one photo per pin, or skip it \(Enter\)/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Split into pins…'));
+    expect(await screen.findByText(/Found 3 pins/)).toBeTruthy();
+    // Leave out the backing card.
+    await fireEvent.press(screen.getByText('3 · Backing card'));
+    await fireEvent.press(screen.getByText('Split into 2 pins'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/items/a/split') && i?.method === 'POST');
+      expect(JSON.parse(call![1].body).boxes).toEqual([preview.boxes[0].box, preview.boxes[1].box]);
+    });
+    // On to the next photo.
+    expect(await screen.findByText('Minnie Macaron')).toBeTruthy();
+  });
+
+  it('needs at least two pins, and shows why a preview found nothing to split', async () => {
+    serve(batch, (url) => (
+      url.endsWith('/items/a') ? { ...detail('a', 'Castle Mickey'), multiPin: true, canSplit: true }
+        : url.endsWith('/split/preview') ? { ...preview, boxes: preview.boxes.slice(0, 2) } : {}));
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Split into pins…'));
+    await fireEvent.press(await screen.findByText('1 · Kermit'));
+    await fireEvent.press(screen.getByText('Tick at least 2 pins'));
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/items/a/split'))).toBe(false);
+
+    fetchMock.mockImplementation((url: string) => Promise.resolve(url.endsWith('/split/preview')
+      ? { ok: false, status: 422, json: () => Promise.resolve({ error: "Only one pin was found in this photo, so there's nothing to split." }) }
+      : { ok: true, status: 200, json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? batch : { ...detail('a', 'Castle Mickey'), multiPin: true, canSplit: true }) }));
+    await fireEvent.press(screen.getByText('Cancel'));
+    await fireEvent.press(await screen.findByText('Split into pins…'));
+    expect(await screen.findByText(/Only one pin was found/)).toBeTruthy();
+  });
+
+  it('shows where a split-off pin came from, and lists the original as split, not skipped', async () => {
+    const withSplit = { ...batch, items: [item('a', 'Castle Mickey'), item('g', 'Group', { status: 'skipped', splitPins: 3 })] };
+    serve(withSplit, (url) => (url.endsWith('/items/a') ? { ...detail('a', 'Castle Mickey'), splitFrom: { index: 2, of: 3 }, canSplit: true } : {}));
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText(/Pin 2 of 3, cut from the seller's photo of several pins/)).toBeTruthy();
+    expect(screen.queryByText('Split…')).toBeNull(); // a split-off pin isn't offered for splitting again
+    await fireEvent.press(screen.getByText(/^Problems \d/));
+    expect(screen.getByText('Split into single pins (1)')).toBeTruthy();
+    expect(screen.getByText('Split into 3 pins')).toBeTruthy();
+    expect(screen.queryByText('Back to review')).toBeNull();
+  });
+});

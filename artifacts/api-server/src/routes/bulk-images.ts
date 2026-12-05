@@ -25,6 +25,8 @@
  *   POST /admin/bulk-images/items/:id/skip | flag | reopen   { notes? }
  *   POST /admin/bulk-images/items/:id/reclean       reject the Pixian result, clean again
  *   POST /admin/bulk-images/items/:id/crop          { box } crop to the pin, then clean again
+ *   POST /admin/bulk-images/items/:id/split/preview find the pins on a photo of several (AI: 1 call, 5 if very large)
+ *   POST /admin/bulk-images/items/:id/split        { boxes } one new photo per pin; the original is skipped
  *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only
  *   POST /admin/bulk-images/items/:id/rematch       match an undecided photo again from the start
  *   POST /admin/bulk-images/items/:id/publish       { replaceExisting? }
@@ -35,7 +37,7 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { isAiConfigured } from "@workspace/integrations-openai-ai-server";
+import { getOpenAIClient, isAiConfigured } from "@workspace/integrations-openai-ai-server";
 import {
   createSupabasePinRepository,
   createSupabaseUserRepository,
@@ -47,7 +49,9 @@ import { BUCKET, cropToBox, download, forMatching, isRunning, pausedReasons, pro
 import { parseBox } from "../services/bulkImages/match";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
-import { createPipelineDeps } from "../services/bulkImages/deps";
+import { createPipelineDeps, SCAN_MODEL } from "../services/bulkImages/deps";
+import { cannotSplit, parseSplitBoxes, previewSplit, splitItem, splitLinkOf, SplitError, type SplitDeps } from "../services/bulkImages/split";
+import { detectPins } from "../services/boardScan/detect";
 
 /** Pixian's free test mode returns watermarked results: fine for staging trials, never for production images. */
 const pixianTestMode = () => (process.env.PIXIAN_TEST_MODE ?? "").toLowerCase() === "true";
@@ -155,7 +159,7 @@ async function kick(batchId: string, stages: Array<"match" | "clean"> = ["match"
 
 const ITEM_LIST_COLUMNS =
   "id, status, failed_stage, error, original_filename, original_path, cleaned_path, top_confidence, match_band, " +
-  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, width, height, created_at, updated_at";
+  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, width, height, review_notes, created_at, updated_at";
 
 export const COUNT_KEYS = [
   "uploaded", "matching", "suggested", "unmatched", "flagged", "skipped",
@@ -312,6 +316,8 @@ router.get("/admin/bulk-images/batches/:id", guard, async (req, res) => {
             imageUrl: (top as { imageUrl?: string | null }).imageUrl ?? (topRefs as Record<string, { imageUrl?: string }>)[top.pinhuntId]?.imageUrl ?? null,
           } : null,
           matchedTitle: matched?.title ?? (rest.matched_pinhunt_id ? titles.get(rest.matched_pinhunt_id as string) ?? null : null),
+          // A group photo split into single pins (split.ts): shown in Problems as done, not "Back to review".
+          splitPins: rest.status === "skipped" ? splitPinsFromNotes(rest.review_notes) : null,
         };
       }),
     });
@@ -477,6 +483,7 @@ async function loadItem(id: string) {
     id: string; batch_id: string; status: string; failed_stage: string | null;
     original_path: string; cleaned_path: string | null; cleaned_sha256: string | null;
     matched_pinhunt_id: string | null; candidates: Array<{ pinhuntId: string }>;
+    description?: unknown; original_filename?: string | null;
   });
 }
 
@@ -486,7 +493,9 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
     const urls = await signed(db, [item.original_path, item.cleaned_path ?? ""]);
-    const listing = await sellerListing(db, item.id).catch(() => null);
+    // A pin split from a group photo shows the listing of the photo it came from.
+    const split = splitLinkOf(item);
+    const listing = await sellerListing(db, split?.sourceItemId ?? item.id).catch(() => null);
     const hint = (item.description as { hint?: { candidates?: string[] } } | null)?.hint;
     const scores = new Map(((listing?.catalogue_candidates ?? []) as Array<{ pinhuntId?: string; score?: number }>)
       .filter((c) => c.pinhuntId).map((c) => [c.pinhuntId!, c.score ?? null]));
@@ -510,9 +519,11 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
         cleanedUrl: cleaned_path ? urls.get(cleaned_path) ?? null : null,
       },
       // The photo shows several pins (a set or group shot): never one pin's photo. Skip it (splitting is coming).
+      // A pin already split from one (split.ts) isn't judged by the listing title, which describes the group.
       multiPin: ((item.description as { pinCount?: number } | null)?.pinCount ?? 1) > 1
-        || /\b(?:pin\s+set|boxed\s+set|set\s+of\s+\d+|\d+\s*(?:x\s*)?pins|mystery\s+set|complete\s+set|lot|bundle)\b/i
-          .test(String((item.description as { hint?: { title?: string } } | null)?.hint?.title ?? "")),
+        || (!split && GROUP_TITLE.test(String((item.description as { hint?: { title?: string } } | null)?.hint?.title ?? ""))),
+      splitFrom: split ? { index: split.index, of: split.of } : null,
+      canSplit: !cannotSplit(item),
       // Authorised seller imports: what the listing said, and the catalogue pins it pointed to.
       listing: listing && {
         source: listing.source, externalId: listing.external_id, url: listing.listing_url, title: listing.title,
@@ -542,6 +553,7 @@ router.post("/admin/bulk-images/items/:id/confirm", guard, async (req: AdminRequ
     const db = getServiceClient();
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
+    if (splitParent(res, item)) return;
     if (!REVIEWABLE.includes(item.status)) {
       res.status(409).json({ error: `This photo is ${item.status} and can't be confirmed right now.` });
       return;
@@ -631,10 +643,19 @@ router.post("/admin/bulk-images/batches/:id/confirm-confident", guard, async (re
   } catch (err) { fail(res, err); }
 });
 
+/** A group photo already split into single pins (split.ts) is done: its pins are reviewed instead. */
+function splitParent(res: Response, item: { description?: unknown }): boolean {
+  const into = (item.description as { splitInto?: unknown } | null | undefined)?.splitInto;
+  if (!Array.isArray(into)) return false;
+  res.status(409).json({ error: `This photo was split into ${into.length} pins. Review those instead.` });
+  return true;
+}
+
 async function setReviewState(req: AdminRequest, res: Response, to: "skipped" | "flagged" | "reopen") {
   try {
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
+    if (splitParent(res, item)) return;
     if (!REVIEWABLE.includes(item.status)) {
       res.status(409).json({ error: `This photo is ${item.status} right now.` });
       return;
@@ -718,6 +739,51 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
+/** A listing title that names several pins: a set, a lot, "set of 4", "3 pins". */
+const GROUP_TITLE = /\b(?:pin\s+set|boxed\s+set|set\s+of\s+\d+|\d+\s*(?:x\s*)?pins|mystery\s+set|complete\s+set|lot|bundle)\b/i;
+
+/** "Split into 4 pins" (split.ts's note on the original) → 4. */
+export function splitPinsFromNotes(notes: unknown): number | null {
+  const m = /^Split into (\d+) pins$/.exec(typeof notes === "string" ? notes : "");
+  return m ? Number(m[1]) : null;
+}
+
+function splitDeps(): SplitDeps {
+  return {
+    db: getServiceClient(),
+    // Board scanning's detector, with the matcher's model; at most MAX_SPLIT pins are offered.
+    detect: (photo) => detectPins(getOpenAIClient(), SCAN_MODEL(), photo, { maxPins: 20 }),
+  };
+}
+
+function splitFail(res: Response, err: unknown) {
+  if (err instanceof SplitError) { res.status(err.status).json({ error: err.message }); return; }
+  fail(res, err);
+}
+
+/** Find the pins on a photo of several, for the admin to choose from. Saves nothing. */
+router.post("/admin/bulk-images/items/:id/split/preview", guard, async (req, res) => {
+  try {
+    if (!isAiConfigured()) { res.status(503).json({ error: "Matching isn't set up on this server (OpenAI)." }); return; }
+    const item = await loadItem(String(req.params.id));
+    if (!item) { res.status(404).json({ error: "Item not found" }); return; }
+    res.json(await previewSplit(item, splitDeps()));
+  } catch (err) { splitFail(res, err); }
+});
+
+/** One new photo per chosen box; the original is skipped ("Split into N pins"). No AI call. */
+router.post("/admin/bulk-images/items/:id/split", guard, async (req: AdminRequest, res) => {
+  try {
+    const item = await loadItem(String(req.params.id));
+    if (!item) { res.status(404).json({ error: "Item not found" }); return; }
+    const boxes = parseSplitBoxes(req.body?.boxes);
+    if (!boxes) { res.status(400).json({ error: "Choose at least two pins (at most 12)." }); return; }
+    const out = await splitItem(item, boxes, req.adminId!, splitDeps());
+    void kick(item.batch_id, ["match"]).catch(() => {});
+    res.json(out);
+  } catch (err) { splitFail(res, err); }
+});
+
 router.post("/admin/bulk-images/items/:id/retry", guard, async (req, res) => {
   try {
     const item = await loadItem(String(req.params.id));
@@ -744,6 +810,7 @@ router.post("/admin/bulk-images/items/:id/rematch", guard, async (req, res) => {
   try {
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
+    if (splitParent(res, item)) return;
     if (!REMATCHABLE.includes(item.status)) {
       res.status(409).json({ error: item.status === "matching" || item.status === "uploaded"
         ? "This photo is already being matched."

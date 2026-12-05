@@ -101,6 +101,8 @@ export interface MatchHint {
   textStrong?: boolean;
   /** Seller imports: set aside photos whose confident match already has a catalogue photo. */
   skipIfPinHasImage?: boolean;
+  /** The photo is one pin cut from the seller's photo of several (split.ts): the title describes the group. */
+  fromGroupPhoto?: boolean;
 }
 
 const hintList = (v: unknown, max: number, len = 80): string[] =>
@@ -130,6 +132,7 @@ export function parseHint(v: unknown): MatchHint | undefined {
       : {}),
     ...(o.textStrong === true ? { textStrong: true } : {}),
     ...(o.skipIfPinHasImage === true ? { skipIfPinHasImage: true } : {}),
+    ...(o.fromGroupPhoto === true ? { fromGroupPhoto: true } : {}),
   };
   return hint.title || hint.characters!.length || hint.keywords!.length || hint.sets!.length || hint.terms!.length || hint.candidates?.length || hint.skipIfPinHasImage
     ? hint
@@ -150,8 +153,14 @@ function mergeTerms(first: string[], second: string[], max: number): string[] {
 /** The ranking's note about the listing title, or "" when there is none. */
 export function hintContext(hint: MatchHint | undefined): string {
   if (!hint?.title) return "";
+  if (hint.fromGroupPhoto) {
+    return `\n\nThis pin was cut from the seller's photo of several pins, listed as: "${hint.title}". The title describes the whole group, so it may name pins other than this one: use it only to know which set or lot this pin belongs to. The photo decides.`;
+  }
   return `\n\nThe seller's listing title for this photo is: "${hint.title}". Use it only as a clue: titles can be generic, name several pins, or be wrong. The photo decides.`;
 }
+
+/** One pin cut from a photo of several (split.ts): neighbours may show at the edges. */
+export const GROUP_CROP_CONTEXT = "\n\nThe photo is a crop of ONE pin from a seller's photo of several pins (a set or lot). Parts of neighbouring pins or the backing card may show at the edges: identify only the pin in the centre.";
 
 export interface MatchDeps {
   openai: OpenAIClient;
@@ -339,7 +348,7 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
     },
     usage,
     {
-      context: SINGLE_PHOTO_CONTEXT + hintContext(hint),
+      context: (hint?.fromGroupPhoto ? GROUP_CROP_CONTEXT : SINGLE_PHOTO_CONTEXT) + hintContext(hint),
       ...(sets.length ? { sets } : {}),
       // The listing's pin name, searched on its own: the best clue when no character is known.
       ...(hint?.terms?.length ? { terms: hint.terms } : {}),

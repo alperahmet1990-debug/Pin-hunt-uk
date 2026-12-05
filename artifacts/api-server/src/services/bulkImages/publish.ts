@@ -30,6 +30,7 @@ import type { PinRepository } from "@workspace/pin-repository";
 import { watermarkPinPhoto } from "../watermark";
 import { BUCKET, download } from "./pipeline";
 import { logRetry, withRetry, type RetryOptions } from "./retry";
+import { sourceItemIdFor } from "./split";
 
 export const BULK_SOURCE = "pinhunt_bulk_upload";
 /** The credit on a matcher photo that isn't from an authorised seller ("Photo: PinHunt admin"). */
@@ -73,7 +74,9 @@ export async function sellerCreditForBulkItem(db: SupabaseClient, bulkItemId: st
  * came from a seller who doesn't (or no longer) allow it to be shown under
  * their name; "PinHunt admin" when no seller is behind it at all.
  */
-export async function photoCreditForBulkItem(db: SupabaseClient, bulkItemId: string): Promise<string | null> {
+export async function photoCreditForBulkItem(db: SupabaseClient, itemId: string): Promise<string | null> {
+  // A pin split from a seller's group photo (split.ts) is credited as that photo.
+  const bulkItemId = await sourceItemIdFor(db, itemId);
   const seller = await sellerCreditForBulkItem(db, bulkItemId);
   if (seller) return seller;
   const { data, error } = await db.from("seller_photos").select("id").eq("bulk_item_id", bulkItemId).limit(1).maybeSingle();

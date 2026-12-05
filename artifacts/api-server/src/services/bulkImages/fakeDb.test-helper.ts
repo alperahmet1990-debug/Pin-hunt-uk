@@ -1,6 +1,6 @@
 /**
  * A tiny in-memory stand-in for the Supabase client, enough for the bulk
- * image matcher's queries: from(table) with select/insert/update, the
+ * image matcher's queries: from(table) with select/insert/update/delete, the
  * filters eq/neq/in/lt/gte, order/limit, single/maybeSingle, head counts, and
  * storage upload/download. Test-only.
  */
@@ -12,7 +12,7 @@ export function createFakeDb(tables: Record<string, Row[]> = {}) {
   function from(table: string) {
     tables[table] ??= [];
     const filters: Array<(r: Row) => boolean> = [];
-    let op: "select" | "update" | "insert" = "select";
+    let op: "select" | "update" | "insert" | "delete" = "select";
     let patch: Row = {};
     let inserted: Row[] = [];
     let head = false;
@@ -30,6 +30,10 @@ export function createFakeDb(tables: Record<string, Row[]> = {}) {
         return { data: inserted, error: null };
       }
       let matched = rows.filter((r) => filters.every((f) => f(r)));
+      if (op === "delete") {
+        tables[table] = rows.filter((r) => !matched.includes(r));
+        return { data: null, error: null };
+      }
       if (op === "update") {
         for (const r of matched) Object.assign(r, patch);
         return { data: returning ? matched.map((r) => ({ ...r })) : null, error: null };
@@ -51,6 +55,7 @@ export function createFakeDb(tables: Record<string, Row[]> = {}) {
       },
       insert(row: Row | Row[]) { op = "insert"; inserted = (Array.isArray(row) ? row : [row]).map((r) => ({ id: `id-${Math.random()}`, ...r })); return b; },
       update(p: Row) { op = "update"; patch = p; return b; },
+      delete() { op = "delete"; return b; },
       eq(col: string, v: unknown) { filters.push((r) => r[col] === v); return b; },
       in(col: string, vs: unknown[]) { filters.push((r) => vs.includes(r[col])); return b; },
       is(col: string, v: unknown) { filters.push((r) => (r[col] ?? null) === v); return b; },

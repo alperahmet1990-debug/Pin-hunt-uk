@@ -296,9 +296,34 @@
     "name": "pin-check-price",
     "path": "/pin/dp-001",
     "api": {
-      "GET /market-value": { "status": 200, "body": { "estimates": [], "comparables": [], "ebayConfigured": true, "refreshEnabled": true } },
-      "/market-valuations": { "status": 200, "body": { "valuations": [] } },
-      "GET /price-request": { "status": 200, "body": { "state": "none", "checkedAt": null, "nextRequestAt": null, "requestsOpen": true, "markets": ["UK", "US"] } }
+      "GET /market-value": {
+        "status": 200,
+        "body": {
+          "estimates": [],
+          "comparables": [],
+          "ebayConfigured": true,
+          "refreshEnabled": true
+        }
+      },
+      "/market-valuations": {
+        "status": 200,
+        "body": {
+          "valuations": []
+        }
+      },
+      "GET /price-request": {
+        "status": 200,
+        "body": {
+          "state": "none",
+          "checkedAt": null,
+          "nextRequestAt": null,
+          "requestsOpen": true,
+          "markets": [
+            "UK",
+            "US"
+          ]
+        }
+      }
     },
     "scrollTo": "Where it lives"
   },
@@ -1995,5 +2020,1080 @@
       }
     },
     "click": "Problems 2"
+  },
+  {
+    "name": "admin-bulk-multipin",
+    "path": "/admin/bulk-images/demo-batch?demo_admin=1",
+    "api": {
+      "/admin/bulk-images/batches/demo-batch": {
+        "status": 200,
+        "body": {
+          "batch": {
+            "id": "demo-batch",
+            "title": "DisneyPinLocators23 · 2026-11-30 (50)",
+            "supplier_name": "DisneyPinLocators23",
+            "permission_public_display": true,
+            "permission_notes": "Authorised seller ebay:disneypinlocators23 (authorised_sellers demo). Evidence: eBay message"
+          },
+          "summary": {
+            "total": 11,
+            "awaitingMatching": 0,
+            "awaitingReview": 3,
+            "confirmed": 6,
+            "cleaned": 6,
+            "awaitingPublish": 2,
+            "published": 4,
+            "counts": {
+              "uploaded": 0,
+              "matching": 0,
+              "suggested": 3,
+              "unmatched": 0,
+              "flagged": 0,
+              "skipped": 1,
+              "confirmed": 0,
+              "cleaning": 0,
+              "cleaned": 2,
+              "published": 4,
+              "failed": 1
+            },
+            "failedByStage": {
+              "match": 0,
+              "clean": 0,
+              "publish": 1
+            }
+          },
+          "running": {
+            "match": false,
+            "clean": false
+          },
+          "paused": {},
+          "services": {
+            "matching": true,
+            "pixian": true,
+            "pixianTestMode": true
+          },
+          "publishing": {
+            "running": false,
+            "total": 6,
+            "published": 4,
+            "needsReplaceDecision": 0,
+            "failed": 1,
+            "startedAt": "x",
+            "finishedAt": "y",
+            "lastError": null
+          },
+          "items": [
+            {
+              "id": "198590069503",
+              "status": "suggested",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-100000012",
+                "title": "Statler and Waldorf",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "196131639229",
+              "status": "suggested",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-100000012",
+                "title": "Sorcerer Mickey 95th Anniversary",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "194960335776",
+              "status": "suggested",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|194960335776|0 · Rapunzel Stained Glass",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 62,
+              "match_band": "possible",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-100000012",
+                "title": "Rapunzel Stained Glass",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "c1",
+              "status": "cleaned",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|c1|0 · The Swedish Chef",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABVElEQVR4nO3XwYnEUAwE0clXESuavxnMxZiyd16BzoauLzX+HKR82s+DgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgC/ruAnXn13A0BQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4NqAPcZ2gPsjVAe+cu/EnPASc+pXbgOmDdoKmD1sHzPNGCQ8Bl6gD3F/fAHyHgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgg4LX8ZQ7mumufTpgAAAABJRU5ErkJggg==",
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": "PHUK-10123538",
+              "matchedTitle": "The Swedish Chef",
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "The Swedish Chef",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "c2",
+              "status": "cleaned",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|c2|0 · The Great Gonzo",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABVElEQVR4nO3XwYnEUAwE0clXESuavxnMxZiyd16BzoauLzX+HKR82s+DgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgC/ruAnXn13A0BQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4NqAPcZ2gPsjVAe+cu/EnPASc+pXbgOmDdoKmD1sHzPNGCQ8Bl6gD3F/fAHyHgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgg4LX8ZQ7mumufTpgAAAABJRU5ErkJggg==",
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": "PHUK-10123539",
+              "matchedTitle": "The Great Gonzo",
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "The Great Gonzo",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "f1",
+              "status": "failed",
+              "failed_stage": "publish",
+              "error": "Temporary error (retried): Could not publish image: Too many connections issued to the database",
+              "original_filename": "eBay v1|f1|0 · Haunted Mansion Mystery Set",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "Haunted Mansion Mystery Set",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "s1",
+              "status": "skipped",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|s1|0 · Job lot 10 pins",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "Job lot 10 pins",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            }
+          ]
+        }
+      },
+      "/admin/bulk-images/batches/demo-batch/process": {
+        "status": 200,
+        "body": {}
+      },
+      "/admin/bulk-images/items/198590069503": {
+        "status": 200,
+        "body": {
+          "item": {
+            "id": "198590069503",
+            "status": "suggested",
+            "failed_stage": null,
+            "error": null,
+            "original_filename": "eBay v1|198590069503|0 · Muppet Show 50th boxed set",
+            "originalUrl": "data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAGQAoADASIAAhEBAxEB/8QAGQABAQEBAQEAAAAAAAAAAAAAAAcIBAYF/8QAPRABAAABBwkGAwgBBQEAAAAAAAMCBAYXVaTSAQUIFUZUhJPRBxI1dLLDEYOUExQhNkWCs8IWIiMxMlFx/8QAGgEBAAMBAQEAAAAAAAAAAAAAAAIEBgMBBf/EACgRAQABAwIFBAMBAQAAAAAAAAABAhFREjIDBBMxM1JxkbEFIYE0Qf/aAAwDAQACEQMRAD8Ah4Dq8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHR6obmGluv/wDIZh97+6/d/sf96JD7ve+073/SVk+Px7uT/n/xYqm6B2FfI+NPtE7anhfeaCcK5mJTiP0n1TdA7CvkfGVN0DsK+R8agiOqcvbQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j40d0haG5holqD/Hph90+9fePtv8AeiRO93fs+7/3lZfh8O9l/wCP/Wo2fdLHZbivZSomZl5Mfpn0B3QAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQegAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADPuljstxXstBM+6WOy3FeynRueT2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz7pY7LcV7LQTPuljstxXsp0bnk9mfQFhAABoLRO2p4X3mgmfdE7anhfeaCV69ycdgBB6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM+6WOy3Fey0Ez7pY7LcV7KdG55PZn0BYQAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQegAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADPuljstxXstBM+6WOy3FeynRueT2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz7pY7LcV7LQTPuljstxXsp0bnk9mfQFhAABoLRO2p4X3mgmfdE7anhfeaCV69ycdgBB68ZSGeTmFnecSIU5jSJGTu/CTJl5cmTJ/pyPnawnu9zjmyurqpL43Of2+nI+YxnNcWuOPXETPeft9/g0Uzw6f1/yHTrCe73OObK6msJ7vc45srq5hX6vE9U/Lropw6dYT3e5xzZXU1hPd7nHNldXMHV4nqn5NFOHTrCe73OObK6msJ7vc45srq5g6vE9U/Jopw6dYT3e5xzZXU1hPd7nHNldXMHV4nqn5NFOHTrCe73OObK6msJ7vc45srq5g6vE9U/Jopw6dYT3e5xzZXU1hPd7nHNldXMHV4nqn5NFOFNAbtmwAHhqcz6dzbO0GRNp1HhSMsDJlyyYcTLJyfHvSvx/B53W2cd/nfOldX2u0HxqD5eT6pTzDQ8rRTPCpmYfI49UxxJ/bt1tnHf53zpXU1tnHf53zpXVxDv06cOOurLt1tnHf53zpXU1tnHf53zpXVxB06cGurLt1tnHf53zpXU1tnHf53zpXVxB06cGurLt1tnHf53zpXU1tnHf53zpXVxB06cGurLt1tnHf53zpXU1tnHf53zpXVxB06cGurLt1tnHf53zpXU1tnHf53zpXVxB06cGurKu5nlyomaZlLiSssqXKgSMsqVKy/HLly93J+OV1uLMngsw8vD9OR2s1Xul9yjbAAg9eF7Tp9O5nq37nOo837/ANr3vsomWR3vh3Ph8fh/9yvDa7ztac++ol9Xse1r9K+b/RPVTizOqWq/G8OieWpmYz9y+jrvO1pz76iX1Nd52tOffUS+r5w53le6VHpj4fR13na0599RL6mu87WnPvqJfV84LydKj0x8Po67ztac++ol9TXedrTn31Evq+cF5OlR6Y+H0dd52tOffUS+prvO1pz76iX1fOC8nSo9MfD6Ou87WnPvqJfU13na0599RL6vnBeTpUemPh9HXedrTn31Evqa7ztac++ol9XzgvJ0qPTHws9B48Wc0XmUWcRYkWLK7/xlxJWWVKy/65WT8cuV9156gH5RmHzP5JT0K7Rthjuai3GriMz9gCTg85TqcRptmiDLm0aJBl5Y+TJllQ5WWTl+Hdlfh+Dw2ts47/O+dK6va9oXgsHzEn0yk9cq5/b4P5CuqONaJduts47/ADvnSuprbOO/zvnSuriEbqPUrzLt1tnHf53zpXU1tnHf53zpXVxBc6leZduts47/ADvnSuprbOO/zvnSuriC51K8y7dbZx3+d86V1NbZx3+d86V1cQXOpXmXbrbOO/zvnSuprbOO/wA750rq4gudSvMu3W2cd/nfOldTW2cd/nfOldXEFzqV5lRqCziNOc0Rpc5jRI0vJHy5MkqJKyysvw7sn8PxejeY7PfBY3mJXpkvTu1PZpOUm/BpmRn3Sx2W4r2WgmfdLHZbivZdKNzvPZn0BYQAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQevC0l8bnP7fTkfMfTpL43Of2+nI+YxHN+ev3n7aHgeOn2gAV3UAAAAAAAAABTQG/ZkABPu0HxqD5eT6pTzD0/aD41B8vJ9Up5ho+V8NL43MeSQBYcgAAAAAAAAAFbzJ4LMPLw/TkdrizJ4LMPLw/TkdrL8TdL7lG2ABBJPe1r9K+b/RPVC7Wv0r5v8ARPVPi75a38Z/lp/v3IA5r4AAAAAAAAACx0A/KMw+Z/JKeheeoB+UZh8z+SU9CvUbYYvmvPX7z9gCSu8x2heCwfMSfTKT1Qu0LwWD5iT6ZSeuVfdn/wAj5/4AIKIAAAAAAAAAChdnvgsbzEr0yXp3mOz3wWN5iV6ZL07vT2abk/DT7DPuljstxXstBM+6WOy3Fey6UbneezPoCwgAA0FonbU8L7zQTPuidtTwvvNBK9e5OOwAg9eFpL43Of2+nI+Y+nSXxuc/t9OR8xiOb89fvP20PA8dPtAAruoAAAAAAAAACmgN+zIACfdoPjUHy8n1SnmHp+0HxqD5eT6pTzDR8r4aXxuY8kgCw5AAAAAAAAAAK3mTwWYeXh+nI7XFmTwWYeXh+nI7WX4m6X3KNsACCSe9rX6V83+ieqF2tfpXzf6J6p8XfLW/jP8ALT/fuQBzXwAAAAAAAAAFjoB+UZh8z+SU9C89QD8ozD5n8kp6Feo2wxfNeev3n7AEld5jtC8Fg+Yk+mUnqhdoXgsHzEn0yk9cq+7P/kfP/ABBRAAAAAAAAAAULs98FjeYlemS9O8x2e+CxvMSvTJend6ezTcn4afYZ90sdluK9loJn3Sx2W4r2XSjc7z2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHrwtJfG5z+305HzH06S+Nzn9vpyPmMRzfnr95+2h4Hjp9oAFd1AAAAAAAAAAU0Bv2ZAAT7tB8ag+Xk+qU8w9P2g+NQfLyfVKeYaPlfDS+NzHkkAWHIAAAAAAAAABW8yeCzDy8P05Ha4syeCzDy8P05Hay/E3S+5RtgAQST3ta/Svm/wBE9ULta/Svm/0T1T4u+Wt/Gf5af79yAOa+AAAAAAAAAAsdAPyjMPmfySnoXnqAflGYfM/klPQr1G2GL5rz1+8/YAkrvMdoXgsHzEn0yk9ULtC8Fg+Yk+mUnrlX3Z/8j5/4AIKIAAAAAAAAAChdnvgsbzEr0yXp3mOz3wWN5iV6ZL07vT2abk/DT7DPuljstxXstBM+6WOy3Fey6UbneezPoCwgAA0FonbU8L7zQTPuidtTwvvNBK9e5OOwAg9eFpL43Of2+nI+Y+nSXxuc/t9OR8xiOb89fvP20PA8dPtAAruoAAAAAAAAACmgN+zIACfdoPjUHy8n1SnmHp+0HxqD5eT6pTzDR8r4aXxuY8kgCw5AAAAAAAAAAK3mTwWYeXh+nI7XFmTwWYeXh+nI7WX4m6X3KNsACCSe9rX6V83+ieqF2tfpXzf6J6p8XfLW/jP8tP8AfuQBzXwAAAAAAAAAFjoB+UZh8z+SU9C89QD8ozD5n8kp6Feo2wxfNeev3n7AEld5jtC8Fg+Yk+mUnqhdoXgsHzEn0yk9cq+7P/kfP/ABBRAAAAAAAAAAULs98FjeYlemS9O8x2e+CxvMSvTJend6ezTcn4afYZ90sdluK9loJn3Sx2W4r2XSjc7z2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHrwtJfG5z+305HzH06S+Nzn9vpyPmMRzfnr95+2h4Hjp9oAFd1AAAAAAAAAAU0Bv2ZAAT7tB8ag+Xk+qU8w9P2g+NQfLyfVKeYaPlfDS+NzHkkAWHIAAAAAAAAABW8yeCzDy8P05Ha4syeCzDy8P05Hay/E3S+5RtgAQST3ta/Svm/0T1Qu1r9K+b/RPVPi75a38Z/lp/v3IA5r4AAAAAAAAACx0A/KMw+Z/JKeheeoB+UZh8z+SU9CvUbYYvmvPX7z9gCSu8x2heCwfMSfTKT1Qu0LwWD5iT6ZSeuVfdn/yPn/gAgogAAAAAAAAAKF2e+CxvMSvTJeneY7PfBY3mJXpkvTu9PZpuT8NPsM+6WOy3Fey0Ez7pY7LcV7LpRud57M+gLCAADQWidtTwvvNBM+6J21PC+80Er17k47ACD14Wkvjc5/b6cj5j7VIZnOYud5xLhTaNLkZe78JUmRly5Mv+nI+dq+e7pOOVK6MZzXCrnj1zET3n7ff4NdMcOn9/wDIcw6dXz3dJxypXQ1fPd0nHKldFfpcT0z8OuunLmHTq+e7pOOVK6Gr57uk45UrodLiemfg105cw6dXz3dJxypXQ1fPd0nHKldDpcT0z8GunLmHTq+e7pOOVK6Gr57uk45UrodLiemfg105cw6dXz3dJxypXQ1fPd0nHKldDpcT0z8GunLmHTq+e7pOOVK6Gr57uk45UrodLiemfg105UQBu2bAAT7tB8ag+Xk+qU8w9fTmYzuc52gy5tNY8WRkgZMmWVDh5ZWT496V+H4PO6pzjuE75Mro0PK10xwqYmXyOPTM8Sf04h26pzjuE75MroapzjuE75Mro79SnLjoqw4h26pzjuE75MroapzjuE75MrodSnJoqw4h26pzjuE75MroapzjuE75MrodSnJoqw4h26pzjuE75MroapzjuE75MrodSnJoqw4h26pzjuE75MroapzjuE75MrodSnJoqw4h26pzjuE75MroapzjuE75MrodSnJoqwp2ZPBZh5eH6cjtcmZ5EqHmmZSIknLJlyYEjJKkysnwy5MvdyfhldbNV7pfco2wAIPU97Wv0r5v9E9UrtOmM7nmrfuc1jzjufa977KHll9349z4fH4f/Mrw2pM7WZPvp5fRU4sTqlqvxvEojlqYmc/cvnD6OpM7WZPvp5fQ1JnazJ99PL6OdpXurR6o+Xzh9HUmdrMn308voakztZk++nl9C0nVo9UfL5w+jqTO1mT76eX0NSZ2syffTy+haTq0eqPl84fR1JnazJ99PL6GpM7WZPvp5fQtJ1aPVHy+cPo6kztZk++nl9DUmdrMn308voWk6tHqj5fOH0dSZ2syffTy+hqTO1mT76eX0LSdWj1R8qlQD8ozD5n8kp6F8Kg8CLNqLzKFOIUSFFk9/wCMiJJyyZWT/XKy/jkyvurtG2GO5qb8auYzP2AJODzHaF4LB8xJ9MpPVGp1N405zRBkTaDEjS8kfJlyyYcnLKy/Duyvx/B4bVOcdwnfJldHKuP2+D+QoqnjXiHEO3VOcdwnfJldDVOcdwnfJldEbKPTrxLiHbqnOO4TvkyuhqnOO4TvkyuhY6deJcQ7dU5x3Cd8mV0NU5x3Cd8mV0LHTrxLiHbqnOO4TvkyuhqnOO4TvkyuhY6deJcQ7dU5x3Cd8mV0NU5x3Cd8mV0LHTrxLiHbqnOO4TvkyuhqnOO4TvkyuhY6deJe17PfBY3mJXpkvTvOUFm8abZojSJzBiQZeWPly5JMSTlk5fh3ZP4/i9G7U9mk5SLcGmJGfdLHZbivZaCZ90sdluK9l0o3O89mfQFhAABoLRO2p4X3mgmfdE7anhfeaCV69ycdgBB6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM+6WOy3Fey0Ez7pY7LcV7KdG55PZn0BYQAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQegAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADPuljstxXstBM+6WOy3FeynRueT2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz7pY7LcV7LQTPuljstxXsp0bnk9mfQFhAABoLRO2p4X3mgmfdE7anhfeaCV69ycdgBB6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM+6WOy3Fey0Ez7pY7LcV7KdG55PZn0BYQAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQegAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADPuljstxXstBM+6WOy3FeynRueT2Z9AWEAAGgtE7anhfeaCZc0eqZZholr/8AyGf/AHT7193+x/2YkTvd37Tvf9JOX4fDvZP+f/VirkoHbtzj4HCuJmU4n9KCJ9XJQO3bnHwFclA7ducfAjpnD28KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQWfdLHZbivZUGuSgdu3OPgR3SFplmGluoP8en/AN7+6/ePtv8AZiQ+73vs+7/3k5Pj8e7l/wCP/EqImJeTP6R4B3QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/9k=",
+            "cleanedUrl": null,
+            "top_confidence": 96,
+            "match_band": "confident",
+            "match_verified": true,
+            "matched_pinhunt_id": null,
+            "matchedTitle": null,
+            "topCandidate": {
+              "pinhuntId": "PHUK-100000012",
+              "title": "Statler and Waldorf",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+            },
+            "pixian_calls": 0,
+            "published_image_url": null,
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 96,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123543",
+                "title": "Muppet Labs",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 22,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123540",
+                "title": "Fozzie's Stand-Up",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 15,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ],
+            "review_notes": null
+          },
+          "pinAndPop": {
+            "PHUK-10123544": {
+              "externalId": "125501",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg==",
+              "pageUrl": "https://pinandpop.com/pins/125501"
+            },
+            "PHUK-10123543": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            },
+            "PHUK-10123540": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            }
+          },
+          "multiPin": true,
+          "listing": {
+            "source": "ebay_active",
+            "externalId": "v1|198590069503|0",
+            "url": "https://www.ebay.co.uk/itm/198590069503",
+            "title": "Disney 2026 WDI Muppet Show 50th Anniversary boxed set of 4 pins LE 400",
+            "itemSpecifics": {},
+            "photoPosition": 0,
+            "check": "missing_image",
+            "read": {
+              "pinName": "Statler & Waldorf",
+              "characters": [],
+              "franchise": null,
+              "year": 2026,
+              "editionType": "Limited Edition",
+              "editionSize": 400,
+              "location": null,
+              "series": null,
+              "set": null
+            },
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123542",
+                "title": "The Electric Mayhem",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ]
+          },
+          "canSplit": true
+        }
+      },
+      "/admin/bulk-images/items/196131639229": {
+        "status": 200,
+        "body": {
+          "item": {
+            "id": "198590069503",
+            "status": "suggested",
+            "failed_stage": null,
+            "error": null,
+            "original_filename": "eBay v1|198590069503|0 · Muppet Show 50th boxed set",
+            "originalUrl": "data:image/jpeg;base64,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",
+            "cleanedUrl": null,
+            "top_confidence": 96,
+            "match_band": "confident",
+            "match_verified": true,
+            "matched_pinhunt_id": null,
+            "matchedTitle": null,
+            "topCandidate": {
+              "pinhuntId": "PHUK-100000012",
+              "title": "Statler and Waldorf",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+            },
+            "pixian_calls": 0,
+            "published_image_url": null,
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 96,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123543",
+                "title": "Muppet Labs",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 22,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123540",
+                "title": "Fozzie's Stand-Up",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 15,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ],
+            "review_notes": null
+          },
+          "pinAndPop": {
+            "PHUK-10123544": {
+              "externalId": "125501",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg==",
+              "pageUrl": "https://pinandpop.com/pins/125501"
+            },
+            "PHUK-10123543": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            },
+            "PHUK-10123540": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            }
+          },
+          "multiPin": true,
+          "listing": {
+            "source": "ebay_active",
+            "externalId": "v1|198590069503|0",
+            "url": "https://www.ebay.co.uk/itm/198590069503",
+            "title": "Disney 2026 WDI Muppet Show 50th Anniversary boxed set of 4 pins LE 400",
+            "itemSpecifics": {},
+            "photoPosition": 0,
+            "check": "missing_image",
+            "read": {
+              "pinName": "Statler & Waldorf",
+              "characters": [],
+              "franchise": null,
+              "year": 2026,
+              "editionType": "Limited Edition",
+              "editionSize": 400,
+              "location": null,
+              "series": null,
+              "set": null
+            },
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123542",
+                "title": "The Electric Mayhem",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ]
+          },
+          "canSplit": true
+        }
+      },
+      "POST /admin/bulk-images/items/198590069503/split/preview": {
+        "status": 200,
+        "body": {
+          "width": 640,
+          "height": 400,
+          "truncated": false,
+          "aiCalls": 1,
+          "boxes": [
+            {
+              "box": {
+                "x": 0.078125,
+                "y": 0.3625,
+                "w": 0.171875,
+                "h": 0.275
+              },
+              "label": "Statler, Waldorf"
+            },
+            {
+              "box": {
+                "x": 0.3046875,
+                "y": 0.3625,
+                "w": 0.171875,
+                "h": 0.275
+              },
+              "label": "Fozzie"
+            },
+            {
+              "box": {
+                "x": 0.53125,
+                "y": 0.3625,
+                "w": 0.171875,
+                "h": 0.275
+              },
+              "label": "Animal"
+            },
+            {
+              "box": {
+                "x": 0.7578125,
+                "y": 0.3625,
+                "w": 0.171875,
+                "h": 0.275
+              },
+              "label": "Gonzo · 50"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-bulk-split",
+    "path": "/admin/bulk-images/demo-batch?demo_admin=1",
+    "api": {
+      "/admin/bulk-images/batches/demo-batch": {
+        "status": 200,
+        "body": {
+          "batch": {
+            "id": "demo-batch",
+            "title": "DisneyPinLocators23 · 2026-11-30 (50)",
+            "supplier_name": "DisneyPinLocators23",
+            "permission_public_display": true,
+            "permission_notes": "Authorised seller ebay:disneypinlocators23 (authorised_sellers demo). Evidence: eBay message"
+          },
+          "summary": {
+            "total": 11,
+            "awaitingMatching": 0,
+            "awaitingReview": 3,
+            "confirmed": 6,
+            "cleaned": 6,
+            "awaitingPublish": 2,
+            "published": 4,
+            "counts": {
+              "uploaded": 0,
+              "matching": 0,
+              "suggested": 3,
+              "unmatched": 0,
+              "flagged": 0,
+              "skipped": 1,
+              "confirmed": 0,
+              "cleaning": 0,
+              "cleaned": 2,
+              "published": 4,
+              "failed": 1
+            },
+            "failedByStage": {
+              "match": 0,
+              "clean": 0,
+              "publish": 1
+            }
+          },
+          "running": {
+            "match": false,
+            "clean": false
+          },
+          "paused": {},
+          "services": {
+            "matching": true,
+            "pixian": true,
+            "pixianTestMode": true
+          },
+          "publishing": {
+            "running": false,
+            "total": 6,
+            "published": 4,
+            "needsReplaceDecision": 0,
+            "failed": 1,
+            "startedAt": "x",
+            "finishedAt": "y",
+            "lastError": null
+          },
+          "items": [
+            {
+              "id": "198590069503",
+              "status": "suggested",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-100000012",
+                "title": "Statler and Waldorf",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "196131639229",
+              "status": "suggested",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-100000012",
+                "title": "Sorcerer Mickey 95th Anniversary",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "194960335776",
+              "status": "suggested",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|194960335776|0 · Rapunzel Stained Glass",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 62,
+              "match_band": "possible",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-100000012",
+                "title": "Rapunzel Stained Glass",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "c1",
+              "status": "cleaned",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|c1|0 · The Swedish Chef",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABVElEQVR4nO3XwYnEUAwE0clXESuavxnMxZiyd16BzoauLzX+HKR82s+DgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgC/ruAnXn13A0BQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4NqAPcZ2gPsjVAe+cu/EnPASc+pXbgOmDdoKmD1sHzPNGCQ8Bl6gD3F/fAHyHgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgg4LX8ZQ7mumufTpgAAAABJRU5ErkJggg==",
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": "PHUK-10123538",
+              "matchedTitle": "The Swedish Chef",
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "The Swedish Chef",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "c2",
+              "status": "cleaned",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|c2|0 · The Great Gonzo",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABVElEQVR4nO3XwYnEUAwE0clXESuavxnMxZiyd16BzoauLzX+HKR82s+DgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgC/ruAnXn13A0BQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4NqAPcZ2gPsjVAe+cu/EnPASc+pXbgOmDdoKmD1sHzPNGCQ8Bl6gD3F/fAHyHgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgg4LX8ZQ7mumufTpgAAAABJRU5ErkJggg==",
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": "PHUK-10123539",
+              "matchedTitle": "The Great Gonzo",
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "The Great Gonzo",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "f1",
+              "status": "failed",
+              "failed_stage": "publish",
+              "error": "Temporary error (retried): Could not publish image: Too many connections issued to the database",
+              "original_filename": "eBay v1|f1|0 · Haunted Mansion Mystery Set",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "Haunted Mansion Mystery Set",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "s1",
+              "status": "skipped",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|s1|0 · Job lot 10 pins",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "Job lot 10 pins",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            }
+          ]
+        }
+      },
+      "/admin/bulk-images/batches/demo-batch/process": {
+        "status": 200,
+        "body": {}
+      },
+      "/admin/bulk-images/items/198590069503": {
+        "status": 200,
+        "body": {
+          "item": {
+            "id": "198590069503",
+            "status": "suggested",
+            "failed_stage": null,
+            "error": null,
+            "original_filename": "eBay v1|198590069503|0 · Muppet Show 50th boxed set",
+            "originalUrl": "data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAGQAoADASIAAhEBAxEB/8QAGQABAQEBAQEAAAAAAAAAAAAAAAcIBAYF/8QAPRABAAABBwkGAwgBBQEAAAAAAAMCBAYXVaTSAQUIFUZUhJPRBxI1dLLDEYOUExQhNkWCs8IWIiMxMlFx/8QAGgEBAAMBAQEAAAAAAAAAAAAAAAIEBgMBBf/EACgRAQABAwIFBAMBAQAAAAAAAAABAhFREjIDBBMxM1JxkbEFIYE0Qf/aAAwDAQACEQMRAD8Ah4Dq8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHR6obmGluv/wDIZh97+6/d/sf96JD7ve+073/SVk+Px7uT/n/xYqm6B2FfI+NPtE7anhfeaCcK5mJTiP0n1TdA7CvkfGVN0DsK+R8agiOqcvbQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j4ypugdhXyPjUENU5LQn1TdA7CvkfGVN0DsK+R8aghqnJaE+qboHYV8j40d0haG5holqD/Hph90+9fePtv8AeiRO93fs+7/3lZfh8O9l/wCP/Wo2fdLHZbivZSomZl5Mfpn0B3QAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQegAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADPuljstxXstBM+6WOy3FeynRueT2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz7pY7LcV7LQTPuljstxXsp0bnk9mfQFhAABoLRO2p4X3mgmfdE7anhfeaCV69ycdgBB6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM+6WOy3Fey0Ez7pY7LcV7KdG55PZn0BYQAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQegAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADPuljstxXstBM+6WOy3FeynRueT2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz7pY7LcV7LQTPuljstxXsp0bnk9mfQFhAABoLRO2p4X3mgmfdE7anhfeaCV69ycdgBB68ZSGeTmFnecSIU5jSJGTu/CTJl5cmTJ/pyPnawnu9zjmyurqpL43Of2+nI+YxnNcWuOPXETPeft9/g0Uzw6f1/yHTrCe73OObK6msJ7vc45srq5hX6vE9U/Lropw6dYT3e5xzZXU1hPd7nHNldXMHV4nqn5NFOHTrCe73OObK6msJ7vc45srq5g6vE9U/Jopw6dYT3e5xzZXU1hPd7nHNldXMHV4nqn5NFOHTrCe73OObK6msJ7vc45srq5g6vE9U/Jopw6dYT3e5xzZXU1hPd7nHNldXMHV4nqn5NFOFNAbtmwAHhqcz6dzbO0GRNp1HhSMsDJlyyYcTLJyfHvSvx/B53W2cd/nfOldX2u0HxqD5eT6pTzDQ8rRTPCpmYfI49UxxJ/bt1tnHf53zpXU1tnHf53zpXVxDv06cOOurLt1tnHf53zpXU1tnHf53zpXVxB06cGurLt1tnHf53zpXU1tnHf53zpXVxB06cGurLt1tnHf53zpXU1tnHf53zpXVxB06cGurLt1tnHf53zpXU1tnHf53zpXVxB06cGurLt1tnHf53zpXU1tnHf53zpXVxB06cGurKu5nlyomaZlLiSssqXKgSMsqVKy/HLly93J+OV1uLMngsw8vD9OR2s1Xul9yjbAAg9eF7Tp9O5nq37nOo837/ANr3vsomWR3vh3Ph8fh/9yvDa7ztac++ol9Xse1r9K+b/RPVTizOqWq/G8OieWpmYz9y+jrvO1pz76iX1Nd52tOffUS+r5w53le6VHpj4fR13na0599RL6mu87WnPvqJfV84LydKj0x8Po67ztac++ol9TXedrTn31Evq+cF5OlR6Y+H0dd52tOffUS+prvO1pz76iX1fOC8nSo9MfD6Ou87WnPvqJfU13na0599RL6vnBeTpUemPh9HXedrTn31Evqa7ztac++ol9XzgvJ0qPTHws9B48Wc0XmUWcRYkWLK7/xlxJWWVKy/65WT8cuV9156gH5RmHzP5JT0K7Rthjuai3GriMz9gCTg85TqcRptmiDLm0aJBl5Y+TJllQ5WWTl+Hdlfh+Dw2ts47/O+dK6va9oXgsHzEn0yk9cq5/b4P5CuqONaJduts47/ADvnSuprbOO/zvnSuriEbqPUrzLt1tnHf53zpXU1tnHf53zpXVxBc6leZduts47/ADvnSuprbOO/zvnSuriC51K8y7dbZx3+d86V1NbZx3+d86V1cQXOpXmXbrbOO/zvnSuprbOO/wA750rq4gudSvMu3W2cd/nfOldTW2cd/nfOldXEFzqV5lRqCziNOc0Rpc5jRI0vJHy5MkqJKyysvw7sn8PxejeY7PfBY3mJXpkvTu1PZpOUm/BpmRn3Sx2W4r2WgmfdLHZbivZdKNzvPZn0BYQAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQevC0l8bnP7fTkfMfTpL43Of2+nI+YxHN+ev3n7aHgeOn2gAV3UAAAAAAAAABTQG/ZkABPu0HxqD5eT6pTzD0/aD41B8vJ9Up5ho+V8NL43MeSQBYcgAAAAAAAAAFbzJ4LMPLw/TkdrizJ4LMPLw/TkdrL8TdL7lG2ABBJPe1r9K+b/RPVC7Wv0r5v8ARPVPi75a38Z/lp/v3IA5r4AAAAAAAAACx0A/KMw+Z/JKeheeoB+UZh8z+SU9CvUbYYvmvPX7z9gCSu8x2heCwfMSfTKT1Qu0LwWD5iT6ZSeuVfdn/wAj5/4AIKIAAAAAAAAAChdnvgsbzEr0yXp3mOz3wWN5iV6ZL07vT2abk/DT7DPuljstxXstBM+6WOy3Fey6UbneezPoCwgAA0FonbU8L7zQTPuidtTwvvNBK9e5OOwAg9eFpL43Of2+nI+Y+nSXxuc/t9OR8xiOb89fvP20PA8dPtAAruoAAAAAAAAACmgN+zIACfdoPjUHy8n1SnmHp+0HxqD5eT6pTzDR8r4aXxuY8kgCw5AAAAAAAAAAK3mTwWYeXh+nI7XFmTwWYeXh+nI7WX4m6X3KNsACCSe9rX6V83+ieqF2tfpXzf6J6p8XfLW/jP8ALT/fuQBzXwAAAAAAAAAFjoB+UZh8z+SU9C89QD8ozD5n8kp6Feo2wxfNeev3n7AEld5jtC8Fg+Yk+mUnqhdoXgsHzEn0yk9cq+7P/kfP/ABBRAAAAAAAAAAULs98FjeYlemS9O8x2e+CxvMSvTJend6ezTcn4afYZ90sdluK9loJn3Sx2W4r2XSjc7z2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHrwtJfG5z+305HzH06S+Nzn9vpyPmMRzfnr95+2h4Hjp9oAFd1AAAAAAAAAAU0Bv2ZAAT7tB8ag+Xk+qU8w9P2g+NQfLyfVKeYaPlfDS+NzHkkAWHIAAAAAAAAABW8yeCzDy8P05Ha4syeCzDy8P05Hay/E3S+5RtgAQST3ta/Svm/wBE9ULta/Svm/0T1T4u+Wt/Gf5af79yAOa+AAAAAAAAAAsdAPyjMPmfySnoXnqAflGYfM/klPQr1G2GL5rz1+8/YAkrvMdoXgsHzEn0yk9ULtC8Fg+Yk+mUnrlX3Z/8j5/4AIKIAAAAAAAAAChdnvgsbzEr0yXp3mOz3wWN5iV6ZL07vT2abk/DT7DPuljstxXstBM+6WOy3Fey6UbneezPoCwgAA0FonbU8L7zQTPuidtTwvvNBK9e5OOwAg9eFpL43Of2+nI+Y+nSXxuc/t9OR8xiOb89fvP20PA8dPtAAruoAAAAAAAAACmgN+zIACfdoPjUHy8n1SnmHp+0HxqD5eT6pTzDR8r4aXxuY8kgCw5AAAAAAAAAAK3mTwWYeXh+nI7XFmTwWYeXh+nI7WX4m6X3KNsACCSe9rX6V83+ieqF2tfpXzf6J6p8XfLW/jP8tP8AfuQBzXwAAAAAAAAAFjoB+UZh8z+SU9C89QD8ozD5n8kp6Feo2wxfNeev3n7AEld5jtC8Fg+Yk+mUnqhdoXgsHzEn0yk9cq+7P/kfP/ABBRAAAAAAAAAAULs98FjeYlemS9O8x2e+CxvMSvTJend6ezTcn4afYZ90sdluK9loJn3Sx2W4r2XSjc7z2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHrwtJfG5z+305HzH06S+Nzn9vpyPmMRzfnr95+2h4Hjp9oAFd1AAAAAAAAAAU0Bv2ZAAT7tB8ag+Xk+qU8w9P2g+NQfLyfVKeYaPlfDS+NzHkkAWHIAAAAAAAAABW8yeCzDy8P05Ha4syeCzDy8P05Hay/E3S+5RtgAQST3ta/Svm/0T1Qu1r9K+b/RPVPi75a38Z/lp/v3IA5r4AAAAAAAAACx0A/KMw+Z/JKeheeoB+UZh8z+SU9CvUbYYvmvPX7z9gCSu8x2heCwfMSfTKT1Qu0LwWD5iT6ZSeuVfdn/yPn/gAgogAAAAAAAAAKF2e+CxvMSvTJeneY7PfBY3mJXpkvTu9PZpuT8NPsM+6WOy3Fey0Ez7pY7LcV7LpRud57M+gLCAADQWidtTwvvNBM+6J21PC+80Er17k47ACD14Wkvjc5/b6cj5j7VIZnOYud5xLhTaNLkZe78JUmRly5Mv+nI+dq+e7pOOVK6MZzXCrnj1zET3n7ff4NdMcOn9/wDIcw6dXz3dJxypXQ1fPd0nHKldFfpcT0z8OuunLmHTq+e7pOOVK6Gr57uk45UrodLiemfg105cw6dXz3dJxypXQ1fPd0nHKldDpcT0z8GunLmHTq+e7pOOVK6Gr57uk45UrodLiemfg105cw6dXz3dJxypXQ1fPd0nHKldDpcT0z8GunLmHTq+e7pOOVK6Gr57uk45UrodLiemfg105UQBu2bAAT7tB8ag+Xk+qU8w9fTmYzuc52gy5tNY8WRkgZMmWVDh5ZWT496V+H4PO6pzjuE75Mro0PK10xwqYmXyOPTM8Sf04h26pzjuE75MroapzjuE75Mro79SnLjoqw4h26pzjuE75MroapzjuE75MrodSnJoqw4h26pzjuE75MroapzjuE75MrodSnJoqw4h26pzjuE75MroapzjuE75MrodSnJoqw4h26pzjuE75MroapzjuE75MrodSnJoqw4h26pzjuE75MroapzjuE75MrodSnJoqwp2ZPBZh5eH6cjtcmZ5EqHmmZSIknLJlyYEjJKkysnwy5MvdyfhldbNV7pfco2wAIPU97Wv0r5v9E9UrtOmM7nmrfuc1jzjufa977KHll9349z4fH4f/Mrw2pM7WZPvp5fRU4sTqlqvxvEojlqYmc/cvnD6OpM7WZPvp5fQ1JnazJ99PL6OdpXurR6o+Xzh9HUmdrMn308voakztZk++nl9C0nVo9UfL5w+jqTO1mT76eX0NSZ2syffTy+haTq0eqPl84fR1JnazJ99PL6GpM7WZPvp5fQtJ1aPVHy+cPo6kztZk++nl9DUmdrMn308voWk6tHqj5fOH0dSZ2syffTy+hqTO1mT76eX0LSdWj1R8qlQD8ozD5n8kp6F8Kg8CLNqLzKFOIUSFFk9/wCMiJJyyZWT/XKy/jkyvurtG2GO5qb8auYzP2AJODzHaF4LB8xJ9MpPVGp1N405zRBkTaDEjS8kfJlyyYcnLKy/Duyvx/B4bVOcdwnfJldHKuP2+D+QoqnjXiHEO3VOcdwnfJldDVOcdwnfJldEbKPTrxLiHbqnOO4TvkyuhqnOO4TvkyuhY6deJcQ7dU5x3Cd8mV0NU5x3Cd8mV0LHTrxLiHbqnOO4TvkyuhqnOO4TvkyuhY6deJcQ7dU5x3Cd8mV0NU5x3Cd8mV0LHTrxLiHbqnOO4TvkyuhqnOO4TvkyuhY6deJe17PfBY3mJXpkvTvOUFm8abZojSJzBiQZeWPly5JMSTlk5fh3ZP4/i9G7U9mk5SLcGmJGfdLHZbivZaCZ90sdluK9l0o3O89mfQFhAABoLRO2p4X3mgmfdE7anhfeaCV69ycdgBB6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM+6WOy3Fey0Ez7pY7LcV7KdG55PZn0BYQAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQegAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADPuljstxXstBM+6WOy3FeynRueT2Z9AWEAAGgtE7anhfeaCZ90TtqeF95oJXr3Jx2AEHoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAz7pY7LcV7LQTPuljstxXsp0bnk9mfQFhAABoLRO2p4X3mgmfdE7anhfeaCV69ycdgBB6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM+6WOy3Fey0Ez7pY7LcV7KdG55PZn0BYQAAaC0TtqeF95oJn3RO2p4X3mglevcnHYAQegAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADPuljstxXstBM+6WOy3FeynRueT2Z9AWEAAGgtE7anhfeaCZc0eqZZholr/8AyGf/AHT7193+x/2YkTvd37Tvf9JOX4fDvZP+f/VirkoHbtzj4HCuJmU4n9KCJ9XJQO3bnHwFclA7ducfAjpnD28KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQRPq5KB27c4+ArkoHbtzj4DTOC8KCJ9XJQO3bnHwFclA7ducfAaZwXhQWfdLHZbivZUGuSgdu3OPgR3SFplmGluoP8en/AN7+6/ePtv8AZiQ+73vs+7/3k5Pj8e7l/wCP/EqImJeTP6R4B3QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/9k=",
+            "cleanedUrl": null,
+            "top_confidence": 96,
+            "match_band": "confident",
+            "match_verified": true,
+            "matched_pinhunt_id": null,
+            "matchedTitle": null,
+            "topCandidate": {
+              "pinhuntId": "PHUK-100000012",
+              "title": "Statler and Waldorf",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+            },
+            "pixian_calls": 0,
+            "published_image_url": null,
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 96,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123543",
+                "title": "Muppet Labs",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 22,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123540",
+                "title": "Fozzie's Stand-Up",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 15,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ],
+            "review_notes": null
+          },
+          "pinAndPop": {
+            "PHUK-10123544": {
+              "externalId": "125501",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg==",
+              "pageUrl": "https://pinandpop.com/pins/125501"
+            },
+            "PHUK-10123543": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            },
+            "PHUK-10123540": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            }
+          },
+          "multiPin": true,
+          "listing": {
+            "source": "ebay_active",
+            "externalId": "v1|198590069503|0",
+            "url": "https://www.ebay.co.uk/itm/198590069503",
+            "title": "Disney 2026 WDI Muppet Show 50th Anniversary boxed set of 4 pins LE 400",
+            "itemSpecifics": {},
+            "photoPosition": 0,
+            "check": "missing_image",
+            "read": {
+              "pinName": "Statler & Waldorf",
+              "characters": [],
+              "franchise": null,
+              "year": 2026,
+              "editionType": "Limited Edition",
+              "editionSize": 400,
+              "location": null,
+              "series": null,
+              "set": null
+            },
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123542",
+                "title": "The Electric Mayhem",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ]
+          },
+          "canSplit": true
+        }
+      },
+      "/admin/bulk-images/items/196131639229": {
+        "status": 200,
+        "body": {
+          "item": {
+            "id": "198590069503",
+            "status": "suggested",
+            "failed_stage": null,
+            "error": null,
+            "original_filename": "eBay v1|198590069503|0 · Muppet Show 50th boxed set",
+            "originalUrl": "data:image/jpeg;base64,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",
+            "cleanedUrl": null,
+            "top_confidence": 96,
+            "match_band": "confident",
+            "match_verified": true,
+            "matched_pinhunt_id": null,
+            "matchedTitle": null,
+            "topCandidate": {
+              "pinhuntId": "PHUK-100000012",
+              "title": "Statler and Waldorf",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+            },
+            "pixian_calls": 0,
+            "published_image_url": null,
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 96,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123543",
+                "title": "Muppet Labs",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 22,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123540",
+                "title": "Fozzie's Stand-Up",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 15,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ],
+            "review_notes": null
+          },
+          "pinAndPop": {
+            "PHUK-10123544": {
+              "externalId": "125501",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg==",
+              "pageUrl": "https://pinandpop.com/pins/125501"
+            },
+            "PHUK-10123543": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            },
+            "PHUK-10123540": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            }
+          },
+          "multiPin": true,
+          "listing": {
+            "source": "ebay_active",
+            "externalId": "v1|198590069503|0",
+            "url": "https://www.ebay.co.uk/itm/198590069503",
+            "title": "Disney 2026 WDI Muppet Show 50th Anniversary boxed set of 4 pins LE 400",
+            "itemSpecifics": {},
+            "photoPosition": 0,
+            "check": "missing_image",
+            "read": {
+              "pinName": "Statler & Waldorf",
+              "characters": [],
+              "franchise": null,
+              "year": 2026,
+              "editionType": "Limited Edition",
+              "editionSize": 400,
+              "location": null,
+              "series": null,
+              "set": null
+            },
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123542",
+                "title": "The Electric Mayhem",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ]
+          },
+          "canSplit": true
+        }
+      },
+      "POST /admin/bulk-images/items/198590069503/split/preview": {
+        "status": 200,
+        "body": {
+          "width": 640,
+          "height": 400,
+          "truncated": false,
+          "aiCalls": 1,
+          "boxes": [
+            {
+              "box": {
+                "x": 0.078125,
+                "y": 0.3625,
+                "w": 0.171875,
+                "h": 0.275
+              },
+              "label": "Statler, Waldorf"
+            },
+            {
+              "box": {
+                "x": 0.3046875,
+                "y": 0.3625,
+                "w": 0.171875,
+                "h": 0.275
+              },
+              "label": "Fozzie"
+            },
+            {
+              "box": {
+                "x": 0.53125,
+                "y": 0.3625,
+                "w": 0.171875,
+                "h": 0.275
+              },
+              "label": "Animal"
+            },
+            {
+              "box": {
+                "x": 0.7578125,
+                "y": 0.3625,
+                "w": 0.171875,
+                "h": 0.275
+              },
+              "label": "Gonzo · 50"
+            }
+          ]
+        }
+      }
+    },
+    "click": "Split into pins…"
   }
 ]

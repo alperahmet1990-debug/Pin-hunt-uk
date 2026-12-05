@@ -55,7 +55,7 @@ function itemsTable() {
 }
 
 import app from "../app";
-import { parsePinAndPopRef, summarise } from "./bulk-images";
+import { parsePinAndPopRef, splitPinsFromNotes, summarise } from "./bulk-images";
 
 const create = (body: Record<string, unknown>) =>
   request(app).post("/api/admin/bulk-images/batches").set("Authorization", "Bearer t").send(body);
@@ -130,6 +130,20 @@ describe("bulk image matcher routes", () => {
     expect((await again("nope")).status).toBe(404);
   });
 
+  it("a photo already split into single pins can't be reopened, matched again or confirmed", async () => {
+    state.items = [{ id: "g1", batch_id: "B", status: "skipped", match_attempts: 1, candidates: [], description: { splitInto: ["a", "b", "c"] } }];
+    const post = (path: string, body: object = {}) => request(app).post(`/api/admin/bulk-images/items/g1/${path}`).set("Authorization", "Bearer t").send(body);
+    for (const path of ["reopen", "rematch", "flag"]) {
+      const res = await post(path);
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/split into 3 pins/);
+    }
+    expect((await post("confirm", { pinhuntId: "PHUK-10000001" })).status).toBe(409);
+    expect(state.items[0].status).toBe("skipped");
+    // A split needs at least two boxes.
+    expect((await post("split", { boxes: [{ x: 0, y: 0, w: 0.5, h: 0.5 }] })).status).toBe(400);
+  });
+
   it("public display defaults to not permitted", async () => {
     await create({ ...valid, permissionPublicDisplay: "yes" });
     expect(state.inserted[0]).toMatchObject({ row: { permission_public_display: false } });
@@ -160,5 +174,14 @@ describe("parsePinAndPopRef", () => {
     expect(parsePinAndPopRef("Louis & Ray Spinner")).toBeNull();
     expect(parsePinAndPopRef("PHUK-10088806")).toBeNull();
     expect(parsePinAndPopRef("https://evil.example/pinandpop.com/pins/1")).toBeNull();
+  });
+});
+
+describe("splitPinsFromNotes", () => {
+  it("reads the original's note, and nothing else", () => {
+    expect(splitPinsFromNotes("Split into 4 pins")).toBe(4);
+    expect(splitPinsFromNotes("Splitting into single pins…")).toBeNull();
+    expect(splitPinsFromNotes("Set aside: PHUK-1 already has a catalogue photo.")).toBeNull();
+    expect(splitPinsFromNotes(null)).toBeNull();
   });
 });

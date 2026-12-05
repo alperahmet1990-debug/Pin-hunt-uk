@@ -45,6 +45,21 @@ On the review card, **Which pin is it? Look-alikes & sets** opens:
 
 Tap a picture to choose it, then **Use …**. The photo is confirmed as a manual pick (`match_method = manual_search`). Pictures are the catalogue photo, or else the admin-only Pin & Pop reference. The text search and the keyboard shortcuts work as before.
 
+## Photos of several pins: Split into pins
+
+A seller's photo of a set or lot must never become one pin's photo. The review page flags it ("This photo shows several pins") when the describe step counts more than one pin, or the listing title names a set or lot. Enter then skips it. **Split into pins…** (also **Split…** on any photo, for group photos the matcher missed) keeps the pictures instead:
+
+1. **Find the pins.** Board scanning's detector finds each pin (`services/bulkImages/split.ts` → `boardScan/detect.ts`). This is one AI call, or five on a photo over 2,600 px, counted in the daily AI budget. Nothing is saved yet.
+2. **Choose.** Numbered boxes are drawn on the photo. Untick any that isn't one whole pin (a backing card, a pin cut off at the edge). At least 2 and at most 12 pins.
+3. **Split.** Each ticked box becomes a new photo in the batch, then goes through matching, review, clean-up and publishing as usual. This step makes no AI call.
+   - The crop is stored as `cropped-N.jpg`, so clean-up uses it as it is.
+   - The new photo is matched with the listing's pins as candidates. The matcher is told it is one pin cut from a group photo, and the title is used only as the group's.
+   - The original goes to Problems → "Split into single pins". It can't be reopened, matched again or split twice.
+
+A split-off pin shows "Pin 2 of 4, cut from the seller's photo of several pins" and its listing. When published, it gets the same seller credit as the original photo would; a suspended seller, or one who hides their name, gets none. The link is kept in `description.split`, so no migration was needed.
+
+**Not yet:** drawing boxes by hand, and carrying split matches to production with `promote-seller-matches` (it would need the box).
+
 ## Cost controls
 
 AI calls per photo: 2, or 3 when a reference image exists. Never one call per catalogue record. Pixian: one call per confirmed photo.

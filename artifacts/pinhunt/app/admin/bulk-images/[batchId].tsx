@@ -54,6 +54,8 @@ interface ListItem {
   match_verified?: boolean;
   pixian_calls: number;
   published_image_url: string | null;
+  /** A group photo split into this many single pins (it's skipped, its pins are reviewed). */
+  splitPins?: number | null;
 }
 interface Summary {
   total: number;
@@ -147,6 +149,17 @@ interface ItemDetail {
   listing?: ListingInfo | null;
   /** The photo shows several pins (a set or group shot). */
   multiPin?: boolean;
+  /** This photo is one pin cut from a group photo: which one. */
+  splitFrom?: { index: number; of: number } | null;
+  /** It can be split into one photo per pin now. */
+  canSplit?: boolean;
+}
+/** POST /items/:id/split/preview: the pins found, as fractions of the photo. */
+interface SplitPreview {
+  boxes: Array<{ box: { x: number; y: number; w: number; h: number }; label: string }>;
+  truncated: boolean;
+  width: number;
+  height: number;
 }
 interface SearchResults {
   results: Candidate[];
@@ -627,6 +640,7 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const [gridOpen, setGridOpen] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
   const searchRef = useRef<TextInput>(null);
   const detailCache = useRef(new Map<string, ItemDetail>());
 
@@ -655,6 +669,7 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
     setSearchResults(null);
     setQuery('');
     setActionError(null);
+    setSplitOpen(false);
     if (!currentId) return;
     let live = true;
     fetchDetail(currentId).then((d) => { if (live) setDetail(d); }).catch((e) => live && setActionError(e.message));
@@ -704,6 +719,15 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
   const flag = useCallback(() => act('flag', {}, { status: 'flagged' }), [act]);
   /** Back to the matching queue: it leaves Review and comes back once matched again. */
   const matchAgain = useCallback(() => act('rematch', {}, { status: 'uploaded' }), [act]);
+  /** The photo was split: it leaves Review (skipped), and its pins arrive once matched. */
+  const splitDone = useCallback(() => {
+    if (!currentId) return;
+    detailCache.current.delete(currentId);
+    setSplitOpen(false);
+    patchItem(currentId, { status: 'skipped' });
+    advance();
+    reload();
+  }, [currentId, patchItem, advance, reload]);
 
   const search = useCallback(async () => {
     if (query.trim().length < 2) return;
@@ -723,7 +747,7 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-      if (busy || !detail || gridOpen) return;
+      if (busy || !detail || gridOpen || splitOpen) return;
       if (e.key === 'Enter') { e.preventDefault(); if (multiPin) skip(); else if (current) confirm(current); }
       else if (/^[1-5]$/.test(e.key) && Number(e.key) <= row.length) setSelected(Number(e.key) - 1);
       else if (e.key === 's' || e.key === 'S') skip();
@@ -732,7 +756,7 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, detail, gridOpen, row, current, multiPin, confirm, skip, flag]);
+  }, [busy, detail, gridOpen, splitOpen, row, current, multiPin, confirm, skip, flag]);
 
   const reviewed = items.filter((i) => ['confirmed', 'cleaning', 'cleaned', 'published', 'skipped'].includes(i.status)).length;
   // Two pictures side by side at the same size, fitting a laptop screen without scrolling.
@@ -796,14 +820,26 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
             <Text style={[styles.meta, { color: colors.homeMuted }]} numberOfLines={1}>{detail.item.original_filename}</Text>
           )}
 
-          {multiPin && (
+          {detail.splitFrom && (
+            <Text style={[styles.meta, { color: colors.homeMuted }]}>
+              Pin {detail.splitFrom.index} of {detail.splitFrom.of}, cut from the seller's photo of several pins.
+            </Text>
+          )}
+
+          {multiPin && !splitOpen && (
             <View style={[styles.notice, { borderColor: colors.destructive }]}>
               <Feather name="alert-triangle" size={14} color={colors.destructive} />
               <Text style={[styles.meta, { color: colors.homeInk, flex: 1 }]}>
-                This photo shows several pins. Skip it (Enter) — one photo of a set must not become one pin's photo. Splitting it into single pins is coming.
+                {detail.canSplit
+                  ? "This photo shows several pins: one photo of a set must not become one pin's photo. Split it into one photo per pin, or skip it (Enter)."
+                  : "This photo shows several pins. Skip it (Enter): one photo of a set must not become one pin's photo."}
               </Text>
             </View>
           )}
+
+          {splitOpen ? (
+            <SplitPanel itemId={detail.item.id} photoUrl={detail.item.originalUrl} onCancel={() => setSplitOpen(false)} onDone={splitDone} />
+          ) : (<>
 
           <View style={[styles.rowWrap, { alignItems: 'flex-start', gap: 16, flexWrap: wide ? 'nowrap' : 'wrap' }]}>
             <SidePhoto uri={detail.item.originalUrl} label="Seller's photo" size={side} />
@@ -845,6 +881,7 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
             {multiPin ? (
               <>
                 <Btn kind="primary" icon="skip-forward" label="Skip (Enter)" onPress={skip} disabled={busy} />
+                {detail.canSplit && <Btn icon="scissors" label="Split into pins…" onPress={() => setSplitOpen(true)} disabled={busy} />}
                 <Btn icon="check" label="Confirm anyway" onPress={() => confirm(current)} disabled={busy || !current} />
               </>
             ) : (
@@ -852,12 +889,15 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
                 <Btn kind="primary" icon="check" label={selected === 0 ? 'Confirm match' : `Confirm candidate ${selected + 1}`}
                   onPress={() => confirm(current)} disabled={busy || !current} />
                 <Btn icon="skip-forward" label="Skip" onPress={skip} disabled={busy} />
+                {/* The matcher can miss a group photo: splitting stays one click away. */}
+                {detail.canSplit && !detail.splitFrom && <Btn icon="scissors" label="Split…" onPress={() => setSplitOpen(true)} disabled={busy} />}
               </>
             )}
             <Btn icon="flag" label="Flag" onPress={flag} disabled={busy || detail.item.status === 'flagged'} />
             <Btn icon="refresh-cw" label="Match again" onPress={matchAgain} disabled={busy} />
             <Btn icon="search" label="Search" onPress={() => { setSearchOpen((o) => !o); setTimeout(() => searchRef.current?.focus(), 0); }} />
           </View>
+          </>)}
           {actionError && <Text style={{ color: colors.destructive, fontSize: 13 }}>{actionError}</Text>}
 
           {searchOpen && (
@@ -907,6 +947,96 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
 }
 
 const INFO_COLUMN = 300;
+
+/**
+ * Split a photo of several pins (services/bulkImages/split.ts): find the pins
+ * (one AI call), untick any box that isn't a whole pin, then one new photo per
+ * pin goes to matching. The original is skipped.
+ */
+function SplitPanel({ itemId, photoUrl, onCancel, onDone }: {
+  itemId: string; photoUrl: string | null; onCancel: () => void; onDone: (n: number) => void;
+}) {
+  const colors = useColors();
+  const api = useApi();
+  const { width: winW } = useWindowDimensions();
+  const [preview, setPreview] = useState<SplitPreview | null>(null);
+  const [keep, setKeep] = useState<boolean[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api<SplitPreview>(`/admin/bulk-images/items/${itemId}/split/preview`, { method: 'POST', body: {} })
+      .then((p) => { if (live) { setPreview(p); setKeep(p.boxes.map(() => true)); } })
+      .catch((e) => live && setError(e instanceof Error ? e.message : 'Could not find the pins.'))
+      .finally(() => live && setBusy(false));
+    return () => { live = false; };
+  }, [api, itemId]);
+
+  const chosen = preview ? preview.boxes.filter((_, i) => keep[i]) : [];
+  const split = async () => {
+    if (chosen.length < 2) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/admin/bulk-images/items/${itemId}/split`, { method: 'POST', body: { boxes: chosen.map((b) => b.box) } });
+      onDone(chosen.length);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not split the photo.');
+      setBusy(false);
+    }
+  };
+
+  // The photo at its own shape, at most 560 × 420, with the boxes drawn on it.
+  const maxW = Math.min(560, winW - 80), maxH = 420;
+  const scale = preview ? Math.min(maxW / preview.width, maxH / preview.height, 1e9) : 1;
+  const w = preview ? Math.round(preview.width * scale) : maxW;
+  const h = preview ? Math.round(preview.height * scale) : Math.round(maxW * 0.75);
+  const toggle = (i: number) => setKeep((k) => k.map((v, j) => (j === i ? !v : v)));
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={[styles.h3, { color: colors.homeInk }]}>Split into single pins</Text>
+      <Text style={[styles.meta, { color: colors.homeMuted }]}>
+        {busy && !preview ? 'Finding the pins… (one AI call)'
+          : preview ? `Found ${preview.boxes.length} pins${preview.truncated ? ' (the first 12)' : ''}. Untick any box that isn't one whole pin, such as a backing card or a pin cut off at the edge.` : ''}
+      </Text>
+      <View style={[styles.photoBox, { width: w, height: h, backgroundColor: colors.homeAqua, borderColor: colors.homeLine }]}>
+        {photoUrl ? <Image source={{ uri: photoUrl }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}
+        {preview?.boxes.map((b, i) => (
+          <Pressable key={i} onPress={() => toggle(i)} accessibilityLabel={`Pin ${i + 1}${keep[i] ? '' : ' (left out)'}`}
+            style={[styles.splitBox, {
+              left: b.box.x * w, top: b.box.y * h, width: b.box.w * w, height: b.box.h * h,
+              borderColor: keep[i] ? colors.homeCoral : colors.homeMuted, borderStyle: keep[i] ? 'solid' : 'dashed',
+            }]}>
+            <View style={[styles.splitTag, { backgroundColor: keep[i] ? colors.homeCoral : colors.homeMuted }]}>
+              <Text style={styles.splitTagText}>{i + 1}</Text>
+            </View>
+          </Pressable>
+        ))}
+      </View>
+      {preview && (
+        <View style={styles.rowWrap}>
+          {preview.boxes.map((b, i) => (
+            <Pressable key={i} onPress={() => toggle(i)} accessibilityRole="checkbox" accessibilityState={{ checked: keep[i] }}
+              style={[styles.stageChip, { borderColor: keep[i] ? colors.homeCoral : colors.homeLine }]}>
+              <Feather name={keep[i] ? 'check-square' : 'square'} size={13} color={keep[i] ? colors.homeCoral : colors.homeMuted} />
+              <Text style={[styles.meta, { color: colors.homeInk }]} numberOfLines={1}>{i + 1}{b.label ? ` · ${b.label}` : ''}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {error && <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text>}
+      <View style={styles.rowWrap}>
+        {preview && (
+          <Btn kind="primary" icon="scissors" label={chosen.length < 2 ? 'Tick at least 2 pins' : `Split into ${chosen.length} pins`} onPress={split} disabled={busy || chosen.length < 2} />
+        )}
+        <Btn label="Cancel" onPress={onCancel} disabled={busy && !!preview} />
+      </View>
+    </View>
+  );
+}
+
 
 /** One picture at a fixed size (the two sides of the comparison match). */
 function SidePhoto({ uri, label, caption, size }: { uri?: string | null; label: string; caption?: string; size: number }) {
@@ -1410,7 +1540,8 @@ function CropModal({ item, onClose, onDone }: { item: ListItem; onClose: () => v
 // ── Problems ─────────────────────────────────────────────────────────────────
 
 /** Why a photo is in Problems, grouped so temporary trouble can be retried in one go. */
-export function problemReason(item: Pick<ListItem, 'status' | 'failed_stage' | 'error'>): { key: string; label: string; temporary: boolean } {
+export function problemReason(item: Pick<ListItem, 'status' | 'failed_stage' | 'error' | 'splitPins'>): { key: string; label: string; temporary: boolean } {
+  if (item.status === 'skipped' && item.splitPins) return { key: 'split', label: 'Split into single pins', temporary: false };
   if (item.status === 'skipped') return { key: 'skipped', label: 'Skipped', temporary: false };
   const e = item.error ?? '';
   if (/too many connections|temporary error|timed? ?out|timeout|fetch failed|ECONNRESET|socket hang|502|503|504|bad gateway|service unavailable/i.test(e)) {
@@ -1489,7 +1620,9 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
               )}
               {item.status === 'failed'
                 ? <Btn icon="refresh-cw" label="Retry" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${item.id}/retry`)} />
-                : <Btn icon="rotate-ccw" label="Back to review" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${item.id}/reopen`)} />}
+                : item.splitPins
+                  ? <Text style={[styles.meta, { color: colors.homeMuted }]}>Split into {item.splitPins} pins</Text>
+                  : <Btn icon="rotate-ccw" label="Back to review" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${item.id}/reopen`)} />}
             </View>
           ))}
         </View>
@@ -1502,6 +1635,9 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { padding: 16, gap: 14, paddingBottom: 48, maxWidth: 1100, width: '100%', alignSelf: 'center' },
+  splitBox: { position: 'absolute', borderWidth: 2, borderRadius: 4 },
+  splitTag: { position: 'absolute', top: -1, left: -1, minWidth: 20, paddingHorizontal: 5, paddingVertical: 1, borderBottomRightRadius: 6 },
+  splitTagText: { color: '#fff', fontSize: 12, fontFamily: 'Inter_600SemiBold', textAlign: 'center' },
   meta: { fontSize: 12, fontFamily: 'Inter_400Regular', lineHeight: 17 },
   h3: { fontSize: 16, fontFamily: 'Inter_600SemiBold' },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

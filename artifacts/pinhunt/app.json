@@ -66,7 +66,8 @@
           "photosPermission": "PinHunt uses your photos so you can choose pictures to identify or add a pin, share in posts and chats, and use as your profile picture.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "./plugins/withSceneDelegate"
     ],
     "experiments": {
       "typedRoutes": true,

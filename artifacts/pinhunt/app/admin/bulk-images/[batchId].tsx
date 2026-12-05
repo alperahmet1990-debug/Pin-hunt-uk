@@ -155,7 +155,7 @@ export function editionFromListing(type: string | null, size: number | null): st
  * read from the seller's listing. Saving there confirms this photo to the
  * new pin (bulkItemId).
  */
-export function newPinParams(itemId: string, listing: ListingInfo | null | undefined, supplier?: string): Record<string, string> {
+export function newPinParams(itemId: string, listing: ListingInfo | null | undefined): Record<string, string> {
   const p: Record<string, string> = { id: 'new', bulkItemId: itemId };
   if (!listing) return p;
   const r = listing.read;
@@ -168,10 +168,8 @@ export function newPinParams(itemId: string, listing: ListingInfo | null | undef
   set('prefillOrigin', r.location);
   set('prefillSeries', r.series ?? r.set);
   set('prefillBrand', r.franchise);
-  set('prefillSourceNotes', [
-    `From ${supplier ? `${supplier}'s ` : 'the seller\'s '}listing${listing.title ? ` "${listing.title}"` : ''}`,
-    listing.url,
-  ].filter(Boolean).join(': '));
+  // Kept on the pin's external identifiers (not shown to collectors).
+  set('prefillListingUrl', listing.url);
   return p;
 }
 
@@ -318,7 +316,7 @@ export default function BulkImageBatchScreen() {
           <TabButton label={`Problems (${problems})`} on={tab === 'problems'} onPress={() => setTab('problems')} />
         </View>
 
-        {tab === 'review' && <ReviewPanel items={data.items} supplier={data.batch.supplier_name} patchItem={patchItem} reload={load} />}
+        {tab === 'review' && <ReviewPanel items={data.items} patchItem={patchItem} reload={load} />}
         {tab === 'publish' && (
           <PublishPanel items={data.items.filter((i) => i.status === 'cleaned' || i.status === 'confirmed' || i.status === 'cleaning')}
             canPublish={data.batch.permission_public_display} patchItem={patchItem} reload={load} />
@@ -600,15 +598,15 @@ function UploadPanel({ batchId, token, onUploaded }: { batchId: string; token?: 
 
 // ── Review ───────────────────────────────────────────────────────────────────
 
-function ReviewPanel({ items, supplier, patchItem, reload }: {
-  items: ListItem[]; supplier?: string; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void;
+function ReviewPanel({ items, patchItem, reload }: {
+  items: ListItem[]; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void;
 }) {
   const colors = useColors();
   const api = useApi();
   const router = useRouter();
   const createPin = useCallback((itemId: string, listing: ListingInfo | null | undefined) => {
-    router.push({ pathname: '/admin/pin/[id]' as never, params: newPinParams(itemId, listing, supplier) });
-  }, [router, supplier]);
+    router.push({ pathname: '/admin/pin/[id]' as never, params: newPinParams(itemId, listing) });
+  }, [router]);
   const [filter, setFilter] = useState<ReviewFilter>('all');
   const [mode, setMode] = useState<'quick' | 'detail'>('quick');
   const [currentId, setCurrentId] = useState<string | null>(null);

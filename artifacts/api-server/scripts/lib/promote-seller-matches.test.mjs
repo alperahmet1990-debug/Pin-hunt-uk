@@ -323,3 +323,74 @@ describe("command line and guards", () => {
     await expect(main(["check", "--in", "/nowhere"], wrongUrl)).rejects.toThrow(/SUPABASE_URL/);
   });
 });
+
+describe("pins created in the staging matcher (Create new pin)", () => {
+  const ITEM1 = "11111111-1111-4111-8111-000000000001";
+  const stagingPin = (over = {}) => ({
+    pinhunt_id: "PHUK-10100001", title: "Witch Minnie", brand: "Disney", collection: "Halloween 2025", release_year: 2025,
+    origin: "Walt Disney World", edition_type: "limited_edition", limited_edition_size: 2000, verification_status: "verified", status: "active",
+    external_identifiers: { bulkImageItemId: ITEM1, sellerListingUrl: "https://www.ebay.com/itm/1" },
+    characters: ["Minnie Mouse"], categories: [], ...over,
+  });
+  async function exportWith(rows, pins) {
+    const files = new Map();
+    const { manifest, stats } = await runExport({
+      db: { confirmedSellerPhotos: async () => rows, stagingPins: async (ids) => new Map(pins.filter((p) => ids.includes(p.pinhunt_id)).map((p) => [p.pinhunt_id, p])) },
+      download: async (p) => ORIGINAL(p.split("/")[1]),
+      writeFile: async (name, bytes) => files.set(name, bytes),
+    });
+    return { manifest, stats, files };
+  }
+  const manual = (n) => stagingRow(n, { bulk_item: { match_method: "manual_search" } });
+  function withPinCreation(db) {
+    db.createdPins = [];
+    db.createPin = async (n) => { db.createdPins.push(n); return `NEWPIN-${n.pinhuntId}`; };
+    db.deletePin = async (id) => { db.createdPins = db.createdPins.filter((n) => `NEWPIN-${n.pinhuntId}` !== id); };
+    return db;
+  }
+
+  it("exports the pin record only for a pin created from that very photo", async () => {
+    const { manifest, stats } = await exportWith(
+      [manual(1), manual(2), stagingRow(3)],
+      [stagingPin(), stagingPin({ pinhunt_id: "PHUK-10100002", external_identifiers: { bulkImageItemId: "someone-else" } }), stagingPin({ pinhunt_id: "PHUK-10100003" })],
+    );
+    expect(stats.newPins).toBe(1);
+    expect(manifest.rows[0].newPin).toMatchObject({ pinhuntId: "PHUK-10100001", title: "Witch Minnie", limited_edition_size: 2000, characters: ["Minnie Mouse"] });
+    expect(manifest.rows[1].newPin).toBeUndefined(); // created from another photo
+    expect(manifest.rows[2].newPin).toBeUndefined(); // not a manual pick
+    expect(() => readManifest(JSON.stringify(manifest))).not.toThrow();
+    const tampered = { ...manifest, rows: [{ ...manifest.rows[0], newPin: { ...manifest.rows[0].newPin, pinhuntId: "PHUK-99999999" } }] };
+    expect(() => readManifest(JSON.stringify(tampered))).toThrow(/new pin/);
+  });
+
+  it("is ready when production lacks the pin, and creates the pin before the photo", async () => {
+    const { manifest, files } = await exportWith([manual(1), stagingRow(2)], [stagingPin()]);
+    const db = withPinCreation(prodDb({ pins: { "PHUK-10100002": { id: "P2", image_url: null } } }));
+    const { counts, plan } = await runCheck({ db, manifest, readFile: async (n) => files.get(n) });
+    expect(counts).toMatchObject({ ready: 2, readyNewPin: 1, pin_missing: 0 });
+    const stats = await runImport({ db, storage: fakeStorage(), plan, confirmedBy: ADMIN, newId });
+    expect(stats).toMatchObject({ imported: 2, pinsCreated: 1, failed: 0 });
+    expect(db.createdPins).toHaveLength(1);
+    expect(db.createdPins[0]).toMatchObject({ pinhuntId: "PHUK-10100001", title: "Witch Minnie" });
+    expect(db.items.map((i) => i.matched_pinhunt_id).sort()).toEqual(["PHUK-10100001", "PHUK-10100002"]);
+  });
+
+  it("never touches a pin production already has", async () => {
+    const { manifest, files } = await exportWith([manual(1)], [stagingPin()]);
+    const db = withPinCreation(prodDb({ pins: { "PHUK-10100001": { id: "P1", image_url: null } } }));
+    const { counts, plan } = await runCheck({ db, manifest, readFile: async (n) => files.get(n) });
+    expect(counts).toMatchObject({ ready: 1, readyNewPin: 0 });
+    await runImport({ db, storage: fakeStorage(), plan, confirmedBy: ADMIN, newId });
+    expect(db.createdPins).toHaveLength(0);
+  });
+
+  it("removes the new pin again when its photo fails", async () => {
+    const { manifest, files } = await exportWith([manual(1)], [stagingPin()]);
+    const db = withPinCreation(prodDb());
+    db.linkPhoto = async () => false;
+    const { plan } = await runCheck({ db, manifest, readFile: async (n) => files.get(n) });
+    const stats = await runImport({ db, storage: fakeStorage(), plan, confirmedBy: ADMIN, newId });
+    expect(stats).toMatchObject({ imported: 0, failed: 1, pinsCreated: 0, undoFailed: 0 });
+    expect(db.createdPins).toHaveLength(0);
+  });
+});

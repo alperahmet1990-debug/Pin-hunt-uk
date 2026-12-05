@@ -11,6 +11,13 @@
  * the admin publishes it from the batch's Publish tab (PinHunt watermark and
  * seller credit, as for any seller photo). Nothing here publishes.
  *
+ * Pins created in the staging matcher ("Create new pin", #880) exist only in
+ * staging. export carries their catalogue record (newPin) when the staging
+ * pin names that photo in external_identifiers.bulkImageItemId; check marks
+ * such a row ready when production lacks the pin, and import creates the pin
+ * in production (same PinHunt id, same details) before the photo. An existing
+ * production pin is never changed.
+ *
  * All database and storage access is injected, so this file is tested with
  * fakes and never touches a real project.
  */
@@ -22,6 +29,23 @@ export const BULK_BUCKET = "bulk-image-matcher";
 export const CONFIRMED_STATES = ["confirmed", "cleaning", "cleaned", "published"];
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PINHUNT_ID_RE = /^PHUK-\d{8}$/;
+/** Catalogue fields a matcher-created pin carries to production. */
+export const NEW_PIN_FIELDS = ["title", "brand", "collection", "release_year", "release_date", "origin", "edition_type",
+  "limited_edition_size", "description", "verification_status", "status"];
+
+/**
+ * The staging pin as a newPin record, or null unless it was created from this
+ * very matcher photo (external_identifiers.bulkImageItemId).
+ */
+export function newPinRecord(pin, stagingItemId) {
+  if (!pin || pin.external_identifiers?.bulkImageItemId !== stagingItemId) return null;
+  const rec = { pinhuntId: pin.pinhunt_id };
+  for (const k of NEW_PIN_FIELDS) if (pin[k] !== undefined && pin[k] !== null) rec[k] = pin[k];
+  rec.characters = (pin.characters ?? []).filter((c) => typeof c === "string" && c.trim());
+  rec.categories = (pin.categories ?? []).filter((c) => typeof c === "string" && c.trim());
+  rec.external_identifiers = pin.external_identifiers;
+  return rec;
+}
 /** bulk_image_items.match_method values (076). */
 export const MATCH_METHODS = ["suggested_top", "suggested_alternative", "manual_search"];
 /** Seller listing fields carried over so the production listing row (and its credit) exists. */
@@ -48,7 +72,7 @@ export function promotionNote(row) {
  */
 export async function runExport({ db, download, writeFile, seller = null, now = () => new Date().toISOString(), log = () => {} }) {
   const rows = await db.confirmedSellerPhotos(seller);
-  const stats = { found: rows.length, exported: 0, notConfirmed: 0, noPin: 0, noMatchMethod: 0, duplicatePhoto: 0, downloadFailed: 0 };
+  const stats = { found: rows.length, exported: 0, notConfirmed: 0, noPin: 0, noMatchMethod: 0, duplicatePhoto: 0, downloadFailed: 0, newPins: 0 };
   const out = [];
   const seen = new Set();
   for (const r of rows) {
@@ -94,6 +118,15 @@ export async function runExport({ db, download, writeFile, seller = null, now = 
     stats.exported++;
     log(`export: ${stats.exported} photos`);
   }
+  // Pins created in the matcher from these photos (manual picks only).
+  const manual = out.filter((r) => r.matchMethod === "manual_search");
+  if (manual.length && db.stagingPins) {
+    const pins = await db.stagingPins([...new Set(manual.map((r) => r.pinhuntId))]);
+    for (const r of manual) {
+      const rec = newPinRecord(pins.get(r.pinhuntId), r.stagingItemId);
+      if (rec) { r.newPin = rec; stats.newPins++; }
+    }
+  }
   return { manifest: { version: MANIFEST_VERSION, exportedAt: now(), rows: out }, stats };
 }
 
@@ -107,6 +140,13 @@ export function readManifest(text) {
     }
     if (!/^photos\/[0-9a-f]{64}\.jpg$/.test(r.file)) throw new Error("manifest photo path is not one export writes.");
     if (!MATCH_METHODS.includes(r.matchMethod)) throw new Error("no_match_method: a manifest row has no staging match method; export it again.");
+    if (r.newPin !== undefined) {
+      const n = r.newPin;
+      if (!n || n.pinhuntId !== r.pinhuntId || typeof n.title !== "string" || !n.title.trim() || r.matchMethod !== "manual_search"
+        || n.external_identifiers?.bulkImageItemId !== r.stagingItemId || !Array.isArray(n.characters) || !Array.isArray(n.categories)) {
+        throw new Error("manifest new pin is incomplete; export it again.");
+      }
+    }
   }
   return m;
 }
@@ -150,6 +190,7 @@ export async function runCheck({ db, manifest, readFile }) {
     photosBySeller.set(seller.id, await db.sellerPhotosByKey(seller.id, [...new Set(keys)]));
   }
   const counts = Object.fromEntries(CHECK_RESULTS.map((k) => [k, 0]));
+  counts.readyNewPin = 0; // of the ready rows: the pin is created in production first
   const takenPins = new Set();
   const plan = [];
   for (const r of rows) {
@@ -166,8 +207,8 @@ export async function runCheck({ db, manifest, readFile }) {
         result = "file_problem";
       }
       if (result === "ready") {
-        if (!pin) result = "pin_missing";
-        else if (pin.image_url) result = "pin_has_photo"; // never replaced by a promotion
+        if (!pin && !r.newPin) result = "pin_missing";
+        else if (pin?.image_url) result = "pin_has_photo"; // never replaced by a promotion
         else result = sellerProblem(seller, r.listing.source) ?? (takenPins.has(r.pinhuntId) ? "duplicate_pin_in_manifest" : "ready");
         if (result === "ready") {
           const existing = photosBySeller.get(seller.id)?.get(r.photo.imageKey);
@@ -175,9 +216,11 @@ export async function runCheck({ db, manifest, readFile }) {
         }
       }
     }
+    const createPin = result === "ready" && !pin;
     if (result === "ready") takenPins.add(r.pinhuntId);
+    if (createPin) counts.readyNewPin++;
     counts[result]++;
-    plan.push({ row: r, result, pin, seller, bytes: result === "ready" ? bytes : null });
+    plan.push({ row: r, result, pin, seller, createPin, bytes: result === "ready" ? bytes : null });
   }
   return { counts, plan };
 }
@@ -190,6 +233,8 @@ export function batchPermissionBasis(basis) {
 /**
  * import: write the ready rows to production. Per seller, one new batch;
  * per photo, in this order:
+ *   0. for a matcher-created pin missing in production (createPin), the pin
+ *      itself, from the manifest's newPin (insert only: never overwrites);
  *   1. the seller listing and photo rows, insert-if-absent (an existing row's
  *      fields are never overwritten);
  *   2. the original into the bulk bucket;
@@ -201,7 +246,7 @@ export function batchPermissionBasis(basis) {
  * can't be deleted is retired to `rejected`). A batch that ends with no
  * imported photo is deleted. Every undo step that fails is counted in
  * undoFailed and reported by id or storage path. No AI, no Pixian, no publishing.
- * `db` writes production: createBatch(row), deleteBatch(id),
+ * `db` writes production: createPin(newPin) → id, deletePin(id), createBatch(row), deleteBatch(id),
  * ensureListing(row) → {id, created}, deleteListing(id),
  * ensurePhoto(row) → {id, created} | null (null: the row exists and is taken),
  * deletePhoto(id), retirePhoto(id), insertItem(row), deleteItem(id),
@@ -215,8 +260,11 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
     if (!batchPermissionBasis(p.seller?.permission_basis)) throw new Error("a seller has no known permission basis in production. Nothing was changed.");
     if (!MATCH_METHODS.includes(p.row?.matchMethod)) throw new Error("no_match_method: a row has no staging match method. Nothing was changed.");
   }
-  const undo = { itemIds: [], storagePaths: [], listingIds: [], photoIds: [], batchIds: [] };
-  const stats = { batches: 0, imported: 0, failed: 0, skippedPhotoTaken: 0, emptyBatchesRemoved: 0, undoFailed: 0, undo, batchIds: [] };
+  for (const p of ready) {
+    if (p.createPin && p.row?.newPin?.pinhuntId !== p.row?.pinhuntId) throw new Error("a row to create a pin for has no new pin record. Nothing was changed.");
+  }
+  const undo = { itemIds: [], storagePaths: [], listingIds: [], photoIds: [], batchIds: [], pinIds: [] };
+  const stats = { batches: 0, imported: 0, pinsCreated: 0, failed: 0, skippedPhotoTaken: 0, emptyBatchesRemoved: 0, undoFailed: 0, undo, batchIds: [] };
   const attempt = async (fn, list, id) => {
     try {
       await fn();
@@ -252,8 +300,10 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
       const r = p.row;
       const itemId = newId();
       const path = `${batchId}/${itemId}/original.jpg`;
-      const made = { listing: null, photo: null, uploaded: false, item: false };
+      const made = { pin: null, listing: null, photo: null, uploaded: false, item: false };
       try {
+        // 0. A pin created in the staging matcher: create it here first.
+        if (p.createPin) made.pin = await db.createPin(r.newPin);
         // 1. Seller rows first (insert-if-absent).
         const listing = await db.ensureListing({
           seller_id: seller.id,
@@ -276,6 +326,7 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
         if (!photo) {
           stats.skippedPhotoTaken++;
           if (made.listing) await attempt(() => db.deleteListing(made.listing), undo.listingIds, made.listing);
+          if (made.pin) await attempt(() => db.deletePin(made.pin), undo.pinIds, made.pin);
           continue;
         }
         if (photo.created) made.photo = photo.id;
@@ -308,6 +359,7 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
         }
         if (!linked) throw new Error("photo link failed");
         stats.imported++;
+        if (made.pin) stats.pinsCreated++;
         importedHere++;
       } catch {
         stats.failed++;
@@ -319,6 +371,7 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
           if (!deleted) await attempt(() => db.retirePhoto(made.photo), undo.photoIds, made.photo);
         }
         if (made.listing) await attempt(() => db.deleteListing(made.listing), undo.listingIds, made.listing);
+        if (made.pin) await attempt(() => db.deletePin(made.pin), undo.pinIds, made.pin);
       }
       log(`import: ${stats.imported}/${ready.length}`);
     }

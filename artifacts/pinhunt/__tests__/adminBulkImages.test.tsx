@@ -339,11 +339,11 @@ describe('create new pin from a no-match photo', () => {
   };
 
   it('maps what the listing said to the pin editor fields', () => {
-    expect(newPinParams('item-1', listing, 'QualityPins4U')).toEqual({
+    expect(newPinParams('item-1', listing)).toEqual({
       id: 'new', bulkItemId: 'item-1', prefillTitle: 'Witch Minnie', prefillCharacters: 'Minnie Mouse', prefillYear: '2025',
       prefillEditionType: 'limited_edition', prefillEditionSize: '2000', prefillOrigin: 'Walt Disney World',
       prefillSeries: 'Halloween 2025', prefillBrand: 'Disney',
-      prefillSourceNotes: 'From QualityPins4U\'s listing "Disney Pin Minnie Witch LE 2000 2025": https://www.ebay.com/itm/123',
+      prefillListingUrl: 'https://www.ebay.com/itm/123',
     });
     expect(newPinParams('item-2', null)).toEqual({ id: 'new', bulkItemId: 'item-2' });
     expect(editionFromListing('Limited Release', null)).toBe('limited_release');

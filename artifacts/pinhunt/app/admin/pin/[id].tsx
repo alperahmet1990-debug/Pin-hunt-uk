@@ -136,7 +136,7 @@ export default function AdminPinEditorScreen() {
     prefillBackPath,
     // Bulk Image Matcher "Create new pin": the photo to confirm once saved.
     bulkItemId,
-    prefillSourceNotes,
+    prefillListingUrl,
   } = useLocalSearchParams<{
     id: string;
     submissionId?: string;
@@ -154,7 +154,7 @@ export default function AdminPinEditorScreen() {
     prefillFrontPath?: string;
     prefillBackPath?: string;
     bulkItemId?: string;
-    prefillSourceNotes?: string;
+    prefillListingUrl?: string;
   }>();
   const isNew = routeId === 'new';
   const colors = useColors();
@@ -239,7 +239,6 @@ export default function AdminPinEditorScreen() {
     if (prefillSku)         setSku(prefillSku);
     if (prefillCharacters)  setCharacters(prefillCharacters);
     if (prefillNotes)       setDescription(prefillNotes);
-    if (prefillSourceNotes) setSourceNotes(prefillSourceNotes);
     // Submissions approved by an admin are marked verified — the admin is
     // asserting the data is correct before adding it to the catalogue. The
     // same holds for a pin the admin creates from a matcher photo.
@@ -427,6 +426,13 @@ export default function AdminPinEditorScreen() {
       const externalIdentifiers: Record<string, string> = {};
       if (sku.trim())       externalIdentifiers.sku       = sku.trim();
       if (facNumber.trim()) externalIdentifiers.facNumber  = facNumber.trim();
+      // Created from a Bulk Image Matcher photo: which photo, and the seller's
+      // listing it came from. promote-seller-matches uses bulkImageItemId to
+      // recognise this pin and create it in production with the photo.
+      if (isNew && bulkItemId) {
+        externalIdentifiers.bulkImageItemId = bulkItemId;
+        if (prefillListingUrl) externalIdentifiers.sellerListingUrl = prefillListingUrl;
+      }
 
       const input = {
         pinhuntId:          pinhuntId.trim(),

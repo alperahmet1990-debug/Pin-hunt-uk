@@ -24,6 +24,10 @@
  *   node --env-file=<production settings file> scripts/promote-seller-matches.mjs check  --in ~/pinhunt-promote
  *   node --env-file=<production settings file> scripts/promote-seller-matches.mjs import --in ~/pinhunt-promote --confirmed-by <uuid> --apply
  *
+ * Pins created with the staging matcher's "Create new pin" are carried too:
+ * export saves their catalogue record, and import creates each in production
+ * (same PinHunt id) before its photo. Existing production pins are never changed.
+ *
  * Prints counts only. Never publishes, never replaces a pin's photo.
  */
 import { randomUUID } from "node:crypto";
@@ -34,7 +38,7 @@ import { fileURLToPath } from "node:url";
 import { createRestClient, restHeaders } from "./lib/rest-client.mjs";
 import { assertProductionMarker, assertProductionTarget, confirmWrite } from "./lib/production-guard.mjs";
 import {
-  BULK_BUCKET, CONFIRMED_STATES, UUID_RE, readManifest, runCheck, runExport, runImport,
+  BULK_BUCKET, CONFIRMED_STATES, NEW_PIN_FIELDS, UUID_RE, readManifest, runCheck, runExport, runImport,
 } from "./lib/promote-seller-matches.mjs";
 
 const expand = (p) => path.resolve(String(p).replace(/^~(?=$|\/)/, os.homedir()));
@@ -76,6 +80,23 @@ async function exportFromStaging(o, env, log, deps = {}) {
         out.push(...page);
         if (page.length < 500) return out;
       }
+    },
+    /** Staging pins by PinHunt id, with character and category names (for matcher-created pins). */
+    async stagingPins(ids) {
+      const out = new Map();
+      for (let i = 0; i < ids.length; i += 100) {
+        const rows = must(await db.from("pins")
+          .select(`pinhunt_id, external_identifiers, ${NEW_PIN_FIELDS.join(", ")}, pin_characters(characters(name)), pin_categories(categories(name))`)
+          .in("pinhunt_id", ids.slice(i, i + 100)), "pins");
+        for (const r of rows) {
+          out.set(r.pinhunt_id, {
+            ...r,
+            characters: (r.pin_characters ?? []).map((x) => x.characters?.name).filter(Boolean),
+            categories: (r.pin_categories ?? []).map((x) => x.categories?.name).filter(Boolean),
+          });
+        }
+      }
+      return out;
     },
   };
   const download = async (p) => {
@@ -122,6 +143,34 @@ function productionRepo(db) {
         for (const r of must(await db.from("seller_photos").select("image_key,bulk_item_id,status").eq("seller_id", sellerId).in("image_key", keys.slice(i, i + 100)), "seller_photos")) out.set(r.image_key, r);
       }
       return out;
+    },
+    /**
+     * A matcher-created pin, from the manifest's newPin. Plain insert: if the
+     * PinHunt id already exists in production it fails, and nothing is overwritten.
+     */
+    async createPin(n) {
+      const id = randomUUID();
+      const row = { id, pinhunt_id: n.pinhuntId, external_identifiers: n.external_identifiers ?? {}, catalogue_source: "pinhunt_import", is_user_submitted: false };
+      for (const k of NEW_PIN_FIELDS) if (n[k] !== undefined) row[k] = n[k];
+      must(await db.from("pins").insert([row]), "pins insert");
+      try {
+        for (const [names, table, junction, col] of [[n.characters, "characters", "pin_characters", "character_id"], [n.categories, "categories", "pin_categories", "category_id"]]) {
+          if (!names?.length) continue;
+          must(await db.from(table).upsert(names.map((name) => ({ name })), { onConflict: "name", ignoreDuplicates: true }), table);
+          const ids = must(await db.from(table).select("id").in("name", names), table);
+          if (ids.length) must(await db.from(junction).insert(ids.map((r) => ({ pin_id: id, [col]: r.id }))), junction);
+        }
+      } catch (e) {
+        await this.deletePin(id).catch(() => {});
+        throw e;
+      }
+      return id;
+    },
+    /** Undo of createPin: only a pin this run created (its uuid). */
+    async deletePin(id) {
+      must(await db.from("pin_characters").delete().eq("pin_id", id), "pin_characters delete");
+      must(await db.from("pin_categories").delete().eq("pin_id", id), "pin_categories delete");
+      must(await db.from("pins").delete().eq("id", id), "pins delete");
     },
     async createBatch(row) { must(await db.from("bulk_image_batches").insert(row), "bulk_image_batches"); },
     async insertItem(row) { must(await db.from("bulk_image_items").insert(row), "bulk_image_items"); },
@@ -197,9 +246,9 @@ async function inProduction(o, env, log, confirm) {
   }
   if (!counts.ready) { log("Nothing ready to import."); return; }
   if (!(await repo.isAdmin(o.confirmedBy))) throw new Error("--confirmed-by must be an admin profile in production. Nothing was changed.");
-  await confirm(ref, `add ${counts.ready} confirmed seller photos to the Bulk Image Matcher (nothing is published)`);
+  await confirm(ref, `add ${counts.ready} confirmed seller photos to the Bulk Image Matcher${counts.readyNewPin ? `, creating ${counts.readyNewPin} new catalogue pin(s) for them first` : ""} (nothing is published)`);
   const stats = await runImport({ db: repo, storage: productionStorage(env), plan, confirmedBy: o.confirmedBy, log });
-  log(`import: ${JSON.stringify({ batches: stats.batches, imported: stats.imported, failed: stats.failed, skippedPhotoTaken: stats.skippedPhotoTaken, emptyBatchesRemoved: stats.emptyBatchesRemoved, undoFailed: stats.undoFailed })}`);
+  log(`import: ${JSON.stringify({ batches: stats.batches, imported: stats.imported, pinsCreated: stats.pinsCreated, failed: stats.failed, skippedPhotoTaken: stats.skippedPhotoTaken, emptyBatchesRemoved: stats.emptyBatchesRemoved, undoFailed: stats.undoFailed })}`);
   if (stats.undoFailed) {
     // Ids and storage paths only: clean these up in production before publishing (runbook, "Rollback").
     const u = stats.undo;
@@ -209,6 +258,7 @@ async function inProduction(o, env, log, confirm) {
     if (u.listingIds.length) log(`  seller_items not deleted: ${u.listingIds.join(", ")}`);
     if (u.photoIds.length) log(`  seller_photos not deleted or retired: ${u.photoIds.join(", ")}`);
     if (u.batchIds.length) log(`  empty bulk batches not deleted: ${u.batchIds.join(", ")}`);
+    if (u.pinIds.length) log(`  new pins not deleted (pins.id): ${u.pinIds.join(", ")}`);
     process.exitCode = 1;
   }
   log("Next: Admin → Bulk Image Matcher → the new \"promoted from staging\" batch. The photos are cleaned there; publish them from the Publish tab.");

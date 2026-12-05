@@ -1178,7 +1178,8 @@ interface DraftRow {
   filename: string | null;
   listing: { title: string | null; url: string | null } | null;
   pin: Candidate & { characters: string[] };
-  similar: Candidate[];
+  /** Null when not sent yet (only the next few drafts carry them). */
+  similar: Candidate[] | null;
 }
 interface DraftsData { drafts: DraftRow[]; canDraft: number; unmatched: number }
 
@@ -1222,7 +1223,9 @@ function DraftsPanel({ batchId, reload }: { batchId: string; reload: () => void 
     setError(null);
     try {
       await api(`/admin/bulk-images/drafts/${current.pin.pinhuntId}/${path}`, { method: 'POST', body });
+      const next = data?.drafts[1];
       setData((d) => d && { ...d, drafts: d.drafts.slice(1) });
+      if (next && !next.similar) load();
       reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong.');
@@ -1295,10 +1298,10 @@ function DraftsPanel({ batchId, reload }: { batchId: string; reload: () => void 
           </View>
 
           <Text style={[styles.photoLabel, { color: colors.homeInk }]}>
-            {current.similar.length ? 'Is it one of these? (already in the catalogue)' : 'No similar catalogue pins found.'}
+            {!current.similar ? 'Looking for similar catalogue pins…' : current.similar.length ? 'Is it one of these? (already in the catalogue)' : 'No similar catalogue pins found.'}
           </Text>
           <View style={styles.pickGrid}>
-            {current.similar.map((c) => (
+            {(current.similar ?? []).map((c) => (
               <View key={c.pinhuntId} style={[styles.pickTile, { borderWidth: 1, borderColor: colors.homeLine, width: 150 }]}>
                 <View style={[styles.pickImg, { backgroundColor: colors.homeAqua }]}>
                   {c.imageUrl ? <Image source={{ uri: c.imageUrl }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}

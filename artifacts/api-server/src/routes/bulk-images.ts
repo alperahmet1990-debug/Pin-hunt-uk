@@ -615,6 +615,9 @@ const failWith = (res: Response, err: unknown) => {
   fail(res, err);
 };
 
+/** Drafts sent with their similar catalogue pins; the rest get them on the next request. */
+const DRAFTS_WITH_SIMILAR = 3;
+
 router.get("/admin/bulk-images/batches/:id/drafts", guard, async (req, res) => {
   try {
     const db = getServiceClient();
@@ -627,22 +630,25 @@ router.get("/admin/bulk-images/batches/:id/drafts", guard, async (req, res) => {
     const withDraft = items.filter((i) => drafts.has(i.id));
     const pins = new Map((await getPinRepo().getPinsByIds([...drafts.values()])).map((p) => [p.id, p]));
     const urls = await signed(db, withDraft.map((i) => i.original_path));
-    const out = [];
-    for (const it of withDraft) {
-      const pin = pins.get(drafts.get(it.id)!);
-      if (!pin) continue;
-      const l = listings.get(it.id) ?? null;
-      // Pins the draft may duplicate: catalogue pins with a similar name.
+    // Similar catalogue pins (a name search each) only for the next few drafts:
+    // the screen shows one at a time and asks again as it moves on.
+    const similarFor = async (pin: CataloguePin) => {
       const similar = (await getPinRepo().searchPins(pin.title).catch(() => [] as CataloguePin[]))
         .filter((p) => p.id !== pin.id && p.status !== "pending_review").slice(0, 6).map(pickRow);
       const refs = await pinAndPopRefs(similar.map((p) => p.pinhuntId)).catch(() => ({} as Awaited<ReturnType<typeof pinAndPopRefs>>));
-      out.push({
+      return similar.map((p) => ({ ...p, imageUrl: p.imageUrl ?? (refs as Record<string, { imageUrl?: string }>)[p.pinhuntId]?.imageUrl ?? null }));
+    };
+    const rows = withDraft.map((it) => ({ it, pin: pins.get(drafts.get(it.id)!) })).filter((r): r is { it: typeof r.it; pin: CataloguePin } => !!r.pin);
+    const similar = await Promise.all(rows.slice(0, DRAFTS_WITH_SIMILAR).map((r) => similarFor(r.pin)));
+    const out = rows.map(({ it, pin }, i) => {
+      const l = listings.get(it.id) ?? null;
+      return {
         itemId: it.id, photoUrl: urls.get(it.original_path) ?? null, filename: it.original_filename,
         listing: l && { title: l.title, url: l.listing_url },
         pin: { ...pickRow(pin), characters: pin.characters },
-        similar: similar.map((p) => ({ ...p, imageUrl: p.imageUrl ?? (refs as Record<string, { imageUrl?: string }>)[p.pinhuntId]?.imageUrl ?? null })),
-      });
-    }
+        similar: i < DRAFTS_WITH_SIMILAR ? similar[i] : null,
+      };
+    });
     res.json({ drafts: out, canDraft, unmatched: items.length });
   } catch (err) { fail(res, err); }
 });

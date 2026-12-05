@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
-import { findBoardCandidates } from "./candidates";
+import { SEARCH_CACHE_MS, findBoardCandidates, withSearchCache } from "./candidates";
 
 // A 116k-style catalogue in miniature: a character on its own matches far
 // more pins than the search returns, and so does a keyword on its own; only
@@ -138,5 +138,42 @@ describe("narrow search (a clear seller listing match)", () => {
     const out = await findBoardCandidates(r, { characters: ["Rapunzel"], keywords: ["lantern", "stained glass"] }, [], 150, [], [seed], { narrow: true });
     expect(out.map((p: { id: string }) => p.id)).toEqual(["PHUK-1"]);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("withSearchCache", () => {
+  const counting = () => {
+    let n = 0;
+    let fail = false;
+    const repository = {
+      searchPins: async (q: string) => { n++; if (fail) throw new Error("down"); return [pin(`X-${q}`, q)]; },
+      getPinById: async () => null,
+    } as unknown as PinRepository;
+    return { repository, calls: () => n, setFail: (v: boolean) => { fail = v; } };
+  };
+
+  it("reuses a search for a few minutes, per repository, and shares concurrent ones", async () => {
+    let t = 0;
+    const { repository, calls } = counting();
+    const a = withSearchCache(repository, () => t);
+    await Promise.all([a.searchPins("mickey", { limit: 30 }), a.searchPins("mickey", { limit: 30 })]);
+    await withSearchCache(repository, () => t).searchPins("mickey", { limit: 30 }); // same cache across photos
+    expect(calls()).toBe(1);
+    await a.searchPins("mickey", { limit: 60 }); // different filters
+    expect(calls()).toBe(2);
+    t += SEARCH_CACHE_MS;
+    await a.searchPins("mickey", { limit: 30 });
+    expect(calls()).toBe(3);
+    expect(await a.getPinById("x")).toBeNull(); // other methods pass through
+  });
+
+  it("doesn't keep failures", async () => {
+    const { repository, calls, setFail } = counting();
+    const a = withSearchCache(repository);
+    setFail(true);
+    await expect(a.searchPins("stitch")).rejects.toThrow("down");
+    setFail(false);
+    expect(await a.searchPins("stitch")).toHaveLength(1);
+    expect(calls()).toBe(2);
   });
 });

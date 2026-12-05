@@ -132,6 +132,21 @@ export function searchTokens(query: string): string[] {
   return query.trim().replace(/[,().]/g, ' ').split(/\s+/).filter(Boolean);
 }
 
+/** Largest limit search_catalogue_pins_bounded (102) accepts. */
+const BOUNDED_MAX_LIMIT = 1000;
+
+/**
+ * A search search_catalogue_pins_bounded (102) answers exactly as the default
+ * path would: text or a character to match, a limit and no offset, and no
+ * filter other than status, collection, character and includeArchived.
+ */
+export function canBoundSearch(tokens: string[], filters: PinFilters): boolean {
+  if (!tokens.length && !filters.character?.trim()) return false;
+  if (!filters.limit || filters.limit < 1 || filters.limit > BOUNDED_MAX_LIMIT || filters.offset) return false;
+  return !filters.brand && !filters.category && !filters.edition && filters.isNewRelease === undefined
+    && !filters.needsAnyImage && !filters.verificationStatus;
+}
+
 /** PostgREST "function not found" (PGRST202), or Postgres undefined_function (42883). */
 function isMissingFunction(error: { code?: string }): boolean {
   return error.code === 'PGRST202' || error.code === '42883';
@@ -151,6 +166,16 @@ export interface SupabasePinRepositoryOptions {
    * Omit in mobile contexts — route through POST /api/scan/identify instead.
    */
   aiAdapter?: AiMatchAdapter;
+  /**
+   * Service-role callers only (the API's Bulk Image Matcher). searchPins calls
+   * with text or a character, a limit and only the status, collection and
+   * archived filters go through search_catalogue_pins_bounded (migration 102),
+   * which applies those filters, the ordering and the limit inside one query.
+   * The default path (076) reads every word or character match first, which
+   * drained the staging Disk IO budget on 5 Dec 2026. Falls back to the
+   * default path while 102 is missing.
+   */
+  boundedSearch?: boolean;
 }
 
 // ─── Implementation ───────────────────────────────────────────────────────────
@@ -158,6 +183,7 @@ export interface SupabasePinRepositoryOptions {
 class SupabasePinRepository implements PinRepository {
   private readonly client: SupabaseClient<Database>;
   private readonly ai?: AiMatchAdapter;
+  private readonly boundedSearch: boolean;
 
   constructor(
     client: SupabaseClient<Database>,
@@ -165,6 +191,7 @@ class SupabasePinRepository implements PinRepository {
   ) {
     this.client = client;
     this.ai = options.aiAdapter;
+    this.boundedSearch = options.boundedSearch === true;
   }
 
   // ── Junction table helpers ──────────────────────────────────────────────
@@ -222,6 +249,8 @@ class SupabasePinRepository implements PinRepository {
 
   /** True until the database says search_catalogue_pins (migration 076) doesn't exist. */
   private searchRpcAvailable = true;
+  /** True until the database says search_catalogue_pins_bounded (migration 102) doesn't exist. */
+  private boundedRpcAvailable = true;
 
   /**
    * Text and character matching go through search_catalogue_pins (076) when
@@ -231,6 +260,21 @@ class SupabasePinRepository implements PinRepository {
    */
   private async runSearch(query: string, filters: PinFilters, withCount: boolean): Promise<{ data: PinRow[]; count: number | null }> {
     const tokens = searchTokens(query);
+    if (!withCount && this.boundedSearch && this.boundedRpcAvailable && canBoundSearch(tokens, filters)) {
+      const { data, error } = await this.client
+        .rpc('search_catalogue_pins_bounded' as never, {
+          p_tokens: tokens,
+          p_character: filters.character?.trim() || null,
+          p_status: filters.status || null,
+          p_collection: filters.collection || null,
+          p_include_archived: filters.includeArchived === true,
+          p_limit: filters.limit,
+        } as never)
+        .select(SELECT_PINS);
+      if (!error) return { data: (data ?? []) as unknown as PinRow[], count: null };
+      if (!isMissingFunction(error)) throw new PinRepositoryError('UPSTREAM_ERROR', error.message, error);
+      this.boundedRpcAvailable = false;
+    }
     const useRpc = this.searchRpcAvailable && (tokens.length > 0 || Boolean(filters.character?.trim()));
     const q = await this.buildSearchQuery(query, filters, withCount, useRpc);
     if (!q) return { data: [], count: 0 };

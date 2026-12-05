@@ -8,7 +8,8 @@
  *                 call each, become one listing per pin. First, so tonight's
  *                 precheck sees the new pins; its calls come out of the
  *                 seller's details budget
- *   precheck      free: catalogue search on staging, no AI/eBay/Pixian
+ *   precheck      free: catalogue search on staging, no AI/eBay/Pixian; at
+ *                 most PRECHECK_LIMIT listings, failed ones retried weekly
  *   details       eBay getItem calls, shared out of one daily budget
  *   store-photos  photo downloads into the private staging archive
  *   queue         only when --queue N is given: makes a matcher batch that
@@ -25,6 +26,14 @@ export const DEFAULT_SELLERS = ["qualitypins4u", "dream499pins", "mydpins", "dis
 export const HARD_MAX_CALLS = 1000;
 /** Browse calls left untouched for the app, valuation and manual runs. */
 export const DEFAULT_RESERVE = 2500;
+/**
+ * Listings checked per seller per night. New listings arrive in the hundreds,
+ * so 1,000 keeps up; the old 10,000 let one night re-search a whole backlog
+ * (disk IO warning on staging, 5 Dec 2026).
+ */
+export const PRECHECK_LIMIT = 1000;
+/** A listing whose search failed is tried again after this many days, not every night. */
+export const PRECHECK_RETRY_DAYS = 7;
 
 export function parseNightlyArgs(argv) {
   const o = { sellers: DEFAULT_SELLERS, detailsCalls: 2000, reserve: DEFAULT_RESERVE, storeLimit: 500, queueLimit: 0, match: false, variations: false, apply: false, logDir: null };
@@ -83,7 +92,7 @@ export function planNightly(o, calls) {
   const apply = o.apply ? ["--apply"] : [];
   for (const seller of o.sellers) {
     if (o.variations && calls[seller] > 0) steps.push({ seller, step: "variations", args: ["variations", "--seller", seller, "--max-calls", String(calls[seller]), ...apply], ebay: true });
-    steps.push({ seller, step: "precheck", args: ["precheck", "--seller", seller, "--limit", "10000", ...apply], ebay: false });
+    steps.push({ seller, step: "precheck", args: ["precheck", "--seller", seller, "--limit", String(PRECHECK_LIMIT), "--retry-after-days", String(PRECHECK_RETRY_DAYS), ...apply], ebay: false });
     if (calls[seller] > 0) steps.push({ seller, step: "details", args: ["details", "--seller", seller, "--max-calls", String(calls[seller]), ...apply], ebay: true });
     if (o.storeLimit > 0) steps.push({ seller, step: "store-photos", args: ["store-photos", "--seller", seller, "--limit", String(o.storeLimit), ...apply], ebay: false });
     if (o.queueLimit > 0) steps.push({ seller, step: "queue", args: ["queue", "--seller", seller, "--limit", String(o.queueLimit), ...apply], ebay: false });

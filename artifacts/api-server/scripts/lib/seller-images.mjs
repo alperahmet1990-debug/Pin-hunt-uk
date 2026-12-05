@@ -71,6 +71,7 @@ export function parseArgs(argv) {
       case "--include-non-pins": o.includeNonPins = true; break;
       case "--include-imaged": o.includeImaged = true; break;
       case "--recheck": o.recheck = true; break;
+      case "--retry-after-days": o.retryAfterDays = int(take(i, a), a, 90); i++; break;
       case "--include-has-image": o.includeImaged = true; break; // older name
       case "--seller": o.seller = take(i, a); i++; break;
       case "--marketplace": o.marketplace = take(i, a).toUpperCase(); i++; break;
@@ -741,19 +742,30 @@ export async function precheckItem(db, item) {
  * before store-photos/queue, which then leave out listings whose pin already
  * has a catalogue photo.
  */
-export async function runPrecheck({ db, seller, limit, recheck = false, apply, log = () => {} }) {
+export async function runPrecheck({ db, seller, limit, recheck = false, retryAfterDays = 0, apply, log = () => {} }) {
   assertEligible(seller, "upload");
   const started = new Date().toISOString();
-  const stats = { checked: 0, missing_image: 0, has_image: 0, ambiguous: 0, possible_new_pin: 0, not_a_pin: 0, unchecked: 0, examples: [] };
+  // An "unchecked" listing (its search failed) is tried again only once it was
+  // last tried before this: the start of the run, or retryAfterDays earlier, so
+  // the nightly run doesn't search the same failing listings every night.
+  const triedBefore = retryAfterDays > 0 ? new Date(Date.parse(started) - retryAfterDays * 86_400_000).toISOString() : started;
+  const stats = { checked: 0, missing_image: 0, has_image: 0, ambiguous: 0, possible_new_pin: 0, not_a_pin: 0, unchecked: 0, unchanged: 0, examples: [] };
   while (stats.checked < limit) {
-    const rows = await db.itemsToPrecheck(seller.id, Math.min(200, limit - stats.checked), recheck ? started : null, started);
+    const rows = await db.itemsToPrecheck(seller.id, Math.min(200, limit - stats.checked), recheck ? started : null, triedBefore);
     if (!rows.length) break;
     for (const item of rows) {
       const { check, candidates } = await precheckItem(db, item);
       stats.checked++;
       stats[check]++;
       if (stats.examples.length < 10) stats.examples.push(`${check}: ${item.title ?? item.external_id}${candidates.length ? ` → ${candidates.map((c) => c.pinhuntId).join(", ")}` : ""}`);
-      if (apply) await db.updateItem(item.id, { catalogue_check: check, catalogue_candidates: candidates, catalogue_checked_at: new Date().toISOString() });
+      if (!apply) continue;
+      // Same result as last time: only the timestamp changes (it keeps paging
+      // moving), so the candidates jsonb isn't rewritten.
+      const unchanged = item.catalogue_check === check && sameCandidates(item.catalogue_candidates, candidates);
+      if (unchanged) stats.unchanged++;
+      await db.updateItem(item.id, unchanged
+        ? { catalogue_checked_at: new Date().toISOString() }
+        : { catalogue_check: check, catalogue_candidates: candidates, catalogue_checked_at: new Date().toISOString() });
     }
     if (!apply) break; // a dry run writes nothing, so the next page would be the same rows
     log(`precheck: ${stats.checked} checked`);
@@ -761,6 +773,8 @@ export async function runPrecheck({ db, seller, limit, recheck = false, apply, l
   stats.skippedLater = stats.has_image + stats.not_a_pin;
   return stats;
 }
+
+const sameCandidates = (a, b) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
 // ── Runs ─────────────────────────────────────────────────────────────────────
 

@@ -76,8 +76,8 @@ export function CollectionDeskPanel({ selecting, ids, onStartSelecting, onDone, 
             accessibilityLabel="Select pins"
             style={[styles.primary, { backgroundColor: colors.homeCoral }]}
           >
-            <Feather name="check-square" size={18} color={colors.homeHeroText} />
-            <Text style={[styles.primaryText, { color: colors.homeHeroText }]}>Select pins</Text>
+            <Feather name="check-square" size={18} color={colors.homeSurface} />
+            <Text style={[styles.primaryText, { color: colors.homeSurface }]}>Select pins</Text>
           </TouchableOpacity>
         )}
 
@@ -178,10 +178,10 @@ export function DeskTarget({ id, label, icon, detail, dropLabel, active, disable
           borderStyle: active && !over ? 'dashed' : 'solid',
         }]}
       >
-        <Feather name={icon} size={20} color={over ? colors.homeHeroText : active ? colors.homeCoralDeep : colors.homeInk} />
+        <Feather name={icon} size={20} color={over ? colors.homeSurface : active ? colors.homeCoralDeep : colors.homeInk} />
         <View style={{ flex: 1 }}>
-          <Text style={[styles.targetLabel, { color: over ? colors.homeHeroText : colors.homeInk }]} numberOfLines={1}>{label}</Text>
-          <Text style={[styles.targetDetail, { color: over ? colors.homeHeroText : active ? colors.homeCoralDeep : colors.homeMuted }]} numberOfLines={1}>
+          <Text style={[styles.targetLabel, { color: over ? colors.homeSurface : colors.homeInk }]} numberOfLines={1}>{label}</Text>
+          <Text style={[styles.targetDetail, { color: over ? colors.homeSurface : active ? colors.homeCoralDeep : colors.homeMuted }]} numberOfLines={1}>
             {over ? 'Let go to drop' : detail}
           </Text>
         </View>

@@ -176,11 +176,15 @@ node --env-file=.env.staging scripts/seller-images.mjs store-photos --seller dis
 ### 3c. Precheck: skip pins that already have a catalogue photo (free)
 
 ```
-node --env-file=.env.staging scripts/seller-images.mjs precheck --seller disneypinlocators23 --limit 2000 [--recheck] [--apply]
+node --env-file=.env.staging scripts/seller-images.mjs precheck --seller disneypinlocators23 --limit 2000 [--recheck] [--retry-after-days N] [--apply]
 ```
 
 - **When:** straight after `discover` (or `import-files`), and before `details`, `store-photos` and `queue`. All three leave out what it sets aside, so `details` spends no `getItem` calls on pins that already have photos.
-- **Cost:** no AI, no eBay, no Pixian, no downloads. It makes one or two catalogue searches per listing against staging, using `search_catalogue_pins` (the database's own text search).
+- **Cost:** no AI, no eBay, no Pixian, no downloads. It makes one or two catalogue searches per listing against staging, using `search_catalogue_pins_limited` (migration 101: the database's own text search, stopping at the limit) or, before 101 is applied, `search_catalogue_pins`.
+- **Disk IO (5 Dec 2026):**
+  - a listing whose result hasn't changed gets only its `catalogue_checked_at` updated;
+  - a listing left `unchecked` (its search failed) is tried again by the next run, or with `--retry-after-days N` only once N days have passed;
+  - the nightly run uses 7 days and checks at most 1,000 listings per seller.
 - **What it records** on each listing, in `seller_items.catalogue_check`, plus the PinHunt ids it considered:
 
   | Result | Meaning | Later |

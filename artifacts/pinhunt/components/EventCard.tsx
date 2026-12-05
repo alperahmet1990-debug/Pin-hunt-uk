@@ -12,6 +12,7 @@ import { useColors } from '@/hooks/useColors';
 import { radius, shadow, spacing } from '@/constants/theme';
 import { countryFlag, formatEventDateParts, timeAgo } from '@/utils/events';
 import type { PinHuntEvent } from '@/types/event';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 const STANDARD_WIDTH = 248;
 const FEATURED_WIDTH = 288;
@@ -43,16 +44,17 @@ function EventPlaceholderArt({ height, colors }: { height: number; colors: Retur
         style={styles.placeholderLogo}
         resizeMode="contain"
       />
-      <Text style={[styles.placeholderLabel, { color: colors.homeHeroText }]}>EVENT</Text>
+      <Text style={[styles.placeholderLabel, { color: colors.homeSurface }]}>EVENT</Text>
     </LinearGradient>
   );
 }
 
 export function EventCard({ event, onPress }: { event: PinHuntEvent; onPress: () => void }) {
+  const market = useFormatMarket();
   const colors = useColors();
   const width = event.featured ? FEATURED_WIDTH : STANDARD_WIDTH;
   const imageHeight = event.featured ? FEATURED_IMAGE_HEIGHT : STANDARD_IMAGE_HEIGHT;
-  const { day, month } = formatEventDateParts(event);
+  const { day, month } = formatEventDateParts(event, market);
   const flag = countryFlag(event.country);
   const locationLine = [event.location, flag].filter(Boolean).join(' ') + (event.time ? ` · ${event.time}` : '');
   // Curated events without a link (confirmed by hand) have nothing to open.

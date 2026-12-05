@@ -1,4 +1,4 @@
-import colors from '../colors';
+import { COLOUR_THEMES, type PaletteId } from '../colors';
 import { CONTRAST_PAIRS, KNOWN_CONTRAST_GAPS, MIN_RATIO } from '../contrastPairs';
 
 // UX-049 (#158): every documented text/background pair meets WCAG AA in
@@ -18,29 +18,38 @@ function contrast(a: string, b: string) {
 }
 
 const SCHEMES = ['light', 'dark'] as const;
-const gapFor = (id: string, scheme: string) => KNOWN_CONTRAST_GAPS.find(g => g.id === id && g.scheme === scheme);
+const THEMES = Object.keys(COLOUR_THEMES) as PaletteId[];
+const gapFor = (id: string, scheme: string, palette: PaletteId) =>
+  KNOWN_CONTRAST_GAPS.find(g => g.id === id && g.scheme === scheme && (g.palette ?? 'storybook') === palette);
 
 describe('colour contrast table', () => {
   it('has unique ids and only real tokens', () => {
     const ids = CONTRAST_PAIRS.map(p => p.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const p of CONTRAST_PAIRS) {
-      for (const scheme of SCHEMES) {
-        expect(colors[scheme][p.fg]).toMatch(/^#[0-9A-Fa-f]{6}$/);
-        expect(colors[scheme][p.bg]).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      for (const theme of THEMES) {
+        for (const scheme of SCHEMES) {
+          expect(COLOUR_THEMES[theme][scheme][p.fg]).toMatch(/^#[0-9A-Fa-f]{6}$/);
+          expect(COLOUR_THEMES[theme][scheme][p.bg]).toMatch(/^#[0-9A-Fa-f]{6}$/);
+        }
       }
     }
   });
 
-  it('every known gap names a pair in the table', () => {
-    for (const g of KNOWN_CONTRAST_GAPS) expect(CONTRAST_PAIRS.map(p => p.id)).toContain(g.id);
+  it('every known gap names a pair in the table and a real theme', () => {
+    for (const g of KNOWN_CONTRAST_GAPS) {
+      expect(CONTRAST_PAIRS.map(p => p.id)).toContain(g.id);
+      expect(THEMES).toContain(g.palette ?? 'storybook');
+    }
   });
 
-  const cases = CONTRAST_PAIRS.flatMap(p => SCHEMES.map(scheme => [p.id, scheme, p] as const));
+  const cases = CONTRAST_PAIRS.flatMap(p =>
+    THEMES.flatMap(theme => SCHEMES.map(scheme => [p.id, theme, scheme, p] as const)));
 
-  it.each(cases)('%s (%s) meets its WCAG AA minimum', (id, scheme, p) => {
-    const ratio = contrast(colors[scheme][p.fg], colors[scheme][p.bg]);
-    const gap = gapFor(id, scheme);
+  it.each(cases)('%s (%s, %s) meets its WCAG AA minimum', (id, theme, scheme, p) => {
+    const palette = COLOUR_THEMES[theme][scheme];
+    const ratio = contrast(palette[p.fg], palette[p.bg]);
+    const gap = gapFor(id, scheme, theme);
     if (gap) {
       // A known gap that now passes should come off the list…
       expect(ratio).toBeLessThan(MIN_RATIO[p.role]);

@@ -10,7 +10,8 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'rea
 import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
 import { API_BASE } from '@/lib/apiBase';
-import { localeFor } from '@/utils/format';
+import { localeFor, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 interface IndexInfo {
   configured: boolean;
@@ -20,9 +21,10 @@ interface IndexInfo {
   run: { running: boolean; done: number; failed: number; lastError: string | null; stopReason: 'finished' | 'stopped' | 'error' | null };
 }
 
-const n = (v: number) => v.toLocaleString(localeFor());
+const n = (v: number, market: HomeMarket) => v.toLocaleString(localeFor(market));
 
 export default function PictureIndexCard({ token }: { token: string | undefined }) {
+  const market = useFormatMarket();
   const colors = useColors();
   const [info, setInfo] = useState<IndexInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +87,7 @@ export default function PictureIndexCard({ token }: { token: string | undefined 
       onPress={onPress}
       style={[styles.btn, { borderColor: colors.homeCoral, backgroundColor: primary ? colors.homeCoral : 'transparent', opacity: busy ? 0.5 : 1 }]}
     >
-      <Text style={[styles.btnText, { color: primary ? '#fff' : colors.homeCoral }]}>{label}</Text>
+      <Text style={[styles.btnText, { color: primary ? colors.homeSurface : colors.homeCoral }]}>{label}</Text>
     </TouchableOpacity>
   );
 
@@ -102,14 +104,14 @@ export default function PictureIndexCard({ token }: { token: string | undefined 
       {info?.statusError ? <Text style={[styles.hint, { color: colors.destructive }]}>{info.statusError}</Text> : null}
       {s ? (
         <Text style={[styles.progress, { color: colors.homeInk }]}>
-          {n(s.indexed)} of {n(s.referencesTotal)} pictures indexed{s.failed ? ` · ${n(s.failed)} failed` : ''}
-          {left > 0 ? ` · ${n(left)} to go (about ${hours} h)` : ''}
+          {n(s.indexed, market)} of {n(s.referencesTotal, market)} pictures indexed{s.failed ? ` · ${n(s.failed, market)} failed` : ''}
+          {left > 0 ? ` · ${n(left, market)} to go (about ${hours} h)` : ''}
         </Text>
       ) : null}
       {info?.run.running ? (
         <View style={styles.row}>
           <ActivityIndicator color={colors.homeCoral} />
-          <Text style={[styles.hint, { color: colors.homeMuted }]}>Building… {n(info.run.done)} done this run. You can leave this page.</Text>
+          <Text style={[styles.hint, { color: colors.homeMuted }]}>Building… {n(info.run.done, market)} done this run. You can leave this page.</Text>
         </View>
       ) : info?.run.stopReason === 'error' && info.run.lastError ? (
         <Text style={[styles.hint, { color: colors.destructive }]}>Stopped: {info.run.lastError}</Text>

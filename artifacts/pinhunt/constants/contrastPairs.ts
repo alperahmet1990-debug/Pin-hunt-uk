@@ -1,13 +1,14 @@
 /**
- * Every documented Storybook text/background pair (UX-049, #158), checked in
- * light and dark by constants/__tests__/contrastPairs.test.ts and listed in
+ * Every documented text/background pair (UX-049, #158), checked in light and
+ * dark for every colour theme in constants/colors.ts `COLOUR_THEMES` by
+ * constants/__tests__/contrastPairs.test.ts and listed in
  * docs/design/colour-contrast.md.
  *
  * WCAG AA: 'text' needs 4.5:1; 'large' (≥ 18 pt, or ≥ 14 pt bold) and
  * 'icon' need 3:1. When a pair fails, choose a different existing token for
  * that use — never change palette values without a design decision.
  */
-import type { Palette } from './colors';
+import type { Palette, PaletteId } from './colors';
 
 export type ContrastRole = 'text' | 'large' | 'icon';
 type Token = keyof Palette;
@@ -41,10 +42,10 @@ export const CONTRAST_PAIRS: ContrastPair[] = [
   // Treasure (plum)
   { id: 'treasure-warm', fg: 'homeSandInk', bg: 'homeWarmSurface', role: 'text', use: 'Official callouts and seed-record banner' },
   { id: 'treasure-surface', fg: 'homeSandInk', bg: 'homeSurface', role: 'text', use: 'LE and completion accents on cards' },
-  // Home hero (text sits over the start of the CoralDeep → Coral gradient)
-  { id: 'hero-title-deep', fg: 'homeHeroText', bg: 'homeCoralDeep', role: 'large', use: 'Home hero "Find a Pin" (28 pt bold)' },
-  { id: 'hero-title', fg: 'homeHeroText', bg: 'homeCoral', role: 'large', use: 'Home hero "Find a Pin" (28 pt bold)' },
-  { id: 'hero-subtitle', fg: 'homeHeroSubtitle', bg: 'homeCoral', role: 'text', use: 'Home hero subtitle (13 pt)' },
+  // Home "Find a pin" card (text sits over the Coral → CoralDeep gradient)
+  { id: 'hero-title-deep', fg: 'homeSurface', bg: 'homeCoralDeep', role: 'large', use: 'Home "Find a pin" card title (17 pt bold)' },
+  { id: 'hero-title', fg: 'homeSurface', bg: 'homeCoral', role: 'large', use: 'Home "Find a pin" card title (17 pt bold)' },
+  { id: 'hero-subtitle', fg: 'homeSurface', bg: 'homeCoral', role: 'text', use: 'Home "Find a pin" card detail (12 pt)' },
   // Continue Collecting card
   { id: 'collect-title', fg: 'homeCollectText', bg: 'homeTeal', role: 'text', use: 'Continue Collecting set name' },
   { id: 'collect-detail', fg: 'homeHeroMuted', bg: 'homeTeal', role: 'text', use: 'Continue Collecting "3 of 5 collected" (11 pt)' },
@@ -60,16 +61,23 @@ export const CONTRAST_PAIRS: ContrastPair[] = [
  * Pairs that fail today and need a design decision (a different token for
  * that use, or a palette change). Listed so they're visible, not hidden: the
  * test fails if one gets worse, and asks for its removal here once it passes.
+ * `palette` defaults to Storybook.
  */
-export const KNOWN_CONTRAST_GAPS: Array<{ id: string; scheme: 'light' | 'dark'; recorded: number; note: string }> = [
+export const KNOWN_CONTRAST_GAPS: Array<{ id: string; scheme: 'light' | 'dark'; palette?: PaletteId; recorded: number; note: string }> = [
+  // Storybook
   { id: 'muted-subtle', scheme: 'light', recorded: 4.22, note: 'Inactive segment labels are 12.5 pt bold, so the 4.5:1 body rule applies' },
   { id: 'danger-label', scheme: 'light', recorded: 4.29, note: '15 pt bold is just under the large-text size' },
   { id: 'danger-label', scheme: 'dark', recorded: 4.29, note: 'Same red in dark mode' },
   { id: 'danger-text', scheme: 'light', recorded: 4.29, note: 'Error and Delete text on cards' },
   { id: 'danger-text', scheme: 'dark', recorded: 3.54, note: 'Error and Delete text on dark cards' },
-  { id: 'hero-title-deep', scheme: 'dark', recorded: 1.88, note: 'The dark-mode hero gradient is light periwinkle under white text' },
-  { id: 'hero-title', scheme: 'dark', recorded: 2.39, note: 'As above' },
-  { id: 'hero-subtitle', scheme: 'dark', recorded: 2.23, note: 'As above' },
   { id: 'teal-icon', scheme: 'dark', recorded: 1.70, note: 'Dark teal icon on a dark card' },
-  { id: 'hero-subtitle', scheme: 'light', recorded: 4.26, note: 'Where the subtitle crosses the lighter middle of the gradient' },
+  // The destructive red is shared by every theme, so its gaps repeat there.
+  ...(['castleDusk', 'noirGold', 'neonArcade'] as const).flatMap(palette => [
+    { id: 'danger-label', scheme: 'light' as const, palette, recorded: 4.29, note: 'Shared destructive red' },
+    { id: 'danger-label', scheme: 'dark' as const, palette, recorded: 4.29, note: 'Shared destructive red' },
+    { id: 'danger-text', scheme: 'light' as const, palette, recorded: 4.29, note: 'Shared destructive red on white cards' },
+  ]),
+  { id: 'danger-text', scheme: 'dark', palette: 'castleDusk', recorded: 3.74, note: 'Shared destructive red on dark cards' },
+  { id: 'danger-text', scheme: 'dark', palette: 'noirGold', recorded: 4.30, note: 'Shared destructive red on dark cards' },
+  { id: 'danger-text', scheme: 'dark', palette: 'neonArcade', recorded: 4.37, note: 'Shared destructive red on dark cards' },
 ];

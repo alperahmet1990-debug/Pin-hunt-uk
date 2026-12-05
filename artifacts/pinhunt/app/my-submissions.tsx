@@ -27,6 +27,7 @@ import type { PinSubmission, PinSubmissionStatus } from '@workspace/pin-reposito
 import { useSubmissionNotifications } from '@/context/SubmissionNotificationsContext';
 import { submissionDisplayName } from '@/utils/suggestPin';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 /** Lifetime of signed image URLs (seconds). */
 const SIGNED_URL_TTL_SECONDS = 3600;
@@ -72,6 +73,7 @@ function SubmissionCard({
   isUnseen?: boolean;
   onImageError?: () => void;
 }) {
+  const market = useFormatMarket();
   const sColor = statusColor(submission.status, colors);
   const canDelete   = submission.status === 'draft';
 
@@ -120,7 +122,7 @@ function SubmissionCard({
             </Text>
           </View>
           <Text style={[styles.cardDate, { color: colors.homeMuted }]}>
-            {formatDate(submission.createdAt, 'medium')}
+            {formatDate(submission.createdAt, 'medium', { market })}
           </Text>
         </View>
 

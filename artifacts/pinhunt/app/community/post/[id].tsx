@@ -33,7 +33,8 @@ import { PinImage } from '@/components/ui/PinImage';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 import { ReportContentSheet } from '@/components/ReportContentSheet';
-import { formatDate } from '@/utils/format';
+import { formatDate, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 
 // Matches app/(tabs)/community.tsx exactly — Sea Glass & Coral palette.
@@ -45,22 +46,25 @@ const TYPE_LABEL: Record<string, string> = {
   discussion:   'Discussion',
 };
 
-const TYPE_COLOR: Record<string, string> = {
-  in_search_of: '#8C3A5C', // homeSandInk
-  for_trade:    '#6C6FA0', // homeCoral
-  for_sale:     '#2D9E6B', // owned green
-  new_pickup:   '#4C4E78', // homeCoralDeep
-  discussion:   '#6E6B80', // homeMuted
-};
+// Post-category colours from the active palette, matching the Community feed chips.
+function typeColors(colors: ReturnType<typeof useColors>): Record<string, string> {
+  return {
+    in_search_of: colors.homeSandInk,
+    for_trade:    colors.homeCoral,
+    for_sale:     colors.owned,
+    new_pickup:   colors.homeCoralDeep,
+    discussion:   colors.homeMuted,
+  };
+}
 
-function timeAgo(iso: string): string {
+function timeAgo(iso: string, market: HomeMarket): string {
   const diff = Date.now() - new Date(iso).getTime();
   const min = Math.floor(diff / 60000);
   if (min < 1) return 'just now';
   if (min < 60) return `${min}m ago`;
   const hr = Math.floor(min / 60);
   if (hr < 24) return `${hr}h ago`;
-  return formatDate(iso, 'medium');
+  return formatDate(iso, 'medium', { market });
 }
 
 /** True when updatedAt is later than createdAt (small tolerance for timestamp serialization), i.e. edited after publishing. */
@@ -223,6 +227,7 @@ function CommentRow({ comment, isMe, isAdmin, canReport, hasReported, onReport, 
   onDelete: () => void;
   colors: ReturnType<typeof useColors>;
 }) {
+  const market = useFormatMarket();
   const name = comment.authorProfile?.username ?? '…';
   return (
     <View style={[styles.commentRow, { borderBottomColor: colors.homeLine }]}>
@@ -230,7 +235,7 @@ function CommentRow({ comment, isMe, isAdmin, canReport, hasReported, onReport, 
       <View style={styles.commentBody}>
         <View style={styles.commentMeta}>
           <Text style={[styles.commentAuthor, { color: colors.homeInk }]}>@{name}</Text>
-          <Text style={[styles.commentTime, { color: colors.homeMuted }]}>{timeAgo(comment.createdAt)}</Text>
+          <Text style={[styles.commentTime, { color: colors.homeMuted }]}>{timeAgo(comment.createdAt, market)}</Text>
           {canReport && (
             <TouchableOpacity onPress={onReport} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityRole="button" accessibilityLabel="Report comment" testID="report-comment-button">
               <Feather name="flag" size={13} color={hasReported ? colors.destructive : colors.homeMuted} />
@@ -251,6 +256,7 @@ function CommentRow({ comment, isMe, isAdmin, canReport, hasReported, onReport, 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function PostDetailScreen() {
+  const market = useFormatMarket();
   const params = useLocalSearchParams<{ id: string; openPhotoIndex?: string }>();
   const id = params.id;
   const colors  = useColors();
@@ -473,7 +479,7 @@ export default function PostDetailScreen() {
     );
   }
 
-  const typeColor = TYPE_COLOR[post.postType] ?? '#64748B';
+  const typeColor = typeColors(colors)[post.postType] ?? colors.homeMuted;
   const authorName = post.authorProfile?.username ?? '…';
 
   return (
@@ -544,7 +550,7 @@ export default function PostDetailScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[styles.authorName, { color: colors.homeInk }]}>@{authorName}</Text>
                 <Text style={[styles.postTime, { color: colors.homeMuted }]}>
-                  {timeAgo(post.createdAt)}
+                  {timeAgo(post.createdAt, market)}
                   {wasEdited(post.createdAt, post.updatedAt) ? ' · Edited' : ''}
                 </Text>
               </View>
@@ -554,8 +560,8 @@ export default function PostDetailScreen() {
                   style={[styles.messageBtn, { backgroundColor: colors.homeCoral, borderRadius: 8 }]}
                   activeOpacity={0.85}
                 >
-                  <Feather name="mail" size={14} color="#fff" />
-                  <Text style={styles.messageBtnLabel}>Message</Text>
+                  <Feather name="mail" size={14} color={colors.homeSurface} />
+                  <Text style={[styles.messageBtnLabel, { color: colors.homeSurface }]}>Message</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -666,8 +672,8 @@ export default function PostDetailScreen() {
               style={[styles.sendBtn, { backgroundColor: commentText.trim() ? colors.homeCoral : colors.homeAqua, borderRadius: 20 }]}
             >
               {sending
-                ? <ActivityIndicator color="#fff" size="small" />
-                : <Feather name="send" size={16} color={commentText.trim() ? '#fff' : colors.homeMuted} />
+                ? <ActivityIndicator color={colors.homeSurface} size="small" />
+                : <Feather name="send" size={16} color={commentText.trim() ? colors.homeSurface : colors.homeMuted} />
               }
             </TouchableOpacity>
           </View>

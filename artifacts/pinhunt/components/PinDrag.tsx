@@ -201,7 +201,7 @@ function DragStack() {
         <Feather name="layers" size={30} color={colors.homeCoralDeep} />
       </View>
       <View style={[styles.badge, { backgroundColor: colors.homeSand }]}>
-        <Text style={[styles.badgeText, { color: colors.homeHeroText }]}>{n}</Text>
+        <Text style={[styles.badgeText, { color: colors.homeSurface }]}>{n}</Text>
       </View>
       <View style={[styles.hint, { backgroundColor: colors.homeInk }]}>
         <Text style={[styles.hintText, { color: colors.homeBackground }]} numberOfLines={1}>

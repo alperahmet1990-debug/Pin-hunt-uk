@@ -209,7 +209,7 @@ export default function AdminIndexScreen() {
                   </View>
                   <Text style={[styles.attentionLabel, { color: colors.homeInk }]}>{a.label}</Text>
                   <View style={[styles.countPill, { backgroundColor: colors.homeSand }]}>
-                    <Text style={[styles.countPillLabel, { color: colors.homeHeroText }]}>{a.count > 99 ? '99+' : a.count}</Text>
+                    <Text style={[styles.countPillLabel, { color: colors.homeSurface }]}>{a.count > 99 ? '99+' : a.count}</Text>
                   </View>
                   <Feather name="chevron-right" size={18} color={colors.homeMuted} />
                 </TouchableOpacity>
@@ -227,8 +227,8 @@ export default function AdminIndexScreen() {
               activeOpacity={0.85}
               style={[styles.primaryBtn, { backgroundColor: colors.homeCoral, shadowColor: colors.homeShadow }]}
             >
-              <Feather name="plus" size={16} color={colors.homeHeroText} />
-              <Text style={[styles.primaryBtnLabel, { color: colors.homeHeroText }]}>Add a Catalogue Pin</Text>
+              <Feather name="plus" size={16} color={colors.homeSurface} />
+              <Text style={[styles.primaryBtnLabel, { color: colors.homeSurface }]}>Add a Catalogue Pin</Text>
             </TouchableOpacity>
             <PictureIndexRow token={token} />
             <LinkSection title="App Creator" items={CREATOR_LINKS} />

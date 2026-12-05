@@ -30,6 +30,7 @@ import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 import PictureIndexCard from '@/components/PictureIndexCard';
 
 interface BoardScanSummary {
@@ -58,6 +59,7 @@ type Basis = 'own_photo' | 'contributor_permission';
 const OFF_MESSAGE = 'Board scanning is not switched on for this server (BOARD_SCAN_ENABLED).';
 
 export default function AdminBoardScansScreen() {
+  const market = useFormatMarket();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -259,7 +261,7 @@ export default function AdminBoardScansScreen() {
             onPress={upload}
             style={[styles.primary, { backgroundColor: colors.homeCoral, opacity: !canUpload || uploading ? 0.5 : 1 }]}
           >
-            {uploading ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Scan board</Text>}
+            {uploading ? <ActivityIndicator color={colors.homeSurface} /> : <Text style={[styles.primaryText, { color: colors.homeSurface }]}>Scan board</Text>}
           </TouchableOpacity>
         </View>
 
@@ -284,7 +286,7 @@ export default function AdminBoardScansScreen() {
                 </Text>
               </View>
               <Text style={[styles.hint, { color: colors.homeMuted }]}>
-                {formatDate(s.created_at)} · {s.permission_basis === 'own_photo' ? 'PinHunt photo' : `From ${s.contributor_name ?? 'a collector'}`}
+                {formatDate(s.created_at, 'medium', { market })} · {s.permission_basis === 'own_photo' ? 'PinHunt photo' : `From ${s.contributor_name ?? 'a collector'}`}
                 {s.permission_public_display ? '' : ' · not for public display'}
               </Text>
               {s.error ? <Text style={[styles.hint, { color: colors.destructive }]} numberOfLines={2}>{s.error}</Text> : null}

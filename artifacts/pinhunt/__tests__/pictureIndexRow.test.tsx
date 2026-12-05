@@ -14,22 +14,22 @@ const status = (indexed: number, total: number, failed = 0, extra: Record<string
 
 describe('pictureIndexView', () => {
   it('shows progress, what is left, and whether it tops up by itself', () => {
-    expect(pictureIndexView(status(116669, 117620, 2))).toEqual({
+    expect(pictureIndexView(status(116669, 117620, 2), 'UK')).toEqual({
       kind: 'ok', text: '116,669 of 117,620 pictures indexed',
       detail: '949 to add · 2 failed · Not automatic',
       complete: false, running: false, canBuild: true,
     });
-    const done = pictureIndexView(status(117618, 117620, 2, { autoResume: true }));
+    const done = pictureIndexView(status(117618, 117620, 2, { autoResume: true }), 'UK');
     expect(done).toMatchObject({ detail: 'Up to date · 2 failed · Tops up daily by itself', complete: true, canBuild: false });
   });
   it('says when a build is running', () => {
-    expect(pictureIndexView(status(1000, 2000, 0, { run: { running: true, done: 120, failed: 0, lastError: null, stopReason: null } })))
+    expect(pictureIndexView(status(1000, 2000, 0, { run: { running: true, done: 120, failed: 0, lastError: null, stopReason: null } }), 'UK'))
       .toMatchObject({ detail: expect.stringContaining('Building… 120 this run'), running: true, canBuild: false });
   });
   it('explains when it is off or unreadable', () => {
-    expect(pictureIndexView(null).kind).toBe('off');
-    expect(pictureIndexView({ configured: false, status: null }).kind).toBe('off');
-    expect(pictureIndexView({ configured: true, status: null, statusError: 'Could not read the picture index.' })).toEqual({ kind: 'error', text: 'Could not read the picture index.' });
+    expect(pictureIndexView(null, 'UK').kind).toBe('off');
+    expect(pictureIndexView({ configured: false, status: null }, 'UK').kind).toBe('off');
+    expect(pictureIndexView({ configured: true, status: null, statusError: 'Could not read the picture index.' }, 'UK')).toEqual({ kind: 'error', text: 'Could not read the picture index.' });
   });
 });
 

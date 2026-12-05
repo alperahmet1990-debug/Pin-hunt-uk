@@ -35,6 +35,8 @@ import { BOARD_SORT_OPTIONS, boardStats, sortBoardPins, type BoardPinSort } from
 import { COLLECTION_VIEW_KEY, type CollectionView } from '@/utils/collectionBoards';
 
 const BOARD_DISPLAY_VIEW_KEY = '@pinhunt_board_display_view_v1';
+// Icon colour on the dark photo scrim (not a palette colour: it sits over a pin photo).
+const ON_DARK_SCRIM = '#fff';
 import { CollectionSummary } from '@/components/CollectionSummary';
 import { pinTileLabel } from '@/components/ui/PinTile';
 import { radius, spacing } from '@/constants/theme';
@@ -239,7 +241,7 @@ export default function BoardDetailScreen() {
       accessibilityState={{ selected: isCover }}
       style={[style, { backgroundColor: isCover ? colors.homeCoral : 'rgba(0,0,0,0.55)' }]}
     >
-      <Feather name="image" size={14} color="#fff" />
+      <Feather name="image" size={14} color={isCover ? colors.homeSurface : ON_DARK_SCRIM} />
     </TouchableOpacity>
   );
 

@@ -33,7 +33,8 @@ import {
   underAgeReportsFirst,
   userReportLabel,
 } from '@/utils/blockedUsers';
-import { formatDate } from '@/utils/format';
+import { formatDate, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 // Theme-independent status colours for module-level lookup tables.
 const statusPalette = palette.light;
@@ -70,17 +71,18 @@ const TYPE_COLOR: Record<string, string> = {
   discussion:   statusPalette.homeMuted,
 };
 
-function timeAgo(iso: string): string {
+function timeAgo(iso: string, market: HomeMarket): string {
   const diff = Date.now() - new Date(iso).getTime();
   const min = Math.floor(diff / 60000);
   if (min < 1) return 'just now';
   if (min < 60) return `${min}m ago`;
   const hr = Math.floor(min / 60);
   if (hr < 24) return `${hr}h ago`;
-  return formatDate(iso, 'medium');
+  return formatDate(iso, 'medium', { market });
 }
 
 export default function CommunityModerationScreen() {
+  const market = useFormatMarket();
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
   const router  = useRouter();
@@ -376,7 +378,7 @@ export default function CommunityModerationScreen() {
           <Avatar uri={item.authorProfile?.avatarUrl} name={authorName} size={32} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.author, { color: colors.homeInk }]} numberOfLines={1}>@{authorName}</Text>
-            <Text style={[styles.time, { color: colors.homeMuted }]}>{timeAgo(item.createdAt)}</Text>
+            <Text style={[styles.time, { color: colors.homeMuted }]}>{timeAgo(item.createdAt, market)}</Text>
           </View>
           <View style={[styles.typeBadge, { backgroundColor: typeColor + '18', borderColor: typeColor + '44' }]}>
             <Text style={[styles.typeBadgeLabel, { color: typeColor }]}>{TYPE_LABEL[item.postType] ?? item.postType}</Text>
@@ -489,7 +491,7 @@ export default function CommunityModerationScreen() {
                             <View style={{ flex: 1 }}>
                               <Text style={[styles.author, { color: colors.homeInk }]} numberOfLines={1}>{name}</Text>
                               <Text style={[styles.time, { color: colors.homeMuted }]} numberOfLines={1}>
-                                Suspended {timeAgo(sus.createdAt)}{sus.suspendedBy ? ` by ${nameOf(sus.suspendedBy)}` : ''}
+                                Suspended {timeAgo(sus.createdAt, market)}{sus.suspendedBy ? ` by ${nameOf(sus.suspendedBy)}` : ''}
                               </Text>
                             </View>
                             {!lifting && canLift(sus.userId) && (
@@ -582,7 +584,7 @@ export default function CommunityModerationScreen() {
                             <View style={{ flex: 1 }}>
                               <Text style={[styles.author, { color: colors.homeInk }]} numberOfLines={1}>{reportedName}</Text>
                               <Text style={[styles.time, { color: colors.homeMuted }]} numberOfLines={1}>
-                                Reported by {reporterName} · {timeAgo(report.createdAt)}
+                                Reported by {reporterName} · {timeAgo(report.createdAt, market)}
                               </Text>
                             </View>
                           </View>
@@ -788,7 +790,7 @@ export default function CommunityModerationScreen() {
                             <Avatar uri={rc.comment.authorProfile?.avatarUrl} name={name} size={32} />
                             <View style={{ flex: 1 }}>
                               <Text style={[styles.author, { color: colors.homeInk }]} numberOfLines={1}>@{name}</Text>
-                              <Text style={[styles.time, { color: colors.homeMuted }]}>{timeAgo(rc.comment.createdAt)}</Text>
+                              <Text style={[styles.time, { color: colors.homeMuted }]}>{timeAgo(rc.comment.createdAt, market)}</Text>
                             </View>
                           </View>
                           <Text style={[styles.snippet, { color: colors.homeInk }]} numberOfLines={3}>
@@ -883,6 +885,7 @@ function InlineConfirm({
 }) {
   const colors = useColors();
   const tone = destructive ? colors.destructive : colors.homeCoral;
+  const onTone = destructive ? colors.destructiveForeground : colors.homeSurface;
   return (
     <View style={[styles.confirmBar, { backgroundColor: colors.homeAqua }]}>
       <Text style={[styles.confirmText, { color: colors.homeInk }]}>{message}</Text>
@@ -893,8 +896,8 @@ function InlineConfirm({
         </TouchableOpacity>
         <TouchableOpacity onPress={onConfirm} disabled={busy} style={[styles.confirmBtn, { backgroundColor: tone }]}>
           {busy
-            ? <ActivityIndicator size="small" color={colors.homeHeroText} />
-            : <Text style={[styles.confirmBtnLabel, { color: colors.homeHeroText }]}>{confirmLabel}</Text>}
+            ? <ActivityIndicator size="small" color={onTone} />
+            : <Text style={[styles.confirmBtnLabel, { color: onTone }]}>{confirmLabel}</Text>}
         </TouchableOpacity>
       </View>
     </View>

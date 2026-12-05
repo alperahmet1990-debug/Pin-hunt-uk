@@ -38,6 +38,7 @@ import { API_BASE } from '@/lib/apiBase';
 import { checkAnswerLabel, submissionDisplayName } from '@/utils/suggestPin';
 import { originalChanges } from '@/utils/submissionProvenance';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 // Theme-independent status colours for module-level lookup tables.
 const statusPalette = palette.light;
@@ -89,6 +90,7 @@ function InfoRow({ label, value }: { label: string; value?: string | number | st
 }
 
 export default function AdminReviewScreen() {
+  const market = useFormatMarket();
   const { id }  = useLocalSearchParams<{ id: string }>();
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
@@ -379,8 +381,8 @@ export default function AdminReviewScreen() {
                       accessibilityLabel="Use this photo"
                       style={[styles.actionBtn, { backgroundColor: colors.homeCoral, borderRadius: 12 }]}
                     >
-                      {saving ? <ActivityIndicator color="#fff" /> : <Feather name="image" size={16} color="#fff" />}
-                      <Text style={styles.actionBtnLabel}>Use this photo</Text>
+                      {saving ? <ActivityIndicator color={colors.homeSurface} /> : <Feather name="image" size={16} color={colors.homeSurface} />}
+                      <Text style={[styles.actionBtnLabel, { color: colors.homeSurface }]}>Use this photo</Text>
                     </TouchableOpacity>
                   </>
                 )}
@@ -517,7 +519,7 @@ export default function AdminReviewScreen() {
               <View style={[styles.row, { borderBottomColor: colors.homeLine }]}>
                 <Text style={[styles.rowLabel, { color: colors.homeMuted }]}>Submitted</Text>
                 <Text style={[styles.rowValue, { color: colors.homeInk }]}>
-                  {formatDate(submission.createdAt, 'long')}
+                  {formatDate(submission.createdAt, 'long', { market })}
                 </Text>
               </View>
             </View>
@@ -705,6 +707,7 @@ function ConfirmBar({
 }) {
   const colors = useColors();
   const tone = destructive ? colors.destructive : colors.homeCoral;
+  const onTone = destructive ? colors.destructiveForeground : colors.homeSurface;
   return (
     <View style={[styles.confirmBar, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
       <Text style={[styles.confirmText, { color: colors.homeInk }]}>{message}</Text>
@@ -714,8 +717,8 @@ function ConfirmBar({
         </TouchableOpacity>
         <TouchableOpacity onPress={onConfirm} disabled={saving} style={[styles.confirmBtn, { backgroundColor: tone }]}>
           {saving
-            ? <ActivityIndicator size="small" color={colors.homeHeroText} />
-            : <Text style={[styles.confirmBtnLabel, { color: colors.homeHeroText }]}>{confirmLabel}</Text>}
+            ? <ActivityIndicator size="small" color={onTone} />
+            : <Text style={[styles.confirmBtnLabel, { color: onTone }]}>{confirmLabel}</Text>}
         </TouchableOpacity>
       </View>
     </View>

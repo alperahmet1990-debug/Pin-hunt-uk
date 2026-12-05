@@ -83,8 +83,8 @@ describe('Appearance: System · Light Side · Dark Side (#224)', () => {
   it('Appearance screen: three preview cards, picking Dark Side applies and saves it', async () => {
     await render(<AppearanceScreen />);
     expect(screen.getByRole('header', { name: 'Pick your side' })).toBeTruthy();
-    const radios = screen.getAllByRole('radio');
-    expect(radios).toHaveLength(3);
+    const sides = screen.getAllByRole('radio').filter(r => /^(System|Light Side|Dark Side)\./.test(r.props.accessibilityLabel));
+    expect(sides).toHaveLength(3);
     expect(screen.getByRole('radio', { name: /^System\./ }).props.accessibilityState).toEqual({ checked: true });
     await fireEvent.press(screen.getByRole('radio', { name: /^Dark Side\./ }));
     expect(screen.getByRole('radio', { name: /^Dark Side\./ }).props.accessibilityState).toEqual({ checked: true });

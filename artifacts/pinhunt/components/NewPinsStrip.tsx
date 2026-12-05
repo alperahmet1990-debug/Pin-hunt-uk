@@ -56,8 +56,8 @@ export function NewPinsStrip() {
             <View style={[styles.art, { backgroundColor: colors.homeSurface, borderColor: colors.homeCoral }]}>
               <Feather name="camera" size={22} color={colors.homeCoral} />
               <View style={[styles.badge, { backgroundColor: colors.homeCoral }]}>
-                <Feather name="plus" size={9} color={colors.homeHeroText} />
-                <Text maxFontSizeMultiplier={fontScale.badge} style={[styles.badgeLabel, { color: colors.homeHeroText }]}>Add photo</Text>
+                <Feather name="plus" size={9} color={colors.homeSurface} />
+                <Text maxFontSizeMultiplier={fontScale.badge} style={[styles.badgeLabel, { color: colors.homeSurface }]}>Add photo</Text>
               </View>
             </View>
             <Text numberOfLines={2} maxFontSizeMultiplier={fontScale.dense} style={[styles.pinTitle, { color: colors.homeInk }]}>{row.title}</Text>

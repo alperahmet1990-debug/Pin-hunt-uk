@@ -545,7 +545,7 @@ function Btn({ label, onPress, kind = 'secondary', disabled, icon }: {
 }) {
   const colors = useColors();
   const bg = kind === 'primary' ? colors.homeCoral : 'transparent';
-  const fg = kind === 'primary' ? colors.homeHeroText : kind === 'danger' ? colors.destructive : colors.homeInk;
+  const fg = kind === 'primary' ? colors.homeSurface : kind === 'danger' ? colors.destructive : colors.homeInk;
   const border = kind === 'primary' ? colors.homeCoral : kind === 'danger' ? colors.destructive : colors.homeLine;
   return (
     <TouchableOpacity onPress={onPress} disabled={disabled}
@@ -1592,7 +1592,7 @@ function WhichPin({ itemId, busy, onUse }: { itemId: string; busy: boolean; onUs
             {picks.sets.map((name) => (
               <Pressable key={name} onPress={() => pickSet(name)}
                 style={[styles.chip, { borderColor: colors.homeCoral, backgroundColor: set === name ? colors.homeCoral : 'transparent' }]}>
-                <Text style={[styles.meta, { color: set === name ? colors.homeHeroText : colors.homeInk }]}>{name}</Text>
+                <Text style={[styles.meta, { color: set === name ? colors.homeSurface : colors.homeInk }]}>{name}</Text>
               </Pressable>
             ))}
           </View>
@@ -1781,7 +1781,7 @@ function IconBtn({ icon, label, onPress, disabled, primary }: {
   return (
     <TouchableOpacity onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
       style={[styles.iconBtn, { backgroundColor: primary ? colors.homeCoral : 'transparent', borderColor: primary ? colors.homeCoral : colors.homeLine, opacity: disabled ? 0.5 : 1 }]}>
-      <Feather name={icon} size={14} color={primary ? colors.homeHeroText : colors.homeInk} />
+      <Feather name={icon} size={14} color={primary ? colors.homeSurface : colors.homeInk} />
     </TouchableOpacity>
   );
 }

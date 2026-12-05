@@ -41,6 +41,7 @@ import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { localeFor } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 interface Box { x: number; y: number; w: number; h: number }
 interface Candidate { pinId: string; title: string; collection: string; imageUrl: string | null; confidence: number; reasoning: string; verified?: boolean; lookalike?: boolean }
@@ -478,8 +479,8 @@ export default function AdminBoardScanScreen() {
         opacity: disabled || (busy !== null && busy !== key) ? 0.5 : 1,
       }]}
     >
-      {busy === key ? <ActivityIndicator size="small" color={kind === 'primary' ? '#fff' : colors.homeCoral} /> : (
-        <Text style={[styles.btnText, { color: kind === 'primary' ? '#fff' : kind === 'danger' ? colors.destructive : colors.homeCoral }]}>{label}</Text>
+      {busy === key ? <ActivityIndicator size="small" color={kind === 'primary' ? colors.homeSurface : colors.homeCoral} /> : (
+        <Text style={[styles.btnText, { color: kind === 'primary' ? colors.homeSurface : kind === 'danger' ? colors.destructive : colors.homeCoral }]}>{label}</Text>
       )}
     </TouchableOpacity>
   );
@@ -889,6 +890,7 @@ const share = (n: number, of: number) => (of > 0 ? `${Math.round((n / of) * 100)
 
 /** The last accuracy check: how often matching agreed with the reviewer, and where it didn't. */
 function AccuracyPanel(props: { report: AccuracyReport; items: Item[]; running: boolean }) {
+  const market = useFormatMarket();
   const colors = useColors();
   const r = props.report;
   const crop = (itemId: string) => props.items.find((i) => i.id === itemId)?.cropUrl ?? null;
@@ -896,7 +898,7 @@ function AccuracyPanel(props: { report: AccuracyReport; items: Item[]; running: 
     <View style={[styles.accuracy, { borderColor: colors.homeLine }]}>
       <Text style={[styles.small, { color: colors.homeInk }]}>
         <Text style={{ fontFamily: 'Inter_600SemiBold' }}>Accuracy check</Text>
-        {` · ${new Date(r.at).toLocaleString(localeFor())}${props.running ? ' · running again…' : ''}`}
+        {` · ${new Date(r.at).toLocaleString(localeFor(market))}${props.running ? ' · running again…' : ''}`}
       </Text>
       <Text style={[styles.match, { color: colors.homeInk }]}>
         Right first time: {r.top1} of {r.checked} ({share(r.top1, r.checked)}) · In the top 5: {r.top5} of {r.checked} ({share(r.top5, r.checked)})
@@ -1149,7 +1151,7 @@ function PinSearchModal(props: {
               </Text>
               <View style={styles.actions}>
                 <TouchableOpacity onPress={() => props.onPick(preview.pinId)} style={[styles.btn, { borderColor: '#fff', backgroundColor: colors.homeCoral }]}>
-                  <Text style={[styles.btnText, { color: '#fff' }]}>Choose this pin</Text>
+                  <Text style={[styles.btnText, { color: colors.homeSurface }]}>Choose this pin</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => setPreview(null)} style={[styles.btn, { borderColor: '#fff' }]}>
                   <Text style={[styles.btnText, { color: '#fff' }]}>Back</Text>

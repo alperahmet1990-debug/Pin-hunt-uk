@@ -18,7 +18,8 @@ import { usePriceCurrency } from '@/hooks/usePriceCurrency';
 import { useSoldPrices, type RequestError, type SoldMarket, type SoldPrices, type SoldValuation } from '@/hooks/useSoldPrices';
 import { radius, spacing } from '@/constants/theme';
 import { formatPrice } from '@/utils/priceFormat';
-import { formatDate } from '@/utils/format';
+import { formatDate, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 const MARKET_NAME: Record<SoldMarket, string> = { UK: 'eBay UK', US: 'eBay US' };
 const MARKET_CHIP: Record<SoldMarket, string> = { UK: 'UK £', US: 'US $' };
@@ -35,9 +36,9 @@ function searchedNames(markets: SoldMarket[]): string {
   return list.length === 1 ? MARKET_NAME[list[0]] : `eBay ${list.join(' and ')}`;
 }
 
-function shortDate(iso: string | null): string | null {
+function shortDate(iso: string | null, market: HomeMarket): string | null {
   if (!iso) return null;
-  return formatDate(iso, 'medium') || null;
+  return formatDate(iso, 'medium', { market }) || null;
 }
 
 interface SoldPriceCardProps {
@@ -49,6 +50,7 @@ interface SoldPriceCardProps {
 }
 
 export function SoldPriceCard({ pinId, sold, hideRequestButton = false }: SoldPriceCardProps) {
+  const dateMarket = useFormatMarket();
   const colors = useColors();
   // The shared session switch (same one as the VALUE card): GBP is UK, USD is US.
   const [currency, setCurrency, homeCurrency] = usePriceCurrency();
@@ -107,7 +109,7 @@ export function SoldPriceCard({ pinId, sold, hideRequestButton = false }: SoldPr
           <Text style={[styles.body, { color: colors.homeMuted }]}>
             {request.markets.length > 0 && !request.markets.includes(market)
               ? `We don’t check ${MARKET_NAME[market]} sales yet.`
-              : `We looked for this pin in ${MARKET_NAME[market]} sold listings${shortDate(request.checkedAt) ? ` on ${shortDate(request.checkedAt)}` : ''} and didn’t find enough recent sales to give a price.${shortDate(request.nextRequestAt) ? ` We can check again from ${shortDate(request.nextRequestAt)}.` : ''}`}
+              : `We looked for this pin in ${MARKET_NAME[market]} sold listings${shortDate(request.checkedAt, dateMarket) ? ` on ${shortDate(request.checkedAt, dateMarket)}` : ''} and didn’t find enough recent sales to give a price.${shortDate(request.nextRequestAt, dateMarket) ? ` We can check again from ${shortDate(request.nextRequestAt, dateMarket)}.` : ''}`}
           </Text>
           {otherValue && (
             <TouchableOpacity onPress={() => setMarket(otherValue.market)} accessibilityRole="button" hitSlop={8}>
@@ -148,12 +150,13 @@ export function SoldPriceCard({ pinId, sold, hideRequestButton = false }: SoldPr
 }
 
 function Priced({ value }: { value: SoldValuation }) {
+  const dateMarket = useFormatMarket();
   const colors = useColors();
   const sales = `${value.soldCount} recent ${value.soldCount === 1 ? 'sale' : 'sales'}`;
   const fair = formatPrice(Math.round(value.fair), value.currency);
   const low = value.low != null ? formatPrice(Math.round(value.low), value.currency) : null;
   const high = value.high != null ? formatPrice(Math.round(value.high), value.currency) : null;
-  const checked = shortDate(value.calculatedAt);
+  const checked = shortDate(value.calculatedAt, dateMarket);
   return (
     <View
       testID="sold-price-priced"

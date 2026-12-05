@@ -18,6 +18,7 @@ import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 interface BatchSummary {
   total: number;
@@ -44,6 +45,7 @@ const BASES = [
 ] as const;
 
 export default function BulkImageBatchesScreen() {
+  const market = useFormatMarket();
   const colors = useColors();
   const router = useRouter();
   const { session } = useAuth();
@@ -111,8 +113,8 @@ export default function BulkImageBatchesScreen() {
 
         {!showForm ? (
           <TouchableOpacity style={[styles.primary, { backgroundColor: colors.homeCoral }]} onPress={() => setShowForm(true)}>
-            <Feather name="plus" size={16} color={colors.homeHeroText} />
-            <Text style={[styles.primaryLabel, { color: colors.homeHeroText }]}>New batch</Text>
+            <Feather name="plus" size={16} color={colors.homeSurface} />
+            <Text style={[styles.primaryLabel, { color: colors.homeSurface }]}>New batch</Text>
           </TouchableOpacity>
         ) : (
           <View style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
@@ -164,8 +166,8 @@ export default function BulkImageBatchesScreen() {
                 <Text style={{ color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.primary, { flex: 1, backgroundColor: colors.homeCoral }]} onPress={create} disabled={saving}>
-                {saving ? <ActivityIndicator color={colors.homeHeroText} /> :
-                  <Text style={[styles.primaryLabel, { color: colors.homeHeroText }]}>Create batch</Text>}
+                {saving ? <ActivityIndicator color={colors.homeSurface} /> :
+                  <Text style={[styles.primaryLabel, { color: colors.homeSurface }]}>Create batch</Text>}
               </TouchableOpacity>
             </View>
           </View>
@@ -183,7 +185,7 @@ export default function BulkImageBatchesScreen() {
               <Feather name="chevron-right" size={18} color={colors.homeMuted} />
             </View>
             <Text style={[styles.meta, { color: colors.homeMuted }]}>
-              {b.supplier_name} · {formatDate(b.created_at, 'medium')}
+              {b.supplier_name} · {formatDate(b.created_at, 'medium', { market })}
               {b.permission_public_display ? '' : ' · not publishable'}
             </Text>
             <Text style={[styles.meta, { color: colors.homeInk }]}>

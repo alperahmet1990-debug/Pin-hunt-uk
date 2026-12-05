@@ -853,8 +853,8 @@ export default function AdminPinEditorScreen() {
                   opacity: submissionAlreadyApproved ? 0.4 : 1,
                 }]}
               >
-                <Feather name="save" size={16} color="#fff" />
-                <Text style={styles.btnLabel}>{isNew ? (bulkItemId ? 'Add to Catalogue and use the photo' : 'Add to Catalogue') : 'Save Changes'}</Text>
+                <Feather name="save" size={16} color={colors.homeSurface} />
+                <Text style={[styles.btnLabel, { color: colors.homeSurface }]}>{isNew ? (bulkItemId ? 'Add to Catalogue and use the photo' : 'Add to Catalogue') : 'Save Changes'}</Text>
               </TouchableOpacity>
 
               {isNew && !submissionAlreadyApproved && !bulkItemId && (

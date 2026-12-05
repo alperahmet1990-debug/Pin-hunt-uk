@@ -34,6 +34,7 @@ describe("planNightly", () => {
     expect(plan.map((s) => `${s.seller}:${s.step}`)).toEqual(["a:precheck", "a:details", "a:store-photos", "b:precheck", "b:store-photos"]);
     expect(plan.every((s) => s.args.at(-1) === "--apply")).toBe(true);
     expect(plan.find((s) => s.step === "details")).toMatchObject({ ebay: true, args: ["details", "--seller", "a", "--max-calls", "10", "--apply"] });
+    expect(plan.find((s) => s.step === "precheck").args).toEqual(["precheck", "--seller", "a", "--limit", "1000", "--retry-after-days", "7", "--apply"]);
   });
   it("queues only when --queue is set, and a dry run never applies", () => {
     const plan = planNightly({ sellers: ["a"], storeLimit: 0, queueLimit: 50, apply: false }, { a: 0 });

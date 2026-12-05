@@ -272,9 +272,9 @@ export default function EbayImageDryRunScreen() {
               onPress={startRun}
             >
               {starting ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={colors.homeSurface} />
               ) : (
-                <Text style={styles.startBtnText}>
+                <Text style={[styles.startBtnText, { color: colors.homeSurface }]}>
                   {summary?.status === 'running' ? 'Run in progress…' : 'Start 50-pin dry run'}
                 </Text>
               )}
@@ -316,7 +316,7 @@ export default function EbayImageDryRunScreen() {
                   ]}
                   onPress={() => setFilter(f.key)}
                 >
-                  <Text style={{ color: filter === f.key ? '#fff' : colors.homeInk, fontSize: 13 }}>
+                  <Text style={{ color: filter === f.key ? colors.homeSurface : colors.homeInk, fontSize: 13 }}>
                     {f.label}
                   </Text>
                 </TouchableOpacity>
@@ -458,11 +458,11 @@ function ResultCard({ result, colors, expanded, onToggle, onViewImage, onApply, 
               onPress={onApply}
             >
               {applying ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color={colors.homeSurface} />
               ) : (
-                <Feather name="check-circle" size={15} color="#fff" />
+                <Feather name="check-circle" size={15} color={colors.homeSurface} />
               )}
-              <Text style={styles.applyBtnText}>Use this image for the pin</Text>
+              <Text style={[styles.applyBtnText, { color: colors.homeSurface }]}>Use this image for the pin</Text>
             </TouchableOpacity>
           )}
           {!result.applied_at && (

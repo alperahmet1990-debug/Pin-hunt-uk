@@ -13,11 +13,13 @@ import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { radius, spacing } from '@/constants/theme';
 import { groupTrades, tradeStatusLabel, yourTurnLine } from '@/utils/tradeActions';
-import { formatDate } from '@/utils/format';
+import { formatDate, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
-const day = (iso: string) => formatDate(iso, 'numeric');
+const day = (iso: string, market: HomeMarket) => formatDate(iso, 'numeric', { market });
 
 export default function MyTradesScreen() {
+  const market = useFormatMarket();
   const colors = useColors();
   const router = useRouter();
   const { repo, userId } = useMarketplace();
@@ -79,7 +81,7 @@ export default function MyTradesScreen() {
                   {item.otherUsername ? `@${item.otherUsername}` : 'Another collector'}
                 </Text>
                 <Text style={[styles.meta, { color: colors.homeMuted }]}>
-                  {tradeStatusLabel(item.status)} · {day(item.updatedAt)}
+                  {tradeStatusLabel(item.status)} · {day(item.updatedAt, market)}
                 </Text>
                 {turn && <Text style={[styles.turn, { color: colors.homeCoral }]}>{turn}</Text>}
               </View>
@@ -98,7 +100,7 @@ export default function MyTradesScreen() {
                   accessibilityRole="button"
                   style={[styles.findBtn, { backgroundColor: colors.homeCoral }]}
                 >
-                  <Text style={styles.findBtnText}>Find trades</Text>
+                  <Text style={[styles.findBtnText, { color: colors.homeSurface }]}>Find trades</Text>
                 </TouchableOpacity>
               </View>
             )

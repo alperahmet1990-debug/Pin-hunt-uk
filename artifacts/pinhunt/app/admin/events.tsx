@@ -22,6 +22,8 @@ import { EVENT_LIMITS, isEventsUnavailable, type PinEvent, type PinEventInput } 
 import { useColors } from '@/hooks/useColors';
 import { getEventService } from '@/lib/eventService';
 import { formatEventDateParts } from '@/utils/events';
+import type { HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 type Form = Required<{ [K in keyof PinEventInput]: NonNullable<PinEventInput[K]> }>;
 
@@ -40,13 +42,14 @@ function formFromEvent(e: PinEvent): Form {
   };
 }
 
-function whenLine(e: PinEvent): string {
+function whenLine(e: PinEvent, market: HomeMarket): string {
   if (e.rumour) return e.whenText ? `Rumoured · ${e.whenText}` : 'Rumoured';
-  const { day, month } = formatEventDateParts({ eventDate: e.eventDate, endDate: e.endDate ?? undefined });
+  const { day, month } = formatEventDateParts({ eventDate: e.eventDate, endDate: e.endDate ?? undefined }, market);
   return `${day} ${month} ${e.eventDate.slice(0, 4)}${e.time ? ` · ${e.time}` : ''}`;
 }
 
 export default function AdminEventsScreen() {
+  const market = useFormatMarket();
   const colors = useColors();
   const service = getEventService();
   const [events, setEvents] = useState<PinEvent[]>([]);
@@ -224,7 +227,7 @@ export default function AdminEventsScreen() {
           {e.featured ? <Text style={[styles.badge, { color: colors.homeCoralDeep, backgroundColor: colors.homeAqua }]}>Featured</Text> : null}
         </View>
         <Text style={[styles.title, { color: colors.homeInk }]}>{e.title}</Text>
-        <Text style={[styles.meta, { color: colors.homeMuted }]}>{whenLine(e)}</Text>
+        <Text style={[styles.meta, { color: colors.homeMuted }]}>{whenLine(e, market)}</Text>
         {e.location ? <Text style={[styles.meta, { color: colors.homeMuted }]}>{[e.location, e.country].filter(Boolean).join(', ')}</Text> : null}
         {confirmDelete === e.id ? (
           <>

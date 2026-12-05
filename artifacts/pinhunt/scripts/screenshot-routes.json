@@ -1996,8 +1996,8 @@
     },
     "click": "Problems 2"
   },
-  { "name": "settings-appearance", "path": "/settings/appearance" },
-  { "name": "settings-colour-theme", "path": "/settings/appearance", "scrollTo": "Colour theme" },
+  { "name": "settings-appearance", "path": "/settings/appearance", "storage": { "@pinhunt_colour_theme_v1": "storybook" } },
+  { "name": "settings-colour-theme", "path": "/settings/appearance", "scroll": "end", "storage": { "@pinhunt_colour_theme_v1": "storybook" } },
   { "name": "home-castle-dusk", "path": "/", "storage": { "@pinhunt_colour_theme_v1": "castleDusk" } },
   { "name": "home-noir-gold", "path": "/", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
   { "name": "home-neon-arcade", "path": "/", "storage": { "@pinhunt_colour_theme_v1": "neonArcade" } },

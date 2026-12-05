@@ -13,6 +13,7 @@ import { radius, shadow, spacing } from '@/constants/theme';
 import { countryFlag, formatEventDateParts, timeAgo } from '@/utils/events';
 import type { PinHuntEvent } from '@/types/event';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
+import { useNow } from '@/hooks/useNow';
 
 const STANDARD_WIDTH = 248;
 const FEATURED_WIDTH = 288;
@@ -50,6 +51,7 @@ function EventPlaceholderArt({ height, colors }: { height: number; colors: Retur
 }
 
 export function EventCard({ event, onPress }: { event: PinHuntEvent; onPress: () => void }) {
+  const now = useNow();
   const market = useFormatMarket();
   const colors = useColors();
   const width = event.featured ? FEATURED_WIDTH : STANDARD_WIDTH;
@@ -94,7 +96,7 @@ export function EventCard({ event, onPress }: { event: PinHuntEvent; onPress: ()
         ) : (
           <View style={styles.dateLineRow}>
             <Feather name="clock" size={11} color={colors.homeCoralDeep} />
-            <Text style={[styles.dateLine, { color: colors.homeCoralDeep }]} numberOfLines={1}>{timeAgo(event.createdAt)}</Text>
+            <Text style={[styles.dateLine, { color: colors.homeCoralDeep }]} numberOfLines={1}>{timeAgo(event.createdAt, now)}</Text>
           </View>
         )}
         <Text numberOfLines={2} style={[styles.title, { color: colors.homeInk }]}>{event.title}</Text>

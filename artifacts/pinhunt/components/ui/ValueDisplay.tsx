@@ -26,6 +26,7 @@ import {
   formatPriceRange,
   type EvidenceStep,
 } from '@/utils/priceFormat';
+import { useNow } from '@/hooks/useNow';
 
 interface ValueDisplayProps {
   pinId: string;
@@ -61,6 +62,7 @@ export function ValueDisplay(props: ValueDisplayProps) {
 function TwoPriceCard({
   pinId, catalogueEstimateGBP, canPrice, onAddPrice, yourPrice, currency, community, sold: givenSold,
 }: ValueDisplayProps & { currency: PriceCurrency; community: CommunityPrice | null }) {
+  const now = useNow();
   const colors = useColors();
   const [, setCurrency, homeCurrency] = usePriceCurrency();
   const peeking = currency !== homeCurrency;
@@ -141,7 +143,7 @@ function TwoPriceCard({
             amount={formatPrice(Math.round(marketMid!), uk.currency)}
             detail={formatPriceRange(uk.estimatedLow, uk.estimatedHigh, uk.currency)}
             step={marketStep}
-            basis={`${uk.comparableCount} eBay UK ${uk.comparableCount === 1 ? 'listing' : 'listings'}${formatUpdated(uk.calculatedAt) ? ` · ${formatUpdated(uk.calculatedAt)}` : ''}`}
+            basis={`${uk.comparableCount} eBay UK ${uk.comparableCount === 1 ? 'listing' : 'listings'}${formatUpdated(uk.calculatedAt, now) ? ` · ${formatUpdated(uk.calculatedAt, now)}` : ''}`}
           />
         ) : (
           <EmptyTile

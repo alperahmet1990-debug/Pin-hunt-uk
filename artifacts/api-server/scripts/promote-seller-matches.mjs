@@ -69,17 +69,32 @@ async function exportFromStaging(o, env, log, deps = {}) {
   const dir = expand(o.out);
   await fs.mkdir(path.join(dir, "photos"), { recursive: true });
   const repo = {
+    // From the confirmed matcher items (hundreds) to their seller photos, a
+    // chunk at a time by bulk_item_id: one join across every seller photo
+    // (tens of thousands) hit the statement timeout on staging.
     async confirmedSellerPhotos(seller) {
-      const out = [];
-      for (let from = 0; ; from += 500) {
-        let q = db.from("seller_photos")
-          .select("image_key, position, source_url, bulk_item:bulk_image_items!inner(id, batch_id, status, matched_pinhunt_id, match_method, confirmed_by, confirmed_at, original_path, original_sha256, original_filename, width, height), item:seller_items(*), seller:authorised_sellers!inner(platform, platform_username, display_name)")
-          .not("bulk_item_id", "is", null).in("bulk_item.status", CONFIRMED_STATES);
-        if (seller) q = q.ilike("seller.platform_username", seller.replace(/[%_]/g, "\\$&"));
-        const page = must(await q.order("created_at").range(from, from + 499), "seller_photos");
-        out.push(...page);
-        if (page.length < 500) return out;
+      const items = [];
+      for (let from = 0; ; from += 1000) {
+        const page = must(await db.from("bulk_image_items")
+          .select("id, batch_id, status, matched_pinhunt_id, match_method, confirmed_by, confirmed_at, original_path, original_sha256, original_filename, width, height")
+          .in("status", CONFIRMED_STATES).order("created_at").order("id").range(from, from + 999), "bulk_image_items");
+        items.push(...page);
+        if (page.length < 1000) break;
       }
+      const want = seller ? String(seller).toLowerCase() : null;
+      const out = [];
+      for (let i = 0; i < items.length; i += 100) {
+        const chunk = items.slice(i, i + 100);
+        const byId = new Map(chunk.map((it) => [it.id, it]));
+        const photos = must(await db.from("seller_photos")
+          .select("image_key, position, source_url, bulk_item_id, item:seller_items(*), seller:authorised_sellers!inner(platform, platform_username, display_name)")
+          .in("bulk_item_id", chunk.map((it) => it.id)), "seller_photos");
+        for (const { bulk_item_id: id, ...ph } of photos) {
+          if (want && String(ph.seller?.platform_username ?? "").toLowerCase() !== want) continue;
+          out.push({ ...ph, bulk_item: byId.get(id) });
+        }
+      }
+      return out;
     },
     /** Staging pins by PinHunt id, with character and category names (for matcher-created pins). */
     async stagingPins(ids) {

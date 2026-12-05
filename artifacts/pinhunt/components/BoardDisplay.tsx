@@ -117,8 +117,8 @@ export function BoardDisplay({ boardId, pins, width, editable, onOpenPin }: Boar
               ? { backgroundColor: colors.homeCoral, borderColor: colors.homeCoral }
               : { backgroundColor: colors.homeSurface, borderColor: colors.homeCoral }]}
           >
-            <Feather name={arranging ? 'check' : 'move'} size={16} color={arranging ? colors.homeHeroText : colors.homeCoralDeep} />
-            <Text style={[styles.btnText, { color: arranging ? colors.homeHeroText : colors.homeCoralDeep }]}>
+            <Feather name={arranging ? 'check' : 'move'} size={16} color={arranging ? colors.homeSurface : colors.homeCoralDeep} />
+            <Text style={[styles.btnText, { color: arranging ? colors.homeSurface : colors.homeCoralDeep }]}>
               {arranging ? 'Done' : 'Arrange'}
             </Text>
           </TouchableOpacity>

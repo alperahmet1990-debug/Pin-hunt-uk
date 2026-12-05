@@ -365,8 +365,8 @@ export default function ContributeImageScreen() {
                   activeOpacity={0.85}
                   accessibilityRole="button"
                 >
-                  <Feather name="check" size={18} color={canStart ? colors.homeHeroText : colors.homeMuted} />
-                  <Text style={[styles.primaryBtnLabel, { color: canStart ? colors.homeHeroText : colors.homeMuted }]}>
+                  <Feather name="check" size={18} color={canStart ? colors.homeSurface : colors.homeMuted} />
+                  <Text style={[styles.primaryBtnLabel, { color: canStart ? colors.homeSurface : colors.homeMuted }]}>
                     Use this photo
                   </Text>
                 </TouchableOpacity>
@@ -390,8 +390,8 @@ export default function ContributeImageScreen() {
                 disabled={!canStart}
                 activeOpacity={0.85}
               >
-                <Feather name="camera" size={18} color={canStart ? colors.homeHeroText : colors.homeMuted} />
-                <Text style={[styles.primaryBtnLabel, { color: canStart ? colors.homeHeroText : colors.homeMuted }]}>
+                <Feather name="camera" size={18} color={canStart ? colors.homeSurface : colors.homeMuted} />
+                <Text style={[styles.primaryBtnLabel, { color: canStart ? colors.homeSurface : colors.homeMuted }]}>
                   Take Photo
                 </Text>
               </TouchableOpacity>
@@ -456,9 +456,9 @@ export default function ContributeImageScreen() {
                 activeOpacity={0.85}
               >
                 {step === 'submitting' ? (
-                  <ActivityIndicator size="small" color={colors.homeHeroText} />
+                  <ActivityIndicator size="small" color={colors.homeSurface} />
                 ) : (
-                  <Text style={[styles.primaryBtnLabel, { color: colors.homeHeroText }]}>Submit Photo</Text>
+                  <Text style={[styles.primaryBtnLabel, { color: colors.homeSurface }]}>Submit Photo</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -483,8 +483,8 @@ export default function ContributeImageScreen() {
                   onPress={goToNextPin}
                   activeOpacity={0.85}
                 >
-                  <Feather name="camera" size={18} color={colors.homeHeroText} />
-                  <Text style={[styles.primaryBtnLabel, { color: colors.homeHeroText }]}>Next pin that needs a photo</Text>
+                  <Feather name="camera" size={18} color={colors.homeSurface} />
+                  <Text style={[styles.primaryBtnLabel, { color: colors.homeSurface }]}>Next pin that needs a photo</Text>
                 </TouchableOpacity>
                 <Text style={[styles.pinName, { color: colors.homeMuted }]} numberOfLines={2}>{nextPin.title}</Text>
                 <TouchableOpacity style={styles.skipBtn} onPress={leave} activeOpacity={0.7}>
@@ -497,7 +497,7 @@ export default function ContributeImageScreen() {
                 onPress={leave}
                 activeOpacity={0.85}
               >
-                <Text style={[styles.primaryBtnLabel, { color: colors.homeHeroText }]}>
+                <Text style={[styles.primaryBtnLabel, { color: colors.homeSurface }]}>
                   {fromCatalogue ? 'Back to the catalogue' : 'Continue'}
                 </Text>
               </TouchableOpacity>

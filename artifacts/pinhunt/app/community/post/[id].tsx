@@ -46,13 +46,16 @@ const TYPE_LABEL: Record<string, string> = {
   discussion:   'Discussion',
 };
 
-const TYPE_COLOR: Record<string, string> = {
-  in_search_of: '#8C3A5C', // homeSandInk
-  for_trade:    '#6C6FA0', // homeCoral
-  for_sale:     '#2D9E6B', // owned green
-  new_pickup:   '#4C4E78', // homeCoralDeep
-  discussion:   '#6E6B80', // homeMuted
-};
+// Post-category colours from the active palette, matching the Community feed chips.
+function typeColors(colors: ReturnType<typeof useColors>): Record<string, string> {
+  return {
+    in_search_of: colors.homeSandInk,
+    for_trade:    colors.homeCoral,
+    for_sale:     colors.owned,
+    new_pickup:   colors.homeCoralDeep,
+    discussion:   colors.homeMuted,
+  };
+}
 
 function timeAgo(iso: string, market: HomeMarket): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -476,7 +479,7 @@ export default function PostDetailScreen() {
     );
   }
 
-  const typeColor = TYPE_COLOR[post.postType] ?? '#64748B';
+  const typeColor = typeColors(colors)[post.postType] ?? colors.homeMuted;
   const authorName = post.authorProfile?.username ?? '…';
 
   return (
@@ -557,8 +560,8 @@ export default function PostDetailScreen() {
                   style={[styles.messageBtn, { backgroundColor: colors.homeCoral, borderRadius: 8 }]}
                   activeOpacity={0.85}
                 >
-                  <Feather name="mail" size={14} color="#fff" />
-                  <Text style={styles.messageBtnLabel}>Message</Text>
+                  <Feather name="mail" size={14} color={colors.homeSurface} />
+                  <Text style={[styles.messageBtnLabel, { color: colors.homeSurface }]}>Message</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -670,7 +673,7 @@ export default function PostDetailScreen() {
             >
               {sending
                 ? <ActivityIndicator color="#fff" size="small" />
-                : <Feather name="send" size={16} color={commentText.trim() ? '#fff' : colors.homeMuted} />
+                : <Feather name="send" size={16} color={commentText.trim() ? colors.homeSurface : colors.homeMuted} />
               }
             </TouchableOpacity>
           </View>

@@ -100,7 +100,7 @@ export default function MyTradesScreen() {
                   accessibilityRole="button"
                   style={[styles.findBtn, { backgroundColor: colors.homeCoral }]}
                 >
-                  <Text style={styles.findBtnText}>Find trades</Text>
+                  <Text style={[styles.findBtnText, { color: colors.homeSurface }]}>Find trades</Text>
                 </TouchableOpacity>
               </View>
             )

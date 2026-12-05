@@ -1995,5 +1995,11 @@
       }
     },
     "click": "Problems 2"
-  }
+  },
+  { "name": "settings-appearance", "path": "/settings/appearance" },
+  { "name": "settings-colour-theme", "path": "/settings/appearance", "scrollTo": "Colour theme" },
+  { "name": "home-castle-dusk", "path": "/", "storage": { "@pinhunt_colour_theme_v1": "castleDusk" } },
+  { "name": "home-noir-gold", "path": "/", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
+  { "name": "home-neon-arcade", "path": "/", "storage": { "@pinhunt_colour_theme_v1": "neonArcade" } },
+  { "name": "community-noir-gold", "path": "/community", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } }
 ]

@@ -44,7 +44,7 @@ function EventPlaceholderArt({ height, colors }: { height: number; colors: Retur
         style={styles.placeholderLogo}
         resizeMode="contain"
       />
-      <Text style={[styles.placeholderLabel, { color: colors.homeHeroText }]}>EVENT</Text>
+      <Text style={[styles.placeholderLabel, { color: colors.homeSurface }]}>EVENT</Text>
     </LinearGradient>
   );
 }

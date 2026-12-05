@@ -231,12 +231,12 @@ export default function ContributeCatalogueScreen() {
             borderColor: colors.homeCoral,
           }]}
         >
-          <Feather name={mineOnly ? 'check-circle' : 'camera'} size={18} color={mineOnly ? colors.homeHeroText : colors.homeCoral} />
+          <Feather name={mineOnly ? 'check-circle' : 'camera'} size={18} color={mineOnly ? colors.homeSurface : colors.homeCoral} />
           <View style={{ flex: 1 }}>
-            <Text style={[styles.mineTitle, { color: mineOnly ? colors.homeHeroText : colors.homeCoralDeep }]}>
+            <Text style={[styles.mineTitle, { color: mineOnly ? colors.homeSurface : colors.homeCoralDeep }]}>
               You own {stats.mine} {stats.mine === 1 ? 'pin' : 'pins'} in this catalogue
             </Text>
-            <Text style={[styles.mineSub, { color: mineOnly ? colors.homeHeroMuted : colors.homeMuted }]}>
+            <Text style={[styles.mineSub, { color: mineOnly ? colors.homeSurface : colors.homeMuted }]}>
               {mineOnly ? 'Showing only your pins — tap to show all' : 'Show only pins you can photograph'}
             </Text>
           </View>
@@ -399,7 +399,7 @@ function Tile({ row, owned, showMissing, showSet, onPress }: { row: CatalogueIma
   let badge: { icon: keyof typeof Feather.glyphMap; label: string; bg: string; fg: string } | null = null;
   if (row.myStatus === 'pending') badge = { icon: 'clock', label: 'Your photo', bg: colors.homeWarmSurface, fg: colors.homeSandInk };
   else if (pending) badge = { icon: 'clock', label: 'In review', bg: colors.homeWarmSurface, fg: colors.homeSandInk };
-  else if (needs) badge = { icon: 'camera', label: 'Needs photo', bg: colors.homeCoral, fg: colors.homeHeroText };
+  else if (needs) badge = { icon: 'camera', label: 'Needs photo', bg: colors.homeCoral, fg: colors.homeSurface };
   else if (row.imageSource === 'community') badge = { icon: 'check', label: 'Community', bg: colors.homeAqua, fg: colors.homeInk };
 
   return (

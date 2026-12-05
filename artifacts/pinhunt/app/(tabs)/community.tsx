@@ -32,7 +32,8 @@ import type { CommunityPost, CommunityPostType } from '@workspace/pin-repository
 import { PinImage } from '@/components/ui/PinImage';
 import { PostPinPreview, showsPinPreview } from '@/components/PostPinPreview';
 import { tabScreenBottomPad } from '@/utils/tabBarSpace';
-import { formatDate } from '@/utils/format';
+import { formatDate, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -68,7 +69,7 @@ const TYPE_LABEL: Record<CommunityPostType, string> = {
   discussion:   'Discussion',
 };
 
-function timeAgo(iso: string): string {
+function timeAgo(iso: string, market: HomeMarket): string {
   const diff = Date.now() - new Date(iso).getTime();
   const min = Math.floor(diff / 60000);
   if (min < 1) return 'just now';
@@ -77,7 +78,7 @@ function timeAgo(iso: string): string {
   if (hr < 24) return `${hr}h ago`;
   const day = Math.floor(hr / 24);
   if (day < 7) return `${day}d ago`;
-  return formatDate(iso, 'short');
+  return formatDate(iso, 'short', { market });
 }
 
 /** True when updatedAt is later than createdAt (small tolerance for timestamp serialization), i.e. edited after publishing. */
@@ -203,6 +204,7 @@ function PostCard({ post, onPress, onPhotoPress, colors }: {
   onPhotoPress(index: number): void;
   colors: ReturnType<typeof useColors>;
 }) {
+  const market = useFormatMarket();
   const color = TYPE_COLOR[post.postType];
   const authorName = post.authorProfile?.username ?? '…';
   const photos = post.photos ?? [];
@@ -212,7 +214,7 @@ function PostCard({ post, onPress, onPhotoPress, colors }: {
       onPress={onPress}
       activeOpacity={0.85}
       accessibilityRole="button"
-      accessibilityLabel={`${TYPE_LABEL[post.postType]} post by @${authorName}, ${timeAgo(post.createdAt)}. ${post.body}. ${post.commentCount ?? 0} comment${post.commentCount !== 1 ? 's' : ''}`}
+      accessibilityLabel={`${TYPE_LABEL[post.postType]} post by @${authorName}, ${timeAgo(post.createdAt, market)}. ${post.body}. ${post.commentCount ?? 0} comment${post.commentCount !== 1 ? 's' : ''}`}
       style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine, borderRadius: 18 }]}
     >
       {/* Header row */}
@@ -224,7 +226,7 @@ function PostCard({ post, onPress, onPhotoPress, colors }: {
           <Avatar uri={post.authorProfile?.avatarUrl} name={authorName} size={22} />
           <Text style={[styles.cardAuthor, { color: colors.homeInk }]}>@{authorName}</Text>
           <Text style={[styles.cardTime, { color: colors.homeMuted }]}>
-            {timeAgo(post.createdAt)}
+            {timeAgo(post.createdAt, market)}
             {wasEdited(post.createdAt, post.updatedAt) ? ' · Edited' : ''}
           </Text>
         </View>

@@ -18,6 +18,7 @@ import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 interface BatchSummary {
   total: number;
@@ -44,6 +45,7 @@ const BASES = [
 ] as const;
 
 export default function BulkImageBatchesScreen() {
+  const market = useFormatMarket();
   const colors = useColors();
   const router = useRouter();
   const { session } = useAuth();
@@ -183,7 +185,7 @@ export default function BulkImageBatchesScreen() {
               <Feather name="chevron-right" size={18} color={colors.homeMuted} />
             </View>
             <Text style={[styles.meta, { color: colors.homeMuted }]}>
-              {b.supplier_name} · {formatDate(b.created_at, 'medium')}
+              {b.supplier_name} · {formatDate(b.created_at, 'medium', { market })}
               {b.permission_public_display ? '' : ' · not publishable'}
             </Text>
             <Text style={[styles.meta, { color: colors.homeInk }]}>

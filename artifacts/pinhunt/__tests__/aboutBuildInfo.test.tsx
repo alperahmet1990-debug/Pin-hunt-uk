@@ -23,7 +23,7 @@ const base: BuildInfoInput = {
 
 describe('buildInfoLines', () => {
   it('names the running update by short id and publish time (UK time), with channel and runtime', () => {
-    expect(buildInfoLines(base)).toEqual([
+    expect(buildInfoLines(base, 'UK')).toEqual([
       'Version 1.0.0',
       'Update 0a1b2c3 · published 15 Oct 2026, 12:40',
       'Channel preview · runtime 9f8e7d6',
@@ -31,11 +31,11 @@ describe('buildInfoLines', () => {
   });
 
   it('says when the installed build is running, before any update has arrived', () => {
-    expect(buildInfoLines({ ...base, isEmbeddedLaunch: true })[1]).toBe('Update: none yet (running the installed build)');
+    expect(buildInfoLines({ ...base, isEmbeddedLaunch: true }, 'UK')[1]).toBe('Update: none yet (running the installed build)');
   });
 
   it('says so in development, where there are no updates', () => {
-    expect(buildInfoLines({ ...base, updatesEnabled: false })).toEqual([
+    expect(buildInfoLines({ ...base, updatesEnabled: false }, 'UK')).toEqual([
       'Version 1.0.0', 'Development build (no over-the-air updates)',
     ]);
   });

@@ -51,6 +51,7 @@ function matchesQuery(pin: CatalogueBrowsePin, tokens: string[]) {
 export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
   const { repository, pins } = usePinCatalogue();
   const unfiltered = isUnfiltered(filters);
+  // compiler-safe: only seeds state on mount (and the first effect run), before anything is cached.
   const startFromCache = Boolean(repository) && unfiltered && cachedUnfiltered !== null;
   const [rows, setRows] = useState<CatalogueBrowsePin[]>(startFromCache ? cachedUnfiltered!.rows : []);
   const [total, setTotal] = useState<number | null>(startFromCache ? cachedCatalogueTotal : null);

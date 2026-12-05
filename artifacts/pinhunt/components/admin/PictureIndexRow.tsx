@@ -12,7 +12,8 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { API_BASE } from '@/lib/apiBase';
 import { radius, spacing } from '@/constants/theme';
-import { localeFor } from '@/utils/format';
+import { localeFor, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 export interface PictureIndexData {
   configured: boolean;
@@ -27,10 +28,10 @@ export type PictureIndexView =
   | { kind: 'error'; text: string }
   | { kind: 'ok'; text: string; detail: string; complete: boolean; running: boolean; canBuild: boolean };
 
-const n = (x: number) => x.toLocaleString(localeFor());
+const n = (x: number, market: HomeMarket) => x.toLocaleString(localeFor(market));
 
 /** What the row says, from the server's picture-index status (null: board scanning is off on this server). */
-export function pictureIndexView(data: PictureIndexData | null): PictureIndexView {
+export function pictureIndexView(data: PictureIndexData | null, market: HomeMarket): PictureIndexView {
   if (!data) return { kind: 'off', text: 'Board scanning is off on this server.' };
   if (!data.configured) return { kind: 'off', text: 'Off on this server (PICTURE_INDEX_ENABLED and Google credentials).' };
   if (data.statusError || !data.status) return { kind: 'error', text: data.statusError ?? 'Could not read the picture index.' };
@@ -39,13 +40,13 @@ export function pictureIndexView(data: PictureIndexData | null): PictureIndexVie
   const running = !!data.run?.running;
   const complete = left === 0;
   const parts = [
-    running ? `Building… ${n(data.run!.done)} this run` : complete ? 'Up to date' : `${n(left)} to add`,
-    failed ? `${n(failed)} failed` : null,
+    running ? `Building… ${n(data.run!.done, market)} this run` : complete ? 'Up to date' : `${n(left, market)} to add`,
+    failed ? `${n(failed, market)} failed` : null,
     data.autoResume ? 'Tops up daily by itself' : 'Not automatic',
   ].filter(Boolean);
   return {
     kind: 'ok',
-    text: `${n(indexed)} of ${n(referencesTotal)} pictures indexed`,
+    text: `${n(indexed, market)} of ${n(referencesTotal, market)} pictures indexed`,
     detail: parts.join(' · '),
     complete,
     running,
@@ -54,6 +55,7 @@ export function pictureIndexView(data: PictureIndexData | null): PictureIndexVie
 }
 
 export function PictureIndexRow({ token }: { token?: string }) {
+  const market = useFormatMarket();
   const colors = useColors();
   const router = useRouter();
   const [data, setData] = useState<PictureIndexData | null | undefined>(undefined);
@@ -104,7 +106,7 @@ export function PictureIndexRow({ token }: { token?: string }) {
     }
   };
 
-  const view = data === undefined ? null : pictureIndexView(data);
+  const view = data === undefined ? null : pictureIndexView(data, market);
   return (
     <View style={styles.section}>
       <Text style={[styles.sectionTitle, { color: colors.homeMuted }]}>PICTURE INDEX</Text>

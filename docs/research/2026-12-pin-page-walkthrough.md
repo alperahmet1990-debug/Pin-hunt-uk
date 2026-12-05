@@ -76,6 +76,17 @@ The switch bug came from React Compiler (`experiments.reactCompiler` in `app.jso
   - Cached no-input calls are all static: setup helpers, contact lines, `Platform.select`.
   - Other module state is read in effects or callbacks, not during render.
   - `useCoverageFor` (admin coverage) is skipped by the compiler because of its lint-suppression comment, so it runs as written. The same goes for 285 other functions the compiler skips; they behave as before.
-- **Known, not fixed: changing your home market mid-session.**
-  - Screens already open keep their dates in the old format until you leave them; prices switch at once.
-  - Fixing this means remounting screens, which loses your place. Rare (one setting), so left as is.
+- **Fixed: changing your home market mid-session.**
+  - Screens already open kept dates in the old format until you left them, because each date was formatted without the market as an input.
+  - Every date and number formatted for display now takes the market from `useFormatMarket()` (32 calls; 30 screens, components and helpers changed), so open screens update at once without being reloaded.
+  - A test compiles a component with React Compiler and shows the date stuck without the market and following it with the market.
+
+### The check that keeps it fixed
+
+`__tests__/compilerSafety.test.js` runs with the app tests, so CI fails when either pattern comes back. Run it alone with `node artifacts/pinhunt/scripts/lib/compilerSafety.js`.
+
+- **module-state:** a component or hook reads a reassigned module variable during render. Fix: `useSyncExternalStore`. It flags the old `usePriceCurrency` code that broke the switch.
+- **market:** `formatDate`, `formatDayMonth` or `localeFor` called without the market, or `formatMarket()` read outside the two hooks allowed to. Fix: `useFormatMarket()`.
+- **Allowed:** reads inside `useState`/`useRef` first values, which React uses on mount only. Anything else needs a `compiler-safe:` comment with the reason; two hooks have one.
+- **Not covered:** money. `formatMoney` takes its number style from the currency for £ and $; only other currencies fall back to the home market.
+- **Also seen, not fixed:** "5m ago" labels in Community and Messages are cached too, and only refresh when the post list reloads. Not a market issue; left for a separate change.

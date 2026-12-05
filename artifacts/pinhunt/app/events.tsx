@@ -27,6 +27,7 @@ import {
 } from '@/utils/events';
 import type { PinHuntEvent } from '@/types/event';
 import { radius, spacing } from '@/constants/theme';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 const POST_EVENT = { pathname: '/community/create-post', params: { type: 'new_pickup' } } as const;
 
@@ -128,9 +129,10 @@ export default function EventsScreen() {
 }
 
 function EventRow({ event, onPress }: { event: PinHuntEvent; onPress: () => void }) {
+  const market = useFormatMarket();
   const colors = useColors();
   const community = event.sourceType === 'community';
-  const { day, month } = formatEventDateParts(event);
+  const { day, month } = formatEventDateParts(event, market);
   const where = [event.location, countryFlag(event.country)].filter(Boolean).join(' ');
   const meta = [event.time, where].filter(Boolean).join(' · ');
   const source = community ? `Community post · ${timeAgo(event.createdAt)}` : event.sourceName ? `Via ${event.sourceName}` : event.eventType;

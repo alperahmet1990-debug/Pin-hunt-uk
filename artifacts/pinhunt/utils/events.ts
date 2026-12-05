@@ -1,6 +1,6 @@
 import type { CommunityPost, PinEvent } from '@workspace/pin-repository';
 import type { PinHuntEvent } from '@/types/event';
-import { formatDayMonth } from './format';
+import { formatDayMonth, type HomeMarket } from './format';
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -18,10 +18,10 @@ export function timeAgo(value: string): string {
 /** Renders a compact day/month pair for the date pill — collapses same-month
  * ranges ("03–04", "OCT") since that covers today's seed data; a genuine
  * cross-month range falls back to a longer day string in the same slot. */
-export function formatEventDateParts(event: Pick<PinHuntEvent, 'eventDate' | 'endDate'>): { day: string; month: string } {
-  const { day, month } = formatDayMonth(new Date(`${event.eventDate}T00:00:00`));
+export function formatEventDateParts(event: Pick<PinHuntEvent, 'eventDate' | 'endDate'>, market: HomeMarket): { day: string; month: string } {
+  const { day, month } = formatDayMonth(new Date(`${event.eventDate}T00:00:00`), market);
   if (!event.endDate) return { day, month };
-  const { day: endDay, month: endMonth } = formatDayMonth(new Date(`${event.endDate}T00:00:00`));
+  const { day: endDay, month: endMonth } = formatDayMonth(new Date(`${event.endDate}T00:00:00`), market);
   if (endMonth === month) return { day: `${day}–${endDay}`, month };
   return { day: `${day} ${month} – ${endDay}`, month: endMonth };
 }

@@ -24,6 +24,7 @@ import { radius, spacing } from '@/constants/theme';
 import type { PinSubmission, PinSubmissionStatus } from '@workspace/pin-repository';
 import { submissionDisplayName } from '@/utils/suggestPin';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 const STATUS_LABEL: Record<PinSubmissionStatus, string> = {
   draft:         'Draft',
@@ -74,6 +75,7 @@ async function getSignedUrl(path: string): Promise<string | null> {
 }
 
 export default function SubmissionDetailScreen() {
+  const market = useFormatMarket();
   const { id }  = useLocalSearchParams<{ id: string }>();
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
@@ -259,7 +261,7 @@ export default function SubmissionDetailScreen() {
                 <View style={[styles.row, { borderBottomColor: colors.homeLine }]}>
                   <Text style={[styles.rowLabel, { color: colors.homeMuted }]}>Submitted</Text>
                   <Text style={[styles.rowValue, { color: colors.homeInk }]}>
-                    {formatDate(submission.createdAt, 'long')}
+                    {formatDate(submission.createdAt, 'long', { market })}
                   </Text>
                 </View>
               </View>

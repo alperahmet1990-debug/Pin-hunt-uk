@@ -23,9 +23,10 @@ import { useBlockedUsers } from '@/context/BlockedUsersContext';
 import { withoutBlockedConversations } from '@/utils/blockedUsers';
 import { radius, spacing } from '@/constants/theme';
 import type { Conversation } from '@workspace/pin-repository';
-import { formatDate } from '@/utils/format';
+import { formatDate, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
-function timeAgo(iso: string): string {
+function timeAgo(iso: string, market: HomeMarket): string {
   const diff = Date.now() - new Date(iso).getTime();
   const min = Math.floor(diff / 60000);
   if (min < 1) return 'just now';
@@ -34,7 +35,7 @@ function timeAgo(iso: string): string {
   if (hr < 24) return `${hr}h`;
   const day = Math.floor(hr / 24);
   if (day < 7) return `${day}d`;
-  return formatDate(iso, 'short');
+  return formatDate(iso, 'short', { market });
 }
 
 function ConversationRow({ conv, unread, onPress, colors }: {
@@ -44,6 +45,7 @@ function ConversationRow({ conv, unread, onPress, colors }: {
   onPress(): void;
   colors: ReturnType<typeof useColors>;
 }) {
+  const market = useFormatMarket();
   const other = conv.otherParticipant;
   const name  = other?.username ?? '…';
   const lastMsg = conv.lastMessage;
@@ -62,7 +64,7 @@ function ConversationRow({ conv, unread, onPress, colors }: {
       <View style={styles.rowContent}>
         <View style={styles.rowHeader}>
           <Text style={[styles.rowName, { color: colors.homeInk }]}>@{name}</Text>
-          <Text style={[styles.rowTime, { color: unread ? colors.homeCoral : colors.homeMuted }]}>{timeAgo(ts)}</Text>
+          <Text style={[styles.rowTime, { color: unread ? colors.homeCoral : colors.homeMuted }]}>{timeAgo(ts, market)}</Text>
         </View>
         {lastMsg ? (
           <Text

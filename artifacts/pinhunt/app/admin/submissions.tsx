@@ -32,6 +32,7 @@ import { supabase } from '@/lib/supabase';
 import { submissionDisplayName } from '@/utils/suggestPin';
 import type { PinSubmission, PinSubmissionStatus } from '@workspace/pin-repository';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 // Theme-independent status colours for module-level lookup tables.
 const statusPalette = palette.light;
@@ -82,6 +83,7 @@ async function getSignedUrl(path: string): Promise<string | null> {
 }
 
 export default function AdminSubmissionsScreen() {
+  const market = useFormatMarket();
   const colors     = useColors();
   const insets     = useSafeAreaInsets();
   const router     = useRouter();
@@ -300,7 +302,7 @@ export default function AdminSubmissionsScreen() {
                       </Text>
                     </View>
                     <Text style={[styles.cardDate, { color: colors.homeMuted }]}>
-                      {formatDate(s.createdAt, 'medium')}
+                      {formatDate(s.createdAt, 'medium', { market })}
                     </Text>
                   </View>
                   {s.reviewerNotes && (

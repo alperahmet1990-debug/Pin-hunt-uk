@@ -312,6 +312,7 @@ let newestCache: { limit: number; ids: string[]; at: number } | null = null;
 export function useNewestNeedingPhotos(enabled: boolean, limit: number) {
   const repo = useCoverageRepository();
   const version = useCacheVersion();
+  // compiler-safe: only seeds state on mount, before anything is cached.
   const fresh = newestCache && newestCache.limit === limit && Date.now() - newestCache.at < NEWEST_TTL_MS ? newestCache : null;
   const [ids, setIds] = useState<string[]>(fresh?.ids ?? []);
   const [loading, setLoading] = useState(false);

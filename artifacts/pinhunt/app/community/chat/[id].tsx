@@ -33,6 +33,7 @@ import { useToast } from '@/components/ui/Toast';
 import { otherParticipantId } from '@/utils/blockedUsers';
 import { canProposeInChat, proposalRefusalLine, tradeCardTitle } from '@/utils/tradeActions';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { TradePinsSheet } from '@/components/TradePinsSheet';
 import { chatPinChoices, matchPinChoices, mergeChoices, preselectedKeys, toTradeItemInputs } from '@/utils/tradeItems';
 
@@ -54,13 +55,14 @@ function previewBody(msg: ConversationMessage) {
  * the collector didn't type it. Opens the trade.
  */
 function TradeEventLine({ msg, colors }: { msg: ConversationMessage; colors: ReturnType<typeof useColors> }) {
+  const market = useFormatMarket();
   const router = useRouter();
   return (
     <TouchableOpacity
       onPress={() => { if (msg.tradeId) router.push(`/trade/${msg.tradeId}`); }}
       disabled={!msg.tradeId}
       accessibilityRole="link"
-      accessibilityLabel={`${msg.body} ${formatDate(msg.createdAt, 'time')}. View trade`}
+      accessibilityLabel={`${msg.body} ${formatDate(msg.createdAt, 'time', { market })}. View trade`}
       style={styles.tradeEventRow}
       testID={`trade-event-${msg.id}`}
     >
@@ -78,6 +80,7 @@ function MessageBubble({ msg, isMe, colors, pins, onLongPress }: {
   /** Their messages only: press and hold to report or block (B-P0-05b, #17). */
   onLongPress?: (msg: ConversationMessage) => void;
 }) {
+  const market = useFormatMarket();
   const router = useRouter();
   // Removed by moderators (migration 072, #524): a neutral placeholder for
   // both people, with nothing left to report.
@@ -94,7 +97,7 @@ function MessageBubble({ msg, isMe, colors, pins, onLongPress }: {
             <Feather name="slash" size={13} color={colors.homeMuted} />
             <Text style={[styles.bubbleText, styles.removedText, { color: colors.homeMuted }]}>{REMOVED_MESSAGE_BODY}</Text>
           </View>
-          <Text style={[styles.bubbleTime, { color: colors.homeMuted }]}>{formatDate(msg.createdAt, 'time')}</Text>
+          <Text style={[styles.bubbleTime, { color: colors.homeMuted }]}>{formatDate(msg.createdAt, 'time', { market })}</Text>
         </View>
       </View>
     );
@@ -148,7 +151,7 @@ function MessageBubble({ msg, isMe, colors, pins, onLongPress }: {
           </Text>
         )}
         <Text style={[styles.bubbleTime, { color: isMe ? colors.homeSurface + '99' : colors.homeMuted }]}>
-          {formatDate(msg.createdAt, 'time')}
+          {formatDate(msg.createdAt, 'time', { market })}
         </Text>
       </Bubble>
     </View>

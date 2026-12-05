@@ -83,10 +83,12 @@ The switch bug came from React Compiler (`experiments.reactCompiler` in `app.jso
 
 ### The check that keeps it fixed
 
-`__tests__/compilerSafety.test.js` runs with the app tests, so CI fails when either pattern comes back. Run it alone with `node artifacts/pinhunt/scripts/lib/compilerSafety.js`.
+`__tests__/compilerSafety.test.js` runs with the app tests, so CI fails when any of these comes back. Run it alone with `node artifacts/pinhunt/scripts/lib/compilerSafety.js`.
 
 - **module-state:** a component or hook reads a reassigned module variable during render. Fix: `useSyncExternalStore`. It flags the old `usePriceCurrency` code that broke the switch.
 - **market:** `formatDate`, `formatDayMonth` or `localeFor` called without the market, or `formatMarket()` read outside the two hooks allowed to. Fix: `useFormatMarket()`.
 - **Allowed:** reads inside `useState`/`useRef` first values, which React uses on mount only. Anything else needs a `compiler-safe:` comment with the reason; two hooks have one.
 - **Not covered:** money. `formatMoney` takes its number style from the currency for £ and $; only other currencies fall back to the home market.
-- **Also seen, not fixed:** "5m ago" labels in Community and Messages are cached too, and only refresh when the post list reloads. Not a market issue; left for a separate change.
+- **clock:** `Date.now()` or `new Date()` read during render, directly, inside `.map`, or through a helper (same file or imported). Fix: take the time from `useNow()` and pass it in.
+  - Found and fixed: "5m ago" labels in Community, posts, comments, Messages, moderation and events; "updated N days ago" on the value card; "recently active" on Collectors Nearby. These stayed frozen until the data reloaded.
+  - `useNow()` gives the time in 30-second steps from one shared timer, which runs only while something on screen uses it.

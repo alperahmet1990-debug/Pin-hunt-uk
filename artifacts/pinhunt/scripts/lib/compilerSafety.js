@@ -14,6 +14,12 @@
  *      way keeps the old format after the home market changes. Fix: pass the
  *      market from useFormatMarket(). Only the hooks below may read
  *      formatMarket() directly.
+ *   3. clock: Date.now() or new Date() read during render, directly or through
+ *      a helper in the same file. "5m ago" then stays "5m ago" until the data
+ *      changes. Fix: take the time from useNow() and pass it in.
+ *
+ * Code inside .map / .filter / ... callbacks runs during render, so it counts
+ * as the component's own. Event handlers, effects and other callbacks don't.
  *
  * Reads inside useState(...) / useRef(...) / useReducer(...) arguments are
  * fine: React uses them on mount only.
@@ -59,6 +65,30 @@ function isInitialValue(refPath, fn) {
   return false;
 }
 
+const ARRAY_METHODS = new Set(['map', 'filter', 'reduce', 'reduceRight', 'flatMap', 'find', 'findIndex', 'some', 'every', 'forEach', 'sort', 'toSorted']);
+
+/** The function whose render this code runs in: skips .map(...) style callbacks, which run there too. */
+function renderOwner(p) {
+  let fn = p.getFunctionParent();
+  while (fn) {
+    const parent = fn.parentPath;
+    const isArrayCallback = parent && parent.isCallExpression() && parent.node.arguments.includes(fn.node)
+      && parent.node.callee.type === 'MemberExpression' && parent.node.callee.property.type === 'Identifier'
+      && ARRAY_METHODS.has(parent.node.callee.property.name);
+    if (!isArrayCallback) return fn;
+    fn = parent.getFunctionParent();
+  }
+  return null;
+}
+
+/** Date.now() or new Date() with no arguments. */
+function isClockRead(node) {
+  if (node.type === 'NewExpression') return node.callee.type === 'Identifier' && node.callee.name === 'Date' && node.arguments.length === 0;
+  if (node.type !== 'CallExpression') return false;
+  const c = node.callee;
+  return c.type === 'MemberExpression' && c.object.type === 'Identifier' && c.object.name === 'Date' && c.property.type === 'Identifier' && c.property.name === 'now';
+}
+
 const isComponentOrHookName = (name) => typeof name === 'string' && /^(use[A-Z0-9]|[A-Z])/.test(name);
 
 /** The name a function is known by: its own, or the variable it's assigned to. */
@@ -68,7 +98,9 @@ function functionName(fnPath) {
   const parent = fnPath.parentPath;
   if (parent && parent.isVariableDeclarator() && parent.node.id.type === 'Identifier') return parent.node.id.name;
   // React.memo(function X() {}), forwardRef((props, ref) => ...) assigned to a capitalised name
-  if (parent && parent.isCallExpression()) {
+  const wrapper = parent && parent.isCallExpression() && parent.node.callee;
+  const wrapperName = wrapper && (wrapper.type === 'Identifier' ? wrapper.name : wrapper.type === 'MemberExpression' && wrapper.property.type === 'Identifier' ? wrapper.property.name : null);
+  if (wrapperName === 'memo' || wrapperName === 'forwardRef') {
     const decl = parent.parentPath;
     if (decl && decl.isVariableDeclarator() && decl.node.id.type === 'Identifier') return decl.node.id.name;
   }
@@ -84,7 +116,7 @@ function hasMarketArg(name, args) {
   return arg.properties.some(p => p.type === 'SpreadElement' || (p.key && (p.key.name === 'market' || p.key.value === 'market')));
 }
 
-function checkSource(code, relFile) {
+function checkSource(code, relFile, clockExports = {}) {
   const ast = parseSync(code, {
     filename: relFile,
     babelrc: false,
@@ -101,8 +133,15 @@ function checkSource(code, relFile) {
   };
 
   const formatImports = new Map(); // local name -> imported name
+  const importedClockHelpers = new Set();
   traverse(ast, {
     ImportDeclaration(p) {
+      const exported = clockExports[resolveImport(relFile, p.node.source.value)];
+      if (exported) {
+        for (const s of p.node.specifiers) {
+          if (s.type === 'ImportSpecifier' && exported.has(s.imported.name || s.imported.value)) importedClockHelpers.add(s.local.name);
+        }
+      }
       if (!FORMAT_MODULE.test(p.node.source.value)) return;
       for (const s of p.node.specifiers) {
         if (s.type === 'ImportSpecifier') formatImports.set(s.local.name, s.imported.name || s.imported.value);
@@ -110,14 +149,44 @@ function checkSource(code, relFile) {
     },
   });
 
+  // Module-level helpers that read the clock themselves (one level, same file).
+  const clockHelpers = new Set(importedClockHelpers);
+  const ownClockHelpers = new Set();
+  const onClockRead = (p) => {
+    if (!isClockRead(p.node)) return;
+    const owner = renderOwner(p);
+    if (!owner) return;
+    const name = functionName(owner);
+    const topLevel = owner.parentPath.isProgram() || owner.parentPath.parentPath?.parentPath?.isProgram()
+      || owner.parentPath.isExportNamedDeclaration();
+    if (name && !isComponentOrHookName(name) && topLevel) { clockHelpers.add(name); ownClockHelpers.add(name); }
+  };
+  traverse(ast, { CallExpression: onClockRead, NewExpression: onClockRead });
+
+  const inRender = (p) => {
+    const fn = renderOwner(p);
+    const name = fn && functionName(fn);
+    return isComponentOrHookName(name) && !isInitialValue(p, fn) ? name : null;
+  };
+  const checkClock = (p) => {
+    let what = null;
+    if (isClockRead(p.node)) what = p.node.type === 'NewExpression' ? 'new Date()' : 'Date.now()';
+    else if (p.node.type === 'CallExpression' && p.node.callee.type === 'Identifier' && clockHelpers.has(p.node.callee.name)
+      && p.scope.getBinding(p.node.callee.name)?.kind !== 'param') what = `${p.node.callee.name}(), which reads the clock,`;
+    if (!what) return;
+    const owner = inRender(p);
+    if (owner) report('clock', p.node, `${owner} calls ${what} during render. React Compiler caches the result; take the time from useNow() and pass it in.`);
+  };
+
   traverse(ast, {
+    NewExpression: checkClock,
     Program(programPath) {
       // Rule 1: module-level variables that are reassigned, read in a component or hook body.
       for (const [name, binding] of Object.entries(programPath.scope.bindings)) {
         if (binding.kind !== 'let' && binding.kind !== 'var') continue;
         if (binding.constantViolations.length === 0) continue;
         for (const ref of binding.referencePaths) {
-          const fn = ref.getFunctionParent();
+          const fn = renderOwner(ref);
           if (!fn) continue;
           const fnName = functionName(fn);
           if (!isComponentOrHookName(fnName)) continue;
@@ -127,6 +196,7 @@ function checkSource(code, relFile) {
       }
     },
     CallExpression(p) {
+      checkClock(p);
       const callee = p.node.callee;
       if (callee.type !== 'Identifier') return;
       const imported = formatImports.get(callee.name);
@@ -142,16 +212,30 @@ function checkSource(code, relFile) {
       }
     },
   });
+  problems.clockHelpers = ownClockHelpers;
   return problems;
 }
 
+/** '@/utils/events' or './events' from utils/x.ts -> 'utils/events' (no extension). */
+function resolveImport(fromFile, source) {
+  if (source.startsWith('@/')) return source.slice(2).replace(/\.(tsx?|jsx?)$/, '');
+  if (!source.startsWith('.')) return null;
+  return path.posix.join(path.posix.dirname(fromFile), source).replace(/\.(tsx?|jsx?)$/, '');
+}
+
 function checkApp(root) {
-  const problems = [];
-  for (const file of listSources(root)) {
+  const files = listSources(root).map(file => {
     const rel = path.relative(root, file).split(path.sep).join('/');
-    if (rel === 'utils/format.ts') continue;
-    problems.push(...checkSource(fs.readFileSync(file, 'utf8'), rel));
+    return { rel, code: fs.readFileSync(file, 'utf8') };
+  }).filter(f => f.rel !== 'utils/format.ts');
+  // First pass: which modules export helpers that read the clock.
+  const clockExports = {};
+  for (const f of files) {
+    const helpers = checkSource(f.code, f.rel).clockHelpers;
+    if (helpers.size) clockExports[f.rel.replace(/\.(tsx?|jsx?)$/, '').replace(/\/index$/, '')] = helpers;
   }
+  const problems = [];
+  for (const f of files) problems.push(...checkSource(f.code, f.rel, clockExports));
   return problems;
 }
 

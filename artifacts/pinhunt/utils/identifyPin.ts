@@ -19,6 +19,19 @@ export interface IdentifyResult {
   imageInsights: ImageInsights | null;
   /** The server's id for this scan, for recording what the collector picked (#113). */
   scanId: string | null;
+  /**
+   * The photo shows several separate pins (a board, a lanyard): the server
+   * stopped before matching and asks for one pin at a time. False for older
+   * servers and for scans sent with allowSeveralPins.
+   */
+  severalPins: boolean;
+  /** How many pins the server counted when severalPins is true, else null. */
+  pinCount: number | null;
+}
+
+export interface IdentifyOptions {
+  /** "It's one pin, identify anyway": skip the several-pins check. */
+  allowSeveralPins?: boolean;
 }
 
 /** The scan request is abandoned after this long so the spinner can't hang. */
@@ -82,6 +95,7 @@ export async function identifyPin(
   imageBase64: string,
   mimeType: string,
   accessToken?: string,
+  options: IdentifyOptions = {},
 ): Promise<IdentifyResult> {
   const controller = new AbortController();
   let timedOut = false;
@@ -97,7 +111,7 @@ export async function identifyPin(
         'Content-Type': 'application/json',
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
-      body: JSON.stringify({ imageBase64, mimeType }),
+      body: JSON.stringify({ imageBase64, mimeType, ...(options.allowSeveralPins ? { allowSeveralPins: true } : {}) }),
       signal: controller.signal,
     });
     if (!res.ok) {
@@ -117,12 +131,18 @@ export async function identifyPin(
       imageInsights?: ImageInsights;
       scanId?: unknown;
       status?: unknown;
+      severalPins?: unknown;
+      pinCount?: unknown;
     };
+    const severalPins = data.severalPins === true;
+    const pinCount = Number(data.pinCount);
     return {
-      matches: data.matches,
+      matches: Array.isArray(data.matches) ? data.matches : [],
       notSure: data.status === 'unmatched',
       imageInsights: data.imageInsights ?? null,
       scanId: typeof data.scanId === 'string' ? data.scanId : null,
+      severalPins,
+      pinCount: severalPins && Number.isInteger(pinCount) && pinCount >= 2 ? pinCount : null,
     };
   } catch (err) {
     if (timedOut) throw new Error(SCAN_TIMEOUT_MESSAGE);

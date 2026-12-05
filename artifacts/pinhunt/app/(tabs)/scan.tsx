@@ -22,7 +22,7 @@ import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
 import { useCollection } from '@/context/CollectionContext';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
-import { identifyPin, recordScanOutcome, type ImageInsights } from '@/utils/identifyPin';
+import { identifyPin, recordScanOutcome, type IdentifyOptions, type ImageInsights } from '@/utils/identifyPin';
 import { prepareScanPhoto, type ScanPhoto } from '@/utils/scanPhoto';
 import {
   RETAKE_TIPS,
@@ -138,6 +138,11 @@ export default function ScanScreen() {
   // The scan cooldown (429): Try again comes back only once it has passed.
   const [cooledDown, setCooledDown] = useState<UserError | null>(null);
   const [noMatchFound, setNoMatchFound] = useState(false);
+  // The photo shows several pins (a board, a lanyard): ask for one at a time,
+  // with "identify anyway" for a single pin with dangles or many characters.
+  const [severalPins, setSeveralPins] = useState<{ count: number | null } | null>(null);
+  // The photo the collector said is one pin: Try again keeps that choice.
+  const onePinPhoto = useRef<string | null>(null);
   // "None of these" keeps the photo and offers ways forward instead of resetting.
   const [showRecovery, setShowRecovery] = useState(false);
   const [showRetakeTips, setShowRetakeTips] = useState(false);
@@ -304,9 +309,10 @@ export default function ScanScreen() {
     setFailure(null);
     setNoMatchFound(false);
     setShowRecovery(false);
+    setSeveralPins(null);
   }
 
-  async function runIdentify(image: CapturedImage, run = ++identifyRun.current) {
+  async function runIdentify(image: CapturedImage, run = ++identifyRun.current, options: IdentifyOptions = {}) {
     clearResult();
     setScanState('identifying');
 
@@ -321,12 +327,20 @@ export default function ScanScreen() {
 
     try {
       scanIdRef.current = null;
-      const { matches: rawMatches, imageInsights, scanId, notSure: unsure } = await identifyPin(
+      const { matches: rawMatches, imageInsights, scanId, notSure: unsure, severalPins: several, pinCount } = await identifyPin(
         image.base64,
         image.mimeType,
         session?.access_token,
+        options,
       );
       if (run !== identifyRun.current) return;
+      if (several) {
+        // Nothing from an earlier photo should pre-fill Search.
+        setInsights(null);
+        setSeveralPins({ count: pinCount });
+        setScanState('captured');
+        return;
+      }
       scanIdRef.current = scanId;
       setInsights(imageInsights);
 
@@ -377,7 +391,15 @@ export default function ScanScreen() {
 
   /** Identify the current photo again (after Cancel, or Try again). */
   const handleIdentify = () => {
-    if (captured?.base64) runIdentify(captured);
+    if (!captured?.base64) return;
+    runIdentify(captured, ++identifyRun.current, onePinPhoto.current === captured.uri ? { allowSeveralPins: true } : {});
+  };
+
+  /** "It's one pin": identify this photo without the several-pins check. */
+  const identifyAnyway = () => {
+    if (!captured?.base64) return;
+    onePinPhoto.current = captured.uri;
+    runIdentify(captured, ++identifyRun.current, { allowSeveralPins: true });
   };
 
   /** Stop waiting for this identification; the photo is kept if it's ready. */
@@ -437,6 +459,7 @@ export default function ScanScreen() {
     setFailure(null);
     setNoMatchFound(false);
     setShowRecovery(false);
+    setSeveralPins(null);
   };
   resetRef.current = handleReset;
 
@@ -548,7 +571,7 @@ export default function ScanScreen() {
           <Animated.View
             style={[
               styles.viewfinder,
-              { height: scanState === 'idle' ? idleHeight : noMatchFound ? Math.min(viewfinderHeight, 160) : viewfinderHeight, backgroundColor: '#0a0a18', borderRadius: 18, opacity: shutterAnim },
+              { height: scanState === 'idle' ? idleHeight : noMatchFound || severalPins ? Math.min(viewfinderHeight, 160) : viewfinderHeight, backgroundColor: '#0a0a18', borderRadius: 18, opacity: shutterAnim },
             ]}
           >
             {scanState === 'idle' && !LIVE_CAMERA && (
@@ -634,6 +657,31 @@ export default function ScanScreen() {
           </View>
         )}
 
+        {/* ── Several pins in the photo: scan finds one pin at a time. A
+             single pin with dangles, sliders or several characters can
+             still be identified as it is. ── */}
+        {severalPins && scanState === 'captured' && (
+          <View
+            style={[styles.recoveryCard, styles.noMatchCard, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}
+            accessibilityLabel="This photo shows several pins. Options"
+          >
+            <Text accessibilityRole="header" style={[styles.recoveryTitle, { color: colors.homeInk }]}>This looks like several pins</Text>
+            <Text style={[styles.recoverySub, { color: colors.homeMuted }]}>
+              {severalPins.count ? `We can see about ${severalPins.count} pins. ` : ''}
+              Scan identifies one pin at a time. Take a photo of just the pin you want, filling the frame.
+            </Text>
+            <Button label="Take a photo of one pin" icon="camera" onPress={handleScanPin} style={styles.noMatchPrimary} />
+            <RecoveryOption
+              icon="cpu"
+              label="It's one pin, identify anyway"
+              detail="Dangles, a slider or several characters"
+              onPress={identifyAnyway}
+              colors={colors}
+            />
+            <RecoveryOption icon="search" label="Search by name" onPress={searchFromScan} colors={colors} />
+          </View>
+        )}
+
         {/* ── Controls ── */}
         <View style={styles.controls}>
           {scanState === 'idle' && (
@@ -647,7 +695,7 @@ export default function ScanScreen() {
 
           {/* A failure has its own Try again, so the row (and its second
                Identify Pin) stays hidden; Retake sits under the error (#672). */}
-          {scanState === 'captured' && !noMatchFound && !failure && (
+          {scanState === 'captured' && !noMatchFound && !severalPins && !failure && (
             <>
               <View style={styles.captureRow}>
                 <Button label="Retake" icon="refresh-cw" variant="secondary" onPress={handleScanPin} style={styles.retakeBtn} />

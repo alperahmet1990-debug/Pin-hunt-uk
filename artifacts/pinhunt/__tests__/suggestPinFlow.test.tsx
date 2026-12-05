@@ -158,7 +158,7 @@ describe('Add a pin: AI suggestions (#394)', () => {
   it('asks "Is it one of these?"; "Yes, it’s this one" opens that pin and submits nothing', async () => {
     mockIdentify.mockResolvedValue(scan);
     await toCheck();
-    expect(mockIdentify).toHaveBeenCalledWith('front64', 'image/jpeg', 'token');
+    expect(mockIdentify).toHaveBeenCalledWith('front64', 'image/jpeg', 'token', { allowSeveralPins: true });
     expect(screen.getByRole('header', { name: 'Is it one of these?' })).toBeTruthy();
     // No way on to the details except answering.
     expect(screen.queryByRole('header', { name: 'About this pin' })).toBeNull();
@@ -292,7 +292,7 @@ describe('Add a pin: details (UX-011)', () => {
     expect(screen.getByRole('button', { name: 'Add details' })).toBeTruthy();
     // Retake with a different photo: that one hasn't been checked.
     await fireEvent.press(screen.getByText('Choose from Library', { exact: false }));
-    await waitFor(() => expect(mockIdentify).toHaveBeenCalledWith('front64', 'image/jpeg', 'token'));
+    await waitFor(() => expect(mockIdentify).toHaveBeenCalledWith('front64', 'image/jpeg', 'token', { allowSeveralPins: true }));
     expect(screen.getByRole('button', { name: 'Check the catalogue' })).toBeTruthy();
   });
 

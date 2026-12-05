@@ -137,7 +137,7 @@ describe('Scan result (UX-005)', () => {
 
   it('sends the shrunk JPEG, not the original photo (UX-050)', async () => {
     await scanToResult();
-    expect(mockIdentify).toHaveBeenCalledWith('small', 'image/jpeg', undefined);
+    expect(mockIdentify).toHaveBeenCalledWith('small', 'image/jpeg', undefined, {});
   });
 
   it('tapping a match with no catalogue photo still opens Pin detail', async () => {
@@ -244,6 +244,63 @@ describe('Scan result (UX-005)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('header', { name: 'Is this your pin?' });
     expect(mockIdentify).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Several pins in one photo', () => {
+  const ANYWAY = "It's one pin, identify anyway, Dangles, a slider or several characters";
+  const several = { matches: [], imageInsights: null, scanId: null, notSure: false, severalPins: true, pinCount: 6 };
+
+  it('asks for one pin at a time instead of showing a match', async () => {
+    mockIdentify.mockResolvedValueOnce(several);
+    await render(<ScanScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo from your library' }));
+    expect(await screen.findByRole('header', { name: 'This looks like several pins' }, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getByText(/We can see about 6 pins/)).toBeTruthy();
+    // No match, no "Not in our catalogue", no second Identify row.
+    expect(screen.queryByRole('header', { name: 'Is this your pin?' })).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Not in our catalogue yet' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Identify Pin' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Take a photo of one pin' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Search by name' })).toHaveLength(1);
+    // The first scan checks for several pins.
+    expect(mockIdentify.mock.calls[0][3]).toEqual({});
+  });
+
+  it('"identify anyway" scans the same photo without the check and shows the match', async () => {
+    mockIdentify.mockResolvedValueOnce(several);
+    await render(<ScanScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo from your library' }));
+    await screen.findByRole('header', { name: 'This looks like several pins' }, { timeout: 3000 });
+    await fireEvent.press(screen.getByRole('button', { name: ANYWAY }));
+    expect(await screen.findByRole('header', { name: 'Is this your pin?' }, { timeout: 3000 })).toBeTruthy();
+    expect(mockIdentify).toHaveBeenCalledTimes(2);
+    expect(mockIdentify.mock.calls[1][0]).toBe(mockIdentify.mock.calls[0][0]);
+    expect(mockIdentify.mock.calls[1][3]).toEqual({ allowSeveralPins: true });
+    expect(screen.queryByRole('header', { name: 'This looks like several pins' })).toBeNull();
+  });
+
+  it('Try again after a failed "identify anyway" keeps the one-pin choice', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockIdentify
+      .mockResolvedValueOnce(several)
+      .mockRejectedValueOnce(new TypeError('Network request failed'));
+    await render(<ScanScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo from your library' }));
+    await screen.findByRole('header', { name: 'This looks like several pins' }, { timeout: 3000 });
+    await fireEvent.press(screen.getByRole('button', { name: ANYWAY }));
+    await screen.findByRole('button', { name: 'Try again' }, { timeout: 3000 });
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('header', { name: 'Is this your pin?' }, { timeout: 3000 });
+    expect(mockIdentify.mock.calls[2][3]).toEqual({ allowSeveralPins: true });
+  });
+
+  it('says "several pins" without a number when the server gives none', async () => {
+    mockIdentify.mockResolvedValueOnce({ ...several, pinCount: null });
+    await render(<ScanScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo from your library' }));
+    await screen.findByRole('header', { name: 'This looks like several pins' }, { timeout: 3000 });
+    expect(screen.queryByText(/We can see about/)).toBeNull();
   });
 });
 
@@ -371,7 +428,7 @@ describe('Auto-identify after capture (UX-008a)', () => {
     // The re-run gets the default two-match result.
     await screen.findByRole('header', { name: 'Is this your pin?' });
     expect(mockIdentify).toHaveBeenCalledTimes(2);
-    expect(mockIdentify).toHaveBeenLastCalledWith('small', 'image/jpeg', undefined);
+    expect(mockIdentify).toHaveBeenLastCalledWith('small', 'image/jpeg', undefined, {});
   });
 });
 

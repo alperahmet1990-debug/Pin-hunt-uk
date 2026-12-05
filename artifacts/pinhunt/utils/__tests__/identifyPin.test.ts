@@ -115,6 +115,25 @@ describe('identifyPin', () => {
       expect(jest.getTimerCount()).toBe(0);
     });
   });
+  it('reports a several-pins answer, and asks the server to skip the check only when told to', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ matches: [], status: 'several_pins', severalPins: true, pinCount: 5 }),
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const result = await identifyPin('abc', 'image/jpeg');
+    expect(result).toMatchObject({ severalPins: true, pinCount: 5, matches: [] });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ imageBase64: 'abc', mimeType: 'image/jpeg' });
+
+    await identifyPin('abc', 'image/jpeg', undefined, { allowSeveralPins: true });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ imageBase64: 'abc', mimeType: 'image/jpeg', allowSeveralPins: true });
+  });
+
+  it('treats an older server (no severalPins) as a normal scan', async () => {
+    globalThis.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ matches: [] }) }) as unknown as typeof fetch;
+    expect(await identifyPin('abc', 'image/jpeg')).toMatchObject({ severalPins: false, pinCount: null });
+  });
+
   it('passes the scan id through, or null when an older server sends none', async () => {
     globalThis.fetch = jest.fn().mockResolvedValue({
       ok: true,

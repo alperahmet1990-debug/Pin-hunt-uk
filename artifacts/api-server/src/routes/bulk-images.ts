@@ -18,6 +18,7 @@
  *   POST /admin/bulk-images/batches/:id/accuracy    re-match confirmed photos, report right first / top 5
  *   POST /admin/bulk-images/batches/:id/process     resume background work
  *   POST /admin/bulk-images/batches/:id/retry-failed
+ *   POST /admin/bulk-images/batches/:id/auto-confirm { apply? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
  * Items
  *   GET  /admin/bulk-images/items/:id               review detail
  *   GET  /admin/bulk-images/items/:id/picks         look-alikes (picture index) + sets to browse
@@ -51,6 +52,7 @@ import { createPipelineDeps } from "../services/bulkImages/deps";
 import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
+import { autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 
 const router: IRouter = Router();
@@ -520,6 +522,65 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
 });
 
 const REVIEWABLE = ["suggested", "unmatched", "flagged", "skipped", "cleaned", "confirmed", "failed"];
+
+/**
+ * Auto-confirm: the batch's suggested photos whose 99% photo match the
+ * seller's listing agrees with (autoConfirm.ts). Without `apply` it only
+ * counts; with it, it confirms them as the admin who pressed it, noting why.
+ */
+router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: AdminRequest, res) => {
+  try {
+    const db = getServiceClient();
+    const batch = await loadBatch(String(req.params.id));
+    if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
+    const apply = (req.body ?? {}).apply === true;
+    const { data, error } = await db.from("bulk_image_items")
+      .select("id, status, match_band, top_confidence, candidates, description, cleaned_path")
+      .eq("batch_id", batch.id).eq("status", "suggested").limit(5000);
+    if (error) throw new Error(error.message);
+    type Row = { id: string; status: string; match_band: string | null; top_confidence: number | null; candidates: Array<{ pinhuntId: string }> | null; description: { hint?: { candidates?: string[] } } | null; cleaned_path: string | null };
+    const rows = ((data ?? []) as unknown as Row[]).map((r) => ({ ...r, hintCandidates: r.description?.hint?.candidates ?? null }));
+    const strong = rows.filter((r) => autoConfirmTarget(r));
+    // The listing behind each photo, and the pins they'd be confirmed to.
+    const listings = new Map<string, AutoConfirmListing>();
+    if (strong.length) {
+      for (let i = 0; i < strong.length; i += 100) {
+        const ids = strong.slice(i, i + 100).map((r) => r.id);
+        const { data: photos } = await db.from("seller_photos").select("bulk_item_id, item_id").in("bulk_item_id", ids);
+        const byItem = new Map(((photos ?? []) as Array<{ bulk_item_id: string; item_id: string }>).map((p) => [p.item_id, p.bulk_item_id]));
+        if (!byItem.size) continue;
+        const { data: items } = await db.from("seller_items")
+          .select("id, release_year, edition_size, catalogue_check, catalogue_candidates").in("id", [...byItem.keys()]);
+        for (const it of (items ?? []) as Array<AutoConfirmListing & { id: string }>) listings.set(byItem.get(it.id)!, it);
+      }
+    }
+    const pins = new Map((await getPinRepo().getPinsByIds([...new Set(strong.map((r) => autoConfirmTarget(r)!))]).catch(() => [] as CataloguePin[])).map((p) => [p.id, p]));
+    const reasons: Record<string, number> = {};
+    const ready: Array<{ row: Row; pinhuntId: string }> = [];
+    for (const r of rows) {
+      const top = autoConfirmTarget(r);
+      const v = autoConfirmVerdict(r, listings.get(r.id) ?? null, top ? pins.get(top) ?? null : null);
+      if (v.ok) ready.push({ row: r, pinhuntId: v.pinhuntId });
+      else reasons[v.reason] = (reasons[v.reason] ?? 0) + 1;
+    }
+    let confirmed = 0;
+    if (apply) {
+      for (const { row, pinhuntId } of ready) {
+        const nextStatus = row.cleaned_path ? "cleaned" : "confirmed";
+        const { data: done, error: upErr } = await db.from("bulk_image_items").update({
+          status: nextStatus, failed_stage: null, error: null,
+          matched_pinhunt_id: pinhuntId, match_method: "suggested_top",
+          confirmed_by: req.adminId, confirmed_at: new Date().toISOString(),
+          review_notes: "Auto-confirmed: photo match 99% or more, and the seller's listing points to the same pin.",
+        }).eq("id", row.id).eq("status", "suggested").select("id");
+        if (upErr) throw new Error(upErr.message);
+        confirmed += (done ?? []).length;
+      }
+      if (confirmed) void kick(batch.id, ["clean"]).catch(() => {});
+    }
+    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length });
+  } catch (err) { fail(res, err); }
+});
 
 router.post("/admin/bulk-images/items/:id/confirm", guard, async (req: AdminRequest, res) => {
   try {

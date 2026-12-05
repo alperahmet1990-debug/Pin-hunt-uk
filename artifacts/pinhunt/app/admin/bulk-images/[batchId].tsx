@@ -316,6 +316,9 @@ export default function BulkImageBatchScreen() {
           <TabButton label={`Problems (${problems})`} on={tab === 'problems'} onPress={() => setTab('problems')} />
         </View>
 
+        {tab === 'review' && (
+          <AutoConfirmBar batchId={data.batch.id} suggested={data.items.filter((i) => i.status === 'suggested').length} reload={load} />
+        )}
         {tab === 'review' && <ReviewPanel items={data.items} patchItem={patchItem} reload={load} />}
         {tab === 'publish' && (
           <PublishPanel items={data.items.filter((i) => i.status === 'cleaned' || i.status === 'confirmed' || i.status === 'cleaning')}
@@ -324,6 +327,64 @@ export default function BulkImageBatchScreen() {
         {tab === 'problems' && <ProblemsPanel batchId={data.batch.id} items={data.items} reload={load} />}
       </ScrollView>
     </>
+  );
+}
+
+// ── Auto-confirm ─────────────────────────────────────────────────────────────
+
+interface AutoConfirmCounts { eligible: number; confirmed: number; suggested: number; reasons: Record<string, number> }
+
+/**
+ * "Auto-confirm N": photos whose 99% match the seller's listing points to as
+ * well (server: services/bulkImages/autoConfirm.ts). Counted when the list
+ * changes; confirmed in one press, as you.
+ */
+function AutoConfirmBar({ batchId, suggested, reload }: { batchId: string; suggested: number; reload: () => void }) {
+  const colors = useColors();
+  const api = useApi();
+  const [counts, setCounts] = useState<AutoConfirmCounts | null>(null);
+  const [working, setWorking] = useState(false);
+  const [done, setDone] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!suggested) { setCounts(null); return; }
+    let live = true;
+    api<AutoConfirmCounts>(`/admin/bulk-images/batches/${batchId}/auto-confirm`, { method: 'POST', body: {} })
+      .then((c) => { if (live) setCounts(c); })
+      .catch(() => { if (live) setCounts(null); });
+    return () => { live = false; };
+  }, [api, batchId, suggested]);
+
+  const run = async () => {
+    setWorking(true);
+    setError(null);
+    try {
+      const r = await api<AutoConfirmCounts>(`/admin/bulk-images/batches/${batchId}/auto-confirm`, { method: 'POST', body: { apply: true } });
+      setDone(r.confirmed);
+      setCounts((c) => c && { ...c, eligible: 0 });
+      reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Auto-confirm failed.');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  if (!counts?.eligible && done === null) return null;
+  return (
+    <View style={[styles.quickBar, { backgroundColor: colors.homeSurface, borderColor: colors.owned }]}>
+      <Feather name="zap" size={16} color={colors.owned} />
+      <Text style={[styles.meta, { color: colors.homeInk, flex: 1, minWidth: 200 }]}>
+        {counts?.eligible
+          ? `${counts.eligible} photo${counts.eligible === 1 ? '' : 's'} matched at 99% or more, and the seller's listing points to the same pin.`
+          : `Auto-confirmed ${done} photo${done === 1 ? '' : 's'}.`}
+      </Text>
+      {!!counts?.eligible && (
+        <Btn kind="primary" icon="check-circle" label={working ? 'Confirming…' : `Auto-confirm ${counts.eligible}`} onPress={run} disabled={working} />
+      )}
+      {error && <Text style={{ color: colors.destructive, fontSize: 12 }}>{error}</Text>}
+    </View>
   );
 }
 

@@ -369,3 +369,25 @@ describe('create new pin from a no-match photo', () => {
     }));
   });
 });
+
+describe('auto-confirm', () => {
+  it('shows how many 99% matches the listing agrees with, and confirms them in one press', async () => {
+    fetchMock.mockImplementation((url: string, init?: { body?: string }) => {
+      const body = url.endsWith('/batches/batch-1') ? batch
+        : url.endsWith('/items/a') ? detail('a', 'Castle Mickey')
+        : url.endsWith('/items/b') ? detail('b', 'Minnie Macaron')
+        : url.endsWith('/auto-confirm') ? (JSON.parse(init?.body ?? '{}').apply
+          ? { eligible: 2, confirmed: 2, suggested: 2, reasons: {} }
+          : { eligible: 2, confirmed: 0, suggested: 2, reasons: {} })
+        : { status: 'confirmed' };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Auto-confirm 2'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/auto-confirm') && JSON.parse(String(i?.body ?? '{}')).apply === true);
+      expect(call).toBeTruthy();
+    });
+    expect(await screen.findByText('Auto-confirmed 2 photos.')).toBeTruthy();
+  });
+});

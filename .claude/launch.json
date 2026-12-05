@@ -4,8 +4,33 @@
     {
       "name": "pinhunt-web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "@workspace/pinhunt", "run", "dev:local"],
+      "runtimeArgs": [
+        "--filter",
+        "@workspace/pinhunt",
+        "run",
+        "dev:local"
+      ],
       "port": 60052,
+      "autoPort": false
+    },
+    {
+      "name": "pinhunt-web-staging",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PORT=60053 pnpm --filter @workspace/pinhunt run dev:staging"
+      ],
+      "port": 60053,
+      "autoPort": false
+    },
+    {
+      "name": "api-server-staging",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd artifacts/api-server && pnpm run build && export SUPABASE_ANON_KEY=\"$(grep '^EXPO_PUBLIC_SUPABASE_ANON_KEY=' ../pinhunt/.env.staging | cut -d= -f2- | tr -d ' \"')\" && BULK_IMAGE_MATCHER_ENABLED=true pnpm run start:staging"
+      ],
+      "port": 3000,
       "autoPort": false
     }
   ]

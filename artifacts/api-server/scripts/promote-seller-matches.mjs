@@ -76,7 +76,7 @@ async function exportFromStaging(o, env, log, deps = {}) {
       const items = [];
       for (let from = 0; ; from += 1000) {
         const page = must(await db.from("bulk_image_items")
-          .select("id, batch_id, status, matched_pinhunt_id, match_method, confirmed_by, confirmed_at, original_path, original_sha256, original_filename, width, height")
+          .select("id, batch_id, status, matched_pinhunt_id, match_method, confirmed_by, confirmed_at, original_path, original_sha256, original_filename, width, height, description")
           .in("status", CONFIRMED_STATES).order("created_at").order("id").range(from, from + 999), "bulk_image_items");
         items.push(...page);
         if (page.length < 1000) break;

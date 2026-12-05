@@ -171,6 +171,19 @@ describe("import (production)", () => {
   }
   const PINS = { "PHUK-10100001": { id: "P1", image_url: null }, "PHUK-10100002": { id: "P2", image_url: null } };
 
+  it("carries each photo's pin box across, so publish crops to the pin; a bad or missing box is left out", async () => {
+    const { manifest, files } = await exportOf([
+      stagingRow(1, { bulk_item: { description: { box: [0.2, 0.3, 0.8, 0.9], pinCount: 1 } } }),
+      stagingRow(2, { bulk_item: { description: { box: [0.9, 0.3, 0.2, 0.9] } } }),
+    ]);
+    expect(manifest.rows.map((r) => r.pinBox)).toEqual([[0.2, 0.3, 0.8, 0.9], null]);
+    const db = prodDb({ pins: PINS });
+    const { plan: p } = await runCheck({ db, manifest, readFile: async (n) => files.get(n) });
+    await runImport({ db, storage: fakeStorage(), plan: p, confirmedBy: ADMIN, newId });
+    expect(db.items[0].description).toEqual({ box: [0.2, 0.3, 0.8, 0.9] });
+    expect("description" in db.items[1]).toBe(false);
+  });
+
   it("creates one confirmed batch with the originals, the listing and the credit link; publishes nothing; re-running adds nothing", async () => {
     const db = prodDb({ pins: PINS });
     const storage = fakeStorage();

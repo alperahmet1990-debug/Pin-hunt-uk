@@ -31,6 +31,8 @@ export const BULK_PROCESS_ENTRY = path.join(API_ROOT, "src/services/bulkImages/c
 export const REMATCH_ENTRY = path.join(API_ROOT, "src/services/market/refresh/rematch.ts");
 /** Clean and publish confirmed matcher photos without the API (bulk-images-publish.mjs). */
 export const BULK_PUBLISH_ENTRY = path.join(API_ROOT, "src/services/bulkImages/publishCli.ts");
+/** Replace published matcher photos with re-cleaned, cropped ones (bulk-images-recrop.mjs). */
+export const BULK_RECROP_ENTRY = path.join(API_ROOT, "src/services/bulkImages/recrop.ts");
 const CACHE_DIR = path.join(API_ROOT, "node_modules/.cache/pinhunt-market-refresh");
 
 const SILENT_LOGGER = `

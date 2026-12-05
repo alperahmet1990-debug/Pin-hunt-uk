@@ -110,6 +110,8 @@ export async function runExport({ db, download, writeFile, seller = null, now = 
       file,
       width: item.width ?? null,
       height: item.height ?? null,
+      // Where the main pin sits in the photo: publish crops to it before cleaning.
+      pinBox: pinBox(item.description?.box),
       originalFilename: item.original_filename ?? null,
       seller: { platform: s?.platform ?? "ebay", username: s?.platform_username ?? null, displayName: s?.display_name ?? null },
       listing: { source: listing?.source ?? null, externalId: listing?.external_id ?? null, ...listingFields },
@@ -131,6 +133,13 @@ export async function runExport({ db, download, writeFile, seller = null, now = 
 }
 
 /** Parse and sanity-check a manifest read from disk. */
+/** A pin box [left, top, right, bottom] in fractions of the photo, or null. */
+export function pinBox(box) {
+  if (!Array.isArray(box) || box.length !== 4 || !box.every((v) => typeof v === "number" && v >= 0 && v <= 1)) return null;
+  const [l, t, r, b] = box;
+  return l < r && t < b ? box : null;
+}
+
 export function readManifest(text) {
   const m = JSON.parse(text);
   if (m?.version !== MANIFEST_VERSION || !Array.isArray(m.rows)) throw new Error("not a promote-seller-matches manifest (version 1).");
@@ -343,6 +352,7 @@ export async function runImport({ db, storage, plan, confirmedBy, now = () => ne
           original_sha256: r.originalSha256,
           width: r.width,
           height: r.height,
+          ...(pinBox(r.pinBox) ? { description: { box: pinBox(r.pinBox) } } : {}),
           matched_pinhunt_id: r.pinhuntId,
           match_method: r.matchMethod,
           confirmed_by: confirmedBy,

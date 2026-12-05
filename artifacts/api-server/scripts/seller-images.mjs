@@ -104,6 +104,27 @@ async function fetchImage(url) {
 }
 
 let lexiconPromise = null;
+let limitedSearchMissing = false;
+
+const isMissingFunction = (e) => e?.code === "PGRST202" || /could not find the function/i.test(e?.message ?? "");
+
+/**
+ * Word search with the status filter and the limit inside the query
+ * (search_catalogue_pins_limited, migration 101), so the database stops once it
+ * has enough rows. search_catalogue_pins (076) builds every matching pin first,
+ * which made broad words read thousands of rows per call. Until 101 is applied
+ * it falls back to 076, as before. Returns { data, error } like a query.
+ */
+async function catalogueWordSearch(db, tokens, cols, limit, activeOnly) {
+  if (!limitedSearchMissing) {
+    const res = await db.rpc("search_catalogue_pins_limited", { p_tokens: tokens, p_limit: limit, p_active_only: activeOnly }).select(cols);
+    if (!res.error || !isMissingFunction(res.error)) return res;
+    limitedSearchMissing = true;
+  }
+  let q = db.rpc("search_catalogue_pins", { p_tokens: tokens, p_character: null }).select(cols);
+  if (activeOnly) q = q.eq("status", "active");
+  return await q.limit(limit);
+}
 
 function repo(db) {
   return {
@@ -305,19 +326,19 @@ function repo(db) {
     },
     async itemsToPrecheck(sellerId, limit, recheckBefore, runStarted = null) {
       let q = db.from("seller_items")
-        .select("id, external_id, title, category, pin_name, characters, edition_size, release_year")
+        .select("id, external_id, title, category, pin_name, characters, edition_size, release_year, catalogue_check, catalogue_candidates")
         .eq("seller_id", sellerId);
       q = recheckBefore
         ? q.or(`catalogue_checked_at.is.null,catalogue_checked_at.lt.${recheckBefore}`)
         : q.eq("catalogue_check", "unchecked");
-      // Not one this run already tried (a failed check stays "unchecked" for the next run).
+      // Not one this run already tried (a failed check stays "unchecked" for the next run),
+      // nor, with --retry-after-days, one tried within those days (runPrecheck moves runStarted back).
       if (runStarted && !recheckBefore) q = q.or(`catalogue_checked_at.is.null,catalogue_checked_at.lt.${runStarted}`);
       return must(await q.order("created_at", { ascending: true }).limit(limit), "seller_items");
     },
-    /** The catalogue's own text search (migration 076); service role sees every pin. PinHunt ids and image presence only. */
+    /** The catalogue's own text search (migrations 076/101); service role sees every pin. PinHunt ids and image presence only. */
     async searchCatalogue(tokens, limit) {
-      return must(await db.rpc("search_catalogue_pins", { p_tokens: tokens })
-        .select("pinhunt_id, image_url, release_year, limited_edition_size").limit(limit), "search_catalogue_pins");
+      return must(await catalogueWordSearch(db, tokens, "pinhunt_id, image_url, release_year, limited_edition_size", limit, false), "search_catalogue_pins");
     },
     async knownHashes(sellerId) {
       const out = [];
@@ -358,6 +379,7 @@ function repo(db) {
       const cols = "pinhunt_id, title, collection, brand, origin, main_character, all_characters, release_year, limited_edition_size, image_url, status";
       const safe = (words ?? []).filter((w) => /^[a-z0-9]+$/.test(w));
       let q;
+      let res;
       if (editionSize || years) {
         // Filtered by LE size and/or year IN the query (the pins table, not the
         // search function, which builds every word match before any filter and
@@ -371,9 +393,9 @@ function repo(db) {
         // with words long enough for its trigram index; broad short words would time out.
         // null = search skipped (not "nothing found"): prematchItem won't call the listing a new pin.
         if (!safe.length || safe.length < (words ?? []).length || safe.some((w) => w.length < 4)) return null;
-        q = db.rpc("search_catalogue_pins", { p_tokens: safe, p_character: null }).select(cols).eq("status", "active");
+        res = await catalogueWordSearch(db, safe, cols, 300, true);
       }
-      const { data, error } = await q.limit(300);
+      const { data, error } = res ?? await q.limit(300);
       // A failed query must not look like "nothing found": prematchItem marks the listing unchecked.
       if (error) throw new Error(`catalogue query failed: ${error.message}`);
       return data ?? [];
@@ -598,7 +620,7 @@ async function main() {
       log(dryNote);
       return;
     case "precheck":
-      show("precheck (catalogue search only: no AI, eBay or Pixian calls):", await runPrecheck({ db: repo(db), seller, limit: opts.limit, recheck: !!opts.recheck, apply: opts.apply, log }));
+      show("precheck (catalogue search only: no AI, eBay or Pixian calls):", await runPrecheck({ db: repo(db), seller, limit: opts.limit, recheck: !!opts.recheck, retryAfterDays: opts.retryAfterDays ?? 0, apply: opts.apply, log }));
       log(dryNote);
       return;
     case "store-photos":

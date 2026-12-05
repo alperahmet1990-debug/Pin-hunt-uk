@@ -595,6 +595,30 @@ describe("catalogue precheck", () => {
     expect(db.updateItem).not.toHaveBeenCalled();
   });
 
+  it("writes only the timestamp when the result hasn't changed, and backs off failed listings", async () => {
+    const same = { ...item("Mickey pin"), id: "i1", catalogue_check: "has_image", catalogue_candidates: [{ pinhuntId: "PHUK-9", hasImage: true }] };
+    const changed = { ...item("Mickey pin"), id: "i2", catalogue_check: "unchecked", catalogue_candidates: [] };
+    let served = false;
+    const db = {
+      itemsToPrecheck: vi.fn(async () => (served ? [] : ((served = true), [same, changed]))),
+      searchCatalogue: vi.fn(async () => [pin("PHUK-9", REAL)]),
+      updateItem: vi.fn(async () => {}),
+    };
+    const stats = await runPrecheck({ db, seller: SELLER, limit: 50, apply: true, retryAfterDays: 7 });
+    expect(stats).toMatchObject({ checked: 2, has_image: 2, unchanged: 1 });
+    expect(db.updateItem).toHaveBeenCalledWith("i1", { catalogue_checked_at: expect.any(String) });
+    expect(db.updateItem).toHaveBeenCalledWith("i2", expect.objectContaining({ catalogue_check: "has_image" }));
+    // Failed listings are offered again only if last tried 7+ days ago.
+    const triedBefore = db.itemsToPrecheck.mock.calls[0][3];
+    expect(Date.now() - Date.parse(triedBefore)).toBeGreaterThanOrEqual(7 * 86_400_000 - 5_000);
+    expect(db.itemsToPrecheck.mock.calls[0][2]).toBeNull();
+  });
+
+  it("--retry-after-days is parsed and bounded", () => {
+    expect(parseArgs(["precheck", "--seller", "qualitypins4u", "--limit", "10", "--retry-after-days", "7"]).retryAfterDays).toBe(7);
+    expect(() => parseArgs(["precheck", "--seller", "qualitypins4u", "--limit", "10", "--retry-after-days", "0"])).toThrow();
+  });
+
   it("store-photos and queue leave out listings whose pin already has a photo", async () => {
     const photo = await sharp({ create: { width: 100, height: 100, channels: 3, background: "#888" } }).png().toBuffer();
     const stored = (n, check) => ({ id: `p${n}`, sha256: `sha${n}`, storage_path: `S1/p${n}.jpg`, position: 0, item: { source: "ebay_active", external_id: `${n}`, title: `Stitch pin ${n}`, catalogue_check: check } });

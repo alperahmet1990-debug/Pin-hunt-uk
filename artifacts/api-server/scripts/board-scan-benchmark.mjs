@@ -22,22 +22,12 @@
  * can be estimated before review: { "<scanId>": { "pins": 24 } }
  *
  * Upload flags: --contributor "Name" --evidence "where permission is kept"
- * (default: a PinHunt-owned photo), --no-public (match only, no clean-up),
- * --max-usd 1.50 (stop before the next board once measured spend reaches it).
- *
- * The collector columns (lib/board-bench-collector.mjs) ask "would this work
- * for a collector?": right pin first / in the top 5, pins shown as Matched
- * that were wrong, and suggestions with a public photo a collector could
- * check. Cost is at OpenAI's list price for gpt-5.6-luna unless
- * BOARD_BENCH_USD_PER_M_INPUT / BOARD_BENCH_USD_PER_M_OUTPUT say otherwise.
- * Read cost and time from `upload` (before review: confirming pins can
- * re-match others) and accuracy from `report` (after review).
+ * (default: a PinHunt-owned photo), --no-public (match only, no clean-up).
  */
 import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { requireStaging } from "./lib/staging-guard.mjs";
-import { collectorMetrics, LIST_PRICE } from "./lib/board-bench-collector.mjs";
 
 const [, , command, ...rest] = process.argv;
 const flags = {};
@@ -95,10 +85,6 @@ async function waitFor(id) {
 }
 
 const pct = (n) => (n == null ? "—" : `${Math.round(n * 100)}%`);
-const price = {
-  inputPerM: Number(process.env.BOARD_BENCH_USD_PER_M_INPUT) || LIST_PRICE.inputPerM,
-  outputPerM: Number(process.env.BOARD_BENCH_USD_PER_M_OUTPUT) || LIST_PRICE.outputPerM,
-};
 
 function row(view, expected) {
   const m = view.metrics;
@@ -131,27 +117,6 @@ function row(view, expected) {
     pixian: m.pixianCalls,
     costUsd: m.estimatedCostUsd ?? "set BOARD_COST_* to estimate",
     seconds: m.totalSeconds,
-    ...collectorColumns(view),
-  };
-}
-
-/** The collector view of the same board (no AI calls). */
-function collectorColumns(view) {
-  const c = collectorMetrics(view, price);
-  return {
-    rightFirst: c.answered ? `${pct(c.top1)} of ${c.answered}` : "review first",
-    inTop5: c.answered ? pct(c.top5) : "review first",
-    shownMatched: c.shownMatched,
-    matchedButWrong: c.answered ? `${c.confidentlyWrong} (${pct(c.confidentlyWrongRate)})` : "review first",
-    notSure: c.notSure,
-    notIdentified: c.notIdentified,
-    undecidedShownMatched: c.undecidedShownMatched,
-    suggestionHasPublicPhoto: pct(c.suggestionPictured),
-    answerHasPublicPhoto: c.answered ? pct(c.answerPictured) : "review first",
-    detectSeconds: c.detectSeconds,
-    matchSeconds: c.matchSeconds,
-    listPriceUsd: c.costUsd,
-    perPinUsd: c.costPerPinUsd,
   };
 }
 
@@ -165,19 +130,7 @@ const expected = flags.expected ? JSON.parse(fs.readFileSync(flags.expected, "ut
 const views = [];
 
 if (command === "upload") {
-  // --max-usd: stop before the next board once measured spend reaches this
-  // (OpenAI at list price plus the Vertex estimate, from each board's tokens).
-  const maxUsd = flags["max-usd"] != null ? Number(flags["max-usd"]) : null;
-  if (maxUsd != null && !(maxUsd > 0)) {
-    console.error("--max-usd needs a positive number of dollars.");
-    process.exit(2);
-  }
-  let spentUsd = 0;
   for (const file of args) {
-    if (maxUsd != null && spentUsd >= maxUsd) {
-      console.log(`Stopping: measured spend $${spentUsd.toFixed(4)} has reached --max-usd ${maxUsd}. Not uploaded: ${args.slice(args.indexOf(file)).map((f) => path.basename(f)).join(", ")}`);
-      break;
-    }
     const imageBase64 = fs.readFileSync(file).toString("base64");
     const contributor = flags.contributor;
     const { scan, duplicate } = await call("/admin/board-scans", {
@@ -196,10 +149,7 @@ if (command === "upload") {
       }),
     });
     console.log(`${path.basename(file)} → ${scan.id}${duplicate ? " (already uploaded — reusing)" : ""}`);
-    const view = await waitFor(scan.id);
-    views.push(view);
-    if (!duplicate) spentUsd += collectorMetrics(view, price).costUsd;
-    if (maxUsd != null) console.log(`  spent so far ≈ $${spentUsd.toFixed(4)} of $${maxUsd}`);
+    views.push(await waitFor(scan.id));
   }
   console.log("\nNow review each board in the app (Admin → Board Scans), then run `report` with these ids for accuracy:");
   console.log(views.map((v) => v.scan.id).join(" "));
@@ -210,11 +160,5 @@ if (command === "upload") {
 const rows = views.map((v) => row(v, expected[v.scan.id] ?? expected[v.scan.title]));
 printTable(rows);
 const out = path.resolve(`board-bench-${Date.now()}.json`);
-fs.writeFileSync(out, JSON.stringify({
-  at: new Date().toISOString(),
-  price,
-  rows,
-  // Each wrong first answer: how it was shown, and where the right pin came.
-  misses: Object.fromEntries(views.map((v) => [v.scan.title ?? v.scan.id, collectorMetrics(v, price).misses])),
-}, null, 2));
+fs.writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), rows }, null, 2));
 console.log(`\nSaved ${out}`);

@@ -363,6 +363,7 @@ SOLDGRAPH_ENABLED=true SELLER_SOLD_SYNC_ENABLED=true node --env-file=<staging en
 - **What carries over:** the confirmation (seller photo → PinHunt pin). Staging and production give each Pin & Pop pin the same PinHunt id.
 - **The photo:** the seller's *original*, exactly as the matcher saw it. The staging cleaned file never goes over: staging cleans in Pixian test mode, so it carries Pixian's test watermark.
 - **In production:** each photo becomes a **confirmed** item in a new Bulk Image Matcher batch, "<seller> · promoted from staging <date>". It is cleaned there with live Pixian, and you publish it from the batch's **Publish** tab with the PinHunt watermark and the seller credit.
+- **New pins made in the matcher:** a pin created with the staging matcher's **Create new pin** exists only in staging. `export` saves its catalogue record with the photo (only when the staging pin names that photo in `external_identifiers.bulkImageItemId`). `check` counts it as `readyNewPin` when production doesn't have the pin. `import` creates it in production first, with the same PinHunt id and details, and then imports the photo. If the photo fails, the new pin is removed again. A pin production already has is never changed.
 - **It never publishes, never replaces a pin's existing photo, and uses no AI.**
 
 **Before the first import (production, each a separate approval):**

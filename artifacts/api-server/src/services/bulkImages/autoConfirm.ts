@@ -1,0 +1,79 @@
+/**
+ * Auto-confirm for the Bulk Image Matcher: which suggested photos are safe to
+ * confirm without a person looking at them.
+ *
+ * The photo match alone isn't enough: near-identical siblings (same artwork,
+ * another year, LE size or park) can match at 99%. So a photo qualifies only
+ * when two independent signals agree:
+ *   - the photo match is "confident" with a top confidence of 99% or more,
+ *     was checked against a reference picture, and the photo shows one pin;
+ *   - the seller's listing (its text, matched to the catalogue before the
+ *     photo was) points first to that same pin, and the listing's year and LE
+ *     size don't contradict the pin's.
+ * Everything else stays in Review. Nothing here publishes.
+ */
+
+export const AUTO_CONFIRM_MIN_CONFIDENCE = 99;
+
+export interface AutoConfirmItem {
+  status: string;
+  match_band: string | null;
+  top_confidence: number | null;
+  candidates: Array<{ pinhuntId: string }> | null;
+  /** The match was checked against a reference picture (as "Confirm all confident"). */
+  match_verified?: boolean | null;
+  /** description.pinCount: how many pins the photo shows. */
+  pinCount?: number | null;
+  /** description.hint.candidates: the listing's catalogue pins, best first. */
+  hintCandidates?: string[] | null;
+}
+
+export interface AutoConfirmListing {
+  release_year: number | null;
+  edition_size: number | null;
+  catalogue_check: string | null;
+  catalogue_candidates: Array<{ pinhuntId?: string; score?: number | null }> | null;
+}
+
+export interface AutoConfirmPin {
+  releaseYear?: number | null;
+  limitedEditionSize?: number | null;
+}
+
+export type AutoConfirmVerdict =
+  | { ok: true; pinhuntId: string }
+  | { ok: false; reason: "not_suggested" | "not_confident" | "not_verified" | "several_pins" | "no_listing" | "listing_disagrees" | "listing_not_one_pin" | "year_differs" | "edition_size_differs" | "pin_missing" };
+
+/** The listing's best catalogue pin: the highest scored, else the first hinted. */
+export function listingBestPin(listing: AutoConfirmListing | null, hintCandidates?: string[] | null): string | null {
+  const scored = (listing?.catalogue_candidates ?? [])
+    .filter((c): c is { pinhuntId: string; score?: number | null } => typeof c?.pinhuntId === "string")
+    .map((c, i) => ({ id: c.pinhuntId, score: typeof c.score === "number" ? c.score : -Infinity, i }))
+    .sort((a, b) => b.score - a.score || a.i - b.i);
+  if (scored.length) return scored[0].id;
+  return hintCandidates?.find((id) => typeof id === "string") ?? null;
+}
+
+/** The photo's top match, if this photo may be confirmed automatically. */
+export function autoConfirmTarget(item: AutoConfirmItem): string | null {
+  if (item.status !== "suggested") return null;
+  if (item.match_band !== "confident" || (item.top_confidence ?? 0) < AUTO_CONFIRM_MIN_CONFIDENCE) return null;
+  return item.candidates?.[0]?.pinhuntId ?? null;
+}
+
+export function autoConfirmVerdict(item: AutoConfirmItem, listing: AutoConfirmListing | null, pin: AutoConfirmPin | null): AutoConfirmVerdict {
+  if (item.status !== "suggested") return { ok: false, reason: "not_suggested" };
+  const top = autoConfirmTarget(item);
+  if (!top) return { ok: false, reason: "not_confident" };
+  if ((item.pinCount ?? 1) > 1) return { ok: false, reason: "several_pins" };
+  if (!item.match_verified) return { ok: false, reason: "not_verified" };
+  if (!listing && !item.hintCandidates?.length) return { ok: false, reason: "no_listing" };
+  if (listing?.catalogue_check === "not_a_pin" || listing?.catalogue_check === "possible_new_pin") return { ok: false, reason: "listing_not_one_pin" };
+  const best = listingBestPin(listing, item.hintCandidates);
+  if (!best) return { ok: false, reason: "no_listing" };
+  if (best !== top) return { ok: false, reason: "listing_disagrees" };
+  if (!pin) return { ok: false, reason: "pin_missing" };
+  if (listing?.release_year && pin.releaseYear && listing.release_year !== pin.releaseYear) return { ok: false, reason: "year_differs" };
+  if (listing?.edition_size && pin.limitedEditionSize && listing.edition_size !== pin.limitedEditionSize) return { ok: false, reason: "edition_size_differs" };
+  return { ok: true, pinhuntId: top };
+}

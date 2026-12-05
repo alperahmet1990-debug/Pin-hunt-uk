@@ -18,6 +18,10 @@
  *   POST /admin/bulk-images/batches/:id/accuracy    re-match confirmed photos, report right first / top 5
  *   POST /admin/bulk-images/batches/:id/process     resume background work
  *   POST /admin/bulk-images/batches/:id/retry-failed
+ *   GET  /admin/bulk-images/batches/:id/drafts      draft pins for no-match photos (services/bulkImages/drafts.ts)
+ *   POST /admin/bulk-images/batches/:id/drafts      make drafts for no-match photos with a listing
+ *   POST /admin/bulk-images/drafts/:pinhuntId/approve | use-existing { pinhuntId } | reject
+ *   POST /admin/bulk-images/batches/:id/auto-confirm { apply? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
  * Items
  *   GET  /admin/bulk-images/items/:id               review detail
  *   GET  /admin/bulk-images/items/:id/picks         look-alikes (picture index) + sets to browse
@@ -55,6 +59,8 @@ const pixianTestMode = () => (process.env.PIXIAN_TEST_MODE ?? "").toLowerCase() 
 import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
+import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
+import { autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 
 const router: IRouter = Router();
@@ -536,6 +542,248 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
 });
 
 const REVIEWABLE = ["suggested", "unmatched", "flagged", "skipped", "cleaned", "confirmed", "failed"];
+
+// ── Draft pins for no-match photos ──────────────────────────────────────────
+
+const DRAFT_LISTING_COLUMNS = "title, listing_url, pin_name, characters, franchise, release_year, edition_type, edition_size, release_location, series, set_name, catalogue_check";
+const MAX_DRAFTS_PER_CALL = 200;
+
+/** The seller listing behind each photo id (photos without one are left out). */
+async function listingsFor(db: SupabaseClient, itemIds: string[]): Promise<Map<string, DraftListing>> {
+  const out = new Map<string, DraftListing>();
+  for (let i = 0; i < itemIds.length; i += 100) {
+    const { data: photos } = await db.from("seller_photos").select("bulk_item_id, item_id").in("bulk_item_id", itemIds.slice(i, i + 100));
+    const byListing = new Map<string, string[]>();
+    for (const p of (photos ?? []) as Array<{ bulk_item_id: string; item_id: string }>) {
+      byListing.set(p.item_id, [...(byListing.get(p.item_id) ?? []), p.bulk_item_id]);
+    }
+    if (!byListing.size) continue;
+    const { data: rows } = await db.from("seller_items").select(`id, ${DRAFT_LISTING_COLUMNS}`).in("id", [...byListing.keys()]);
+    for (const r of (rows ?? []) as Array<DraftListing & { id: string }>) for (const itemId of byListing.get(r.id) ?? []) out.set(itemId, r);
+  }
+  return out;
+}
+
+/** Draft pins (pending_review) made from these photos: photo id → PinHunt id. */
+async function draftsFor(db: SupabaseClient, itemIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < itemIds.length; i += 100) {
+    const { data, error } = await db.from("pins").select("pinhunt_id, external_identifiers")
+      .eq("status", "pending_review").in("external_identifiers->>bulkImageItemId", itemIds.slice(i, i + 100));
+    if (error) throw new Error(error.message);
+    for (const r of (data ?? []) as Array<{ pinhunt_id: string; external_identifiers: { bulkImageItemId?: string } | null }>) {
+      if (r.external_identifiers?.bulkImageItemId) out.set(r.external_identifiers.bulkImageItemId, r.pinhunt_id);
+    }
+  }
+  return out;
+}
+
+async function unmatchedItems(db: SupabaseClient, batchId: string) {
+  const { data, error } = await db.from("bulk_image_items").select("id, original_path, original_filename, description")
+    .eq("batch_id", batchId).eq("status", "unmatched").order("created_at", { ascending: true }).limit(5000);
+  if (error) throw new Error(error.message);
+  // A photo of several pins (a set or group shot) never becomes one new pin.
+  return ((data ?? []) as Array<{ id: string; original_path: string; original_filename: string | null; description: { pinCount?: number } | null }>)
+    .filter((r) => (r.description?.pinCount ?? 1) <= 1);
+}
+
+/** A draft pin made by the matcher, or null (not pending, or not from a photo). */
+async function loadDraft(pinhuntId: string) {
+  const pin = await getPinRepo().getPinByPinhuntId(pinhuntId);
+  const itemId = pin?.externalIdentifiers?.bulkImageItemId;
+  if (!pin || pin.status !== "pending_review" || !itemId) return null;
+  return { pin, itemId };
+}
+
+/** Confirm a no-match photo to a pin (the confirm route's write, for drafts). */
+async function confirmPhotoTo(db: SupabaseClient, itemId: string, pinhuntId: string, adminId: string | undefined) {
+  const item = await loadItem(itemId);
+  if (!item) throw Object.assign(new Error("The photo for this draft is gone."), { status: 404 });
+  if (!REVIEWABLE.includes(item.status)) throw Object.assign(new Error(`This photo is ${item.status} and can't be confirmed right now.`), { status: 409 });
+  const nextStatus = item.cleaned_path ? "cleaned" : "confirmed";
+  const { error } = await db.from("bulk_image_items").update({
+    status: nextStatus, failed_stage: null, error: null, matched_pinhunt_id: pinhuntId, match_method: "manual_search",
+    confirmed_by: adminId, confirmed_at: new Date().toISOString(),
+  }).eq("id", item.id).eq("status", item.status);
+  if (error) throw new Error(error.message);
+  if (nextStatus === "confirmed") void kick(item.batch_id, ["clean"]).catch(() => {});
+}
+
+const failWith = (res: Response, err: unknown) => {
+  const status = (err as { status?: number })?.status;
+  if (status) { res.status(status).json({ error: (err as Error).message }); return; }
+  fail(res, err);
+};
+
+/** Drafts sent with their similar catalogue pins; the rest get them on the next request. */
+const DRAFTS_WITH_SIMILAR = 3;
+
+router.get("/admin/bulk-images/batches/:id/drafts", guard, async (req, res) => {
+  try {
+    const db = getServiceClient();
+    const batch = await loadBatch(String(req.params.id));
+    if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
+    const items = await unmatchedItems(db, batch.id);
+    const ids = items.map((i) => i.id);
+    const [drafts, listings] = await Promise.all([draftsFor(db, ids), listingsFor(db, ids)]);
+    const canDraft = items.filter((i) => !drafts.has(i.id) && draftFromListing(i.id, "PHUK-00000000", listings.get(i.id) ?? null)).length;
+    const withDraft = items.filter((i) => drafts.has(i.id));
+    const pins = new Map((await getPinRepo().getPinsByIds([...drafts.values()])).map((p) => [p.id, p]));
+    const urls = await signed(db, withDraft.map((i) => i.original_path));
+    // Similar catalogue pins (a name search each) only for the next few drafts:
+    // the screen shows one at a time and asks again as it moves on.
+    const similarFor = async (pin: CataloguePin) => {
+      const similar = (await getPinRepo().searchPins(pin.title).catch(() => [] as CataloguePin[]))
+        .filter((p) => p.id !== pin.id && p.status !== "pending_review").slice(0, 6).map(pickRow);
+      const refs = await pinAndPopRefs(similar.map((p) => p.pinhuntId)).catch(() => ({} as Awaited<ReturnType<typeof pinAndPopRefs>>));
+      return similar.map((p) => ({ ...p, imageUrl: p.imageUrl ?? (refs as Record<string, { imageUrl?: string }>)[p.pinhuntId]?.imageUrl ?? null }));
+    };
+    const rows = withDraft.map((it) => ({ it, pin: pins.get(drafts.get(it.id)!) })).filter((r): r is { it: typeof r.it; pin: CataloguePin } => !!r.pin);
+    const similar = await Promise.all(rows.slice(0, DRAFTS_WITH_SIMILAR).map((r) => similarFor(r.pin)));
+    const out = rows.map(({ it, pin }, i) => {
+      const l = listings.get(it.id) ?? null;
+      return {
+        itemId: it.id, photoUrl: urls.get(it.original_path) ?? null, filename: it.original_filename,
+        listing: l && { title: l.title, url: l.listing_url },
+        pin: { ...pickRow(pin), characters: pin.characters },
+        similar: i < DRAFTS_WITH_SIMILAR ? similar[i] : null,
+      };
+    });
+    res.json({ drafts: out, canDraft, unmatched: items.length });
+  } catch (err) { fail(res, err); }
+});
+
+router.post("/admin/bulk-images/batches/:id/drafts", guard, async (req, res) => {
+  try {
+    const db = getServiceClient();
+    const batch = await loadBatch(String(req.params.id));
+    if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
+    const items = await unmatchedItems(db, batch.id);
+    const ids = items.map((i) => i.id);
+    const [drafts, listings] = await Promise.all([draftsFor(db, ids), listingsFor(db, ids)]);
+    let made = 0;
+    let failed = 0;
+    for (const it of items) {
+      if (made >= MAX_DRAFTS_PER_CALL) break;
+      if (drafts.has(it.id)) continue;
+      // A fresh id that no catalogue pin has.
+      let pinhuntId = newPinhuntId();
+      for (let tries = 0; tries < 5 && await getPinRepo().getPinByPinhuntId(pinhuntId); tries++) pinhuntId = newPinhuntId();
+      const input = draftFromListing(it.id, pinhuntId, listings.get(it.id) ?? null);
+      if (!input) continue;
+      try {
+        await getPinRepo().createPin(input);
+        made++;
+      } catch (e) {
+        failed++;
+        console.warn("[bulk-images] draft not made:", e instanceof Error ? e.message : e);
+      }
+    }
+    res.json({ made, failed });
+  } catch (err) { fail(res, err); }
+});
+
+router.post("/admin/bulk-images/drafts/:pinhuntId/approve", guard, async (req: AdminRequest, res) => {
+  try {
+    const draft = await loadDraft(String(req.params.pinhuntId));
+    if (!draft) { res.status(404).json({ error: "That draft isn't waiting for review." }); return; }
+    const edits = cleanDraftEdits(req.body);
+    const { releaseYear, limitedEditionSize, ...rest } = edits;
+    await getPinRepo().updatePin(draft.pin.id, {
+      ...rest,
+      ...(releaseYear != null ? { releaseYear } : {}),
+      ...(limitedEditionSize != null ? { limitedEditionSize } : {}),
+      status: "active",
+      verificationStatus: "verified",
+    });
+    await confirmPhotoTo(getServiceClient(), draft.itemId, draft.pin.id, req.adminId);
+    res.json({ pinhuntId: draft.pin.id, status: "approved" });
+  } catch (err) { failWith(res, err); }
+});
+
+router.post("/admin/bulk-images/drafts/:pinhuntId/use-existing", guard, async (req: AdminRequest, res) => {
+  try {
+    const draft = await loadDraft(String(req.params.pinhuntId));
+    if (!draft) { res.status(404).json({ error: "That draft isn't waiting for review." }); return; }
+    const target = String((req.body ?? {}).pinhuntId ?? "");
+    const pin = target && target !== draft.pin.id ? await getPinRepo().getPinByPinhuntId(target) : null;
+    if (!pin) { res.status(404).json({ error: "We couldn't find that pin." }); return; }
+    await confirmPhotoTo(getServiceClient(), draft.itemId, pin.id, req.adminId);
+    await getPinRepo().deletePin(draft.pin.id);
+    res.json({ pinhuntId: pin.id, status: "confirmed" });
+  } catch (err) { failWith(res, err); }
+});
+
+router.post("/admin/bulk-images/drafts/:pinhuntId/reject", guard, async (_req, res) => {
+  try {
+    const draft = await loadDraft(String(_req.params.pinhuntId));
+    if (!draft) { res.status(404).json({ error: "That draft isn't waiting for review." }); return; }
+    await getPinRepo().deletePin(draft.pin.id);
+    const { error } = await getServiceClient().from("bulk_image_items").update({ status: "skipped" })
+      .eq("id", draft.itemId).eq("status", "unmatched");
+    if (error) throw new Error(error.message);
+    res.json({ status: "rejected" });
+  } catch (err) { failWith(res, err); }
+});
+
+/**
+ * Auto-confirm: the batch's suggested photos whose 99% photo match the
+ * seller's listing agrees with (autoConfirm.ts). Without `apply` it only
+ * counts; with it, it confirms them as the admin who pressed it, noting why.
+ */
+router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: AdminRequest, res) => {
+  try {
+    const db = getServiceClient();
+    const batch = await loadBatch(String(req.params.id));
+    if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
+    const apply = (req.body ?? {}).apply === true;
+    const { data, error } = await db.from("bulk_image_items")
+      .select("id, status, match_band, match_verified, top_confidence, candidates, description, cleaned_path")
+      .eq("batch_id", batch.id).eq("status", "suggested").limit(5000);
+    if (error) throw new Error(error.message);
+    type Row = { id: string; status: string; match_band: string | null; match_verified: boolean | null; top_confidence: number | null; candidates: Array<{ pinhuntId: string }> | null; description: { pinCount?: number; hint?: { candidates?: string[] } } | null; cleaned_path: string | null };
+    const rows = ((data ?? []) as unknown as Row[]).map((r) => ({ ...r, pinCount: r.description?.pinCount ?? null, hintCandidates: r.description?.hint?.candidates ?? null }));
+    const strong = rows.filter((r) => autoConfirmTarget(r));
+    // The listing behind each photo, and the pins they'd be confirmed to.
+    const listings = new Map<string, AutoConfirmListing>();
+    if (strong.length) {
+      for (let i = 0; i < strong.length; i += 100) {
+        const ids = strong.slice(i, i + 100).map((r) => r.id);
+        const { data: photos } = await db.from("seller_photos").select("bulk_item_id, item_id").in("bulk_item_id", ids);
+        const byItem = new Map(((photos ?? []) as Array<{ bulk_item_id: string; item_id: string }>).map((p) => [p.item_id, p.bulk_item_id]));
+        if (!byItem.size) continue;
+        const { data: items } = await db.from("seller_items")
+          .select("id, release_year, edition_size, catalogue_check, catalogue_candidates").in("id", [...byItem.keys()]);
+        for (const it of (items ?? []) as Array<AutoConfirmListing & { id: string }>) listings.set(byItem.get(it.id)!, it);
+      }
+    }
+    const pins = new Map((await getPinRepo().getPinsByIds([...new Set(strong.map((r) => autoConfirmTarget(r)!))]).catch(() => [] as CataloguePin[])).map((p) => [p.id, p]));
+    const reasons: Record<string, number> = {};
+    const ready: Array<{ row: Row; pinhuntId: string }> = [];
+    for (const r of rows) {
+      const top = autoConfirmTarget(r);
+      const v = autoConfirmVerdict(r, listings.get(r.id) ?? null, top ? pins.get(top) ?? null : null);
+      if (v.ok) ready.push({ row: r, pinhuntId: v.pinhuntId });
+      else reasons[v.reason] = (reasons[v.reason] ?? 0) + 1;
+    }
+    let confirmed = 0;
+    if (apply) {
+      for (const { row, pinhuntId } of ready) {
+        const nextStatus = row.cleaned_path ? "cleaned" : "confirmed";
+        const { data: done, error: upErr } = await db.from("bulk_image_items").update({
+          status: nextStatus, failed_stage: null, error: null,
+          matched_pinhunt_id: pinhuntId, match_method: "suggested_top",
+          confirmed_by: req.adminId, confirmed_at: new Date().toISOString(),
+          review_notes: "Auto-confirmed: photo match 99% or more, checked against a reference picture, and the seller's listing points to the same pin.",
+        }).eq("id", row.id).eq("status", "suggested").select("id");
+        if (upErr) throw new Error(upErr.message);
+        confirmed += (done ?? []).length;
+      }
+      if (confirmed) void kick(batch.id, ["clean"]).catch(() => {});
+    }
+    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length });
+  } catch (err) { fail(res, err); }
+});
 
 router.post("/admin/bulk-images/items/:id/confirm", guard, async (req: AdminRequest, res) => {
   try {

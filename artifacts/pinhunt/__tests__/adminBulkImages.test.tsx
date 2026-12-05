@@ -3,8 +3,8 @@ import { Image } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import BulkImageBatchScreen from '../app/admin/bulk-images/[batchId]';
 
-// Admin Bulk Image Matcher: review one photo at a time, confirm the
-// suggested match, and move on to the next photo automatically.
+// Admin Bulk Image Matcher: review in a grid (Quick review) or one photo at a
+// time, confirm the suggested match, and move on to the next photo.
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
   useLocalSearchParams: () => ({ batchId: 'batch-1' }),
@@ -44,6 +44,13 @@ const detail = (id: string, title: string) => ({
   pinAndPop: { [`PHUK-${id}`]: { externalId: '123', imageUrl: 'https://pinandpop.example/123.jpg' } },
 });
 
+/** Opens the batch in the one-at-a-time view with Batch tools shown (the older tests' layout). */
+async function openScreen() {
+  await render(<BulkImageBatchScreen />);
+  await fireEvent.press(await screen.findByText('One at a time'));
+  await fireEvent.press(screen.getByText('Batch tools: upload, sets, accuracy check'));
+}
+
 const fetchMock = jest.fn();
 beforeEach(() => {
   fetchMock.mockReset();
@@ -59,7 +66,7 @@ beforeEach(() => {
 
 describe('admin bulk image matcher', () => {
   it('shows the dashboard and the best match beside the uploaded photo, with the Pin & Pop reference labelled admin-only', async () => {
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     expect(await screen.findByText('Castle Mickey')).toBeTruthy();
     expect(screen.getByText('Review (2)')).toBeTruthy();
     expect(screen.getByText(/Confident · 91%/)).toBeTruthy();
@@ -69,7 +76,7 @@ describe('admin bulk image matcher', () => {
   });
 
   it('confirms the suggested match and advances to the next photo', async () => {
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     await screen.findByText('Castle Mickey');
     await fireEvent.press(screen.getByText('Confirm match'));
     await waitFor(() => {
@@ -81,7 +88,7 @@ describe('admin bulk image matcher', () => {
   });
 
   it('can confirm an alternative candidate instead', async () => {
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     await screen.findByText('Castle Mickey');
     await fireEvent.press(screen.getByText('2. Castle Mickey (LE)'));
     await fireEvent.press(screen.getByText('Confirm candidate 2'));
@@ -94,7 +101,7 @@ describe('admin bulk image matcher', () => {
 
 describe('match again', () => {
   it('sends the photo back to be matched and moves on to the next', async () => {
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     await screen.findByText('Castle Mickey');
     await fireEvent.press(screen.getByText('Match again'));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/items/a/rematch') && i?.method === 'POST')).toBe(true));
@@ -116,7 +123,7 @@ describe('crop & clean (pin photographed on a board)', () => {
       json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? withCleaned : { status: 'confirmed' }),
     }));
 
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     await fireEvent.press(await screen.findByText(/^Publish \(/));
     await fireEvent.press(await screen.findByText('Crop & clean'));
     const surface = await screen.findByTestId('crop-surface');
@@ -148,7 +155,7 @@ describe('sets and the accuracy check', () => {
 
   it('names the batch\'s set, sent to the server and searched first', async () => {
     serve(batch, (url) => (url.endsWith('/sets') ? { sets: ['Beauty and the Beast'], rematching: 2 } : { status: 'confirmed' }));
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     expect(await screen.findByText(/No set yet/)).toBeTruthy();
     await fireEvent.press(screen.getByText('Name the set'));
     await fireEvent.changeText(screen.getByPlaceholderText(/separate several with commas/), 'Beauty and the Beast');
@@ -171,7 +178,7 @@ describe('sets and the accuracy check', () => {
       items: [item('a', 'Castle Mickey', { status: 'confirmed', matched_pinhunt_id: 'PHUK-a' }), item('b', 'Minnie Macaron')],
     };
     serve(withAnswers, (url) => (url.endsWith('/accuracy') ? { started: true, checking: 1 } : { status: 'confirmed' }));
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     expect(await screen.findByText('Searched first: Beauty and the Beast')).toBeTruthy();
     expect(screen.getByText(/right first 8 of 10 \(80%\), in the top 5 9 \(90%\)/)).toBeTruthy();
     expect(screen.getByText(/wardrobe.jpg: you chose Wardrobe — matching put Madame Armoire \(62%\) first; yours came #2/)).toBeTruthy();
@@ -180,7 +187,7 @@ describe('sets and the accuracy check', () => {
   });
 
   it('hides the check until a photo is confirmed', async () => {
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     await screen.findByText('Castle Mickey');
     expect(screen.queryByText(/Accuracy check/)).toBeNull();
   });
@@ -216,7 +223,7 @@ describe('which pin is it? (look-alikes and sets)', () => {
   };
 
   it('shows look-alikes as pictures; tapping one and Use confirms it as a manual pick', async () => {
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     await screen.findByText('Castle Mickey');
     // Nothing is fetched until asked (a picture search per photo).
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/picks'))).toBe(false);
@@ -228,7 +235,7 @@ describe('which pin is it? (look-alikes and sets)', () => {
   });
 
   it('browses a set as a picture grid, a page at a time, and narrows it', async () => {
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     await screen.findByText('Castle Mickey');
     await fireEvent.press(screen.getByText('Which pin is it? Look-alikes & sets'));
     await fireEvent.press(await screen.findByText('Beauty and the Beast'));
@@ -265,7 +272,7 @@ describe('seller listings and Pin & Pop links', () => {
 
   it("shows what the listing said, its eBay link, and the pins it points to, which can be used directly", async () => {
     mockWith(() => undefined);
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     expect(await screen.findByText("From the seller's listing")).toBeTruthy();
     expect(screen.getByText('Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin')).toBeTruthy();
     expect(screen.getByText('Open the eBay listing ↗')).toBeTruthy();
@@ -281,11 +288,42 @@ describe('seller listings and Pin & Pop links', () => {
 
   it("says when a pasted Pin & Pop pin isn't in the catalogue", async () => {
     mockWith((url) => (url.includes('/search?q=') ? { results: [], pinAndPop: {}, pinAndPopLink: { id: '999', found: false, pageUrl: 'https://pinandpop.com/pins/999' } } : undefined));
-    await render(<BulkImageBatchScreen />);
+    await openScreen();
     await screen.findByText("From the seller's listing");
     await fireEvent.changeText(screen.getByPlaceholderText(/paste a Pin & Pop link/), 'https://pinandpop.com/pins/999');
     await fireEvent.press(screen.getByText('Search'));
     expect(await screen.findByText(/isn't linked to any catalogue pin yet/)).toBeTruthy();
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes(encodeURIComponent('https://pinandpop.com/pins/999')))).toBe(true);
+  });
+});
+
+describe('quick review (grid)', () => {
+  const confirmed = () => fetchMock.mock.calls.filter(([u, i]) => /\/items\/\w+\/confirm$/.test(String(u)) && i?.method === 'POST');
+
+  it('opens by default, shows several photos at once with confident ones ticked, and confirms them together', async () => {
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText('Castle Mickey')).toBeTruthy();
+    expect(await screen.findByText('Minnie Macaron')).toBeTruthy();
+    expect(await screen.findByText('Confirm ticked (2)')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Confirm ticked (2)'));
+    await waitFor(() => expect(confirmed()).toHaveLength(2));
+    const bodies = confirmed().map(([, i]) => JSON.parse(String(i.body)).pinhuntId).sort();
+    expect(bodies).toEqual(['PHUK-a', 'PHUK-b']);
+  });
+
+  it('leaves unsure matches unticked, and a single card can confirm a different candidate', async () => {
+    const unsure = { ...batch, items: [item('a', 'Castle Mickey', { match_band: 'possible' })] };
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? unsure : url.endsWith('/items/a') ? detail('a', 'Castle Mickey') : { status: 'confirmed' }),
+    }));
+    await render(<BulkImageBatchScreen />);
+    await screen.findByText('Castle Mickey');
+    expect(screen.getByText('Confirm ticked (0)')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Use candidate 2: Castle Mickey (LE)'));
+    expect(await screen.findByText('Castle Mickey (LE)')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Confirm'));
+    await waitFor(() => expect(confirmed()).toHaveLength(1));
+    expect(JSON.parse(String(confirmed()[0][1].body))).toMatchObject({ pinhuntId: 'PHUK-a2' });
   });
 });

@@ -987,6 +987,7 @@ function QuickReview({ queue, patchItem, reload, fetchDetail, onOpen }: {
                     const pic = x.imageUrl ?? d?.pinAndPop[x.pinhuntId]?.imageUrl ?? null;
                     return (
                       <Pressable key={x.pinhuntId} onPress={() => setChoice((m) => ({ ...m, [it.id]: i }))}
+                        accessibilityRole="button" accessibilityLabel={`Use candidate ${i + 1}: ${x.title}`}
                         style={[styles.quickThumb, { borderColor: i === idx ? colors.homeCoral : colors.homeLine, backgroundColor: colors.homeAqua }]}>
                         {pic ? <Image source={{ uri: pic }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : (
                           <Text style={[styles.meta, { color: colors.homeMuted, textAlign: 'center' }]}>{i + 1}</Text>

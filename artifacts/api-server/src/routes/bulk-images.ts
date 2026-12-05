@@ -89,7 +89,8 @@ function getServiceClient(): SupabaseClient {
   return serviceClient;
 }
 function getPinRepo(): PinRepository {
-  return createSupabasePinRepository(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  // Service role: candidate searches use the bounded search (migration 102).
+  return createSupabasePinRepository(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { boundedSearch: true });
 }
 
 async function guard(req: AdminRequest, res: Response, next: NextFunction) {

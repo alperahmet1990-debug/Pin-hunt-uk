@@ -78,6 +78,40 @@ export async function resolveSet(name: string, search: Search): Promise<{ name: 
 
 const norm = (s: string) => s.trim().toLowerCase();
 
+/** How long a search result is reused, and how many are kept per repository. */
+export const SEARCH_CACHE_MS = 5 * 60 * 1000;
+const SEARCH_CACHE_MAX = 2000;
+const searchCaches = new WeakMap<PinRepository, Map<string, { at: number; result: Promise<CataloguePin[]> }>>();
+
+/**
+ * The repository with searchPins remembered for a few minutes. Photos in one
+ * batch share characters, sets and words, so the same searches came back for
+ * every photo (several each); the catalogue doesn't change that fast.
+ * Concurrent identical searches share one request. Failures aren't kept.
+ */
+export function withSearchCache(repository: PinRepository, now: () => number = Date.now): PinRepository {
+  let cache = searchCaches.get(repository);
+  if (!cache) searchCaches.set(repository, (cache = new Map()));
+  const entries = cache;
+  const searchPins: PinRepository["searchPins"] = (query, filters = {}) => {
+    const key = JSON.stringify([query, filters]);
+    const hit = entries.get(key);
+    if (hit && now() - hit.at < SEARCH_CACHE_MS) return hit.result;
+    if (entries.size >= SEARCH_CACHE_MAX) entries.clear();
+    const result = repository.searchPins(query, filters);
+    entries.set(key, { at: now(), result });
+    result.catch(() => { if (entries.get(key)?.result === result) entries.delete(key); });
+    return result;
+  };
+  return new Proxy(repository, {
+    get(target, prop) {
+      if (prop === "searchPins") return searchPins;
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 export async function findBoardCandidates(
   repository: PinRepository,
   description: { characters: string[]; keywords: string[] },
@@ -94,6 +128,7 @@ export async function findBoardCandidates(
    */
   opts: { narrow?: boolean } = {},
 ): Promise<CataloguePin[]> {
+  repository = withSearchCache(repository);
   // A failed (or throwing) search just contributes nothing.
   const search: Search = async (query, filters) => {
     try {

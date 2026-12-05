@@ -88,7 +88,7 @@ export async function runProcess(o: ProcessOptions, injected?: { db: SupabaseCli
   } else {
     const { url, key } = supabaseSettings();
     db = createClient(url, key, { auth: { persistSession: false } });
-    deps = createPipelineDeps({ db, repository: createSupabasePinRepository(url, key) });
+    deps = createPipelineDeps({ db, repository: createSupabasePinRepository(url, key, { boundedSearch: true }) });
   }
 
   const ids = o.batchIds?.length ? o.batchIds : await batchesWithWork(db, run);

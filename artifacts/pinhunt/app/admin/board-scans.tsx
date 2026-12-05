@@ -261,7 +261,7 @@ export default function AdminBoardScansScreen() {
             onPress={upload}
             style={[styles.primary, { backgroundColor: colors.homeCoral, opacity: !canUpload || uploading ? 0.5 : 1 }]}
           >
-            {uploading ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Scan board</Text>}
+            {uploading ? <ActivityIndicator color={colors.homeSurface} /> : <Text style={[styles.primaryText, { color: colors.homeSurface }]}>Scan board</Text>}
           </TouchableOpacity>
         </View>
 

@@ -164,8 +164,8 @@ function Backdrop({ style, width, height, pinSize, count }: { style: BoardStyle;
           const centre = ((i + 0.5) / rows) * height;
           return (
             <View key={i} style={[styles.strap, { top: centre - strap / 2, height: strap, backgroundColor: colors.homeCoralDeep }]}>
-              <View style={[styles.stitch, { top: 4, borderColor: colors.homeHeroMuted }]} />
-              <View style={[styles.stitch, { bottom: 4, borderColor: colors.homeHeroMuted }]} />
+              <View style={[styles.stitch, { top: 4, borderColor: colors.homeSurface }]} />
+              <View style={[styles.stitch, { bottom: 4, borderColor: colors.homeSurface }]} />
               <View style={[styles.clip, { height: strap * 0.7, top: strap * 0.15 }]} />
             </View>
           );

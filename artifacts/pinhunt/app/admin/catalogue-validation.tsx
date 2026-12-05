@@ -440,8 +440,8 @@ export default function CatalogueValidationScreen() {
               disabled={starting || summary?.status === 'running'}
               onPress={startRun}
             >
-              {starting ? <ActivityIndicator color="#fff" /> : (
-                <Text style={styles.startBtnText}>
+              {starting ? <ActivityIndicator color={colors.homeSurface} /> : (
+                <Text style={[styles.startBtnText, { color: colors.homeSurface }]}>
                   {summary?.status === 'running'
                     ? 'Validation in progress…'
                     : seriesChosen
@@ -501,7 +501,7 @@ export default function CatalogueValidationScreen() {
                   }]}
                   onPress={() => setFilter(f.key)}
                 >
-                  <Text style={{ color: filter === f.key ? '#fff' : colors.homeInk, fontSize: 13 }}>{f.label}</Text>
+                  <Text style={{ color: filter === f.key ? colors.homeSurface : colors.homeInk, fontSize: 13 }}>{f.label}</Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -735,8 +735,8 @@ function ResultCard({ result, colors, expanded, onToggle, onViewImage, busy, pic
                 disabled={busy || picked.size === 0}
                 onPress={() => onApprovePicked([...picked])}
               >
-                {busy ? <ActivityIndicator size="small" color="#fff" /> : <Feather name="check-circle" size={15} color="#fff" />}
-                <Text style={styles.actionBtnText}>Apply selected changes</Text>
+                {busy ? <ActivityIndicator size="small" color={colors.homeSurface} /> : <Feather name="check-circle" size={15} color={colors.homeSurface} />}
+                <Text style={[styles.actionBtnText, { color: colors.homeSurface }]}>Apply selected changes</Text>
               </TouchableOpacity>
             </>
           )}

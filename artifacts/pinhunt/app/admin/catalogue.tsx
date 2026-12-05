@@ -146,7 +146,7 @@ export default function AdminCatalogueScreen() {
           activeOpacity={0.85}
           style={[styles.addBtn, { backgroundColor: colors.homeCoral, borderRadius: 10 }]}
         >
-          <Feather name="plus" size={18} color="#fff" />
+          <Feather name="plus" size={18} color={colors.homeSurface} />
         </TouchableOpacity>
       </View>
 

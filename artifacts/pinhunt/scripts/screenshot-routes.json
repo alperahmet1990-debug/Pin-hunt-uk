@@ -2001,5 +2001,10 @@
   { "name": "home-castle-dusk", "path": "/", "storage": { "@pinhunt_colour_theme_v1": "castleDusk" } },
   { "name": "home-noir-gold", "path": "/", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
   { "name": "home-neon-arcade", "path": "/", "storage": { "@pinhunt_colour_theme_v1": "neonArcade" } },
-  { "name": "community-noir-gold", "path": "/community", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } }
+  { "name": "community-noir-gold", "path": "/community", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
+  { "name": "community-storybook", "path": "/community", "storage": { "@pinhunt_colour_theme_v1": "storybook" } },
+  { "name": "events-noir-gold", "path": "/events", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
+  { "name": "find-trades-noir-gold", "path": "/find-trades", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
+  { "name": "collection-noir-gold", "path": "/collection", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
+  { "name": "board-display-noir-gold", "path": "/board/demo-board-1", "storage": { "@pinhunt_board_display_view_v1": "1", "@pinhunt_colour_theme_v1": "noirGold" } }
 ]

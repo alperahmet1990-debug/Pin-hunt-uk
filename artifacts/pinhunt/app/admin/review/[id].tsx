@@ -381,8 +381,8 @@ export default function AdminReviewScreen() {
                       accessibilityLabel="Use this photo"
                       style={[styles.actionBtn, { backgroundColor: colors.homeCoral, borderRadius: 12 }]}
                     >
-                      {saving ? <ActivityIndicator color="#fff" /> : <Feather name="image" size={16} color="#fff" />}
-                      <Text style={styles.actionBtnLabel}>Use this photo</Text>
+                      {saving ? <ActivityIndicator color={colors.homeSurface} /> : <Feather name="image" size={16} color={colors.homeSurface} />}
+                      <Text style={[styles.actionBtnLabel, { color: colors.homeSurface }]}>Use this photo</Text>
                     </TouchableOpacity>
                   </>
                 )}
@@ -707,6 +707,7 @@ function ConfirmBar({
 }) {
   const colors = useColors();
   const tone = destructive ? colors.destructive : colors.homeCoral;
+  const onTone = destructive ? colors.destructiveForeground : colors.homeSurface;
   return (
     <View style={[styles.confirmBar, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
       <Text style={[styles.confirmText, { color: colors.homeInk }]}>{message}</Text>
@@ -716,8 +717,8 @@ function ConfirmBar({
         </TouchableOpacity>
         <TouchableOpacity onPress={onConfirm} disabled={saving} style={[styles.confirmBtn, { backgroundColor: tone }]}>
           {saving
-            ? <ActivityIndicator size="small" color={colors.homeHeroText} />
-            : <Text style={[styles.confirmBtnLabel, { color: colors.homeHeroText }]}>{confirmLabel}</Text>}
+            ? <ActivityIndicator size="small" color={onTone} />
+            : <Text style={[styles.confirmBtnLabel, { color: onTone }]}>{confirmLabel}</Text>}
         </TouchableOpacity>
       </View>
     </View>

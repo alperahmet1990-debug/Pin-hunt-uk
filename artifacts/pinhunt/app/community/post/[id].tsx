@@ -672,7 +672,7 @@ export default function PostDetailScreen() {
               style={[styles.sendBtn, { backgroundColor: commentText.trim() ? colors.homeCoral : colors.homeAqua, borderRadius: 20 }]}
             >
               {sending
-                ? <ActivityIndicator color="#fff" size="small" />
+                ? <ActivityIndicator color={colors.homeSurface} size="small" />
                 : <Feather name="send" size={16} color={commentText.trim() ? colors.homeSurface : colors.homeMuted} />
               }
             </TouchableOpacity>

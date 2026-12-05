@@ -542,8 +542,8 @@ export default function CatalogueImportScreen() {
             activeOpacity={0.85}
             style={[styles.pickBtn, { backgroundColor: colors.homeCoral, borderRadius: 12 }]}
           >
-            <Feather name="upload" size={20} color="#fff" />
-            <Text style={styles.pickBtnLabel}>Choose .xlsx File</Text>
+            <Feather name="upload" size={20} color={colors.homeSurface} />
+            <Text style={[styles.pickBtnLabel, { color: colors.homeSurface }]}>Choose .xlsx File</Text>
           </TouchableOpacity>
         )}
 
@@ -739,8 +739,8 @@ export default function CatalogueImportScreen() {
             activeOpacity={0.85}
             style={[styles.actionBtn, { backgroundColor: colors.homeCoral, borderRadius: 12 }]}
           >
-            <Feather name="download-cloud" size={18} color="#fff" />
-            <Text style={[styles.actionBtnLabel, { color: '#fff' }]}>
+            <Feather name="download-cloud" size={18} color={colors.homeSurface} />
+            <Text style={[styles.actionBtnLabel, { color: colors.homeSurface }]}>
               Import {preview?.totalRows.toLocaleString()} Pins
             </Text>
           </TouchableOpacity>

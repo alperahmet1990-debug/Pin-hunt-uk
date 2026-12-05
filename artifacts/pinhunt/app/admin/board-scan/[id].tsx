@@ -479,8 +479,8 @@ export default function AdminBoardScanScreen() {
         opacity: disabled || (busy !== null && busy !== key) ? 0.5 : 1,
       }]}
     >
-      {busy === key ? <ActivityIndicator size="small" color={kind === 'primary' ? '#fff' : colors.homeCoral} /> : (
-        <Text style={[styles.btnText, { color: kind === 'primary' ? '#fff' : kind === 'danger' ? colors.destructive : colors.homeCoral }]}>{label}</Text>
+      {busy === key ? <ActivityIndicator size="small" color={kind === 'primary' ? colors.homeSurface : colors.homeCoral} /> : (
+        <Text style={[styles.btnText, { color: kind === 'primary' ? colors.homeSurface : kind === 'danger' ? colors.destructive : colors.homeCoral }]}>{label}</Text>
       )}
     </TouchableOpacity>
   );
@@ -1151,7 +1151,7 @@ function PinSearchModal(props: {
               </Text>
               <View style={styles.actions}>
                 <TouchableOpacity onPress={() => props.onPick(preview.pinId)} style={[styles.btn, { borderColor: '#fff', backgroundColor: colors.homeCoral }]}>
-                  <Text style={[styles.btnText, { color: '#fff' }]}>Choose this pin</Text>
+                  <Text style={[styles.btnText, { color: colors.homeSurface }]}>Choose this pin</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => setPreview(null)} style={[styles.btn, { borderColor: '#fff' }]}>
                   <Text style={[styles.btnText, { color: '#fff' }]}>Back</Text>

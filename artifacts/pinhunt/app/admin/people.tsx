@@ -278,7 +278,7 @@ export default function ManagePeopleScreen() {
                     style={[styles.confirmBtn, { backgroundColor: colors.homeCoral }]}
                   >
                     {saving
-                      ? <ActivityIndicator size="small" color="#fff" />
+                      ? <ActivityIndicator size="small" color={colors.homeSurface} />
                       : <Text style={[styles.confirmBtnLabel, { color: colors.homeSurface }]}>Confirm</Text>}
                   </TouchableOpacity>
                 </View>

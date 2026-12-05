@@ -1155,7 +1155,7 @@ function QuickReview({ queue, patchItem, reload, fetchDetail, onOpen, onCreatePi
                   <Btn icon="maximize-2" label="More" onPress={() => onOpen(it.id)} disabled={working} />
                 </View>
               ) : (
-                <View style={{ flexDirection: 'row', gap: 6 }}>
+                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                   <Btn kind="primary" icon="check" label="Confirm" onPress={() => run([it.id], 'confirm')} disabled={working || !c} />
                   <Btn icon="skip-forward" label="Skip" onPress={() => run([it.id], 'skip')} disabled={working} />
                   <Btn icon="maximize-2" label="More" onPress={() => onOpen(it.id)} disabled={working} />

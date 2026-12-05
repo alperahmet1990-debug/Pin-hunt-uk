@@ -277,9 +277,9 @@ export default function AdminContributedImagesScreen() {
                     activeOpacity={0.85}
                   >
                     {busyId === img.id ? (
-                      <ActivityIndicator size="small" color={colors.homeHeroText} />
+                      <ActivityIndicator size="small" color={colors.homeSurface} />
                     ) : (
-                      <Text style={[styles.actionLabel, { color: colors.homeHeroText }]}>Approve</Text>
+                      <Text style={[styles.actionLabel, { color: colors.homeSurface }]}>Approve</Text>
                     )}
                   </TouchableOpacity>
                 </View>

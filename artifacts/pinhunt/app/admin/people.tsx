@@ -191,7 +191,7 @@ export default function ManagePeopleScreen() {
                   onPress={() => changeAudience(pendingRollout.flag, pendingRollout.audience)}
                   style={[styles.confirmBtn, { backgroundColor: colors.homeCoral }]}
                 >
-                  <Text style={[styles.confirmBtnLabel, { color: colors.homeHeroText }]}>Confirm</Text>
+                  <Text style={[styles.confirmBtnLabel, { color: colors.homeSurface }]}>Confirm</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -278,8 +278,8 @@ export default function ManagePeopleScreen() {
                     style={[styles.confirmBtn, { backgroundColor: colors.homeCoral }]}
                   >
                     {saving
-                      ? <ActivityIndicator size="small" color="#fff" />
-                      : <Text style={[styles.confirmBtnLabel, { color: colors.homeHeroText }]}>Confirm</Text>}
+                      ? <ActivityIndicator size="small" color={colors.homeSurface} />
+                      : <Text style={[styles.confirmBtnLabel, { color: colors.homeSurface }]}>Confirm</Text>}
                   </TouchableOpacity>
                 </View>
               </View>

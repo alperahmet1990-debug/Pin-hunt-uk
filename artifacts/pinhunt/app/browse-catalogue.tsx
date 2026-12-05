@@ -534,8 +534,8 @@ export default function BrowseCatalogueScreen() {
               accessibilityRole="button"
               style={[styles.primaryBtn, { backgroundColor: colors.homeCoral }]}
             >
-              <Feather name="plus" size={16} color={colors.homeHeroText} />
-              <Text style={[styles.primaryLabel, { color: colors.homeHeroText }]}>Add to Collection</Text>
+              <Feather name="plus" size={16} color={colors.homeSurface} />
+              <Text style={[styles.primaryLabel, { color: colors.homeSurface }]}>Add to Collection</Text>
             </TouchableOpacity>
           </>
         </View>
@@ -553,7 +553,7 @@ export default function BrowseCatalogueScreen() {
             accessibilityRole="button"
             style={[styles.primaryBtn, { backgroundColor: colors.homeCoral }]}
           >
-            <Text style={[styles.primaryLabel, { color: colors.homeHeroText }]}>
+            <Text style={[styles.primaryLabel, { color: colors.homeSurface }]}>
               {addedCount > 0 ? `Done · ${addedCount} added` : 'Done'}
             </Text>
           </TouchableOpacity>
@@ -580,7 +580,7 @@ export default function BrowseCatalogueScreen() {
               activeOpacity={0.85}
               style={[styles.primaryBtn, { alignSelf: 'stretch', backgroundColor: colors.homeCoral }]}
             >
-              <Text style={[styles.primaryLabel, { color: colors.homeHeroText }]}>
+              <Text style={[styles.primaryLabel, { color: colors.homeSurface }]}>
                 {photoPrompt?.length === 1 ? 'Photograph it' : 'Photograph them'}
               </Text>
             </TouchableOpacity>
@@ -662,7 +662,7 @@ function BoardSheet({ visible, count, boards, onPickBoard, onCreateBoard, onClos
             accessibilityState={{ disabled: !newName.trim() }}
             style={[styles.newBoardBtn, { backgroundColor: newName.trim() ? colors.homeCoral : colors.homeAqua }]}
           >
-            <Text style={[styles.newBoardBtnLabel, { color: newName.trim() ? colors.homeHeroText : colors.homeMuted }]}>Create</Text>
+            <Text style={[styles.newBoardBtnLabel, { color: newName.trim() ? colors.homeSurface : colors.homeMuted }]}>Create</Text>
           </TouchableOpacity>
         </View>
         <FlatList

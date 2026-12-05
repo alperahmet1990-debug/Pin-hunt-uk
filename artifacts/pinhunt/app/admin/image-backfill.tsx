@@ -277,11 +277,11 @@ function EditModal({
             style={[styles.saveBtn, { backgroundColor: colors.homeCoral, opacity: saving ? 0.6 : 1 }]}
           >
             {saving ? (
-              <ActivityIndicator color="#fff" size="small" />
+              <ActivityIndicator color={colors.homeSurface} size="small" />
             ) : (
               <>
-                <Feather name="save" size={16} color="#fff" />
-                <Text style={styles.saveBtnLabel}>Save Images</Text>
+                <Feather name="save" size={16} color={colors.homeSurface} />
+                <Text style={[styles.saveBtnLabel, { color: colors.homeSurface }]}>Save Images</Text>
               </>
             )}
           </TouchableOpacity>

@@ -337,7 +337,7 @@ function PotentialTradeHero({ card, colors, onPress }: {
     >
       <View style={[styles.ptLabel, { backgroundColor: colors.homeCoral }]}>
         <Feather name="repeat" size={9} color={colors.homeSurface} />
-        <Text style={styles.ptLabelText}>TWO-WAY MATCH</Text>
+        <Text style={[styles.ptLabelText, { color: colors.homeSurface }]}>TWO-WAY MATCH</Text>
       </View>
       <View style={styles.ptPersonRow}>
         <Avatar uri={card.profile?.avatarUrl} name={card.profile?.username ?? '?'} size={30} />

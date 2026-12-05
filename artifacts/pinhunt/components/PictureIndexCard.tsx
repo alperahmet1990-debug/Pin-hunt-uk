@@ -87,7 +87,7 @@ export default function PictureIndexCard({ token }: { token: string | undefined 
       onPress={onPress}
       style={[styles.btn, { borderColor: colors.homeCoral, backgroundColor: primary ? colors.homeCoral : 'transparent', opacity: busy ? 0.5 : 1 }]}
     >
-      <Text style={[styles.btnText, { color: primary ? '#fff' : colors.homeCoral }]}>{label}</Text>
+      <Text style={[styles.btnText, { color: primary ? colors.homeSurface : colors.homeCoral }]}>{label}</Text>
     </TouchableOpacity>
   );
 

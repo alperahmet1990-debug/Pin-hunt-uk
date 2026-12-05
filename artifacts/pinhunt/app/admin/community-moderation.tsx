@@ -885,6 +885,7 @@ function InlineConfirm({
 }) {
   const colors = useColors();
   const tone = destructive ? colors.destructive : colors.homeCoral;
+  const onTone = destructive ? colors.destructiveForeground : colors.homeSurface;
   return (
     <View style={[styles.confirmBar, { backgroundColor: colors.homeAqua }]}>
       <Text style={[styles.confirmText, { color: colors.homeInk }]}>{message}</Text>
@@ -895,8 +896,8 @@ function InlineConfirm({
         </TouchableOpacity>
         <TouchableOpacity onPress={onConfirm} disabled={busy} style={[styles.confirmBtn, { backgroundColor: tone }]}>
           {busy
-            ? <ActivityIndicator size="small" color={colors.homeHeroText} />
-            : <Text style={[styles.confirmBtnLabel, { color: colors.homeHeroText }]}>{confirmLabel}</Text>}
+            ? <ActivityIndicator size="small" color={onTone} />
+            : <Text style={[styles.confirmBtnLabel, { color: onTone }]}>{confirmLabel}</Text>}
         </TouchableOpacity>
       </View>
     </View>

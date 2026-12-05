@@ -113,8 +113,8 @@ export default function BulkImageBatchesScreen() {
 
         {!showForm ? (
           <TouchableOpacity style={[styles.primary, { backgroundColor: colors.homeCoral }]} onPress={() => setShowForm(true)}>
-            <Feather name="plus" size={16} color={colors.homeHeroText} />
-            <Text style={[styles.primaryLabel, { color: colors.homeHeroText }]}>New batch</Text>
+            <Feather name="plus" size={16} color={colors.homeSurface} />
+            <Text style={[styles.primaryLabel, { color: colors.homeSurface }]}>New batch</Text>
           </TouchableOpacity>
         ) : (
           <View style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
@@ -166,8 +166,8 @@ export default function BulkImageBatchesScreen() {
                 <Text style={{ color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.primary, { flex: 1, backgroundColor: colors.homeCoral }]} onPress={create} disabled={saving}>
-                {saving ? <ActivityIndicator color={colors.homeHeroText} /> :
-                  <Text style={[styles.primaryLabel, { color: colors.homeHeroText }]}>Create batch</Text>}
+                {saving ? <ActivityIndicator color={colors.homeSurface} /> :
+                  <Text style={[styles.primaryLabel, { color: colors.homeSurface }]}>Create batch</Text>}
               </TouchableOpacity>
             </View>
           </View>

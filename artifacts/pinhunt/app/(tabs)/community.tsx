@@ -50,16 +50,18 @@ const POST_TYPES: Array<{ key: CommunityPostType | 'all'; label: string; icon: k
   { key: 'new_pickup',   label: 'Events', icon: 'calendar' },
 ];
 
-// Collector palette equivalents (kept as literals — used both here and inside
-// PostCard, and needs to stay visually distinct per category, not theme-adaptive).
-const TYPE_COLOR: Record<CommunityPostType | 'all', string> = {
-  all:          '#3E6169', // homeTealSoft
-  in_search_of: '#8C3A5C', // homeSandInk
-  for_trade:    '#6C6FA0', // homeCoral
-  for_sale:     '#2D9E6B', // owned green
-  new_pickup:   '#4C4E78', // homeCoralDeep
-  discussion:   '#6E6B80', // homeMuted
-};
+// One distinct colour per post category, taken from the active palette so the
+// chips and cards follow the collector's colour theme (used here and in PostCard).
+function typeColors(colors: ReturnType<typeof useColors>): Record<CommunityPostType | 'all', string> {
+  return {
+    all:          colors.homeInk,
+    in_search_of: colors.homeSandInk,
+    for_trade:    colors.homeCoral,
+    for_sale:     colors.owned,
+    new_pickup:   colors.homeCoralDeep,
+    discussion:   colors.homeMuted,
+  };
+}
 
 const TYPE_LABEL: Record<CommunityPostType, string> = {
   in_search_of: 'ISO',
@@ -188,8 +190,8 @@ function Chip({ label, icon, color, active, onPress }: {
         },
       ]}
     >
-      <Feather name={icon} size={12} color={active ? '#fff' : color} />
-      <Text numberOfLines={1} style={[styles.chipLabel, { color: active ? '#fff' : colors.homeMuted }]}>
+      <Feather name={icon} size={12} color={active ? colors.homeSurface : color} />
+      <Text numberOfLines={1} style={[styles.chipLabel, { color: active ? colors.homeSurface : colors.homeMuted }]}>
         {label}
       </Text>
     </TouchableOpacity>
@@ -205,7 +207,7 @@ function PostCard({ post, onPress, onPhotoPress, colors }: {
   colors: ReturnType<typeof useColors>;
 }) {
   const market = useFormatMarket();
-  const color = TYPE_COLOR[post.postType];
+  const color = typeColors(colors)[post.postType];
   const authorName = post.authorProfile?.username ?? '…';
   const photos = post.photos ?? [];
 
@@ -509,7 +511,7 @@ export default function CommunityScreen() {
               <Feather name="mail" size={18} color={colors.homeInk} />
               {totalUnread > 0 && (
                 <View style={[styles.mailBadge, { backgroundColor: colors.homeCoralDeep }]}>
-                  <Text style={styles.mailBadgeText}>{totalUnread > 9 ? '9+' : totalUnread}</Text>
+                  <Text style={[styles.mailBadgeText, { color: colors.homeSurface }]}>{totalUnread > 9 ? '9+' : totalUnread}</Text>
                 </View>
               )}
             </TouchableOpacity>
@@ -524,8 +526,8 @@ export default function CommunityScreen() {
               accessibilityRole="button"
               accessibilityLabel="New post"
             >
-              <Feather name="plus" size={17} color="#fff" />
-              {!compactHeader && <Text style={styles.headerPostLabel}>Post</Text>}
+              <Feather name="plus" size={17} color={colors.homeSurface} />
+              {!compactHeader && <Text style={[styles.headerPostLabel, { color: colors.homeSurface }]}>Post</Text>}
             </TouchableOpacity>
           </View>
         </View>
@@ -537,7 +539,7 @@ export default function CommunityScreen() {
               key={pt.key}
               label={pt.label}
               icon={pt.icon}
-              color={TYPE_COLOR[pt.key]}
+              color={typeColors(colors)[pt.key]}
               active={filter === pt.key}
               onPress={() => handleFilterChange(pt.key)}
             />
@@ -555,8 +557,8 @@ export default function CommunityScreen() {
             accessibilityRole="button"
             style={[styles.newPostsBanner, { backgroundColor: colors.homeCoral }]}
           >
-            <Feather name="arrow-up" size={13} color="#fff" />
-            <Text style={styles.newPostsLabel}>
+            <Feather name="arrow-up" size={13} color={colors.homeSurface} />
+            <Text style={[styles.newPostsLabel, { color: colors.homeSurface }]}>
               {newPostCount} new post{newPostCount !== 1 ? 's' : ''}
             </Text>
           </TouchableOpacity>
@@ -612,8 +614,8 @@ export default function CommunityScreen() {
               activeOpacity={0.85}
               accessibilityRole="button"
             >
-              <Feather name="plus" size={14} color="#fff" />
-              <Text style={styles.emptyBtnLabel}>Create Post</Text>
+              <Feather name="plus" size={14} color={colors.homeSurface} />
+              <Text style={[styles.emptyBtnLabel, { color: colors.homeSurface }]}>Create Post</Text>
             </TouchableOpacity>
           </View>
         ) : (

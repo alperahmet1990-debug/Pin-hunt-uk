@@ -15,6 +15,11 @@
     "path": "/collection"
   },
   {
+    "name": "collection-add-menu",
+    "path": "/collection",
+    "click": "Add pins"
+  },
+  {
     "name": "collection-sets-end",
     "path": "/collection",
     "click": "Sets",

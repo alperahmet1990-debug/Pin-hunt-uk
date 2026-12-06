@@ -151,12 +151,15 @@ function findChrome() {
   throw new Error('No Chrome found. Set CHROME_PATH or run: npx @puppeteer/browsers install chrome-headless-shell@stable');
 }
 
-// Innermost element whose visible text is exactly `text` (a tab, segment or button label).
+// Innermost element whose visible text is exactly `text` (a tab, segment or button label),
+// else a visible element with that accessibility label (icon-only buttons such as +).
 // Runs in the page, so it must stay self-contained.
 function clickByText(text) {
   const matches = [...document.querySelectorAll('body *')].filter(el =>
     el.childElementCount === 0 && el.textContent.trim() === text && el.getBoundingClientRect().width > 0);
-  const target = matches[0]?.closest('[role="button"],[role="tab"],button,a,[tabindex]') ?? matches[0];
+  const labelled = matches.length ? [] : [...document.querySelectorAll('[aria-label]')].filter(el =>
+    el.getAttribute('aria-label') === text && el.getBoundingClientRect().width > 0);
+  const target = matches[0]?.closest('[role="button"],[role="tab"],button,a,[tabindex]') ?? matches[0] ?? labelled[0];
   target?.click();
   return Boolean(target);
 }

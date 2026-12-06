@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Modal,
@@ -32,9 +32,9 @@ import { usePinActions } from '@/components/PinActionsSheet';
 import { Button, IconButton } from '@/components/ui/Button';
 import { BulkSelectBar, BULK_BAR_HEIGHT, tabBarOffset } from '@/components/BulkSelectBar';
 import { usePinSelection } from '@/hooks/usePinSelection';
-import { SegmentedControl, Sheet, PinTile, pinGridColumns, pinTileSize, PIN_GRID_GUTTER, SkeletonGrid } from '@/components/ui';
+import { SegmentedControl, Sheet, PopoverMenu, measureAnchor, PinTile, pinGridColumns, pinTileSize, PIN_GRID_GUTTER, SkeletonGrid } from '@/components/ui';
 import { spacing } from '@/constants/theme';
-import type { SegmentedControlOption } from '@/components/ui';
+import type { PopoverAnchor, SegmentedControlOption } from '@/components/ui';
 import {
   type CataloguePin,
   type PinSetSummary,
@@ -234,6 +234,12 @@ export default function CollectionScreen() {
   const toast = useToast();
 
   const [addModalVisible, setAddModalVisible] = useState(false);
+  const [addMenuAnchor, setAddMenuAnchor] = useState<PopoverAnchor | null>(null);
+  const addButtonRef = useRef<View>(null);
+  const openAddMenu = async () => {
+    setAddMenuAnchor(await measureAnchor(addButtonRef));
+    setAddModalVisible(true);
+  };
   const [repoSetSummaries, setSetSummaries] = useState<PinSetSummary[]>([]);
   const [createBoardVisible, setCreateBoardVisible] = useState(false);
   const [newBoardName, setNewBoardName] = useState('');
@@ -483,7 +489,9 @@ export default function CollectionScreen() {
               if (searchActive) setSearchQuery('');
             }}
           />
-          <IconButton icon="plus" iconSize={24} accessibilityLabel="Add pins" onPress={() => setAddModalVisible(true)} />
+          <View ref={addButtonRef} collapsable={false}>
+            <IconButton icon="plus" iconSize={24} accessibilityLabel="Add pins" testID="collection-add" onPress={openAddMenu} />
+          </View>
         </View>
       </View>
 
@@ -943,28 +951,18 @@ export default function CollectionScreen() {
       </View>
       </DeskDrag>
 
-      {/* Add Menu Modal */}
-      <Sheet visible={addModalVisible} onClose={() => setAddModalVisible(false)} title="Add to Collection">
-        {/* Three ways in, one door to the catalogue (#353). */}
-        {([
-          { icon: 'camera', label: 'Scan a pin', sub: 'Point your camera at a pin', go: () => router.push('/(tabs)/scan') },
-          { icon: 'grid', label: ADD_PINS_LABEL, sub: 'Search or browse sets, then add one or many', go: () => router.push(ADD_PINS_ROUTE) },
-          { icon: 'folder-plus', label: 'New board', sub: 'Group pins however you like', go: () => setCreateBoardVisible(true) },
-        ] as const).map((item, i, all) => (
-          <TouchableOpacity
-            key={item.label}
-            style={[s.addMenuItem, i === all.length - 1 ? { borderBottomWidth: 0 } : { borderBottomColor: colors.homeLine }]}
-            accessibilityRole="button"
-            onPress={() => { setAddModalVisible(false); item.go(); }}
-          >
-            <Feather name={item.icon} size={24} color={colors.homeInk} />
-            <View style={{ flex: 1 }}>
-              <Text style={[s.addMenuText, { color: colors.homeInk }]}>{item.label}</Text>
-              <Text style={[s.addMenuSub, { color: colors.homeMuted }]}>{item.sub}</Text>
-            </View>
-          </TouchableOpacity>
-        ))}
-      </Sheet>
+      {/* Add menu: an iOS-style pull-down from the + button. Three ways in, one door to the catalogue (#353). */}
+      <PopoverMenu
+        visible={addModalVisible}
+        anchor={addMenuAnchor}
+        onClose={() => setAddModalVisible(false)}
+        accessibilityLabel="Add to Collection"
+        items={[
+          { key: 'scan', icon: 'camera', label: 'Scan a pin', sub: 'Point your camera at a pin', onPress: () => router.push('/(tabs)/scan'), testID: 'add-menu-scan' },
+          { key: 'catalogue', icon: 'grid', label: ADD_PINS_LABEL, sub: 'Search or browse sets', onPress: () => router.push(ADD_PINS_ROUTE), testID: 'add-menu-catalogue' },
+          { key: 'board', icon: 'folder-plus', label: 'New board', sub: 'Group pins however you like', onPress: () => setCreateBoardVisible(true), testID: 'add-menu-board' },
+        ]}
+      />
 
       {/* Create Board: input at the top of a Sheet so it stays above the keyboard (UX-041). */}
       <Sheet
@@ -1310,9 +1308,6 @@ const s = StyleSheet.create({
   groupProgressTrack: { height: 4, borderRadius: 2, marginTop: 8, overflow: 'hidden' },
   groupProgressFill: { height: '100%', borderRadius: 2 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  addMenuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth },
-  addMenuText: { fontSize: 16, fontFamily: 'Inter_500Medium' },
-  addMenuSub: { fontSize: 12, fontFamily: 'Inter_400Regular', marginTop: 2 },
   modalTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold', marginBottom: 16 },
   inputError: { fontSize: 13, fontFamily: 'Inter_400Regular', marginTop: 6 },
   modalInput: { height: 44, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 15, fontFamily: 'Inter_400Regular' },

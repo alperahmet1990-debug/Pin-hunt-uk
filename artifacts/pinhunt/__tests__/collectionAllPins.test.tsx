@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import CollectionScreen from '../app/(tabs)/collection';
 
 const mockPush = jest.fn();
@@ -176,9 +176,13 @@ describe('My Collection: Boards first, All pins one tap away (UX-067, B-P1-04)',
   it('the + menu has one door to the catalogue: Scan, Add from catalogue, New board (#353)', async () => {
     await render(<CollectionScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Add pins' }));
-    for (const label of ['Scan a pin', 'Add from catalogue', 'New board']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    // The popover opens once the + button has been measured (or after a short fallback).
+    const items = await screen.findAllByRole('menuitem');
+    expect(items).toHaveLength(3);
+    for (const label of ['Scan a pin', 'Add from catalogue', 'New board']) expect(screen.getByRole('menuitem', { name: new RegExp(`^${label}`) })).toBeTruthy();
     expect(screen.queryByText('Search for a pin')).toBeNull();
-    await fireEvent.press(screen.getByText('Add from catalogue'));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/browse-catalogue', params: { mode: 'add' } });
+    await fireEvent.press(screen.getByRole('menuitem', { name: /^Add from catalogue/ }));
+    // The item acts once the menu has closed.
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith({ pathname: '/browse-catalogue', params: { mode: 'add' } }));
   });
 });

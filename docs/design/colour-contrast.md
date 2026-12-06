@@ -27,9 +27,9 @@ Never change palette values without a design decision (memory note
 | `danger-text` | destructive on homeSurface | text | **4.29** | **3.54** | Error messages and "Delete" rows |
 | `treasure-warm` | homeSandInk on homeWarmSurface | text | 6.23 | 5.76 | Official callouts, seed-record banner |
 | `treasure-surface` | homeSandInk on homeSurface | text | 7.30 | 6.13 | LE and completion accents on cards |
-| `hero-title-deep` | homeSurface on homeCoralDeep | large | 7.87 | 7.78 | Home "Find a pin" card title (17 pt bold) |
-| `hero-title` | homeSurface on homeCoral | large | 4.75 | 6.11 | Home "Find a pin" card title (17 pt bold) |
-| `hero-subtitle` | homeSurface on homeCoral | text | 4.75 | 6.11 | Home "Find a pin" card detail (12 pt) |
+| `hero-title-deep` | homeHeroOn on homeHeroFillEnd | large | 7.87 | 7.78 | Home "Find a pin" card title (17 pt bold) |
+| `hero-title` | homeHeroOn on homeHeroFill | large | 4.75 | 6.11 | Home "Find a pin" card title (17 pt bold) |
+| `hero-subtitle` | homeHeroOn on homeHeroFill | text | 4.75 | 6.11 | Home "Find a pin" card detail (12 pt) |
 | `collect-title` | homeCollectText on homeTeal | text | 9.92 | 12.49 | Continue Collecting set name |
 | `collect-detail` | homeHeroMuted on homeTeal | text | 9.32 | 11.73 | Continue Collecting "3 of 5 collected" |
 | `teal-icon` | homeTealSoft on homeSurface | icon | 6.73 | **1.70** | Community shortcut and "Based on your collection" icons |
@@ -65,11 +65,20 @@ the same `danger-label` and `danger-text` gaps (3.7–4.4:1).
 ## Colour themes
 
 Collectors can choose a colour theme in Settings › Appearance: Storybook (the
-default), Castle Dusk, Noir & Gold or Neon Arcade (`COLOUR_THEMES` in
+default), Castle Dusk, Noir & Gold, Neon Arcade, Classic Shorts, Rosy Bow
+Dots, Sailor Blue, Turtleneck Orange or Blossom Bow (`COLOUR_THEMES` in
 `constants/colors.ts`). Each theme replaces only the `home*` tokens, in light
 and dark; status colours and `destructive` are the same everywhere. Every pair
-above is tested in every theme. Apart from the shared red, the three new themes
+above is tested in every theme. Apart from the shared red, the other themes
 have no known gaps.
+
+The Home "Find a pin" card has its own tokens: `homeHeroFill` and
+`homeHeroFillEnd` for the gradient, `homeHeroOn` for its words and icon, and
+optional `homeHeroStripe` (a bottom edge) and `homeHeroDots` (polka dots,
+`components/PolkaDots.tsx`). They default to the primary pair with
+`homeSurface` on it, so only themes that set them look different. Turtleneck
+Orange and Blossom Bow use them for a bright card with dark words in light
+mode, while their buttons keep a deeper shade that white labels read on.
 
 Primary buttons label their text in `homeSurface`, which is white on a dark
 button in light mode and dark on a light button in dark mode. Don't use

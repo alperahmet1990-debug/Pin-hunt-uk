@@ -56,6 +56,15 @@ const colors = {
     homeHeroSubtitle: '#F5F1FA',
     homeCollectText: '#F5F2FA',
     homeShadow: '#3A2E42',
+    // Home "Find a pin" card. Most themes fill it with the primary
+    // pair and put `homeSurface` labels on it; a theme can give it its own
+    // fill and label colour, a stripe along the bottom edge, or polka dots
+    // ('' = none).
+    homeHeroFill: '#6C6FA0',
+    homeHeroFillEnd: '#4C4E78',
+    homeHeroOn: '#FFFFFF',
+    homeHeroStripe: '',
+    homeHeroDots: '',
   },
   dark: {
     text: '#EDE8DF',
@@ -103,6 +112,11 @@ const colors = {
     homeHeroSubtitle: '#F5F1FA',
     homeCollectText: '#F5F2FA',
     homeShadow: '#000000',
+    homeHeroFill: '#9EA0D6',
+    homeHeroFillEnd: '#B3B6E8',
+    homeHeroOn: '#242438',
+    homeHeroStripe: '',
+    homeHeroDots: '',
   },
   radius: 16,
 };
@@ -117,7 +131,9 @@ export type Palette = typeof colors.light;
 // every theme. Every theme is checked by constants/__tests__/contrastPairs.test.ts
 // in light and dark.
 
-export type PaletteId = 'storybook' | 'castleDusk' | 'noirGold' | 'neonArcade';
+export type PaletteId =
+  | 'storybook' | 'castleDusk' | 'noirGold' | 'neonArcade'
+  | 'classicShorts' | 'rosyBowDots' | 'sailorBlue' | 'turtleneckOrange' | 'blossomBow';
 
 export const DEFAULT_PALETTE_ID: PaletteId = 'storybook';
 
@@ -125,9 +141,19 @@ type HomeTokens = Pick<Palette,
   | 'homeBackground' | 'homeSurface' | 'homeInk' | 'homeMuted' | 'homeLine' | 'homeAqua'
   | 'homeCoral' | 'homeCoralDeep' | 'homeSand' | 'homeSandInk' | 'homeTeal' | 'homeTealSoft'
   | 'homeWarmSurface' | 'homeWarmLine' | 'homeHeroText' | 'homeHeroMuted' | 'homeHeroSubtitle'
-  | 'homeCollectText' | 'homeShadow'>;
+  | 'homeCollectText' | 'homeShadow'>
+  & Partial<Pick<Palette, 'homeHeroFill' | 'homeHeroFillEnd' | 'homeHeroOn' | 'homeHeroStripe' | 'homeHeroDots'>>;
 
-const themed = (base: Palette, home: HomeTokens): Palette => ({ ...base, ...home });
+/** By default the "Find a pin" card uses the theme's own primary pair, plain. */
+const themed = (base: Palette, home: HomeTokens): Palette => ({
+  ...base,
+  homeHeroFill: home.homeCoral,
+  homeHeroFillEnd: home.homeCoralDeep,
+  homeHeroOn: home.homeSurface,
+  homeHeroStripe: '',
+  homeHeroDots: '',
+  ...home,
+});
 
 export interface ColourTheme {
   id: PaletteId;
@@ -203,6 +229,125 @@ export const COLOUR_THEMES: Record<PaletteId, ColourTheme> = {
       homeHeroSubtitle: '#FAF5FF', homeCollectText: '#FAF5FF', homeShadow: '#000000',
     }),
   },
+  classicShorts: {
+    id: 'classicShorts',
+    label: 'Classic Shorts',
+    description: 'Bright red, black and sunny yellow. Bold and timeless.',
+    light: themed(colors.light, {
+      homeBackground: '#FFF8EC', homeSurface: '#FFFFFF', homeInk: '#141414', homeMuted: '#5E5650',
+      homeLine: '#EEE3D2', homeAqua: '#FFF0C7', homeCoral: '#C8102E', homeCoralDeep: '#9E0B22',
+      homeSand: '#7A5A00', homeSandInk: '#7A5A00', homeTeal: '#141414', homeTealSoft: '#C8102E',
+      homeWarmSurface: '#FFF3CC', homeWarmLine: '#F2D98A', homeHeroText: '#FFFFFF', homeHeroMuted: '#F2F2F2',
+      homeHeroSubtitle: '#FAFAFA', homeCollectText: '#FFF8EC', homeShadow: '#141414',
+    }),
+    dark: themed(colors.dark as Palette, {
+      homeBackground: '#0B0B0B', homeSurface: '#1A1716', homeInk: '#FFF8EC', homeMuted: '#B3A9A0',
+      homeLine: '#2E2926', homeAqua: '#2A2416', homeCoral: '#FF5A4E', homeCoralDeep: '#FF8A80',
+      homeSand: '#FFD23F', homeSandInk: '#FFD23F', homeTeal: '#3A1212', homeTealSoft: '#FF8A80',
+      homeWarmSurface: '#2B2410', homeWarmLine: '#5C4A1E', homeHeroText: '#FFFFFF', homeHeroMuted: '#F2F2F2',
+      homeHeroSubtitle: '#FAFAFA', homeCollectText: '#FFF8EC', homeShadow: '#000000',
+    }),
+  },
+
+  // Red and white polka dots on the "Find a pin" card, which keeps the red in
+  // dark mode; buttons use a lighter red there so their dark labels read.
+  rosyBowDots: {
+    id: 'rosyBowDots',
+    label: 'Rosy Bow Dots',
+    description: 'Bright red with big white polka dots, black and a yellow trim.',
+    light: themed(colors.light, {
+      homeBackground: '#FFFFFF', homeSurface: '#FFFFFF', homeInk: '#111111', homeMuted: '#5A5050',
+      homeLine: '#F1E1E1', homeAqua: '#FDE2E3', homeCoral: '#D7141C', homeCoralDeep: '#A80F16',
+      homeSand: '#6B5A00', homeSandInk: '#6B5A00', homeTeal: '#111111', homeTealSoft: '#D7141C',
+      homeWarmSurface: '#FFF8C4', homeWarmLine: '#EBDC6A', homeHeroText: '#FFFFFF', homeHeroMuted: '#E6E6E6',
+      homeHeroSubtitle: '#FFFFFF', homeCollectText: '#FFFFFF', homeShadow: '#111111',
+      // "Find a pin" card
+      homeHeroDots: '#FFFFFF',
+    }),
+    dark: themed(colors.dark as Palette, {
+      homeBackground: '#0E0E0E', homeSurface: '#1B1818', homeInk: '#FFF5F5', homeMuted: '#C4B2B2',
+      homeLine: '#332B2B', homeAqua: '#3A1517', homeCoral: '#FF5A5F', homeCoralDeep: '#FF8A8F',
+      homeSand: '#F2D600', homeSandInk: '#F2D600', homeTeal: '#3A1517', homeTealSoft: '#FF8A8F',
+      homeWarmSurface: '#2A2608', homeWarmLine: '#57501A', homeHeroText: '#FFFFFF', homeHeroMuted: '#E6E6E6',
+      homeHeroSubtitle: '#FFFFFF', homeCollectText: '#FFF5F5', homeShadow: '#000000',
+      // "Find a pin" card
+      homeHeroFill: '#D7141C', homeHeroFillEnd: '#B80F17', homeHeroOn: '#FFFFFF', homeHeroDots: '#FFFFFF',
+    }),
+  },
+
+  // A yellow stripe along the bottom of the "Find a pin" card.
+  sailorBlue: {
+    id: 'sailorBlue',
+    label: 'Sailor Blue',
+    description: 'Bright sailor blue and white, with yellow trim and a red bow.',
+    light: themed(colors.light, {
+      homeBackground: '#F7FBFF', homeSurface: '#FFFFFF', homeInk: '#0E1B2E', homeMuted: '#4A5B70',
+      homeLine: '#DCE8F5', homeAqua: '#DCEBFA', homeCoral: '#1B74C5', homeCoralDeep: '#145A9C',
+      homeSand: '#7A5400', homeSandInk: '#7A5400', homeTeal: '#0F2F5C', homeTealSoft: '#1B74C5',
+      homeWarmSurface: '#FFF4CC', homeWarmLine: '#FFC72C', homeHeroText: '#FFFFFF', homeHeroMuted: '#E9F1FB',
+      homeHeroSubtitle: '#FFFFFF', homeCollectText: '#FFFFFF', homeShadow: '#0E1B2E',
+      // "Find a pin" card
+      homeHeroStripe: '#FFC72C',
+    }),
+    dark: themed(colors.dark as Palette, {
+      homeBackground: '#081424', homeSurface: '#0F2036', homeInk: '#EEF4FB', homeMuted: '#A8B8CC',
+      homeLine: '#22385A', homeAqua: '#16304F', homeCoral: '#4FA3F0', homeCoralDeep: '#8CC4F7',
+      homeSand: '#FFC72C', homeSandInk: '#FFD45C', homeTeal: '#12305A', homeTealSoft: '#8CC4F7',
+      homeWarmSurface: '#2E2508', homeWarmLine: '#5E4C12', homeHeroText: '#FFFFFF', homeHeroMuted: '#DCEBFA',
+      homeHeroSubtitle: '#EEF4FB', homeCollectText: '#EEF4FB', homeShadow: '#000000',
+      // "Find a pin" card
+      homeHeroStripe: '#FFC72C',
+    }),
+  },
+
+  // The "Find a pin" card is the bright orange with near-black labels; buttons
+  // use a deeper orange that white labels read on.
+  turtleneckOrange: {
+    id: 'turtleneckOrange',
+    label: 'Turtleneck Orange',
+    description: 'Orange and black, with bright sky blue, a lime hat trim and brown shoes.',
+    light: themed(colors.light, {
+      homeBackground: '#FFFCF7', homeSurface: '#FFFFFF', homeInk: '#161616', homeMuted: '#7A4A26',
+      homeLine: '#EFE4D8', homeAqua: '#FFE3CF', homeCoral: '#B5531A', homeCoralDeep: '#8F3F0E',
+      homeSand: '#5E6B00', homeSandInk: '#4F5A00', homeTeal: '#0B5E85', homeTealSoft: '#0B6E99',
+      homeWarmSurface: '#F3F8D2', homeWarmLine: '#C8DC32', homeHeroText: '#FFFFFF', homeHeroMuted: '#E3F4FC',
+      homeHeroSubtitle: '#FFFFFF', homeCollectText: '#FFFFFF', homeShadow: '#161616',
+      // "Find a pin" card
+      homeHeroFill: '#EE7F3B', homeHeroFillEnd: '#E26A22', homeHeroOn: '#161616',
+    }),
+    dark: themed(colors.dark as Palette, {
+      homeBackground: '#111111', homeSurface: '#1D1B19', homeInk: '#FFF6EE', homeMuted: '#D3B49A',
+      homeLine: '#33302C', homeAqua: '#3A2414', homeCoral: '#F08A47', homeCoralDeep: '#F7AE7E',
+      homeSand: '#D4E65A', homeSandInk: '#D4E65A', homeTeal: '#0B4F70', homeTealSoft: '#6FCBF0',
+      homeWarmSurface: '#262B0A', homeWarmLine: '#8FA21C', homeHeroText: '#FFFFFF', homeHeroMuted: '#E3F4FC',
+      homeHeroSubtitle: '#FFF6EE', homeCollectText: '#FFF6EE', homeShadow: '#000000',
+    }),
+  },
+
+  // The "Find a pin" card is the soft pink with dark plum labels; buttons use
+  // a deeper pink that white labels read on.
+  blossomBow: {
+    id: 'blossomBow',
+    label: 'Blossom Bow',
+    description: 'White with a soft pink bow, lavender and a golden-orange trim.',
+    light: themed(colors.light, {
+      homeBackground: '#FFFBFD', homeSurface: '#FFFFFF', homeInk: '#2A1F3D', homeMuted: '#5E5672',
+      homeLine: '#F2E4EE', homeAqua: '#EEE8FB', homeCoral: '#C7457A', homeCoralDeep: '#9E2F5E',
+      homeSand: '#8A4B00', homeSandInk: '#8A4B00', homeTeal: '#5B4AA8', homeTealSoft: '#7262C2',
+      homeWarmSurface: '#FFF1DC', homeWarmLine: '#F5A623', homeHeroText: '#FFFFFF', homeHeroMuted: '#EEE8FB',
+      homeHeroSubtitle: '#FFFFFF', homeCollectText: '#FFFFFF', homeShadow: '#2A1F3D',
+      // "Find a pin" card
+      homeHeroFill: '#F4A7C6', homeHeroFillEnd: '#EE93B8', homeHeroOn: '#2A1F3D',
+    }),
+    dark: themed(colors.dark as Palette, {
+      homeBackground: '#1A1628', homeSurface: '#241E36', homeInk: '#FFF5FA', homeMuted: '#C2B8D8',
+      homeLine: '#3A3156', homeAqua: '#3A3160', homeCoral: '#F4A7C6', homeCoralDeep: '#F8C4D9',
+      homeSand: '#F7B23B', homeSandInk: '#F7B23B', homeTeal: '#3E3370', homeTealSoft: '#B9ABEA',
+      homeWarmSurface: '#33240F', homeWarmLine: '#6B4A17', homeHeroText: '#FFFFFF', homeHeroMuted: '#E6DEFA',
+      homeHeroSubtitle: '#FFF5FA', homeCollectText: '#FFF5FA', homeShadow: '#000000',
+    }),
+  },
+
 };
 
 export const COLOUR_THEME_IDS = Object.keys(COLOUR_THEMES) as PaletteId[];

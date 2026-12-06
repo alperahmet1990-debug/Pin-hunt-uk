@@ -4,7 +4,7 @@
  * ISO and For trade are distinct states and must open their own tabs.
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { needsYouParts } from '../utils/needsYou';
 
 const mockPush = jest.fn();
@@ -178,4 +178,40 @@ describe('Home with zero pins', () => {
     await render(<HomeScreen />);
     expect(screen.queryByTestId('home-add-first')).toBeNull();
   });
+});
+
+describe('Home "Find a pin" card follows the colour theme', () => {
+  const { setColourTheme } = require('../hooks/useColourTheme');
+  const { COLOUR_THEMES } = require('../constants/colors');
+  const { StyleSheet } = require('react-native');
+  const card = () => StyleSheet.flatten(screen.getByTestId('home-find-card').props.style);
+  afterEach(async () => { await act(async () => setColourTheme('storybook')); });
+
+  it('Storybook: the primary pair, with no dots or stripe', async () => {
+    await render(<HomeScreen />);
+    expect(screen.queryByTestId('polka-dots', { includeHiddenElements: true })).toBeNull();
+    expect(card().borderBottomWidth).toBeUndefined();
+  }, 30_000);
+
+  it('Rosy Bow Dots: polka dots on the card', async () => {
+    await act(async () => setColourTheme('rosyBowDots'));
+    await render(<HomeScreen />);
+    // Decoration, so it's hidden from screen readers.
+    expect(screen.getByTestId('polka-dots', { includeHiddenElements: true })).toBeTruthy();
+  }, 30_000);
+
+  it('Sailor Blue: a yellow stripe along the bottom', async () => {
+    await act(async () => setColourTheme('sailorBlue'));
+    await render(<HomeScreen />);
+    expect(card()).toEqual(expect.objectContaining({ borderBottomWidth: 6, borderBottomColor: COLOUR_THEMES.sailorBlue.light.homeHeroStripe }));
+  }, 30_000);
+
+  it('Blossom Bow: dark words on the soft pink, not the button colour', async () => {
+    await act(async () => setColourTheme('blossomBow'));
+    await render(<HomeScreen />);
+    const light = COLOUR_THEMES.blossomBow.light;
+    expect(screen.getByTestId('home-find-card').props.colors).toEqual([light.homeHeroFill, light.homeHeroFillEnd]);
+    expect(StyleSheet.flatten(screen.getByText('Find a pin').props.style).color).toBe(light.homeHeroOn);
+    expect(light.homeHeroFill).not.toBe(light.homeCoral);
+  }, 30_000);
 });

@@ -25,12 +25,42 @@ beforeEach(async () => {
 });
 
 describe('Colour theme picker', () => {
-  it('offers Storybook first, as the default, plus three alternatives', () => {
+  it('offers Storybook first, as the default, plus eight alternatives', () => {
     expect(DEFAULT_PALETTE_ID).toBe('storybook');
-    expect(COLOUR_THEME_IDS).toEqual(['storybook', 'castleDusk', 'noirGold', 'neonArcade']);
+    expect(COLOUR_THEME_IDS).toEqual([
+      'storybook', 'castleDusk', 'noirGold', 'neonArcade',
+      'classicShorts', 'rosyBowDots', 'sailorBlue', 'turtleneckOrange', 'blossomBow',
+    ]);
     // Storybook is the existing palette, unchanged.
     expect(COLOUR_THEMES.storybook.light).toBe(colors.light);
     expect(COLOUR_THEMES.storybook.dark).toBe(colors.dark);
+  });
+
+  it('the "Find a pin" card uses the primary pair, plain, unless a theme sets its own', () => {
+    // [theme, scheme] → the hero tokens that theme sets for itself.
+    const own: Record<string, string[]> = {
+      'rosyBowDots light': ['homeHeroDots'],
+      'rosyBowDots dark': ['homeHeroFill', 'homeHeroFillEnd', 'homeHeroOn', 'homeHeroDots'],
+      'sailorBlue light': ['homeHeroStripe'],
+      'sailorBlue dark': ['homeHeroStripe'],
+      'turtleneckOrange light': ['homeHeroFill', 'homeHeroFillEnd', 'homeHeroOn'],
+      'blossomBow light': ['homeHeroFill', 'homeHeroFillEnd', 'homeHeroOn'],
+    };
+    for (const id of COLOUR_THEME_IDS) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const p = COLOUR_THEMES[id][scheme];
+        const set = own[`${id} ${scheme}`] ?? [];
+        const defaults: Record<string, string> = {
+          homeHeroFill: p.homeCoral, homeHeroFillEnd: p.homeCoralDeep, homeHeroOn: p.homeSurface,
+          homeHeroStripe: '', homeHeroDots: '',
+        };
+        for (const [token, value] of Object.entries(defaults)) {
+          const actual = p[token as keyof typeof p];
+          if (set.includes(token)) expect([id, scheme, token, actual]).not.toEqual([id, scheme, token, value]);
+          else expect([id, scheme, token, actual]).toEqual([id, scheme, token, value]);
+        }
+      }
+    }
   });
 
   it('themes only change collector (home*) tokens; status and legacy colours stay the same', () => {

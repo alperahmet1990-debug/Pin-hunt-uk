@@ -43,7 +43,7 @@ function MiniScreen({ p, style }: { p: Palette; style?: object }) {
   return (
     <View style={[styles.mini, { backgroundColor: p.homeBackground }, style]}>
       <View style={[styles.miniHeader, { backgroundColor: p.homeInk }]} />
-      <View style={[styles.miniHero, { backgroundColor: p.homeCoral }]} />
+      <View style={[styles.miniHero, { backgroundColor: p.homeHeroFill }, !!p.homeHeroStripe && { borderBottomWidth: 3, borderBottomColor: p.homeHeroStripe }]} />
       <View style={styles.miniTiles}>
         <View style={[styles.miniTile, { backgroundColor: p.homeSurface, borderColor: p.homeLine }]}>
           <View style={[styles.miniPin, { backgroundColor: p.homeAqua }]} />
@@ -87,7 +87,7 @@ function ThemeCard({ id, selected, onPick }: { id: PaletteId; selected: boolean;
     wasSelected.current = selected;
   }, [selected, pop]);
 
-  const swatches = [theme.light.homeCoral, theme.light.homeSand, theme.dark.homeCoral, theme.dark.homeSand];
+  const swatches = [theme.light.homeHeroFill, theme.light.homeSand, theme.dark.homeHeroFill, theme.dark.homeSand];
 
   return (
     <Animated.View style={{ transform: [{ scale: pop }] }}>

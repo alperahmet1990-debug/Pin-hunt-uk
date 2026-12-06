@@ -5,6 +5,7 @@ import { createRateLimiter } from "../services/market/price-request/rate-limit";
 import {
   NOT_FOUND_CACHE_SECONDS,
   SHARED_LIST_CACHE_SECONDS,
+  cachedSource,
   createSharedListRouter,
   rowsToSharedList,
   type SharedList,
@@ -15,7 +16,6 @@ import {
 
 const LIST: SharedList = {
   username: "pinfan",
-  avatarUrl: "https://cdn.example/avatar.png",
   pins: [
     { pinhuntId: "PHUK-00000001", title: "Castle Sparkle", setName: "Park Icons", imageUrl: "https://cdn.example/1.png" },
     { pinhuntId: "PHUK-00000002", title: "Teacup <Spin>", setName: "Classics 2024", imageUrl: null },
@@ -47,6 +47,11 @@ describe("GET /u/:username/:list", () => {
     expect(res.text).toContain('href="pinhunt://"');
     // No JavaScript at all.
     expect(res.text).not.toMatch(/<script/i);
+  });
+
+  it("shows no avatar, whose storage path would reveal the user id", async () => {
+    const res = await request(appWith(async () => LIST)).get("/u/pinfan/trade");
+    expect(res.text).not.toMatch(/avatar/i);
   });
 
   it("escapes pin text", async () => {
@@ -112,6 +117,55 @@ describe("GET /u/:username/:list", () => {
   });
 });
 
+describe("cachedSource", () => {
+  it("keeps a found list and a not-shared answer for a minute, per list, ignoring username case", async () => {
+    let t = 0;
+    const source = vi.fn<SharedListSource>().mockImplementation(async (u) => (u.toLowerCase() === "pinfan" ? LIST : null));
+    const cached = cachedSource(source, 60_000, 10, () => t);
+    expect(await cached("pinfan", "trade")).toEqual(LIST);
+    expect(await cached("PinFan", "trade")).toEqual(LIST);
+    expect(await cached("nobody", "trade")).toBeNull();
+    expect(await cached("nobody", "trade")).toBeNull();
+    expect(source).toHaveBeenCalledTimes(2);
+    await cached("pinfan", "iso");
+    expect(source).toHaveBeenCalledTimes(3);
+    t = 60_000;
+    await cached("pinfan", "trade");
+    expect(source).toHaveBeenCalledTimes(4);
+  });
+
+  it("shares one lookup between requests that arrive together", async () => {
+    let release!: (v: SharedList) => void;
+    const source = vi.fn<SharedListSource>().mockReturnValue(new Promise(r => { release = r; }));
+    const cached = cachedSource(source);
+    const both = Promise.all([cached("pinfan", "trade"), cached("pinfan", "trade")]);
+    release(LIST);
+    expect(await both).toEqual([LIST, LIST]);
+    expect(source).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't keep a failed lookup", async () => {
+    const source = vi.fn<SharedListSource>()
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(LIST);
+    const cached = cachedSource(source);
+    await expect(cached("pinfan", "trade")).rejects.toThrow("timeout");
+    expect(await cached("pinfan", "trade")).toEqual(LIST);
+  });
+
+  it("drops the oldest entry when full", async () => {
+    const source = vi.fn<SharedListSource>().mockResolvedValue(null);
+    const cached = cachedSource(source, 60_000, 2);
+    await cached("aaa", "iso");
+    await cached("bbb", "iso");
+    await cached("ccc", "iso");
+    await cached("bbb", "iso");
+    expect(source).toHaveBeenCalledTimes(3);
+    await cached("aaa", "iso");
+    expect(source).toHaveBeenCalledTimes(4);
+  });
+});
+
 describe("rowsToSharedList", () => {
   it("is null when the database returned nothing (not shared)", () => {
     expect(rowsToSharedList([])).toBeNull();
@@ -119,14 +173,14 @@ describe("rowsToSharedList", () => {
 
   it("keeps an empty opted-in list (one row with null pin columns)", () => {
     expect(rowsToSharedList([{ username: "pinfan", avatar_url: null, pinhunt_id: null, title: null, set_name: null, image_url: null }]))
-      .toEqual({ username: "pinfan", avatarUrl: null, pins: [] });
+      .toEqual({ username: "pinfan", pins: [] });
   });
 
-  it("drops image URLs that aren't https", () => {
+  it("drops image URLs that aren't https, and never passes on an avatar URL", () => {
     const list = rowsToSharedList([
-      { username: "pinfan", avatar_url: "javascript:alert(1)", pinhunt_id: "P1", title: "A", set_name: "S", image_url: "http://x/1.png" },
+      { username: "pinfan", avatar_url: "https://x/avatars/user-id/avatar.png", pinhunt_id: "P1", title: "A", set_name: "S", image_url: "http://x/1.png" },
     ]);
-    expect(list?.avatarUrl).toBeNull();
+    expect(list).not.toHaveProperty("avatarUrl");
     expect(list?.pins[0].imageUrl).toBeNull();
   });
 });

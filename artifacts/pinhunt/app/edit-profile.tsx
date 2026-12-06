@@ -716,7 +716,8 @@ export default function EditProfileScreen() {
               <SectionHeader title="Shared lists" />
               <View style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
                 <Text style={[styles.toggleDesc, styles.sharedIntro, { color: colors.homeMuted }]}>
-                  Turn on a web page anyone with the link can open, even without PinHunt. It shows your username, photo and the pins on that list. Nothing else.
+                  Turn on a web page anyone with the link can open, even without PinHunt. It shows your username and the pins on that list. Nothing else.
+                  {visibility === 'private' ? ' Your profile is private, so these pages stay hidden until you make it public.' : ''}
                 </Text>
                 {(['iso', 'trade'] as const).map((kind, i) => (
                   <View key={kind} style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.homeLine } : undefined}>

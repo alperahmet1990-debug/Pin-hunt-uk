@@ -14,11 +14,16 @@
  * current catalogue photo, if any, is shown under them. The raw photo and
  * the Pin & Pop image are admin-only — never shown to collectors, and the
  * Pin & Pop image is never sent to any AI service.
+ *
+ * Single approval (#916, #460): approving a photo for a pin that already has
+ * one asks first, in the card. The server only replaces the photo the card
+ * showed, so a photo that changed meanwhile asks again. A photo someone else
+ * reviewed first comes back as 409 already_reviewed and leaves the list. Each
+ * card says how many other photos are waiting for the same pin.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Linking,
   Modal,
@@ -52,6 +57,16 @@ type PendingImage = ContributedPinImage & {
   /** The photo as taken; null on rows from before migration 080. */
   rawSignedUrl?: string | null;
   pinAndPop: PinAndPopReference | null;
+  /** Other pending photos for the same pin (#916). */
+  otherPendingForPin?: number;
+};
+
+/** Approving would replace this catalogue photo: confirm first. */
+type ReplaceAsk = {
+  /** The photo that would be replaced ('' if the server didn't say). */
+  url: string;
+  /** True when the pin gained or changed its photo after the card loaded. */
+  changed: boolean;
 };
 
 const REASON_LABEL: Record<ContributedImageReason, string> = {
@@ -74,8 +89,10 @@ export default function AdminContributedImagesScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notesById, setNotesById] = useState<Record<string, string>>({});
   const [enlarged, setEnlarged] = useState<{ uri: string; label: string } | null>(null);
-  // The pin gained another photo since this was submitted: ask before replacing.
-  const [replaceAsk, setReplaceAsk] = useState<Record<string, string>>({});
+  // Approving would replace the pin's photo: ask in the card before sending.
+  const [replaceAsk, setReplaceAsk] = useState<Record<string, ReplaceAsk>>({});
+  // Shown above the list, e.g. when another admin reviewed a photo first.
+  const [notice, setNotice] = useState<string | null>(null);
 
   const botPad = Platform.OS === 'web' ? 24 : insets.bottom + 16;
 
@@ -100,9 +117,33 @@ export default function AdminContributedImagesScreen() {
 
   useEffect(() => { load(); }, [load]);
 
-  const review = useCallback(async (imageId: string, action: 'approve' | 'reject', replaceExisting = false) => {
+  // Takes a reviewed photo off the list; other photos for its pin now have one fewer waiting.
+  const removeImage = useCallback((imageId: string) => {
+    setImages(prev => {
+      const gone = prev.find(i => i.id === imageId);
+      return prev
+        .filter(i => i.id !== imageId)
+        .map(i => gone && i.pinId === gone.pinId && (i.otherPendingForPin ?? 0) > 0
+          ? { ...i, otherPendingForPin: (i.otherPendingForPin ?? 0) - 1 }
+          : i);
+    });
+    setReplaceAsk(prev => { const next = { ...prev }; delete next[imageId]; return next; });
+  }, []);
+
+  /**
+   * approve: seenImageUrl is the catalogue photo the admin last saw (on the
+   * card or in the confirm), so the server only replaces that photo; a newer
+   * one comes back as 409 has_image to confirm again. replaceExisting is only
+   * sent when the server didn't say which photo it has.
+   */
+  const review = useCallback(async (
+    imageId: string,
+    action: 'approve' | 'reject',
+    confirm?: { replaceExisting: boolean; seenImageUrl: string | null },
+  ) => {
     if (!session?.access_token) return;
     setBusyId(imageId);
+    setNotice(null);
     try {
       const res = await fetch(`${API_BASE}/admin/pin-images/${imageId}/${action}`, {
         method: 'POST',
@@ -114,21 +155,47 @@ export default function AdminContributedImagesScreen() {
         // replaces that photo (a newer one comes back as 409 to confirm first).
         body: JSON.stringify(action === 'reject'
           ? { reviewerNotes: notesById[imageId] }
-          : { replaceExisting, seenImageUrl: images.find(i => i.id === imageId)?.pinImageUrl ?? null }),
+          : confirm ?? { replaceExisting: false, seenImageUrl: images.find(i => i.id === imageId)?.pinImageUrl ?? null }),
       });
       const data = await res.json();
       if (res.status === 409 && data.code === 'has_image') {
-        setReplaceAsk(prev => ({ ...prev, [imageId]: data.existingImageUrl ?? '' }));
+        setReplaceAsk(prev => ({ ...prev, [imageId]: { url: data.existingImageUrl ?? '', changed: true } }));
+        return;
+      }
+      if (res.status === 409 && data.code === 'already_reviewed') {
+        removeImage(imageId);
+        setNotice(data.error ?? 'Another review got there first: this photo has already been reviewed.');
         return;
       }
       if (!res.ok) throw new Error(data.error ?? `Could not ${action} image.`);
-      setImages(prev => prev.filter(img => img.id !== imageId));
+      removeImage(imageId);
     } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : `Could not ${action} image.`);
+      // Shown in the page rather than Alert.alert, which does nothing on web.
+      setNotice(e instanceof Error ? e.message : `Could not ${action} image.`);
     } finally {
       setBusyId(null);
     }
-  }, [session?.access_token, notesById, images]);
+  }, [session?.access_token, notesById, images, removeImage]);
+
+  const approve = useCallback((img: PendingImage) => {
+    const ask = replaceAsk[img.id];
+    if (ask) {
+      review(img.id, 'approve', ask.url
+        ? { replaceExisting: false, seenImageUrl: ask.url }
+        : { replaceExisting: true, seenImageUrl: null });
+      return;
+    }
+    // The pin already has a photo: confirm in the card before replacing it.
+    if (img.pinImageUrl) {
+      setReplaceAsk(prev => ({ ...prev, [img.id]: { url: img.pinImageUrl!, changed: false } }));
+      return;
+    }
+    review(img.id, 'approve');
+  }, [replaceAsk, review]);
+
+  const cancelReplace = useCallback((imageId: string) => {
+    setReplaceAsk(prev => { const next = { ...prev }; delete next[imageId]; return next; });
+  }, []);
 
   return (
     <>
@@ -141,6 +208,11 @@ export default function AdminContributedImagesScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.homeCoral} />
         }
       >
+        {notice && !loading && (
+          <Text testID="review-notice" style={[styles.notice, { color: colors.homeInk, borderColor: colors.homeLine }]}>
+            {notice}
+          </Text>
+        )}
         {loading ? (
           <View style={styles.center}>
             <ActivityIndicator color={colors.homeCoral} />
@@ -183,6 +255,11 @@ export default function AdminContributedImagesScreen() {
                       Replacement · {REASON_LABEL[img.proposalReason]}
                     </Text>
                   )}
+                  {(img.otherPendingForPin ?? 0) > 0 && (
+                    <Text style={[styles.cardMeta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>
+                      {img.otherPendingForPin} other photo{img.otherPendingForPin === 1 ? '' : 's'} pending for this pin
+                    </Text>
+                  )}
                 </View>
 
                 <View style={styles.compareRow}>
@@ -210,15 +287,15 @@ export default function AdminContributedImagesScreen() {
                   />
                 </View>
 
-                {(img.pinImageUrl || replaceAsk[img.id]) && (
+                {(img.pinImageUrl || replaceAsk[img.id]?.url) && (
                   <TouchableOpacity
                     style={[styles.currentRow, { borderColor: colors.homeLine }]}
-                    onPress={() => setEnlarged({ uri: replaceAsk[img.id] || img.pinImageUrl!, label: 'Current catalogue photo' })}
+                    onPress={() => setEnlarged({ uri: replaceAsk[img.id]?.url || img.pinImageUrl!, label: 'Current catalogue photo' })}
                     activeOpacity={0.85}
                     accessibilityLabel="Current catalogue photo"
                   >
                     <Image
-                      source={{ uri: replaceAsk[img.id] || img.pinImageUrl }}
+                      source={{ uri: replaceAsk[img.id]?.url || img.pinImageUrl }}
                       style={[styles.currentImg, { backgroundColor: colors.homeAqua }]}
                       resizeMode="contain"
                     />
@@ -243,17 +320,30 @@ export default function AdminContributedImagesScreen() {
                 {replaceAsk[img.id] !== undefined && (
                   <View testID="replace-confirm" style={{ gap: 6 }}>
                     <Text style={[styles.cardMeta, { color: colors.destructive }]}>
-                      This pin has gained a catalogue photo since this was submitted. Approving will replace it.
+                      {replaceAsk[img.id].changed
+                        ? "This pin's catalogue photo changed while you were reviewing. Approving will replace the new photo."
+                        : 'This pin already has a catalogue photo. Approving will replace it.'}
                     </Text>
-                    <TouchableOpacity
-                      style={[styles.actionBtn, { borderColor: colors.destructive }]}
-                      onPress={() => review(img.id, 'approve', true)}
-                      disabled={busyId === img.id}
-                      activeOpacity={0.85}
-                      accessibilityRole="button"
-                    >
-                      <Text style={[styles.actionLabel, { color: colors.destructive }]}>Replace and approve</Text>
-                    </TouchableOpacity>
+                    <View style={styles.actionRow}>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { borderColor: colors.homeLine }]}
+                        onPress={() => cancelReplace(img.id)}
+                        disabled={busyId === img.id}
+                        activeOpacity={0.85}
+                        accessibilityRole="button"
+                      >
+                        <Text style={[styles.actionLabel, { color: colors.homeInk }]}>Keep current photo</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, { borderColor: colors.destructive }]}
+                        onPress={() => approve(img)}
+                        disabled={busyId === img.id}
+                        activeOpacity={0.85}
+                        accessibilityRole="button"
+                      >
+                        <Text style={[styles.actionLabel, { color: colors.destructive }]}>Replace and approve</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 )}
 
@@ -271,9 +361,14 @@ export default function AdminContributedImagesScreen() {
                     )}
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[styles.actionBtn, styles.approveBtn, { backgroundColor: colors.homeCoral }]}
-                    onPress={() => review(img.id, 'approve')}
-                    disabled={busyId === img.id}
+                    style={[
+                      styles.actionBtn,
+                      styles.approveBtn,
+                      { backgroundColor: colors.homeCoral, opacity: replaceAsk[img.id] ? 0.4 : 1 },
+                    ]}
+                    onPress={() => approve(img)}
+                    // While the replace question is open, answer it there.
+                    disabled={busyId === img.id || replaceAsk[img.id] !== undefined}
                     activeOpacity={0.85}
                   >
                     {busyId === img.id ? (
@@ -357,6 +452,7 @@ const styles = StyleSheet.create({
   emptySub:    { fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center', lineHeight: 20 },
   errorText:   { fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center' },
   countLabel:  { fontSize: 12, fontFamily: 'Inter_400Regular', marginBottom: 10 },
+  notice:      { fontSize: 13, fontFamily: 'Inter_500Medium', borderWidth: 1, borderRadius: 8, padding: 10, marginBottom: 10 },
   card:        { padding: 12, marginBottom: 12, borderWidth: 1, gap: 10 },
   compareRow:  { flexDirection: 'row', gap: 8 },
   panel:       { flex: 1, gap: 4 },

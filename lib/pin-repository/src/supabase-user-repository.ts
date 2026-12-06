@@ -1608,15 +1608,21 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     };
     if (input.reviewerNotes !== undefined) updates.reviewer_notes = input.reviewerNotes;
 
+    // Only while still pending (#916): a second review, by another admin or
+    // a double tap, changes nothing and says so.
     const { data, error } = await this.client
       .from('pin_images')
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .update(updates as any)
       .eq('id', imageId)
+      .eq('status', 'pending')
       .select('*, pin:pins!pin_id(pinhunt_id, title, image_url)')
-      .single();
+      .maybeSingle();
 
     if (error) throw new Error(error.message);
+    if (!data) {
+      throw new PinRepositoryError('CONFLICT', 'This photo has already been reviewed.');
+    }
     return rowToContributedImage(data as Record<string, unknown>);
   }
 

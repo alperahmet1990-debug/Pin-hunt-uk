@@ -87,21 +87,75 @@ describe('Admin contributed photos', () => {
     expect(JSON.parse(approveCalls()[0][1].body)).toEqual({ replaceExisting: false, seenImageUrl: null });
     expect(screen.getByText('Dumbo Blue Sky')).toBeTruthy();
 
+    expect(screen.getByText(/changed while you were reviewing/)).toBeTruthy();
+
+    // Confirming replaces only the photo the server named.
     await fireEvent.press(screen.getByText('Replace and approve'));
     await waitFor(() => expect(approveCalls()).toHaveLength(2));
-    expect(JSON.parse(approveCalls()[1][1].body)).toEqual({ replaceExisting: true, seenImageUrl: null });
+    expect(JSON.parse(approveCalls()[1][1].body)).toEqual({ replaceExisting: false, seenImageUrl: 'https://cdn.test/bulk.jpg' });
     await waitFor(() => expect(screen.queryByText('Dumbo Blue Sky')).toBeNull());
   });
 
-  it("sends the catalogue photo the card showed, so the server can tell if it changed", async () => {
-    const withCurrent = [{ ...pending[1], id: 'img-3', pinImageUrl: 'https://cdn.test/current.jpg', proposalReason: 'poor_quality' }];
-    fetchMock.mockImplementation((url: string) => url.endsWith('/admin/pending-pin-images')
-      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ images: withCurrent }) })
-      : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ image: { id: 'img-3' } }) }));
+  const withCurrent = [{ ...pending[1], id: 'img-3', pinImageUrl: 'https://cdn.test/current.jpg', proposalReason: 'poor_quality' }];
+  const listOnly = (images: unknown[]) => fetchMock.mockImplementation((url: string) => {
+    if (url.endsWith('/admin/pending-pin-images')) {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ images }) });
+    }
+    const next = approveResponses.shift() ?? { status: 200, body: { image: { id: 'x' } } };
+    return Promise.resolve({ ok: next.status < 400, status: next.status, json: () => Promise.resolve(next.body) });
+  });
+
+  it('asks before replacing a photo the pin already has, and sends nothing until confirmed (#916)', async () => {
+    listOnly(withCurrent);
+    await render(<AdminContributedImagesScreen />);
+    await screen.findByText('Castle Fireworks');
+    await fireEvent.press(screen.getByText('Approve'));
+    await screen.findByTestId('replace-confirm');
+    expect(screen.getByText(/already has a catalogue photo/)).toBeTruthy();
+    expect(approveCalls()).toHaveLength(0);
+
+    // "Keep current photo" closes the question without sending.
+    await fireEvent.press(screen.getByText('Keep current photo'));
+    expect(screen.queryByTestId('replace-confirm')).toBeNull();
+    expect(approveCalls()).toHaveLength(0);
+
+    // Confirming sends the photo the card showed, so the server can tell if it changed.
+    await fireEvent.press(screen.getByText('Approve'));
+    await fireEvent.press(await screen.findByText('Replace and approve'));
+    await waitFor(() => expect(approveCalls()).toHaveLength(1));
+    expect(JSON.parse(approveCalls()[0][1].body)).toEqual({ replaceExisting: false, seenImageUrl: 'https://cdn.test/current.jpg' });
+    await waitFor(() => expect(screen.queryByText('Castle Fireworks')).toBeNull());
+  });
+
+  it('approves the first photo for a pin without asking', async () => {
+    listOnly([pending[1]]);
     await render(<AdminContributedImagesScreen />);
     await screen.findByText('Castle Fireworks');
     await fireEvent.press(screen.getByText('Approve'));
     await waitFor(() => expect(approveCalls()).toHaveLength(1));
-    expect(JSON.parse(approveCalls()[0][1].body)).toEqual({ replaceExisting: false, seenImageUrl: 'https://cdn.test/current.jpg' });
+    expect(screen.queryByTestId('replace-confirm')).toBeNull();
+  });
+
+  it('takes a photo someone else reviewed first off the list and says so (#916)', async () => {
+    approveResponses = [{ status: 409, body: { error: 'Another review got there first: this photo has already been reviewed.', code: 'already_reviewed', status: 'approved' } }];
+    listOnly([pending[1]]);
+    await render(<AdminContributedImagesScreen />);
+    await screen.findByText('Castle Fireworks');
+    await fireEvent.press(screen.getByText('Approve'));
+    expect((await screen.findByTestId('review-notice')).props.children).toMatch(/already been reviewed/);
+    expect(screen.queryByText('Castle Fireworks')).toBeNull();
+  });
+
+  it('says how many other photos are pending for the same pin, and counts down (#916)', async () => {
+    const samePin = [
+      { ...pending[1], id: 'a', otherPendingForPin: 2 },
+      { ...pending[1], id: 'b', otherPendingForPin: 2 },
+      { ...pending[1], id: 'c', otherPendingForPin: 2 },
+    ];
+    listOnly(samePin);
+    await render(<AdminContributedImagesScreen />);
+    expect(await screen.findAllByText('2 other photos pending for this pin')).toHaveLength(3);
+    await fireEvent.press(screen.getAllByText('Reject')[0]);
+    expect(await screen.findAllByText('1 other photo pending for this pin')).toHaveLength(2);
   });
 });

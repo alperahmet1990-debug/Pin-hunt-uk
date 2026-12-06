@@ -165,6 +165,14 @@ export interface PinRepository {
   updatePin(pinhuntId: string, input: UpdatePinInput): Promise<CataloguePin>;
 
   /**
+   * Set a pin's front photo only while its current one is still `expected`
+   * (null: no photo). A compare-and-set, so two reviewers approving photos of
+   * the same pin can't silently overwrite each other (#916). `imageUrl` null
+   * clears it. True when it was set. Optional: not every repository has it.
+   */
+  setPinImageIfCurrent?(pinhuntId: string, imageUrl: string | null, expected: string | null): Promise<boolean>;
+
+  /**
    * Permanently delete a pin from the catalogue (by pinhunt_id).
    * Also removes the pin's front/back images from the `pin-catalogue`
    * storage bucket (best-effort: storage failures are logged, not thrown).

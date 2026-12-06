@@ -25,10 +25,15 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   createSupabasePinRepository,
   createSupabaseUserRepository,
+  PinRepositoryError,
 } from "@workspace/pin-repository";
 import { discardRawOriginal, isOwnRawPath, publishContributedImage, PublishBlockedError } from "../services/contributed-images";
 
 const router: IRouter = Router();
+
+/** A second review of the same photo (another admin, or a double tap) — #916. */
+const ALREADY_REVIEWED = { error: "Another review got there first: this photo has already been reviewed.", code: "already_reviewed" };
+const isAlreadyReviewed = (err: unknown) => err instanceof PinRepositoryError && err.code === "CONFLICT";
 
 // ─── Admin auth (same convention as admin.ts) ────────────────────────────────
 
@@ -120,7 +125,15 @@ router.get("/admin/pending-pin-images", requireAdmin, async (_req: Request, res:
         }
       }),
     );
-    res.json({ images: withUrls.filter((img) => img !== null) });
+    // How many other photos of the same pin are waiting (#916), so a reviewer
+    // knows approving this one isn't the only choice.
+    const perPin = new Map<string, number>();
+    for (const img of images) perPin.set(img.pinId, (perPin.get(img.pinId) ?? 0) + 1);
+    res.json({
+      images: withUrls
+        .filter((img) => img !== null)
+        .map((img) => ({ ...img, otherPendingForPin: (perPin.get(img.pinId) ?? 1) - 1 })),
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     res.status(500).json({ error: msg });
@@ -155,7 +168,7 @@ router.post("/admin/pin-images/:id/approve", requireAdmin, async (req: AdminRequ
     const image = await userRepo.getContributedImage(id);
     if (!image) { res.status(404).json({ error: "Contributed image not found" }); return; }
     if (image.status !== "pending") {
-      res.status(400).json({ error: `Image is already ${image.status}, not pending.` });
+      res.status(409).json({ ...ALREADY_REVIEWED, status: image.status });
       return;
     }
     if (!image.uploadedBy) {
@@ -184,6 +197,7 @@ router.post("/admin/pin-images/:id/approve", requireAdmin, async (req: AdminRequ
         .json({ error: err.message, code: err.code, existingImageUrl: err.existingImageUrl ?? null });
       return;
     }
+    if (isAlreadyReviewed(err)) { res.status(409).json(ALREADY_REVIEWED); return; }
     const msg = err instanceof Error ? err.message : String(err);
     res.status(500).json({ error: msg });
   }
@@ -206,14 +220,20 @@ router.post("/admin/pin-images/:id/reject", requireAdmin, async (req: AdminReque
     const image = await userRepo.getContributedImage(id);
     if (!image) { res.status(404).json({ error: "Contributed image not found" }); return; }
     if (image.status !== "pending") {
-      res.status(400).json({ error: `Image is already ${image.status}, not pending.` });
+      res.status(409).json({ ...ALREADY_REVIEWED, status: image.status });
       return;
     }
 
-    const reviewed = await userRepo.markContributedImageReviewed(id, req.adminId!, {
-      action: "reject",
-      reviewerNotes,
-    });
+    let reviewed;
+    try {
+      reviewed = await userRepo.markContributedImageReviewed(id, req.adminId!, {
+        action: "reject",
+        reviewerNotes,
+      });
+    } catch (err) {
+      if (isAlreadyReviewed(err)) { res.status(409).json(ALREADY_REVIEWED); return; }
+      throw err;
+    }
     // The raw original was only for the review (migration 080).
     await discardRawOriginal(image, getAdminAuthClient());
     res.json({ image: reviewed });

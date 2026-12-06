@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   pins: new Set<string>(["PHUK-00000001"]),
   pending: false,
   capOk: true,
+  photoCapOk: true,
   /** Cleaned drafts (pin-contributed-images), by path. */
   drafts: new Map<string, Buffer>(),
   /** Raw originals (pin-contributed-raw, admin-only), by path. */
@@ -72,6 +73,7 @@ vi.mock("../services/pixian", async (importOriginal) => ({
 vi.mock("../services/usage-caps", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/usage-caps")>()),
   withinDailyCap: async () => state.capOk,
+  withinPhotoCap: async () => state.photoCapOk,
   recordUsage: async () => {},
 }));
 
@@ -106,6 +108,7 @@ describe("POST /api/pin-images/contribute/preview", () => {
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
     state.pending = false;
     state.capOk = true;
+    state.photoCapOk = true;
     state.drafts = new Map();
     state.raw = new Map();
     state.pixianCalls = 0;
@@ -177,6 +180,24 @@ describe("POST /api/pin-images/contribute/preview", () => {
     expect(state.pixianCalls).toBe(0);
   });
 
+  it("refuses once today's photo limit is reached, without calling Pixian (#916)", async () => {
+    state.photoCapOk = false;
+    const res = await preview();
+    expect(res.status).toBe(429);
+    expect(res.body.code).toBe("daily_photo_cap");
+    expect(res.body.error).toMatch(/20 photos today/);
+    expect(state.pixianCalls).toBe(0);
+  });
+
+  it("refuses a photo without the rights tick, without calling Pixian (#916)", async () => {
+    for (const consentGranted of [false, undefined, "yes"]) {
+      const res = await preview({ consentGranted });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/Rights consent is required/);
+    }
+    expect(state.pixianCalls).toBe(0);
+  });
+
   it("reuses the cleaned draft when the same photo is previewed again", async () => {
     const first = await preview();
     const second = await preview();
@@ -216,6 +237,7 @@ describe("POST /api/pin-images/contribute (no preview, older builds)", () => {
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
     state.pending = false;
     state.capOk = true;
+    state.photoCapOk = true;
     state.drafts = new Map();
     state.raw = new Map();
     state.pixianCalls = 0;

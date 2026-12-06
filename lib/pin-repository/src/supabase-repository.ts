@@ -876,6 +876,19 @@ class SupabasePinRepository implements PinRepository {
 
   // ── updatePin ─────────────────────────────────────────────────────────
 
+  async setPinImageIfCurrent(pinhuntId: string, imageUrl: string | null, expected: string | null): Promise<boolean> {
+    const base = this.client
+      .from('pins')
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .update({ image_url: imageUrl, needs_front_image: imageUrl === null } as any)
+      .eq('pinhunt_id', pinhuntId);
+    // "No photo" is null or an empty string.
+    const guarded = expected === null ? base.or('image_url.is.null,image_url.eq.') : base.eq('image_url', expected);
+    const { data, error } = await guarded.select('pinhunt_id');
+    if (error) throw new PinRepositoryError('UPSTREAM_ERROR', error.message, error);
+    return (data ?? []).length > 0;
+  }
+
   async updatePin(pinhuntId: string, input: UpdatePinInput): Promise<CataloguePin> {
     const updates: Record<string, unknown> = {};
 

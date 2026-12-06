@@ -1,6 +1,9 @@
 /**
  * Edit Draft Submission — re-open a draft or needs-changes submission for editing.
  * Users can update all metadata fields, replace images, and re-submit or save.
+ * A replacement front or back photo needs the same rights tick as Add Pin
+ * (#701): Save and Submit stay disabled until it's given. With no new photo,
+ * no tick is needed.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -26,6 +29,7 @@ import { pickSubmissionImage, type PickedImage } from '@/utils/submissionImage';
 import { radius, spacing } from '@/constants/theme';
 import type { EditionType, PinSubmission } from '@workspace/pin-repository';
 import { validateSubmissionFields } from '@/utils/submissionValidation';
+import { RightsCheck } from '@/components/RightsCheck';
 
 const EDITION_TYPES: { value: EditionType; label: string }[] = [
   { value: 'unknown',        label: 'Unknown' },
@@ -64,6 +68,8 @@ export default function EditSubmissionScreen() {
   const [backUrl,  setBackUrl]      = useState<string | null>(null);
   const [newFrontImg, setNewFrontImg] = useState<PickedImage | null>(null);
   const [newBackImg,  setNewBackImg]  = useState<PickedImage | null>(null);
+  // Rights tick for a replacement photo (#701); cleared on each new pick.
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [loading, setLoading]         = useState(true);
   const [saving, setSaving]           = useState(false);
   const [error, setError]             = useState<string | null>(null);
@@ -157,8 +163,12 @@ export default function EditSubmissionScreen() {
     return Object.keys(errs).length === 0;
   };
 
+  const hasNewPhoto = Boolean(newFrontImg || newBackImg);
+  const rightsMissing = hasNewPhoto && !rightsConfirmed;
+
   const handleSave = async (submitForReview: boolean) => {
     if (!repo || !submission) return;
+    if (rightsMissing) return;
     if (!validate()) return;
 
     try {
@@ -196,12 +206,12 @@ export default function EditSubmissionScreen() {
 
   const pickFront = async (source: 'camera' | 'library') => {
     const img = await pickSubmissionImage(source);
-    if (img) setNewFrontImg(img);
+    if (img) { setNewFrontImg(img); setRightsConfirmed(false); }
   };
 
   const pickBack = async (source: 'camera' | 'library') => {
     const img = await pickSubmissionImage(source);
-    if (img) setNewBackImg(img);
+    if (img) { setNewBackImg(img); setRightsConfirmed(false); }
   };
 
   const botPad = Platform.OS === 'web' ? 24 : insets.bottom + 16;
@@ -397,6 +407,20 @@ export default function EditSubmissionScreen() {
             </View>
           </View>
 
+          {hasNewPhoto && (
+            <RightsCheck
+              testID="edit-rights"
+              checked={rightsConfirmed}
+              onToggle={() => setRightsConfirmed(c => !c)}
+              colors={colors}
+            />
+          )}
+          {rightsMissing && (
+            <Text testID="edit-rights-needed" style={[styles.fieldLabel, { color: colors.homeMuted }]}>
+              Tick the box above to save your new photo.
+            </Text>
+          )}
+
           {/* Actions */}
           {saving ? (
             <ActivityIndicator color={colors.homeCoral} style={{ marginTop: spacing.lg }} />
@@ -404,16 +428,20 @@ export default function EditSubmissionScreen() {
             <View style={styles.actionRow}>
               <TouchableOpacity
                 onPress={() => handleSave(false)}
+                disabled={rightsMissing}
+                accessibilityState={{ disabled: rightsMissing }}
                 activeOpacity={0.85}
-                style={[styles.actionBtn, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine, borderRadius: radius.md }]}
+                style={[styles.actionBtn, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine, borderRadius: radius.md, opacity: rightsMissing ? 0.4 : 1 }]}
               >
                 <Feather name="save" size={16} color={colors.homeInk} />
                 <Text style={[styles.actionBtnLabel, { color: colors.homeInk }]}>Save Draft</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => handleSave(true)}
+                disabled={rightsMissing}
+                accessibilityState={{ disabled: rightsMissing }}
                 activeOpacity={0.85}
-                style={[styles.actionBtn, { backgroundColor: colors.homeCoral, borderColor: colors.homeCoral, borderRadius: radius.md }]}
+                style={[styles.actionBtn, { backgroundColor: colors.homeCoral, borderColor: colors.homeCoral, borderRadius: radius.md, opacity: rightsMissing ? 0.4 : 1 }]}
               >
                 <Feather name="send" size={16} color={colors.homeSurface} />
                 <Text style={[styles.actionBtnLabel, { color: colors.homeSurface }]}>Submit for Review</Text>

@@ -265,8 +265,8 @@ export default function ProfileScreen() {
               />
             )}
 
-            {/* Account */}
-            <Section title="Account">
+            {/* You: your profile and activity (#942: only the end section is "Account") */}
+            <Section title="You">
               <SettingsRow
                 icon="edit-2"
                 label="Edit Profile"

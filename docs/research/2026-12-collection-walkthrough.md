@@ -40,7 +40,7 @@ What was tested, what was fixed, and what needs a decision. It follows the same 
 
 | What | Before | After |
 |---|---|---|
-| Searching the Boards tab | Only board names were searched. A pin you own that is in no board (e.g. "dumbo") gave "No boards found", even though it is in your collection. | Matching pins show as a "Matching pins" card first, which opens All pins already filtered. The search uses the same matcher as the pin lists (title, set, brand, series and more), so the card and the list agree. "Nothing found" only when neither boards nor pins match. |
+| Searching the Boards tab | Only board names were searched. A pin you own that is in no board (e.g. "castle", for Castle Fireworks Night) gave "No boards found", even though it is in your collection. | Matching pins show as a "Matching pins" card first, which opens All pins already filtered. The search uses the same matcher as the pin lists (title, set, brand, series and more), so the card and the list agree. "Nothing found" only when neither boards nor pins match. |
 | New board with a name you already use | "Favourites" (or "  favourites") created a second "Favourites" board. | "You already have a board called “Favourites”." shows as you type, and Create is disabled. Case and spaces are ignored. |
 | Renaming a board | Same as above: two boards could end up with the same name. | Same check. Changing only your own board's case is allowed. |
 | Board names over 80 characters | The field accepted any length, but the database rejects more than 80 (migration 043), so the board failed to sync. | The field stops at 80. |
@@ -57,19 +57,35 @@ Tests:
 
 ## Needs a decision
 
+Each item ends with a suggestion. None of them is done here.
+
 1. **Board menu capitalisation.**
    - The options sheet says "Rename Board" and "Delete Board", and the dialog title says "Delete Board?".
-   - The sheets they open say "Rename board" and "New board", and the glossary uses sentence case.
-   - Suggest sentence case throughout. Left as is because tests and screenshots reference the current text.
-2. **Sets tab mosaic for small sets.**
-   - A set where you have 1–2 pins shows a 2×2 mosaic with empty cells. That reads as "missing", which may be the intent (sets are first-class, so the gaps are pins to collect).
-   - The alternative is one large image when fewer than 3 are owned.
+   - The sheets they open say "Rename board" and "New board".
+   - The glossary's own actions are sentence case ("Add to ISO", "Submit a new pin", "Search by name"). It capitalises only the state labels Owned, ISO and For Trade.
+   - **Suggestion:** sentence case: "Rename board", "Delete board", "Delete board?". This is a three-string change plus the tests that match on them.
+2. **Sets tab tile for a set where you own 2 pins.**
+   - Checked against the screenshots:
+     - 1 owned pin: one large image, which looks fine.
+     - 3–4 owned pins: a 2×2 mosaic.
+     - 2 owned pins ("Classics 2024"): two small images across the top and an empty lower half. It looks unfinished rather than intentional.
+   - **Suggestion:** for 2 pins, show them side by side at full tile height. This changes only the 2-pin case.
 3. **Duplicate board names already saved.**
-   - The check stops new duplicates; boards already named the same are left alone.
-   - The database does not enforce unique names. Adding that would be a migration, so it is not done here.
-4. **Select mode on the ISO tab.**
+   - The app now stops new duplicates; boards already named the same are left alone.
+   - The database does not enforce unique names.
+   - **Suggestion:** no migration for now. A unique index would need existing duplicates renamed first. It could also make a board created offline on two devices fail to sync, instead of just showing twice.
+   - First count how many there are, with a read-only query in the Supabase SQL editor:
+     ```sql
+     select count(*) from (
+       select user_id, lower(btrim(name)) from user_boards
+       group by 1, 2 having count(*) > 1
+     ) d;
+     ```
+     If the count is 0 or a handful, the app check is enough.
+4. **"Owned" on the ISO tab's bulk bar.**
    - With ISO and Board gone, the bar is Owned · For Trade · Remove.
-   - "Owned" from ISO is the "I got it" action. Consider labelling it "Got it" on that tab.
+   - "Owned" there is the "I got it" action.
+   - **Suggestion:** keep "Owned". The glossary (approved in #108) makes **Owned** the label for this state everywhere. The toast already confirms the change ("Marked 1 pin as Owned"), so it isn't ambiguous.
 
 ## Not covered
 

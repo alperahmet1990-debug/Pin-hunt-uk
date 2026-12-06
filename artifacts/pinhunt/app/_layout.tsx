@@ -31,6 +31,11 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 
 SplashScreen.preventAutoHideAsync();
+// The launch splash follows the system light/dark mode in Storybook's
+// background colours (app.json). A short fade eases the hand-off into a
+// non-default theme, which the splash cannot know before JS runs (#894).
+// iOS only; Android ignores `fade`.
+SplashScreen.setOptions({ fade: true, duration: 300 });
 
 const queryClient = new QueryClient();
 

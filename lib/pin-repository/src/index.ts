@@ -20,6 +20,7 @@ export type {
   ContactPreferences,
   ProblemTrade,
   PinCondition,
+  ListSharing,
   Profile,
   ProfileVisibility,
   PublicProfile,

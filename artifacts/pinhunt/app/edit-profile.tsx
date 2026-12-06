@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -29,7 +30,8 @@ import { supabase } from '@/lib/supabase';
 import { Avatar } from '@/components/Avatar';
 import { radius, spacing } from '@/constants/theme';
 import { FEATURES } from '@/constants/features';
-import type { ProfileVisibility } from '@workspace/pin-repository';
+import type { ListSharing, ProfileVisibility } from '@workspace/pin-repository';
+import { sharedListUrl } from '@/utils/sharedListLink';
 
 // ─── Geocoding API ────────────────────────────────────────────────────────────
 
@@ -108,7 +110,7 @@ export default function EditProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { profile, updateMyProfile, checkUsernameAvailable, refreshProfile } = useProfile();
+  const { profile, updateMyProfile, checkUsernameAvailable, refreshProfile, getListSharing, setListSharing } = useProfile();
   const { session } = useAuth();
   const { section } = useLocalSearchParams<{ section?: string }>();
 
@@ -220,6 +222,18 @@ export default function EditProfileScreen() {
   const [allowTradeReqs, setAllowTradeReqs] = useState(profile?.allowTradeRequests ?? true);
   const [allowMsgs, setAllowMsgs] = useState(profile?.allowMessages ?? true);
   const [visibility, setVisibility] = useState<ProfileVisibility>(profile?.profileVisibility ?? 'public');
+
+  // Public list pages (#147): null until loaded, and stays null (section
+  // hidden) when the setting isn't available yet.
+  const [savedSharing, setSavedSharing] = useState<ListSharing | null>(null);
+  const [listSharing, setListSharingState] = useState<ListSharing | null>(null);
+  useEffect(() => {
+    let live = true;
+    (getListSharing?.() ?? Promise.resolve(null))
+      .then(value => { if (live && value) { setSavedSharing(value); setListSharingState(value); } })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [getListSharing]);
 
   // Local discovery (migration 007)
   const [town, setTown] = useState(profile?.town ?? '');
@@ -347,6 +361,14 @@ export default function EditProfileScreen() {
         ...(FEATURES.inPersonTrading ? { openToLocalTrades: openToLocal, happyToTravel: happyToTravel } : {}),
         openToPostalTrades: openToPostal,
       });
+      if (listSharing && savedSharing && setListSharing
+        && (listSharing.iso !== savedSharing.iso || listSharing.trade !== savedSharing.trade)) {
+        await setListSharing({
+          ...(listSharing.iso !== savedSharing.iso ? { iso: listSharing.iso } : {}),
+          ...(listSharing.trade !== savedSharing.trade ? { trade: listSharing.trade } : {}),
+        });
+        setSavedSharing(listSharing);
+      }
     } catch (err: unknown) {
       setSaveError(profileSaveErrorLine(err));
       setSaving(false);
@@ -688,6 +710,34 @@ export default function EditProfileScreen() {
             />
           </View>
 
+          {/* Public list pages (#147) */}
+          {listSharing && (
+            <>
+              <SectionHeader title="Shared lists" />
+              <View style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+                <Text style={[styles.toggleDesc, styles.sharedIntro, { color: colors.homeMuted }]}>
+                  Turn on a web page anyone with the link can open, even without PinHunt. It shows your username, photo and the pins on that list. Nothing else.
+                </Text>
+                {(['iso', 'trade'] as const).map((kind, i) => (
+                  <View key={kind} style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.homeLine } : undefined}>
+                    <ToggleRow
+                      label={kind === 'iso' ? 'Share my ISO list' : 'Share my For Trade list'}
+                      description={kind === 'iso' ? 'Pins you are looking for' : 'Pins you would trade'}
+                      value={listSharing[kind]}
+                      onValueChange={v => setListSharingState(prev => (prev ? { ...prev, [kind]: v } : prev))}
+                    />
+                    {listSharing[kind] && (profile?.username ?? '') !== '' && (
+                      <SharedLinkRow
+                        url={sharedListUrl(profile!.username!, kind)}
+                        pending={savedSharing?.[kind] !== true}
+                      />
+                    )}
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
+
           {/* Save error */}
           {saveError && (
             <View style={[styles.errorBox, { backgroundColor: colors.destructive + '18', borderColor: colors.destructive + '40' }]}>
@@ -748,11 +798,35 @@ function ToggleRow({ label, description, value, onValueChange }: {
         <Text style={[styles.toggleDesc, { color: colors.homeMuted }]}>{description}</Text>
       </View>
       <Switch
+        accessibilityLabel={label}
         value={value}
         onValueChange={onValueChange}
         trackColor={{ false: colors.homeAqua, true: colors.homeCoral }}
         thumbColor={colors.homeSurface}
       />
+    </View>
+  );
+}
+
+function SharedLinkRow({ url, pending }: { url: string; pending: boolean }) {
+  const colors = useColors();
+  return (
+    <View style={styles.sharedLinkRow}>
+      <Text selectable style={[styles.sharedLinkText, { color: colors.homeInk }]} numberOfLines={2}>{url}</Text>
+      {pending ? (
+        <Text style={[styles.toggleDesc, { color: colors.homeMuted }]}>Save changes to turn this page on.</Text>
+      ) : (
+        <TouchableOpacity
+          onPress={() => { Share.share({ message: url, url }).catch(() => {}); }}
+          accessibilityRole="button"
+          accessibilityLabel="Share link"
+          style={[styles.sharedLinkBtn, { borderColor: colors.homeLine }]}
+          activeOpacity={0.7}
+        >
+          <Feather name="share" size={14} color={colors.homeInk} />
+          <Text style={[styles.sharedLinkBtnText, { color: colors.homeInk }]}>Share link</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -787,6 +861,11 @@ function VisibilityRow({ value, onChange }: { value: ProfileVisibility; onChange
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  sharedLinkRow: { gap: spacing.sm - 2, paddingHorizontal: spacing.md + 2, paddingBottom: spacing.md },
+  sharedIntro: { paddingHorizontal: spacing.md + 2, paddingTop: spacing.md + 2 },
+  sharedLinkText: { fontSize: 13, fontFamily: 'Inter_500Medium' },
+  sharedLinkBtn: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: spacing.md, paddingVertical: spacing.sm - 2, borderWidth: 1, borderRadius: radius.sm },
+  sharedLinkBtnText: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   sectionHeader: { fontSize: 11, fontFamily: 'Inter_600SemiBold', letterSpacing: 0.8, marginTop: spacing.xxl, marginBottom: spacing.sm },
   fieldWrapper: { gap: spacing.sm - 2, marginBottom: spacing.lg },
   label: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },

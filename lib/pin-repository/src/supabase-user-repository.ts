@@ -14,6 +14,7 @@ import type { CommunityPrice, MyPinPrice, PriceCurrency } from './community-pric
 import type {
   AddUserPinInput,
   ContactPreferences,
+  ListSharing,
   MarkTradePostedInput,
   ProblemTrade,
   AdminReviewInput,
@@ -574,6 +575,35 @@ class SupabaseUserPinRepository implements IUserPinRepository {
 
   async updateMyProfile(userId: string, input: UpdateProfileInput): Promise<Profile> {
     return this.updateProfile(userId, input);
+  }
+
+  // ── Public list pages (migration 103, #147) ───────────────────────────────
+
+  async getListSharing(userId: string): Promise<ListSharing | null> {
+    const { data, error } = await this.client
+      .from('profiles')
+      .select('share_iso_list, share_trade_list')
+      .eq('id', userId)
+      .maybeSingle();
+    // Migration 103 not applied yet: the setting isn't offered.
+    if (isMissingColumnError(error)) return null;
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    const row = data as unknown as Record<string, unknown>;
+    return { iso: row.share_iso_list === true, trade: row.share_trade_list === true };
+  }
+
+  async setListSharing(userId: string, sharing: Partial<ListSharing>): Promise<void> {
+    if (sharing.iso === undefined && sharing.trade === undefined) return;
+    const { error } = await this.client
+      .from('profiles')
+      .update({
+        ...(sharing.iso !== undefined ? { share_iso_list: sharing.iso } : {}),
+        ...(sharing.trade !== undefined ? { share_trade_list: sharing.trade } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', userId);
+    if (error) throw new Error(error.message);
   }
 
   async getPublicProfile(username: string): Promise<PublicProfile | null> {

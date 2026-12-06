@@ -2,6 +2,7 @@ import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
+import sharedListRouter from "./routes/shared-list";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
@@ -29,6 +30,8 @@ app.use(cors());
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
+// Public ISO / For Trade list pages (#147) live outside /api: /u/<username>/<list>.
+app.use(sharedListRouter);
 app.use("/api", router);
 
 export default app;

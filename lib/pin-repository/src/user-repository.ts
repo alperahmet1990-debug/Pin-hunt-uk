@@ -3,6 +3,7 @@ import type { CollectionPlace, PinLocation, PinLocationInput, PlaceInput } from 
 import type { PinEvent, PinEventInput } from './events';
 import type {
   AddUserPinInput,
+  ListSharing,
   MarkTradePostedInput,
   ProblemTrade,
   AdminReviewInput,
@@ -102,6 +103,15 @@ export interface IUserPinRepository {
 
   /** Alias for updateProfile. */
   updateMyProfile(userId: string, input: UpdateProfileInput): Promise<Profile>;
+
+  /**
+   * The collector's public list page settings (migration 103, #147).
+   * Null when the setting isn't available yet (migration not applied).
+   */
+  getListSharing?(userId: string): Promise<ListSharing | null>;
+
+  /** Turns the public ISO and/or For Trade page on or off for the collector. */
+  setListSharing?(userId: string, sharing: Partial<ListSharing>): Promise<void>;
 
   /**
    * Fetch a public profile by username (case-insensitive).

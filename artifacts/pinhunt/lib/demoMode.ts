@@ -54,6 +54,9 @@ export const DEMO_SESSION = {
   },
 } as Session;
 
+/** Screenshot harness only: the public list page settings (#147). */
+export const DEMO_LIST_SHARING = { iso: false, trade: true };
+
 export const DEMO_PROFILE: Profile = {
   id: DEMO_USER_ID,
   username: 'demo.collector',

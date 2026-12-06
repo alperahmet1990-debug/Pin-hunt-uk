@@ -17,6 +17,7 @@ jest.mock('@/context/CollectionContext', () => ({
 }));
 jest.mock('@/context/BoardsContext', () => ({ useBoards: () => ({ customBoards: [] }) }));
 jest.mock('@/hooks/useMarketplace', () => ({ useMarketplace: () => ({ repo: null }) }));
+jest.mock('@/hooks/useFeature', () => ({ useFeature: () => ({ enabled: false, loading: false }) }));
 jest.mock('@/components/ui/ScreenHeader', () => ({ ScreenHeader: () => null, useHeaderTopInset: () => 0 }));
 jest.mock('@/components/ui', () => {
   const { View, Text } = require('react-native');

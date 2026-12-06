@@ -1726,7 +1726,8 @@ class SupabaseUserPinRepository implements IUserPinRepository {
   async getCatalogueCoveragePage(q: CoveragePageQuery): Promise<CoveragePage> {
     const args: Record<string, unknown> = {
       p_ids: q.ids ?? null,
-      p_query: q.query?.trim() || null,
+      // The database uses at most 100 characters (migration 106); send no more.
+      p_query: q.query?.trim().slice(0, 100).trim() || null,
       p_filter: q.filter ?? 'all',
       p_year: q.year ?? null,
       p_origin: q.origin ?? null,

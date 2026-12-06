@@ -13,7 +13,7 @@ jest.mock('@workspace/pin-repository', () => ({
 }));
 
 import {
-  findNextContributionTarget, getCachedCoverage, markCoveragePending, resetCoverageCache,
+  __rememberForTests, findNextContributionTarget, getCachedCoverage, markCoveragePending, markCoveragePublished, resetCoverageCache,
   useCoverageFor, useCoveragePage, useNewestNeedingPhotos,
 } from '../useCatalogueCoverage';
 
@@ -64,6 +64,35 @@ describe('useCoverageFor', () => {
   });
 });
 
+describe('findNextContributionTarget', () => {
+  const wave = (id: string, title: string, o: Partial<CatalogueImageCoverage> = {}) =>
+    row(id, { title, setName: 'WDW Hidden Disney Wave A', ...o });
+
+  it('suggests the next pin in the same set, in the screen\'s order, before owned or other pins', () => {
+    __rememberForTests([
+      row('PHUK-90', { title: 'Complete series', setName: 'Another series' }), // loaded first, e.g. Home strip
+      wave('PHUK-15', 'Stitch'),
+      wave('PHUK-11', 'Chip', { imageSource: 'community', myStatus: 'approved' }),
+      wave('PHUK-12', 'Daisy', { imageSource: 'community' }),
+      wave('PHUK-13', 'Figment (CHASER)'),
+      wave('PHUK-14', 'Goofy', { myStatus: 'pending', pendingCount: 1 }),
+    ]);
+    expect(findNextContributionTarget('PHUK-11', new Set(['PHUK-90']))?.pinhuntId).toBe('PHUK-13'); // Daisy has a photo
+    expect(findNextContributionTarget('PHUK-13', new Set())?.pinhuntId).toBe('PHUK-15'); // Goofy is pending
+    expect(findNextContributionTarget('PHUK-15', new Set())?.pinhuntId).toBe('PHUK-13'); // wraps to the set's start
+  });
+
+  it('falls back to an owned pin, then any pin, once the set is done', () => {
+    __rememberForTests([
+      row('PHUK-90', { title: 'Other', setName: 'Another series' }),
+      row('PHUK-91', { title: 'Mine', setName: 'Third series' }),
+      wave('PHUK-11', 'Chip', { imageSource: 'community' }),
+    ]);
+    expect(findNextContributionTarget('PHUK-11', new Set(['PHUK-91']))?.pinhuntId).toBe('PHUK-91');
+    expect(findNextContributionTarget('PHUK-11', new Set())?.pinhuntId).toBe('PHUK-90');
+  });
+});
+
 describe('useCoveragePage', () => {
   const view = { query: '', filter: 'all' as const, facets: {}, mineOnly: false };
 
@@ -92,6 +121,27 @@ describe('useCoveragePage', () => {
       ids: ['PHUK-8', 'PHUK-9'], query: 'stitch', filter: 'needs', year: 2024, offset: 0, limit: 240,
     }));
     expect(mockRepo.getCatalogueCoverageSummary).toHaveBeenCalledWith({ year: 2024 }, ['PHUK-8', 'PHUK-9']);
+  });
+
+  it('reloads the counts and that set\'s total after a contribution, without a refresh', async () => {
+    mockRepo.getCatalogueCoveragePage.mockResolvedValue({ rows: [row('PHUK-1'), row('PHUK-2')], total: 2 });
+    mockRepo.getCatalogueCoverageSummary.mockResolvedValue({ stats: { ...NO_STATS, total: 2, needs: 2 }, facet: null });
+    mockRepo.getCatalogueCoverageSetTotals.mockResolvedValue({ 'Set 1': { total: 1, withPhoto: 0 }, 'Set 2': { total: 1, withPhoto: 0 } });
+
+    const { result } = await renderHook(() => useCoveragePage(true, view, []));
+    await waitFor(() => expect(result.current.setTotals['Set 1']).toEqual({ total: 1, withPhoto: 0 }));
+    expect(result.current.stats.needs).toBe(2);
+
+    // The server has saved the photo; the database now counts it.
+    mockRepo.getCatalogueCoverageSummary.mockResolvedValue({ stats: { ...NO_STATS, total: 2, needs: 1, community: 1, withPhoto: 1 }, facet: null });
+    mockRepo.getCatalogueCoverageSetTotals.mockResolvedValue({ 'Set 1': { total: 1, withPhoto: 1 } });
+    await act(async () => { markCoveragePublished('PHUK-1', 'https://example.test/p1.jpg'); });
+
+    await waitFor(() => expect(result.current.stats.needs).toBe(1));
+    expect(result.current.stats.community).toBe(1);
+    await waitFor(() => expect(result.current.setTotals['Set 1']).toEqual({ total: 1, withPhoto: 1 }));
+    expect(mockRepo.getCatalogueCoverageSetTotals).toHaveBeenLastCalledWith(['Set 1']);
+    expect(result.current.rows[0].imageSource).toBe('community');
   });
 });
 

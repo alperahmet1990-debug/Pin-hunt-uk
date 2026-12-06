@@ -1,3 +1,5 @@
+import Constants from 'expo-constants';
+import * as Updates from 'expo-updates';
 import { FEATURES } from '@/constants/features';
 import React from 'react';
 import {
@@ -32,6 +34,7 @@ import { APPEARANCE_OPTIONS, appearanceLabel, useAppearancePreference } from '@/
 import {
   EXPORT_COLLECTION_ENABLED,
   RATE_APP_ENABLED,
+  contactSubject,
   feedbackMailtoUrl,
 } from '@/constants/appConfig';
 import { tabScreenBottomPad } from '@/utils/tabBarSpace';
@@ -176,7 +179,11 @@ export default function ProfileScreen() {
     else signOut();
   };
   const { pins } = usePinCatalogue();
-  const feedbackUrl = feedbackMailtoUrl();
+  // Contact us (#941): a mail draft with the version, to the legal pages' address.
+  const feedbackUrl = feedbackMailtoUrl(undefined, contactSubject({
+    version: Constants.expoConfig?.version ?? '1.0.0',
+    updateId: Updates.isEnabled && !Updates.isEmbeddedLaunch ? Updates.updateId : null,
+  }));
   // Appearance (#224): System · Light Side · Dark Side, on its own settings screen.
   const appearance = useAppearancePreference();
 
@@ -361,8 +368,8 @@ export default function ProfileScreen() {
               />
               {feedbackUrl && (
                 <SettingsRow
-                  icon="message-circle"
-                  label="Send Feedback"
+                  icon="mail"
+                  label="Contact us or report a problem"
                   onPress={() => { void Linking.openURL(feedbackUrl); }}
                   last={!RATE_APP_ENABLED}
                 />

@@ -5,8 +5,14 @@
  * is a one-line change.
  */
 
-/** Support address for Send Feedback. Empty string hides the row. */
-export const SUPPORT_EMAIL: string = '';
+import { COMPANY } from '@/utils/legal';
+
+/**
+ * Support address for Contact us, account deletion and the age check (#941).
+ * The same mailbox as the legal pages: set it once, in utils/legal.ts
+ * (COMPANY.contactEmail, #940). Empty hides every row that would use it.
+ */
+export const SUPPORT_EMAIL: string = COMPANY.contactEmail;
 
 /** Rate the App row: re-enable at store launch, once a store listing exists. */
 export const RATE_APP_ENABLED = false;
@@ -23,4 +29,13 @@ export function feedbackMailtoUrl(email: string = SUPPORT_EMAIL, subject = 'PinH
 /** True once a real support address is set. Screens must not promise "contact support" without it. */
 export function hasSupportContact(email: string = SUPPORT_EMAIL): boolean {
   return email.trim().length > 0;
+}
+
+/**
+ * "PinHunt support · v1.0.3 · update 1a2b3c4d": the subject of a Contact us
+ * email (#941), so we know which version a report is about.
+ */
+export function contactSubject({ version, updateId }: { version: string; updateId?: string | null }): string {
+  const update = updateId ? ` · update ${updateId.slice(0, 8)}` : '';
+  return `PinHunt support · v${version}${update}`;
 }

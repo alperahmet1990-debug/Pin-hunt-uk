@@ -28,7 +28,8 @@ jest.mock('@/constants/appConfig', () => {
     get SUPPORT_EMAIL() { return mockConfig.SUPPORT_EMAIL; },
     get RATE_APP_ENABLED() { return mockConfig.RATE_APP_ENABLED; },
     get EXPORT_COLLECTION_ENABLED() { return mockConfig.EXPORT_COLLECTION_ENABLED; },
-    feedbackMailtoUrl: () => real.feedbackMailtoUrl(mockConfig.SUPPORT_EMAIL),
+    contactSubject: real.contactSubject,
+    feedbackMailtoUrl: (_e: unknown, subject: string) => real.feedbackMailtoUrl(mockConfig.SUPPORT_EMAIL, subject),
   };
 });
 
@@ -56,9 +57,9 @@ describe('Profile support rows', () => {
     expect(screen.getByText('My Marketplace Listings')).toBeTruthy();
   });
 
-  it('hides Send Feedback without a support email and hides Rate by default', async () => {
+  it('hides Contact us without a support email and hides Rate by default', async () => {
     await render(<ProfileScreen />);
-    expect(screen.queryByText('Send Feedback')).toBeNull();
+    expect(screen.queryByText('Contact us or report a problem')).toBeNull();
     expect(screen.queryByText('Rate the App')).toBeNull();
     expect(screen.getByText('About PinHunt')).toBeTruthy();
   });
@@ -69,13 +70,16 @@ describe('Profile support rows', () => {
     expect(mockPush).toHaveBeenCalledWith('/about');
   });
 
-  it('shows Send Feedback and opens mailto when configured; Rate follows its flag', async () => {
+  it('Contact us (#941) opens a mail draft with the app version in the subject; Rate follows its flag', async () => {
     mockConfig = { ...mockConfig, SUPPORT_EMAIL: 'help@example.com', RATE_APP_ENABLED: true };
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
     await render(<ProfileScreen />);
     expect(screen.getByText('Rate the App')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Send Feedback'));
-    expect(open).toHaveBeenCalledWith(expect.stringMatching(/^mailto:help@example\.com/));
+    expect(screen.queryByText('Send Feedback')).toBeNull();
+    await fireEvent.press(screen.getByText('Contact us or report a problem'));
+    const url = open.mock.calls[0][0] as string;
+    expect(url).toMatch(/^mailto:help@example\.com\?subject=/);
+    expect(decodeURIComponent(url.split('subject=')[1])).toMatch(/^PinHunt support · v\d+\.\d+\.\d+/);
   });
 
   it('Export Collection shares a plain-text list, and can be hidden by flag', async () => {

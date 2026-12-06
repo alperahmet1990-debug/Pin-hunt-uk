@@ -26,6 +26,9 @@ export interface Database {
           international_trading_enabled: boolean;
           allow_trade_requests: boolean;
           allow_messages: boolean;
+          /** Migration 103 (#147): public list page opt-ins, default false. */
+          share_iso_list?: boolean;
+          share_trade_list?: boolean;
           profile_visibility: 'public' | 'private';
           is_admin: boolean;
           created_at: string;
@@ -67,6 +70,9 @@ export interface Database {
           international_trading_enabled?: boolean;
           allow_trade_requests?: boolean;
           allow_messages?: boolean;
+          /** Migration 103 (#147): public list page opt-ins, default false. */
+          share_iso_list?: boolean;
+          share_trade_list?: boolean;
           profile_visibility?: 'public' | 'private';
           is_admin?: boolean;
           created_at?: string;
@@ -95,6 +101,9 @@ export interface Database {
           international_trading_enabled?: boolean;
           allow_trade_requests?: boolean;
           allow_messages?: boolean;
+          /** Migration 103 (#147): public list page opt-ins, default false. */
+          share_iso_list?: boolean;
+          share_trade_list?: boolean;
           profile_visibility?: 'public' | 'private';
           is_admin?: boolean;
           updated_at?: string;

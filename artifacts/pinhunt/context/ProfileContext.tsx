@@ -14,6 +14,7 @@ import {
   type AgeConfirmationClient,
   type AgeStatus,
   type IUserPinRepository,
+  type ListSharing,
   type Profile,
   type PublicProfile,
   type SearchCollectorsInput,
@@ -21,7 +22,7 @@ import {
 } from '@workspace/pin-repository';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { setFormatMarket } from '@/utils/format';
-import { DEMO_PROFILE, demoAgeStatus, isDemoMode } from '@/lib/demoMode';
+import { DEMO_LIST_SHARING, DEMO_PROFILE, demoAgeStatus, isDemoMode } from '@/lib/demoMode';
 import { useAuth } from '@/context/AuthContext';
 import { ageGateFor, needsUsernameFor } from '@/utils/profileState';
 import { STARTUP_TIMEOUT_MS, TimeoutError, withTimeout } from '@/lib/withTimeout';
@@ -47,6 +48,9 @@ interface ProfileContextValue {
   confirmAge(birthDate: string): Promise<'confirmed' | 'declined'>;
   refreshProfile(): Promise<void>;
   updateMyProfile(input: UpdateProfileInput): Promise<Profile>;
+  /** Public list page settings (#147); null when not available yet. */
+  getListSharing(): Promise<ListSharing | null>;
+  setListSharing(sharing: Partial<ListSharing>): Promise<void>;
   getPublicProfile(username: string): Promise<PublicProfile | null>;
   searchCollectors(input: SearchCollectorsInput): Promise<PublicProfile[]>;
   checkUsernameAvailable(username: string): Promise<boolean>;
@@ -199,6 +203,19 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     return updated;
   }, [userId, userRepo]);
 
+  const getListSharing = useCallback(async (): Promise<ListSharing | null> => {
+    // Screenshot harness only (see lib/demoMode).
+    if (!userRepo && isDemoMode) return DEMO_LIST_SHARING;
+    if (!userId || !userRepo?.getListSharing) return null;
+    return userRepo.getListSharing(userId);
+  }, [userId, userRepo]);
+
+  const setListSharing = useCallback(async (sharing: Partial<ListSharing>): Promise<void> => {
+    if (!userRepo && isDemoMode) return;
+    if (!userId || !userRepo?.setListSharing) throw new Error('Not signed in');
+    await userRepo.setListSharing(userId, sharing);
+  }, [userId, userRepo]);
+
   const getPublicProfile = useCallback(async (username: string): Promise<PublicProfile | null> => {
     if (!userRepo) return null;
     return userRepo.getPublicProfile(username);
@@ -254,6 +271,8 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
         confirmAge,
         refreshProfile,
         updateMyProfile,
+        getListSharing,
+        setListSharing,
         getPublicProfile,
         searchCollectors,
         checkUsernameAvailable,

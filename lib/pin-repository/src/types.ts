@@ -318,6 +318,15 @@ export interface Profile {
   homeMarket: HomeMarket;
 }
 
+/**
+ * Which of a collector's lists have a public web page (migration 103, #147).
+ * Both are off until the collector turns them on in Edit Profile.
+ */
+export interface ListSharing {
+  iso: boolean;
+  trade: boolean;
+}
+
 /** Markets a collector can call home (#560). France may follow (#411). */
 export type HomeMarket = 'UK' | 'US';
 

@@ -3101,6 +3101,7 @@
   { "name": "community-noir-gold", "path": "/community", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
   { "name": "community-storybook", "path": "/community", "storage": { "@pinhunt_colour_theme_v1": "storybook" } },
   { "name": "events-noir-gold", "path": "/events", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
+  { "name": "scan-result-not-sure", "path": "/scan", "upload": "Choose Photo", "click": "Not it", "identify": { "matches": [ { "pinId": "dp-003", "confidence": 55, "reasoning": "Castle and fireworks" }, { "pinId": "dp-007", "confidence": 50, "reasoning": "Similar castle" }, { "pinId": "dp-004", "confidence": 45, "reasoning": "Night sky" } ] } },
   { "name": "find-trades-noir-gold", "path": "/find-trades", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
   { "name": "collection-noir-gold", "path": "/collection", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
   { "name": "board-display-noir-gold", "path": "/board/demo-board-1", "storage": { "@pinhunt_board_display_view_v1": "1", "@pinhunt_colour_theme_v1": "noirGold" } }

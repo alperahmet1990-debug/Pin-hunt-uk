@@ -46,7 +46,11 @@ jest.mock('@/context/CollectionContext', () => ({ useCollection: () => ({ collec
 jest.mock('@/context/PinCatalogueContext', () => ({
   usePinCatalogue: () => ({ pins: [...mockPins.values()], pinMap: mockPins, getPin: (id: string) => mockPins.get(id), ensurePins: () => Promise.resolve() }),
 }));
-jest.mock('@/components/UkAskingChip', () => ({ UkAskingChip: () => null }));
+// The chip loads its own price; here it just shows which pin it was given.
+jest.mock('@/components/UkAskingChip', () => {
+  const { Text } = require('react-native');
+  return { UkAskingChip: ({ pinhuntId }: { pinhuntId: string }) => <Text>{`price chip ${pinhuntId}`}</Text> };
+});
 
 /** The nearest ancestor with a bubble's padding and border radius. */
 function bubbleOf(node: { parent: unknown; props: { style?: unknown } } | null) {
@@ -60,13 +64,14 @@ function bubbleOf(node: { parent: unknown; props: { style?: unknown } } | null) 
 }
 
 describe('Chat: shared pin cards (#953)', () => {
-  it('shows each shared pin\'s title and FOR TRADE tag', async () => {
+  it('shows each shared pin\'s title, FOR TRADE tag and asking-price chip', async () => {
     const ChatScreen = require('../app/community/chat/[id]').default;
     await render(<ChatScreen />);
     expect(await screen.findByText('Mickey Classic Silhouette')).toBeTruthy();
     expect(screen.getByText('Castle Fireworks Night')).toBeTruthy();
     expect(screen.getByText('Minnie Bow')).toBeTruthy();
     expect(screen.getAllByText('FOR TRADE')).toHaveLength(1);
+    for (const id of ['p1', 'p2', 'p3']) expect(screen.getByText(`price chip ${id}`)).toBeTruthy();
   });
 
   it('gives pin-share bubbles a fixed width at the cap, from either side; text bubbles stay content-sized', async () => {

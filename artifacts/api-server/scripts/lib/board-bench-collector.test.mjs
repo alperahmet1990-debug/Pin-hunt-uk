@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { boardSpendUsd, collectorLabel, collectorMetrics, createSpendCap, envPrice, isPublicPinHuntPhoto, LIST_PRICE, MATCHED_MIN, parseMaxUsd } from "./board-bench-collector.mjs";
 
+/** This project's Supabase URL, and a photo in its public catalogue bucket. */
+const SUPABASE_URL = "https://stagingref.supabase.co";
+const catalogue = (id) => `${SUPABASE_URL}/storage/v1/object/public/pin-catalogue/${id}.jpg`;
+const onProject = { supabaseUrl: SUPABASE_URL };
+
 const cand = (pinId, extra = {}) => ({ pinId, title: pinId, collection: "Toy Story", imageUrl: null, confidence: 50, reasoning: "", ...extra });
 
 /** A reviewed pin: suggested `s` at `conf` (checked or not), answered `answer`. */
 function item(position, s, conf, { checked = true, answer = s, decision, candidates, pictured = false, answerPictured = false, ...rest } = {}) {
-  const list = candidates ?? [cand(s, { verified: checked, imageUrl: pictured ? `https://img/${s}.jpg` : null }), cand("PHUK-OTHER-1"), cand("PHUK-OTHER-2")];
+  const list = candidates ?? [cand(s, { verified: checked, imageUrl: pictured ? catalogue(s) : null }), cand("PHUK-OTHER-1"), cand("PHUK-OTHER-2")];
   return {
     position,
     match_status: s ? "suggested" : "unmatched",
@@ -15,7 +20,7 @@ function item(position, s, conf, { checked = true, answer = s, decision, candida
     decision: decision ?? (answer === s ? "confirmed" : "corrected"),
     decided_pin_id: answer === s ? null : answer,
     exclude_reason: null,
-    targetPin: answer ? { imageUrl: answerPictured ? `https://img/${answer}.jpg` : null } : null,
+    targetPin: answer ? { imageUrl: answerPictured ? catalogue(answer) : null } : null,
     ...rest,
   };
 }
@@ -84,7 +89,7 @@ describe("collectorMetrics", () => {
       item(2, "B", 90, { answer: "Q", answerPictured: true }),
       item(3, "C", 90),
       item(4, "D", 90),
-    ]));
+    ]), undefined, onProject);
     expect(m.suggestionPictured).toBe(0.25);
     expect(m.answerPictured).toBe(0.5);
   });
@@ -188,37 +193,55 @@ describe("spending cap", () => {
 });
 
 describe("public PinHunt photos only", () => {
-  const PUBLIC = "https://abc.supabase.co/storage/v1/object/public/pin-images/PHUK-1.jpg";
+  const PUBLIC = catalogue("PHUK-1");
   const PNP = "https://cdn.pinandpop.com/pins/77.jpg";
-  const SIGNED = "https://abc.supabase.co/storage/v1/object/sign/board-scans/s1/crops/001.jpg?token=xyz";
+  const SIGNED = `${SUPABASE_URL}/storage/v1/object/sign/pin-catalogue/PHUK-1.jpg?token=xyz`;
+  const ok = (url, view = {}) => isPublicPinHuntPhoto(url, view, SUPABASE_URL);
 
-  it("accepts a public catalogue photo and refuses Pin & Pop, private links and junk", () => {
-    expect(isPublicPinHuntPhoto(PUBLIC)).toBe(true);
-    for (const url of [PNP, "https://pinandpop.com/x.jpg", "https://www.pinandpop.com/x.jpg", SIGNED, "https://x.example/a.jpg?token=1", "data:image/jpeg;base64,AAAA", "not a url", "", null, undefined]) {
-      expect(isPublicPinHuntPhoto(url)).toBe(false);
+  it("accepts only a photo in this project's public pin-catalogue bucket, over https", () => {
+    expect(ok(PUBLIC)).toBe(true);
+    for (const url of [
+      PNP,
+      "https://pinandpop.com/x.jpg",
+      "https://pinandpop.com.evil.example/a.jpg",
+      "https://img/PHUK-1.jpg",
+      "https://otherref.supabase.co/storage/v1/object/public/pin-catalogue/PHUK-1.jpg", // another project
+      PUBLIC.replace("https:", "http:"),
+      `${SUPABASE_URL}/storage/v1/object/public/board-scans/s1/crops/001.jpg`, // another bucket
+      `${SUPABASE_URL}/storage/v1/object/public/pin-contributed-images/x.jpg`, // not yet published
+      `${SUPABASE_URL}/storage/v1/object/public/pin-catalogue-evil/x.jpg`,
+      SIGNED,
+      `${PUBLIC}?token=abc`,
+      "data:image/jpeg;base64,AAAA",
+      "not a url",
+      "",
+      null,
+      undefined,
+    ]) {
+      expect(ok(url)).toBe(false);
     }
-    // A look-alike host isn't Pin & Pop.
-    expect(isPublicPinHuntPhoto("https://pinandpop.com.evil.example/a.jpg")).toBe(true);
   });
 
-  it("refuses a URL that is one of the board's Pin & Pop references, whatever its host", () => {
-    const ref = "https://refs.example/77.jpg";
-    expect(isPublicPinHuntPhoto(ref, { pinAndPop: { "PHUK-1": { imageUrl: ref, externalId: "77" } } })).toBe(false);
-    expect(isPublicPinHuntPhoto(ref, { pinAndPop: {} })).toBe(true);
+  it("counts nothing without this project's URL", () => {
+    expect(isPublicPinHuntPhoto(PUBLIC, {}, undefined)).toBe(false);
+    expect(isPublicPinHuntPhoto(PUBLIC, {}, "http://127.0.0.1:9")).toBe(false);
   });
 
-  it("doesn't count a Pin & Pop or private picture as one a collector could check", () => {
-    const withPic = (pos, s, url, answerUrl) => {
+  it("refuses a URL that is one of the board's Pin & Pop references, even in the catalogue bucket", () => {
+    expect(ok(PUBLIC, { pinAndPop: { "PHUK-1": { imageUrl: PUBLIC, externalId: "77" } } })).toBe(false);
+    expect(ok(PUBLIC, { pinAndPop: {} })).toBe(true);
+  });
+
+  it("doesn't count a Pin & Pop, other-host or private picture as one a collector could check", () => {
+    const withPic = (pos, s, url) => {
       const it = item(pos, s, 80, { candidates: [cand(s, { verified: true, imageUrl: url })] });
-      return { ...it, targetPin: { imageUrl: answerUrl } };
+      return { ...it, targetPin: { imageUrl: url } };
     };
-    const ref = "https://refs.example/3.jpg";
     const view = {
       scan: { stats: {} },
-      pinAndPop: { C: { imageUrl: ref, externalId: "3" } },
-      items: [withPic(1, "A", PUBLIC, PUBLIC), withPic(2, "B", PNP, PNP), withPic(3, "C", ref, ref), withPic(4, "D", SIGNED, SIGNED)],
+      items: [withPic(1, "A", PUBLIC), withPic(2, "B", PNP), withPic(3, "C", "https://elsewhere.example/3.jpg"), withPic(4, "D", SIGNED)],
     };
-    const m = collectorMetrics(view);
+    const m = collectorMetrics(view, undefined, onProject);
     expect(m.suggestionPictured).toBe(0.25);
     expect(m.answerPictured).toBe(0.25);
   });

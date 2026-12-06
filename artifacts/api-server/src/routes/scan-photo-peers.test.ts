@@ -71,6 +71,8 @@ describe("same-character pins with a photo in the picture check (#944)", () => {
       .mockResolvedValueOnce(reply('[{"pinId":"PHUK-10128924","confidence":92,"reasoning":"Same pin","format_match":true},{"pinId":"PHUK-20000001","confidence":20,"reasoning":"No"}]'));
     const res = await scan();
     expect(res.status).toBe(200);
+    // Still describe, rank and verify: no extra AI call (#944).
+    expect(create).toHaveBeenCalledTimes(3);
     const compared = JSON.stringify(create.mock.calls[2][0].messages);
     expect(compared).toContain("Reference for PHUK-10128924");
     expect(res.body.matches[0]).toMatchObject({ pinId: "PHUK-10128924", verified: true });
@@ -111,5 +113,31 @@ describe("same-character pins with a photo in the picture check (#944)", () => {
     const ids = new Set(ranking.match(/PHUK-\d{8}/g) ?? []);
     expect(ids.has("PHUK-10128924")).toBe(true);
     expect(ids.size).toBeLessThanOrEqual(SCAN_MAX_CANDIDATES);
+  });
+});
+
+describe("withSimilarTitles (#944, migration 105)", () => {
+  const anonPins = [pin("PHUK-10128924", "Malificent", "Animated Cuties Mystery Collection Series 2"), pin("PHUK-1", "Maleficent Dragon", "Villains")];
+  const anonRepo = () => ({
+    searchPins: async () => [],
+    getPinsByIds: vi.fn(async (ids: string[]) => anonPins.filter((p) => ids.includes(p.id))),
+  });
+
+  it("asks the service-role source for ids and loads the pins through the scan's own repository, in order", async () => {
+    const { withSimilarTitles } = await import("./scan");
+    const repo = anonRepo();
+    const source = { similarTitleIds: vi.fn(async () => ["PHUK-10128924", "PHUK-404", "PHUK-1"]) };
+    const wrapped = withSimilarTitles(repo as never, source as never);
+    const out = await wrapped.searchSimilarTitles!("Maleficent", 20);
+    expect(source.similarTitleIds).toHaveBeenCalledWith("Maleficent", 20);
+    expect(repo.getPinsByIds).toHaveBeenCalledWith(["PHUK-10128924", "PHUK-404", "PHUK-1"]);
+    // An id the scan's repository can't see (RLS) is simply left out.
+    expect(out.map((p) => p.id)).toEqual(["PHUK-10128924", "PHUK-1"]);
+  });
+
+  it("leaves the repository as it is without a source", async () => {
+    const { withSimilarTitles } = await import("./scan");
+    const repo = anonRepo();
+    expect(withSimilarTitles(repo as never, null)).toBe(repo);
   });
 });

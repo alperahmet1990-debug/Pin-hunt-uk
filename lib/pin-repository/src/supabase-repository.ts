@@ -251,20 +251,30 @@ class SupabasePinRepository implements PinRepository {
   private searchRpcAvailable = true;
   /** True until the database says search_catalogue_pins_bounded (migration 102) doesn't exist. */
   private boundedRpcAvailable = true;
-  /** True until the database says search_pins_similar_title (migration 104) doesn't exist. */
+  /** True until the database says search_pins_similar_title (migration 105) is missing or not for this client. */
   private similarTitleRpcAvailable = true;
 
-  async searchSimilarTitles(term: string, limit = 20): Promise<CataloguePin[]> {
+  async similarTitleIds(term: string, limit = 20): Promise<string[]> {
     const t = term.trim();
     if (!this.similarTitleRpcAvailable || t.length < 4 || t.length > 60) return [];
     const { data, error } = await this.client
-      .rpc('search_pins_similar_title' as never, { p_term: t, p_limit: Math.max(1, Math.min(limit, 50)) } as never)
-      .select(SELECT_PINS);
+      .rpc('search_pins_similar_title' as never, { p_term: t, p_limit: Math.max(1, Math.min(limit, 50)) } as never);
     if (error) {
-      if (isMissingFunction(error)) { this.similarTitleRpcAvailable = false; return []; }
+      // Missing (not applied yet) or not granted to this client's role (service role only).
+      if (isMissingFunction(error) || error.code === '42501') { this.similarTitleRpcAvailable = false; return []; }
       throw new PinRepositoryError('UPSTREAM_ERROR', error.message, error);
     }
-    return ((data ?? []) as unknown as PinRow[]).map(rowToPin);
+    return ((data ?? []) as Array<{ pinhunt_id: string | null }>).map((r) => r.pinhunt_id).filter((id): id is string => !!id);
+  }
+
+  async searchSimilarTitles(term: string, limit = 20): Promise<CataloguePin[]> {
+    return this.pinsInOrder(await this.similarTitleIds(term, limit));
+  }
+
+  /** getPinsByIds, keeping the order of `pinhuntIds`. */
+  async pinsInOrder(pinhuntIds: string[]): Promise<CataloguePin[]> {
+    const byId = new Map((await this.getPinsByIds(pinhuntIds)).map((p) => [p.id, p]));
+    return pinhuntIds.map((id) => byId.get(id)).filter((p): p is CataloguePin => !!p);
   }
 
   /**

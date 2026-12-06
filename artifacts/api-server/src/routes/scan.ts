@@ -46,6 +46,39 @@ function makeRepository(): PinRepository | null {
 
 const repository: PinRepository | null = makeRepository();
 
+/**
+ * The spelling-tolerant title search (migration 105) is granted to the
+ * service role only. That client asks for the matching pin ids; the pins
+ * themselves are loaded by the scan's own repository, under RLS (#944).
+ */
+function makeSimilarTitleSource(): PinRepository | null {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return createSupabasePinRepository(url, key);
+}
+
+/** `repo`, with searchSimilarTitles = ids from `source`, pins from `repo`, in the ids' order. */
+export function withSimilarTitles(repo: PinRepository, source: PinRepository | null): PinRepository {
+  const idsFrom = source?.similarTitleIds?.bind(source);
+  if (!idsFrom) return repo;
+  const searchSimilarTitles = async (term: string, limit?: number): Promise<CataloguePin[]> => {
+    const ids = await idsFrom(term, limit);
+    if (ids.length === 0) return [];
+    const byId = new Map((await repo.getPinsByIds(ids)).map((p) => [p.id, p]));
+    return ids.map((id) => byId.get(id)).filter((p): p is CataloguePin => !!p);
+  };
+  return new Proxy(repo, {
+    get(target, prop) {
+      if (prop === "searchSimilarTitles") return searchSimilarTitles;
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+const candidateRepository: PinRepository | null = repository && withSimilarTitles(repository, makeSimilarTitleSource());
+
 // ── Catalogue helpers ─────────────────────────────────────────────────────────
 
 function buildCatalogueText(pins: CataloguePin[]): string {
@@ -94,6 +127,8 @@ export const SCAN_PHOTO_PEERS_COMPARED = 2;
 export const SCAN_PHOTO_PEERS_SEARCHED = 10;
 /** A slow picture search mustn't hold up the scan: it's dropped after this. */
 export const LOOKALIKE_TIMEOUT_MS = 5_000;
+/** The "this character, with a photo" lookup (#944) gives up after this; it then adds nothing. */
+export const PHOTO_PEERS_TIMEOUT_MS = 3_000;
 
 /**
  * Look-alikes in collector scans need SCAN_PICTURE_SEARCH=true as well as the
@@ -456,12 +491,20 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
     const photoCharacter = description.characters[0]?.trim();
     const [found, withPhotos] = await Promise.all([
       findBoardCandidates(
-        repository, description, scanTextTerms(describedText, visionSignals, visionTerms), SCAN_MAX_CANDIDATES,
+        candidateRepository ?? repository, description, scanTextTerms(describedText, visionSignals, visionTerms), SCAN_MAX_CANDIDATES,
         [], lookalikes,
       ),
       photoCharacter && photoCharacter.length >= 2
-        ? repository.searchPins("", { status: "active", character: photoCharacter, hasImage: true, limit: SCAN_PHOTO_PEERS_SEARCHED })
-            .catch(() => [] as CataloguePin[])
+        ? withTimeout(
+            repository.searchPins("", { status: "active", character: photoCharacter, hasImage: true, limit: SCAN_PHOTO_PEERS_SEARCHED }),
+            PHOTO_PEERS_TIMEOUT_MS,
+          ).then((pins) => {
+            if (pins === null) { skipped.push("photo-peers:timeout"); return [] as CataloguePin[]; }
+            return pins;
+          }).catch(() => {
+            skipped.push("photo-peers:failed");
+            return [] as CataloguePin[];
+          })
         : Promise.resolve([] as CataloguePin[]),
     ]);
     // The pins with photos take reserved places at the end, so the list the

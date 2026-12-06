@@ -192,7 +192,7 @@ export async function findBoardCandidates(
       : search(set.name, { status: "active", limit: LOOSE_SET_LIMIT }));
   }
   // Titles spelled a letter or two differently from the character
-  // ("Malificent"), where the database has that search (migration 104, #944).
+  // ("Malificent"), where the database has that search (migration 105, #944).
   const similar: Array<Promise<CataloguePin[]>> = (opts.narrow ? [] : characters).map((character) =>
     (repository.searchSimilarTitles?.(character, SIMILAR_TITLE_LIMIT) ?? Promise.resolve([])).catch(() => [] as CataloguePin[]));
   const text = textTerms

@@ -39,7 +39,7 @@ export async function findCandidates(
   const combinedSearches = characters.flatMap((character) =>
     words.map((word) => safe(repository.searchPins(word, { status: "active", character, limit: COMBINED_LIMIT }))));
   // Then titles spelled a letter or two differently ("Malificent"), where the
-  // database has that search (migration 104).
+  // database has that search (migration 105).
   const similarTitleSearches = characters.map((character) =>
     safe(repository.searchSimilarTitles?.(character, SIMILAR_TITLE_LIMIT) ?? Promise.resolve([])));
 

@@ -41,10 +41,14 @@ export interface PinRepository {
   ): Promise<{ pins: CataloguePin[]; total: number }>;
 
   /**
-   * Verified, active pins whose title has a word spelled close to `term`
-   * ("Malificent" for "Maleficent"), closest first (migration 104). Returns []
-   * where the database has no such search. Optional: not every repository has it.
+   * pinhunt_ids of verified, active pins whose title has a word spelled close
+   * to `term` but not `term` itself ("Malificent" for "Maleficent"), closest
+   * first (migration 105, service role only). [] where the database has no such
+   * search or this client may not call it. Optional: not every repository has it.
    */
+  similarTitleIds?(term: string, limit?: number): Promise<string[]>;
+
+  /** The pins for similarTitleIds, loaded through this repository's usual query, in the same order. */
   searchSimilarTitles?(term: string, limit?: number): Promise<CataloguePin[]>;
 
   /**

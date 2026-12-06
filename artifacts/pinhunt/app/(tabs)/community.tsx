@@ -33,6 +33,7 @@ import { PinImage } from '@/components/ui/PinImage';
 import { PostPinPreview, showsPinPreview } from '@/components/PostPinPreview';
 import { tabScreenBottomPad } from '@/utils/tabBarSpace';
 import { formatDate, type HomeMarket } from '@/utils/format';
+import { useNow } from '@/hooks/useNow';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -71,8 +72,8 @@ const TYPE_LABEL: Record<CommunityPostType, string> = {
   discussion:   'Discussion',
 };
 
-function timeAgo(iso: string, market: HomeMarket): string {
-  const diff = Date.now() - new Date(iso).getTime();
+function timeAgo(iso: string, market: HomeMarket, now: number): string {
+  const diff = now - new Date(iso).getTime();
   const min = Math.floor(diff / 60000);
   if (min < 1) return 'just now';
   if (min < 60) return `${min}m ago`;
@@ -206,6 +207,7 @@ function PostCard({ post, onPress, onPhotoPress, colors }: {
   onPhotoPress(index: number): void;
   colors: ReturnType<typeof useColors>;
 }) {
+  const now = useNow();
   const market = useFormatMarket();
   const color = typeColors(colors)[post.postType];
   const authorName = post.authorProfile?.username ?? '…';
@@ -216,7 +218,7 @@ function PostCard({ post, onPress, onPhotoPress, colors }: {
       onPress={onPress}
       activeOpacity={0.85}
       accessibilityRole="button"
-      accessibilityLabel={`${TYPE_LABEL[post.postType]} post by @${authorName}, ${timeAgo(post.createdAt, market)}. ${post.body}. ${post.commentCount ?? 0} comment${post.commentCount !== 1 ? 's' : ''}`}
+      accessibilityLabel={`${TYPE_LABEL[post.postType]} post by @${authorName}, ${timeAgo(post.createdAt, market, now)}. ${post.body}. ${post.commentCount ?? 0} comment${post.commentCount !== 1 ? 's' : ''}`}
       style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine, borderRadius: 18 }]}
     >
       {/* Header row */}
@@ -228,7 +230,7 @@ function PostCard({ post, onPress, onPhotoPress, colors }: {
           <Avatar uri={post.authorProfile?.avatarUrl} name={authorName} size={22} />
           <Text style={[styles.cardAuthor, { color: colors.homeInk }]}>@{authorName}</Text>
           <Text style={[styles.cardTime, { color: colors.homeMuted }]}>
-            {timeAgo(post.createdAt, market)}
+            {timeAgo(post.createdAt, market, now)}
             {wasEdited(post.createdAt, post.updatedAt) ? ' · Edited' : ''}
           </Text>
         </View>

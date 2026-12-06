@@ -7,8 +7,8 @@ function todayIso(): string {
 }
 
 /** Mirrors the "posted Xh ago" convention already used across Community/Home. */
-export function timeAgo(value: string): string {
-  const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60000);
+export function timeAgo(value: string, now: number): string {
+  const minutes = Math.floor((now - new Date(value).getTime()) / 60000);
   if (minutes < 1) return 'Just now';
   if (minutes < 60) return `${minutes}m ago`;
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;

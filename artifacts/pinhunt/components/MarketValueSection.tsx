@@ -15,6 +15,7 @@ import { radius as themeRadius, spacing } from '@/constants/theme';
 import { API_BASE } from '@/lib/apiBase';
 import { confidentUkEstimate, type Confidence } from '@/utils/ukValuation';
 import { formatMoney as formatMoneyShared } from '@/utils/format';
+import { useNow } from '@/hooks/useNow';
 
 // ─── Types (mirror api-server valuation service) ─────────────────────────────
 
@@ -59,11 +60,11 @@ function formatMoney(value: number, currency: string): string {
 }
 
 /** "updated 3 days ago"; empty when the date is missing or invalid. */
-export function formatUpdated(iso: string | null | undefined): string {
+export function formatUpdated(iso: string | null | undefined, now: number): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const days = Math.floor((Date.now() - d.getTime()) / 86_400_000);
+  const days = Math.floor((now - d.getTime()) / 86_400_000);
   if (days <= 0) return 'updated today';
   if (days === 1) return 'updated yesterday';
   return `updated ${days} days ago`;
@@ -167,6 +168,7 @@ export function ukEstimateOf(data: MarketValuePayload | null) {
  * "Check price" button does that, #706).
  */
 export function MarketValueSection({ pinId, embedded = false, data: given, showHeadline = true }: MarketValueSectionProps) {
+  const now = useNow();
   const colors = useColors();
   const fetched = usePinMarketValue(given === undefined ? pinId : null);
   const data = given === undefined ? fetched : given;
@@ -195,7 +197,7 @@ export function MarketValueSection({ pinId, embedded = false, data: given, showH
           <Text style={[styles.priceLabel, { color: colors.homeMuted }]}>Typical UK price</Text>
           <Text style={[styles.price, { color: colors.homeInk }]}>{range}</Text>
           <Text style={[styles.subText, { color: colors.homeMuted }]}>
-            eBay asking prices · {estimate.comparableCount} UK {estimate.comparableCount === 1 ? 'listing' : 'listings'}{formatUpdated(estimate.calculatedAt) ? ` · ${formatUpdated(estimate.calculatedAt)}` : ''}
+            eBay asking prices · {estimate.comparableCount} UK {estimate.comparableCount === 1 ? 'listing' : 'listings'}{formatUpdated(estimate.calculatedAt, now) ? ` · ${formatUpdated(estimate.calculatedAt, now)}` : ''}
           </Text>
         </View>
       )}

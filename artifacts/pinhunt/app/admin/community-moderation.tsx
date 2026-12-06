@@ -34,6 +34,7 @@ import {
   userReportLabel,
 } from '@/utils/blockedUsers';
 import { formatDate, type HomeMarket } from '@/utils/format';
+import { useNow } from '@/hooks/useNow';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 // Theme-independent status colours for module-level lookup tables.
@@ -71,8 +72,8 @@ const TYPE_COLOR: Record<string, string> = {
   discussion:   statusPalette.homeMuted,
 };
 
-function timeAgo(iso: string, market: HomeMarket): string {
-  const diff = Date.now() - new Date(iso).getTime();
+function timeAgo(iso: string, market: HomeMarket, now: number): string {
+  const diff = now - new Date(iso).getTime();
   const min = Math.floor(diff / 60000);
   if (min < 1) return 'just now';
   if (min < 60) return `${min}m ago`;
@@ -82,6 +83,7 @@ function timeAgo(iso: string, market: HomeMarket): string {
 }
 
 export default function CommunityModerationScreen() {
+  const now = useNow();
   const market = useFormatMarket();
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
@@ -378,7 +380,7 @@ export default function CommunityModerationScreen() {
           <Avatar uri={item.authorProfile?.avatarUrl} name={authorName} size={32} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.author, { color: colors.homeInk }]} numberOfLines={1}>@{authorName}</Text>
-            <Text style={[styles.time, { color: colors.homeMuted }]}>{timeAgo(item.createdAt, market)}</Text>
+            <Text style={[styles.time, { color: colors.homeMuted }]}>{timeAgo(item.createdAt, market, now)}</Text>
           </View>
           <View style={[styles.typeBadge, { backgroundColor: typeColor + '18', borderColor: typeColor + '44' }]}>
             <Text style={[styles.typeBadgeLabel, { color: typeColor }]}>{TYPE_LABEL[item.postType] ?? item.postType}</Text>
@@ -491,7 +493,7 @@ export default function CommunityModerationScreen() {
                             <View style={{ flex: 1 }}>
                               <Text style={[styles.author, { color: colors.homeInk }]} numberOfLines={1}>{name}</Text>
                               <Text style={[styles.time, { color: colors.homeMuted }]} numberOfLines={1}>
-                                Suspended {timeAgo(sus.createdAt, market)}{sus.suspendedBy ? ` by ${nameOf(sus.suspendedBy)}` : ''}
+                                Suspended {timeAgo(sus.createdAt, market, now)}{sus.suspendedBy ? ` by ${nameOf(sus.suspendedBy)}` : ''}
                               </Text>
                             </View>
                             {!lifting && canLift(sus.userId) && (
@@ -584,7 +586,7 @@ export default function CommunityModerationScreen() {
                             <View style={{ flex: 1 }}>
                               <Text style={[styles.author, { color: colors.homeInk }]} numberOfLines={1}>{reportedName}</Text>
                               <Text style={[styles.time, { color: colors.homeMuted }]} numberOfLines={1}>
-                                Reported by {reporterName} · {timeAgo(report.createdAt, market)}
+                                Reported by {reporterName} · {timeAgo(report.createdAt, market, now)}
                               </Text>
                             </View>
                           </View>
@@ -790,7 +792,7 @@ export default function CommunityModerationScreen() {
                             <Avatar uri={rc.comment.authorProfile?.avatarUrl} name={name} size={32} />
                             <View style={{ flex: 1 }}>
                               <Text style={[styles.author, { color: colors.homeInk }]} numberOfLines={1}>@{name}</Text>
-                              <Text style={[styles.time, { color: colors.homeMuted }]}>{timeAgo(rc.comment.createdAt, market)}</Text>
+                              <Text style={[styles.time, { color: colors.homeMuted }]}>{timeAgo(rc.comment.createdAt, market, now)}</Text>
                             </View>
                           </View>
                           <Text style={[styles.snippet, { color: colors.homeInk }]} numberOfLines={3}>

@@ -27,6 +27,7 @@ import { useProfile } from '@/context/ProfileContext';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { radius, spacing } from '@/constants/theme';
 import type { NearbyCollector } from '@workspace/pin-repository';
+import { useNow } from '@/hooks/useNow';
 
 type SortMode = 'match' | 'nearest' | 'recent';
 type TradeFilter = 'any' | 'local' | 'postal';
@@ -56,12 +57,13 @@ function matchSummary(c: NearbyCollector): string | null {
 function CollectorCard({ item, onPress, onMessage }: {
   item: NearbyCollector; onPress(): void; onMessage(): void;
 }) {
+  const now = useNow();
   const colors = useColors();
   const summary = matchSummary(item);
   const areaLabel = [item.town, item.county].filter(Boolean).join(', ') || 'Near you';
 
   const isRecentlyActive = item.lastActiveAt
-    ? new Date(item.lastActiveAt) > new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    ? new Date(item.lastActiveAt).getTime() > now - 7 * 24 * 60 * 60 * 1000
     : false;
 
   return (

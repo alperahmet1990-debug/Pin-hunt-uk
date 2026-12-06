@@ -34,6 +34,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 import { ReportContentSheet } from '@/components/ReportContentSheet';
 import { formatDate, type HomeMarket } from '@/utils/format';
+import { useNow } from '@/hooks/useNow';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 
@@ -57,8 +58,8 @@ function typeColors(colors: ReturnType<typeof useColors>): Record<string, string
   };
 }
 
-function timeAgo(iso: string, market: HomeMarket): string {
-  const diff = Date.now() - new Date(iso).getTime();
+function timeAgo(iso: string, market: HomeMarket, now: number): string {
+  const diff = now - new Date(iso).getTime();
   const min = Math.floor(diff / 60000);
   if (min < 1) return 'just now';
   if (min < 60) return `${min}m ago`;
@@ -227,6 +228,7 @@ function CommentRow({ comment, isMe, isAdmin, canReport, hasReported, onReport, 
   onDelete: () => void;
   colors: ReturnType<typeof useColors>;
 }) {
+  const now = useNow();
   const market = useFormatMarket();
   const name = comment.authorProfile?.username ?? '…';
   return (
@@ -235,7 +237,7 @@ function CommentRow({ comment, isMe, isAdmin, canReport, hasReported, onReport, 
       <View style={styles.commentBody}>
         <View style={styles.commentMeta}>
           <Text style={[styles.commentAuthor, { color: colors.homeInk }]}>@{name}</Text>
-          <Text style={[styles.commentTime, { color: colors.homeMuted }]}>{timeAgo(comment.createdAt, market)}</Text>
+          <Text style={[styles.commentTime, { color: colors.homeMuted }]}>{timeAgo(comment.createdAt, market, now)}</Text>
           {canReport && (
             <TouchableOpacity onPress={onReport} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityRole="button" accessibilityLabel="Report comment" testID="report-comment-button">
               <Feather name="flag" size={13} color={hasReported ? colors.destructive : colors.homeMuted} />
@@ -256,6 +258,7 @@ function CommentRow({ comment, isMe, isAdmin, canReport, hasReported, onReport, 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function PostDetailScreen() {
+  const now = useNow();
   const market = useFormatMarket();
   const params = useLocalSearchParams<{ id: string; openPhotoIndex?: string }>();
   const id = params.id;
@@ -550,7 +553,7 @@ export default function PostDetailScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[styles.authorName, { color: colors.homeInk }]}>@{authorName}</Text>
                 <Text style={[styles.postTime, { color: colors.homeMuted }]}>
-                  {timeAgo(post.createdAt, market)}
+                  {timeAgo(post.createdAt, market, now)}
                   {wasEdited(post.createdAt, post.updatedAt) ? ' · Edited' : ''}
                 </Text>
               </View>

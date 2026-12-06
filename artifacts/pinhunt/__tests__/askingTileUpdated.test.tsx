@@ -36,14 +36,14 @@ function mockFetch(body: unknown) {
 
 describe('formatUpdated', () => {
   it('words the age', () => {
-    expect(formatUpdated('2026-11-29T01:00:00Z')).toBe('updated today');
-    expect(formatUpdated('2026-11-28T01:00:00Z')).toBe('updated yesterday');
-    expect(formatUpdated('2026-11-24T12:00:00Z')).toBe('updated 5 days ago');
+    expect(formatUpdated('2026-11-29T01:00:00Z', Date.now())).toBe('updated today');
+    expect(formatUpdated('2026-11-28T01:00:00Z', Date.now())).toBe('updated yesterday');
+    expect(formatUpdated('2026-11-24T12:00:00Z', Date.now())).toBe('updated 5 days ago');
   });
   it('is empty for missing or invalid dates', () => {
-    expect(formatUpdated('')).toBe('');
-    expect(formatUpdated(null)).toBe('');
-    expect(formatUpdated('nope')).toBe('');
+    expect(formatUpdated('', Date.now())).toBe('');
+    expect(formatUpdated(null, Date.now())).toBe('');
+    expect(formatUpdated('nope', Date.now())).toBe('');
   });
 });
 

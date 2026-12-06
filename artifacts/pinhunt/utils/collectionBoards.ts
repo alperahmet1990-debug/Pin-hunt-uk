@@ -21,6 +21,21 @@ export const BOARD_SORT_LABELS: Record<BoardSort, string> = {
 export const COLLECTION_VIEW_KEY = '@pinhunt_collection_view_v1';
 export const ALL_PINS_BOARD_ID = '__all__';
 
+/** user_boards.name allows 1–80 characters after trimming (migration 043). Longer never syncs. */
+export const BOARD_NAME_MAX = 80;
+
+/**
+ * Why a board name can't be used, or null. An empty name just disables the
+ * button. Two boards with one name are hard to tell apart in "Add to board",
+ * so names are unique, ignoring case. `exceptId`: the board being renamed.
+ */
+export function boardNameProblem(name: string, boards: Pick<Board, 'id' | 'name'>[], exceptId?: string): string | null {
+  const wanted = name.trim().toLocaleLowerCase();
+  if (!wanted) return null;
+  const taken = boards.find(b => b.id !== exceptId && b.name.trim().toLocaleLowerCase() === wanted);
+  return taken ? `You already have a board called “${taken.name.trim()}”.` : null;
+}
+
 interface Entry { status: string }
 
 export function buildBoardItems(
@@ -32,9 +47,12 @@ export function buildBoardItems(
   query = '',
   /** Counts for "All pins", so it agrees with the summary while pins load. */
   allCounts?: { count: number; tradeCount: number },
+  /** How a search matches a pin (the screen's own search: title, set, characters…). */
+  matchPin?: (pin: CataloguePin, query: string) => boolean,
 ): BoardMosaicItem[] {
   const isForTrade = (pin: CataloguePin) => collection[pin.id]?.status === 'for_trade';
   const q = query.trim().toLowerCase();
+  const matches = (pin: CataloguePin) => (matchPin ? matchPin(pin, q) : (pin.title || '').toLowerCase().includes(q));
   const custom = boards
     .map(board => {
       const pins = getBoardPins(board);
@@ -46,7 +64,7 @@ export function buildBoardItems(
         tradeCount: pins.filter(isForTrade).length,
       } as BoardMosaicItem, allPins: pins };
     })
-    .filter(({ item, allPins }) => !q || item.title.toLowerCase().includes(q) || allPins.some(p => (p.title || '').toLowerCase().includes(q)))
+    .filter(({ item, allPins }) => !q || item.title.toLowerCase().includes(q) || allPins.some(matches))
     .sort((a, b) => {
       if (sort === 'name') return compareText(a.item.title, b.item.title);
       if (sort === 'size') return b.item.count - a.item.count || compareText(a.item.title, b.item.title);
@@ -62,5 +80,10 @@ export function buildBoardItems(
     tradeCount: allCounts?.tradeCount ?? ownedPins.filter(isForTrade).length,
     isAll: true,
   };
-  return q ? custom : [all, ...custom];
+  if (!q) return [all, ...custom];
+  // Searching: pins you own that match, boards or not, so a pin that isn't
+  // on any board can still be found from here. Opens All pins, still searched.
+  const found = ownedPins.filter(matches);
+  if (found.length === 0) return custom;
+  return [{ ...all, title: 'Matching pins', pins: found.slice(0, 4), count: found.length, tradeCount: found.filter(isForTrade).length }, ...custom];
 }

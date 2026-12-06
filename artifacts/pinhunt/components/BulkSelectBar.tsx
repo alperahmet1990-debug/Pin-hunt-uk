@@ -33,6 +33,13 @@ export function bulkStatusMessage(status: BulkStatus, n: number): string {
   return `Marked ${pinsWord(n)} as ${status === 'owned' ? 'Owned' : 'For Trade'}`;
 }
 
+/** Toast copy when every selected pin already has the chosen status. */
+export function bulkAlreadyMessage(status: BulkStatus, n: number): string {
+  const all = n === 1 ? 'This pin is' : n === 2 ? 'Both pins are' : `All ${n} pins are`;
+  if (status === 'wanted') return `${all} already in your ISO`;
+  return `${all} already ${status === 'owned' ? 'Owned' : 'For Trade'}`;
+}
+
 interface BulkSelectBarProps {
   /** Selected pin ids, in display order. */
   ids: string[];
@@ -42,6 +49,11 @@ interface BulkSelectBarProps {
   boardId?: string;
   /** Space below the bar (e.g. the tab bar). */
   bottomOffset?: number;
+  /**
+   * The status the screen is already filtered to (the For Trade or ISO tab).
+   * Its own action is hidden, and on ISO so is Board: boards hold pins you have.
+   */
+  tabStatus?: 'for_trade' | 'wanted';
 }
 
 /**
@@ -69,19 +81,25 @@ export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone
     return [id, entry ? { ...entry } : undefined] as [string, ReturnType<typeof getEntry>];
   });
 
-  const applyStatus = (status: CollectionStatus, message: string) => {
+  const applyStatus = (status: CollectionStatus, message: string, targets: string[] = ids) => {
     const before = snapshot();
-    setStatuses(ids, status);
+    setStatuses(targets, status);
     toast.show({ message, action: { label: 'Undo', onPress: () => restoreEntries(before) } });
     setConfirm(null);
     onDone();
   };
 
+  // Only pins whose status would change: "Marked 3 as For Trade" on pins
+  // that were already For Trade would be noise, and Undo would have nothing to do.
+  const changing = (status: BulkStatus) => ids.filter(id => getEntry(id)?.status !== status);
+
   const chooseStatus = (status: BulkStatus) => {
     if (disabled) return;
+    const targets = changing(status);
+    if (targets.length === 0) { toast.show({ message: bulkAlreadyMessage(status, n) }); return; }
     // Owned/For Trade → ISO drops ownership and copies: ask first.
     if (status === 'wanted' && keptCount > 0) { setConfirm('iso'); return; }
-    applyStatus(status, bulkStatusMessage(status, n));
+    applyStatus(status, bulkStatusMessage(status, targets.length), targets);
   };
 
   const remove = () => {
@@ -119,7 +137,10 @@ export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone
         title={`Move ${pinsWord(n)} to your ISO?`}
         message={`You'll no longer own ${keptCount === 1 ? 'one of them' : `${keptCount} of them`}, and their copies and boards go with it. You can undo this.`}
         confirmLabel="Move to ISO"
-        onConfirm={() => applyStatus('wanted', bulkStatusMessage('wanted', n))}
+        onConfirm={() => {
+          const targets = changing('wanted');
+          applyStatus('wanted', bulkStatusMessage('wanted', targets.length), targets);
+        }}
         onCancel={() => setConfirm(null)}
       />
       <ConfirmDialog
@@ -139,7 +160,7 @@ export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone
   return { n, disabled, keptCount, customBoards, chooseStatus, addToBoard, requestRemove, dialogs, destructiveTone: colors.destructive };
 }
 
-export function BulkSelectBar({ ids, onDone, boardId, bottomOffset }: BulkSelectBarProps) {
+export function BulkSelectBar({ ids, onDone, boardId, bottomOffset, tabStatus }: BulkSelectBarProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const bulk = useBulkActions({ ids, onDone, boardId });
@@ -153,9 +174,9 @@ export function BulkSelectBar({ ids, onDone, boardId, bottomOffset }: BulkSelect
 
   const actions: { key: string; label: string; icon: keyof typeof Feather.glyphMap; onPress: () => void; tone?: string; hidden?: boolean }[] = [
     { key: 'owned', label: 'Owned', icon: 'check-circle', onPress: () => bulk.chooseStatus('owned') },
-    { key: 'for_trade', label: 'For Trade', icon: 'repeat', onPress: () => bulk.chooseStatus('for_trade') },
-    { key: 'wanted', label: 'ISO', icon: 'bookmark', onPress: () => bulk.chooseStatus('wanted') },
-    { key: 'board', label: 'Board', icon: 'folder-plus', onPress: () => !disabled && setBoardPicker(true), hidden: !!boardId },
+    { key: 'for_trade', label: 'For Trade', icon: 'repeat', onPress: () => bulk.chooseStatus('for_trade'), hidden: tabStatus === 'for_trade' },
+    { key: 'wanted', label: 'ISO', icon: 'bookmark', onPress: () => bulk.chooseStatus('wanted'), hidden: tabStatus === 'wanted' },
+    { key: 'board', label: 'Board', icon: 'folder-plus', onPress: () => !disabled && setBoardPicker(true), hidden: !!boardId || tabStatus === 'wanted' },
     { key: 'remove', label: 'Remove', icon: 'trash-2', onPress: bulk.requestRemove, tone: colors.destructive },
   ];
 

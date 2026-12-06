@@ -53,7 +53,7 @@ import { PlacesLinkRow } from '@/components/locations/PlacesLinkRow';
 import { getPinLocationService } from '@/lib/pinLocationService';
 import { DraggablePin, PinDragProvider } from '@/components/PinDrag';
 import { hasSidePanel, SIDE_PANEL_WIDTH } from '@/utils/deviceLayout';
-import { BOARD_SORT_LABELS, COLLECTION_VIEW_KEY, buildBoardItems, type BoardSort, type CollectionView } from '@/utils/collectionBoards';
+import { BOARD_NAME_MAX, BOARD_SORT_LABELS, COLLECTION_VIEW_KEY, boardNameProblem, buildBoardItems, type BoardSort, type CollectionView } from '@/utils/collectionBoards';
 
 // Boards is the default (UX-067, #340): boards first, with "All pins" as its
 // first card. 'all' is the All pins view opened from that card, not a tab.
@@ -395,7 +395,7 @@ export default function CollectionScreen() {
 
   const boardItems = useMemo(
     () => buildBoardItems(customBoards, getBoardPins, ownedPins, collection, boardSort, searchQuery,
-      { count: ownedIds.size, tradeCount: forTradeIds.size }),
+      { count: ownedIds.size, tradeCount: forTradeIds.size }, pinMatchesSearch),
     [customBoards, getBoardPins, ownedPins, collection, boardSort, searchQuery, ownedIds, forTradeIds],
   );
 
@@ -456,9 +456,10 @@ export default function CollectionScreen() {
     }
   };
 
+  const newBoardProblem = boardNameProblem(newBoardName, customBoards);
   const handleCreateBoard = () => {
     const name = newBoardName.trim();
-    if (!name) return;
+    if (!name || newBoardProblem) return;
     if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const board = createBoard(name);
     setNewBoardName('');
@@ -760,7 +761,7 @@ export default function CollectionScreen() {
       );
     }
     if (activeTab === 'boards' && searchQuery) {
-      return <EmptyState icon="search" title="No boards found" subtitle="Try a different search term." />;
+      return <EmptyState icon="search" title="Nothing found" subtitle="No boards or pins match. Try a different search term." />;
     }
     if (activeTab === 'all' || activeTab === 'boards') {
       if (searchActive && searchQuery || Object.keys(pinFilters).length > 0) {
@@ -970,7 +971,7 @@ export default function CollectionScreen() {
         onClose={() => setCreateBoardVisible(false)}
         title="New board"
         footer={
-          <Button label="Create" disabled={!newBoardName.trim()} onPress={handleCreateBoard} />
+          <Button label="Create" disabled={!newBoardName.trim() || !!newBoardProblem} onPress={handleCreateBoard} />
         }
       >
         <TextInput
@@ -980,16 +981,25 @@ export default function CollectionScreen() {
           autoCapitalize="words"
           placeholderTextColor={colors.homeMuted}
           accessibilityLabel="Board name"
-          style={[s.modalInput, { color: colors.homeInk, borderColor: colors.homeLine, backgroundColor: colors.homeBackground }]}
+          maxLength={BOARD_NAME_MAX}
+          style={[s.modalInput, { color: colors.homeInk, borderColor: newBoardProblem ? colors.destructive : colors.homeLine, backgroundColor: colors.homeBackground }]}
           autoFocus
           returnKeyType="done"
           onSubmitEditing={handleCreateBoard}
         />
+        {newBoardProblem && (
+          <Text accessibilityRole="alert" style={[s.inputError, { color: colors.destructive }]}>{newBoardProblem}</Text>
+        )}
       </Sheet>
 
       {pinActions.sheet}
       {pinGrid && selection.active && !sidePanel && (
-        <BulkSelectBar ids={selectedIds} onDone={selection.stop} bottomOffset={tabBarOffset(insets.bottom)} />
+        <BulkSelectBar
+          ids={selectedIds}
+          onDone={selection.stop}
+          bottomOffset={tabBarOffset(insets.bottom)}
+          tabStatus={activeTab === 'traders' ? 'for_trade' : activeTab === 'iso' ? 'wanted' : undefined}
+        />
       )}
 
       {/* Secondary owned-pin metadata filter and sort */}
@@ -1302,6 +1312,7 @@ const s = StyleSheet.create({
   addMenuText: { fontSize: 16, fontFamily: 'Inter_500Medium' },
   addMenuSub: { fontSize: 12, fontFamily: 'Inter_400Regular', marginTop: 2 },
   modalTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold', marginBottom: 16 },
+  inputError: { fontSize: 13, fontFamily: 'Inter_400Regular', marginTop: 6 },
   modalInput: { height: 44, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 15, fontFamily: 'Inter_400Regular' },
   sheetSectionTitle: { fontSize: 13, fontFamily: 'Inter_600SemiBold', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 },
   sheetRow: { flexDirection: 'row', gap: 8 },

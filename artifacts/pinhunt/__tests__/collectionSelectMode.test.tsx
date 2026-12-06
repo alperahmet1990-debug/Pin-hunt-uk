@@ -64,8 +64,8 @@ describe('My Collection: select mode (UX-017)', () => {
     // All shows owned pins only: p0 is on the ISO.
     await fireEvent.press(screen.getByRole('button', { name: 'Select all 5' }));
     expect(screen.getByText('5 selected')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Owned, 5 pins' }));
-    expect(mockSetStatuses.mock.calls[0][0]).not.toContain('p0');
+    await fireEvent.press(screen.getByRole('button', { name: 'For Trade, 5 pins' }));
+    expect([...mockSetStatuses.mock.calls[0][0]].sort()).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
   });
 
   it('switching tabs leaves select mode', async () => {

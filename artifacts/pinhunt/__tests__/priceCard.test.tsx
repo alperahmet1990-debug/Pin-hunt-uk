@@ -1,0 +1,154 @@
+import React from 'react';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import type { CommunityPrice, PriceCurrency } from '@workspace/pin-repository';
+import { askingLine, PriceCard } from '../components/PriceCard';
+import { resetCommunityPriceCacheForTests } from '../hooks/useCommunityPrice';
+import { resetPriceCurrencyForTests } from '../hooks/usePriceCurrency';
+import { setFormatMarket } from '../utils/format';
+
+// #913 (LW-P02): sold by country, then asking range, then community.
+
+let mockSold: unknown = { status: 'off' };
+jest.mock('@/hooks/useSoldPrices', () => ({ useSoldPrices: () => mockSold }));
+let mockCommunity: Partial<Record<PriceCurrency, CommunityPrice | null>> = {};
+jest.mock('@/lib/communityPriceService', () => ({
+  getCommunityPriceService: () => ({ getCommunityPrice: async (_: string, c: PriceCurrency) => mockCommunity[c] ?? null }),
+}));
+jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_token: 'tok' } }) }));
+
+let mockAsking: { status: number; body: unknown } = { status: 200, body: { asking: [] } };
+let mockMarket: unknown = { estimates: [], comparables: [], ebayConfigured: true };
+
+const soldValue = (market: 'UK' | 'US', fair: number) => ({
+  market, currency: market === 'UK' ? 'GBP' : 'USD', low: fair - 5, fair, high: fair + 6, soldCount: 7, calculatedAt: '',
+});
+const soldReady = (valuations: unknown[], state = 'priced') => ({
+  status: 'ready', valuations,
+  request: { state, checkedAt: null, nextRequestAt: null, requestsOpen: true, markets: ['UK', 'US'] },
+  error: null, timedOut: false, requestPrice: jest.fn(),
+});
+const asking = (market: 'UK' | 'US', low: number, high: number, count: number) => ({
+  kind: 'asking', market, currency: market === 'UK' ? 'GBP' : 'USD', sourceId: 'x', low, median: (low + high) / 2, high, count, latestSeenDate: '2026-12-05',
+});
+const community = (currency: PriceCurrency, median: number, n: number): CommunityPrice => ({
+  pinId: 'p1', currency, collectorCount: n, median, low: median, high: median, step: n >= 3 ? 'confident' : 'early',
+});
+
+beforeEach(() => {
+  resetCommunityPriceCacheForTests();
+  resetPriceCurrencyForTests();
+  mockSold = { status: 'off' };
+  mockCommunity = {};
+  mockAsking = { status: 200, body: { asking: [] } };
+  mockMarket = { estimates: [], comparables: [], ebayConfigured: true };
+  globalThis.fetch = jest.fn((url: string) => {
+    const r = String(url).includes('/asking-prices') ? mockAsking : { status: 200, body: mockMarket };
+    return Promise.resolve({ ok: r.status < 300, status: r.status, json: () => Promise.resolve(r.body) });
+  }) as unknown as typeof fetch;
+});
+
+/** testIDs of the price rows, top to bottom. */
+const rowOrder = () => screen.getAllByTestId(/^price-(sold|asking|community)-/).map(n => n.props.testID);
+
+describe('Price card v3 (#913)', () => {
+  it('orders sold, then asking, then community; UK first for a UK collector', async () => {
+    mockSold = soldReady([soldValue('US', 34), soldValue('UK', 25)]);
+    mockAsking.body = { asking: [asking('US', 20, 40, 5), asking('UK', 8, 14, 9)] };
+    mockCommunity = { GBP: community('GBP', 14, 11), USD: community('USD', 19, 4) };
+    await render(<PriceCard pinId="p1" />);
+    await screen.findByTestId('price-community-USD');
+    expect(rowOrder()).toEqual([
+      'price-sold-UK', 'price-sold-US', 'price-asking-UK', 'price-asking-US', 'price-community-GBP', 'price-community-USD',
+    ]);
+  });
+
+  it('a US collector sees the US first in every group', async () => {
+    setFormatMarket('US');
+    mockSold = soldReady([soldValue('UK', 25), soldValue('US', 34)]);
+    mockAsking.body = { asking: [asking('UK', 8, 14, 9), asking('US', 20, 40, 5)] };
+    mockCommunity = { GBP: community('GBP', 14, 11), USD: community('USD', 19, 4) };
+    await render(<PriceCard pinId="p1" />);
+    await screen.findByTestId('price-community-GBP');
+    expect(rowOrder()).toEqual([
+      'price-sold-US', 'price-sold-UK', 'price-asking-US', 'price-asking-UK', 'price-community-USD', 'price-community-GBP',
+    ]);
+  });
+
+  it('labels sold rows by country with the sale count', async () => {
+    mockSold = soldReady([soldValue('UK', 25), soldValue('US', 34)]);
+    await render(<PriceCard pinId="p1" />);
+    const uk = await screen.findByTestId('price-sold-UK');
+    expect(within(uk).getByText('Sold on eBay UK')).toBeTruthy();
+    expect(within(uk).getByText('£25')).toBeTruthy();
+    expect(within(uk).getByText('7 recent sales · £20–£31')).toBeTruthy();
+    expect(within(screen.getByTestId('price-sold-US')).getByText('Sold on eBay US')).toBeTruthy();
+  });
+
+  it('shows the asking range with its listing count', async () => {
+    mockAsking.body = { asking: [asking('UK', 8, 14, 9)] };
+    await render(<PriceCard pinId="p1" />);
+    const row = await screen.findByTestId('price-asking-UK');
+    expect(row.props.accessibilityLabel).toBe('Asking on eBay UK: £8–£14 · 9 listings');
+    expect(within(row).getByText('£8–£14')).toBeTruthy();
+    expect(within(row).getByText('9 listings')).toBeTruthy();
+  });
+
+  it('never calls asking figures a value or sold', async () => {
+    mockAsking.body = { asking: [asking('UK', 8, 14, 9), asking('US', 20, 40, 1)] };
+    await render(<PriceCard pinId="p1" />);
+    const group = await screen.findByTestId('price-asking');
+    const text = [
+      ...within(group).getAllByText(/./).map(n => String(n.props.children)),
+      ...screen.getAllByTestId(/^price-asking-/).map(n => n.props.accessibilityLabel),
+    ].join(' ');
+    expect(text).not.toMatch(/value|sold/i);
+    expect(askingLine({ market: 'US', currency: 'USD', low: 20, high: 20, count: 1 })).toBe('Asking on eBay US: $20 · 1 listing');
+  });
+
+  it('falls back to the v1 eBay UK asking estimate when the asking route is missing', async () => {
+    mockAsking = { status: 404, body: { error: 'Not found' } };
+    mockMarket = {
+      ebayConfigured: true,
+      estimates: [{ marketplace: 'EBAY_GB', currency: 'GBP', estimatedLow: 9, estimatedMid: 11, estimatedHigh: 13, comparableCount: 6, confidence: 'high', calculatedAt: '2026-12-05T00:00:00Z', expiresAt: '', stale: false }],
+      comparables: Array.from({ length: 6 }, (_, i) => ({ ebayItemId: `e${i}`, marketplace: 'EBAY_GB', title: 't', itemUrl: null, imageUrl: null, itemPrice: 11, deliveryPrice: 0, totalPrice: 11, currency: 'GBP', condition: null })),
+    };
+    await render(<PriceCard pinId="p1" />);
+    const row = await screen.findByTestId('price-asking-UK');
+    expect(row.props.accessibilityLabel).toBe('Asking on eBay UK: £9–£13 · 6 listings');
+  });
+
+  it('community only', async () => {
+    mockCommunity = { GBP: community('GBP', 12, 1) };
+    await render(<PriceCard pinId="p1" />);
+    const row = await screen.findByTestId('price-community-GBP');
+    expect(within(row).getByText('Community price')).toBeTruthy();
+    expect(within(row).getByText('priced by 1 collector')).toBeTruthy();
+    expect(screen.queryByTestId('price-sold')).toBeNull();
+    expect(screen.queryByTestId('price-asking')).toBeNull();
+  });
+
+  it('nothing: one quiet line, no call to action', async () => {
+    await render(<PriceCard pinId="p1" />);
+    expect(await screen.findByText('No prices for this pin yet.')).toBeTruthy();
+    expect(screen.queryByText(/hasn’t been priced/)).toBeNull();
+    expect(screen.queryByTestId('add-your-price')).toBeNull();
+  });
+
+  it('"Add your price" is a small link under the card, only when the collector can price', async () => {
+    const onAdd = jest.fn();
+    const { rerender } = await render(<PriceCard pinId="p1" canPrice onAddPrice={onAdd} />);
+    const link = await screen.findByTestId('add-your-price');
+    expect(within(screen.getByTestId('price-card')).queryByTestId('add-your-price')).toBeNull();
+    await fireEvent.press(link);
+    expect(onAdd).toHaveBeenCalled();
+    await rerender(<PriceCard pinId="p1" onAddPrice={onAdd} />);
+    expect(screen.queryByTestId('add-your-price')).toBeNull();
+  });
+
+  it('shows a checking line while a sold-price request runs', async () => {
+    mockSold = soldReady([], 'pending');
+    await render(<PriceCard pinId="p1" />);
+    expect(await screen.findByText('Checking recent eBay sales…')).toBeTruthy();
+    expect(screen.queryByTestId('price-card-empty')).toBeNull();
+  });
+});

@@ -25,6 +25,16 @@
  * (market-comps.ts); nothing here returns listing rows or links.
  *
  * The v1 routes in market-value.ts are unchanged.
+ *
+ * GET /api/pins/:pinId/asking-prices (LW-P03, #912)
+ *   Signed-in users only. The current eBay asking-price range per market
+ *   (UK in GBP, US in USD, never converted), only where there are 4 or more
+ *   current listings: { pinId, asking: [{ kind: "asking", market, currency,
+ *   low, median, high, count, latestSeenDate }] }. A separate route so asking
+ *   figures can never be read as a sold value; not behind the v2 flag or the
+ *   published-markets list, which stay rules for sold values. Reads stored
+ *   rows with the service role (market_listings has no client grants) after
+ *   the pin is resolved as the caller sees it; only derived figures leave.
  */
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -38,6 +48,7 @@ import {
 import { valuationV2Enabled } from "../services/market/valuation-v2-service";
 import { basisForCounts, primaryMarket, providerOf, type ValuationBasis } from "../services/market/valuation-v2";
 import { isRegionVerifiedMethod, publishedMarkets } from "../services/market/publication";
+import { askingRangesForPin } from "../services/market/asking";
 
 const router: IRouter = Router();
 
@@ -196,5 +207,46 @@ router.get("/pins/:pinId/market-valuations", requireUser, async (req: AuthedRequ
     res.status(500).json({ error: "Failed to load market valuations" });
   }
 });
+
+let askingDb: SupabaseClient | null = null;
+function askingServiceClient(): SupabaseClient | null {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  askingDb ??= createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return askingDb;
+}
+
+router.get("/pins/:pinId/asking-prices", requireUser, async (req: AuthedRequest, res) => {
+  const pinhuntId = String(req.params.pinId);
+  if (!PIN_ID_RE.test(pinhuntId)) {
+    res.status(404).json({ error: "Pin not found" });
+    return;
+  }
+  const service = askingServiceClient();
+  if (!service) {
+    res.status(503).json({ error: "Asking prices are unavailable right now." });
+    return;
+  }
+  try {
+    // The pin as the caller sees it (RLS): unpublished pins stay hidden.
+    const { data: pin, error: pinErr } = await userClient(req.supabaseToken!)
+      .from("pins").select("id").eq("pinhunt_id", pinhuntId).maybeSingle();
+    if (pinErr) throw new Error("pin lookup failed");
+    if (!pin?.id) {
+      res.status(404).json({ error: "Pin not found" });
+      return;
+    }
+    res.json({ pinId: pinhuntId, asking: await askingRangesForPin(service, String(pin.id)) });
+  } catch (err) {
+    req.log.error({ err: err instanceof Error ? err.message : "unknown" }, "asking-prices read failed");
+    res.status(500).json({ error: "Failed to load asking prices" });
+  }
+});
+
+/** Tests: forget the cached service client. */
+export function resetAskingClientForTests() {
+  askingDb = null;
+}
 
 export default router;

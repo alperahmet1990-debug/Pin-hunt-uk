@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardSpendUsd, collectorLabel, collectorMetrics, createSpendCap, envPrice, LIST_PRICE, MATCHED_MIN, parseMaxUsd } from "./board-bench-collector.mjs";
+import { boardSpendUsd, collectorLabel, collectorMetrics, createSpendCap, envPrice, isPublicPinHuntPhoto, LIST_PRICE, MATCHED_MIN, parseMaxUsd } from "./board-bench-collector.mjs";
 
 const cand = (pinId, extra = {}) => ({ pinId, title: pinId, collection: "Toy Story", imageUrl: null, confidence: 50, reasoning: "", ...extra });
 
@@ -177,5 +177,42 @@ describe("spending cap", () => {
     expect(m.aiCostUsd).toBeCloseTo(0.2);
     expect(m.vertexEstimateUsd).toBeCloseTo(0.0001);
     expect(m.costUsd).toBeCloseTo(0.2001);
+  });
+});
+
+describe("public PinHunt photos only", () => {
+  const PUBLIC = "https://abc.supabase.co/storage/v1/object/public/pin-images/PHUK-1.jpg";
+  const PNP = "https://cdn.pinandpop.com/pins/77.jpg";
+  const SIGNED = "https://abc.supabase.co/storage/v1/object/sign/board-scans/s1/crops/001.jpg?token=xyz";
+
+  it("accepts a public catalogue photo and refuses Pin & Pop, private links and junk", () => {
+    expect(isPublicPinHuntPhoto(PUBLIC)).toBe(true);
+    for (const url of [PNP, "https://pinandpop.com/x.jpg", "https://www.pinandpop.com/x.jpg", SIGNED, "https://x.example/a.jpg?token=1", "data:image/jpeg;base64,AAAA", "not a url", "", null, undefined]) {
+      expect(isPublicPinHuntPhoto(url)).toBe(false);
+    }
+    // A look-alike host isn't Pin & Pop.
+    expect(isPublicPinHuntPhoto("https://pinandpop.com.evil.example/a.jpg")).toBe(true);
+  });
+
+  it("refuses a URL that is one of the board's Pin & Pop references, whatever its host", () => {
+    const ref = "https://refs.example/77.jpg";
+    expect(isPublicPinHuntPhoto(ref, { pinAndPop: { "PHUK-1": { imageUrl: ref, externalId: "77" } } })).toBe(false);
+    expect(isPublicPinHuntPhoto(ref, { pinAndPop: {} })).toBe(true);
+  });
+
+  it("doesn't count a Pin & Pop or private picture as one a collector could check", () => {
+    const withPic = (pos, s, url, answerUrl) => {
+      const it = item(pos, s, 80, { candidates: [cand(s, { verified: true, imageUrl: url })] });
+      return { ...it, targetPin: { imageUrl: answerUrl } };
+    };
+    const ref = "https://refs.example/3.jpg";
+    const view = {
+      scan: { stats: {} },
+      pinAndPop: { C: { imageUrl: ref, externalId: "3" } },
+      items: [withPic(1, "A", PUBLIC, PUBLIC), withPic(2, "B", PNP, PNP), withPic(3, "C", ref, ref), withPic(4, "D", SIGNED, SIGNED)],
+    };
+    const m = collectorMetrics(view);
+    expect(m.suggestionPictured).toBe(0.25);
+    expect(m.answerPictured).toBe(0.25);
   });
 });

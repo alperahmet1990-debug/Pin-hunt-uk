@@ -23,6 +23,31 @@ export const LIST_PRICE = { inputPerM: 0.2, outputPerM: 1.2 };
 
 const ratio = (n, d) => (d > 0 ? n / d : null);
 
+/**
+ * Whether a collector could be shown this picture: the pin's own public
+ * PinHunt catalogue photo. In the board view, a candidate's `imageUrl` and
+ * `targetPin.imageUrl` both come from `pins.image_url` (boardScan/match.ts,
+ * store.pinImageState); Pin & Pop references arrive separately, in
+ * `view.pinAndPop`, and only for the App Creator. This still refuses, in case
+ * that ever changes: a Pin & Pop host, a URL that is one of the view's Pin &
+ * Pop references, and a signed (private) storage link such as a board crop.
+ */
+export function isPublicPinHuntPhoto(url, view = {}) {
+  if (typeof url !== "string" || url.trim() === "") return false;
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+  const host = u.hostname.toLowerCase();
+  if (host === "pinandpop.com" || host.endsWith(".pinandpop.com")) return false;
+  if (u.pathname.includes("/storage/v1/object/sign/") || u.searchParams.has("token")) return false;
+  const refs = Object.values(view.pinAndPop ?? {}).map((r) => r?.imageUrl).filter(Boolean);
+  return !refs.includes(url);
+}
+
 function targetOf(item) {
   if (item.decision === "excluded") return null;
   return item.decided_pin_id ?? item.suggested_pin_id ?? null;
@@ -80,13 +105,13 @@ export function collectorMetrics(view, price = LIST_PRICE) {
         answerRank: rank || null,
       });
     }
-    if (i.targetPin?.imageUrl) answerPictured++;
+    if (isPublicPinHuntPhoto(i.targetPin?.imageUrl, view)) answerPictured++;
   }
   // What a collector would see before deciding: the suggestion's public photo.
   const suggested = pins.filter((i) => i.suggested_pin_id);
   for (const i of suggested) {
     const c = (i.candidates ?? []).find((x) => x.pinId === i.suggested_pin_id);
-    if (c?.imageUrl) suggestionPictured++;
+    if (isPublicPinHuntPhoto(c?.imageUrl, view)) suggestionPictured++;
   }
   // Pins you couldn't place (left undecided): shown as "Matched" is a confident wrong answer.
   const undecidedShownMatched = undecided.filter((i) => collectorLabel(i) === "matched").length;

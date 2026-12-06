@@ -105,9 +105,22 @@ export function withSearchCache(repository: PinRepository, now: () => number = D
     result.catch(() => { if (entries.get(key)?.result === result) entries.delete(key); });
     return result;
   };
+  // The spelling-tolerant search (#944) too, under its own keys.
+  const similar = repository.searchSimilarTitles?.bind(repository);
+  const searchSimilarTitles = similar && ((term: string, limit?: number) => {
+    const key = JSON.stringify(["similar-title", term, limit]);
+    const hit = entries.get(key);
+    if (hit && now() - hit.at < SEARCH_CACHE_MS) return hit.result;
+    if (entries.size >= SEARCH_CACHE_MAX) entries.clear();
+    const result = similar(term, limit);
+    entries.set(key, { at: now(), result });
+    result.catch(() => { if (entries.get(key)?.result === result) entries.delete(key); });
+    return result;
+  });
   return new Proxy(repository, {
     get(target, prop) {
       if (prop === "searchPins") return searchPins;
+      if (prop === "searchSimilarTitles") return searchSimilarTitles;
       const value = Reflect.get(target, prop, target);
       return typeof value === "function" ? value.bind(target) : value;
     },

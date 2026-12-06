@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Button } from '@/components/ui/Button';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
@@ -30,7 +31,7 @@ import {
   persistBannerDismissal,
   tradeBannerDismissalKey,
 } from '@/utils/tradeBannerDismissals';
-import { otherSideTracking, otherUserIdFor, sendFailureLine, tradeActionsFor, tradeStatusLabel } from '@/utils/tradeActions';
+import { otherSideTracking, otherUserIdFor, ownSideTracking, sendFailureLine, tradeActionsFor, tradeStatusLabel } from '@/utils/tradeActions';
 import { useBlockedUsers } from '@/context/BlockedUsersContext';
 import type { PotentialTradePin, Trade, TradeMessage, TradeStatus } from '@workspace/pin-repository';
 import { Avatar } from '@/components/Avatar';
@@ -498,6 +499,7 @@ export default function TradeScreen() {
   const actions     = trade ? tradeActionsFor(trade, userId) : null;
   const canMessage  = !!actions?.canMessage && !isBlocked(otherUserIdFor(trade, userId));
   const theirTracking = trade ? otherSideTracking(trade, userId) : undefined;
+  const yourTracking  = trade ? ownSideTracking(trade, userId) : undefined;
   const botPad      = Platform.OS === 'web' ? 24 : insets.bottom + 8;
 
   // The agreed pins (migration 070) replace the live match guess once there
@@ -587,7 +589,8 @@ export default function TradeScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: otherUsername ? `Trade with @${otherUsername}` : 'Trade with the other collector' }} />
+      {/* No trade to name ("Trade not found."): just "Trade". */}
+      <Stack.Screen options={{ title: error && !trade ? 'Trade' : otherUsername ? `Trade with @${otherUsername}` : 'Trade with the other collector' }} />
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: colors.homeBackground }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -600,6 +603,8 @@ export default function TradeScreen() {
         ) : error ? (
           <View style={styles.center}>
             <Text style={[styles.errorText, { color: colors.destructive }]}>{error}</Text>
+            {/* Opened from a link there may be nothing to go back to. */}
+            <Button variant="text" label="Go to Trades" onPress={() => (router.canGoBack() ? router.back() : router.replace('/my-trades'))} />
           </View>
         ) : !trade ? null : (
           <>
@@ -634,7 +639,9 @@ export default function TradeScreen() {
               style={styles.messageList}
               contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.sm }}
               showsVerticalScrollIndicator={false}
-              onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
+              // Follow the chat to its latest message, except on a proposal: there the
+              // pins you're deciding on come first, or a small screen opens below them.
+              onContentSizeChange={() => { if (trade.status !== 'pending') scrollRef.current?.scrollToEnd({ animated: false }); }}
             >
               {(hasPins || canEditPins) && (
                 <TradeItemsCard
@@ -730,6 +737,9 @@ export default function TradeScreen() {
                 )}
                 {theirTracking && (
                   <Text selectable style={[styles.nextStep, { color: colors.homeMuted }]}>Their tracking: {theirTracking}</Text>
+                )}
+                {yourTracking && (
+                  <Text selectable style={[styles.nextStep, { color: colors.homeMuted }]}>Your tracking: {yourTracking}</Text>
                 )}
 
                 {/* Recipient: accept or decline a proposal */}

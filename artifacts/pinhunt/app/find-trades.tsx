@@ -71,6 +71,9 @@ export default function FindTradesScreen() {
   } = useFindTrades();
   const { collection } = useCollection();
   const isoCount = Object.values(collection).filter(e => e.status === 'wanted').length;
+  // "Add a few pins" is wrong advice for someone who already has some: then
+  // nothing for trade matches their pins yet.
+  const hasPins = Object.values(collection).some(e => e.status === 'owned' || e.status === 'for_trade' || e.status === 'wanted');
   const empty = findTradesEmptyState(isoCount);
   const runEmptyAction = (action: FindTradesEmptyAction) => {
     if (action === 'forTradePosts') router.push({ pathname: '/(tabs)/community', params: { filter: 'for_trade' } });
@@ -193,7 +196,9 @@ export default function FindTradesScreen() {
                     <Feather name="grid" size={20} color={colors.homeMuted} />
                     <View style={{ flex: 1, gap: spacing.xs }}>
                       <Text style={[styles.discoveryEmptyText, { color: colors.homeMuted }]}>
-                        Add a few pins you own or are looking for and we'll recommend trades based on them.
+                        {hasPins
+                          ? "Nothing new to suggest yet. Pins for trade that suit your collection will show here."
+                          : "Add a few pins you own or are looking for and we'll recommend trades based on them."}
                       </Text>
                       <Button
                         variant="text"
@@ -343,7 +348,7 @@ function PotentialTradeHero({ card, colors, onPress }: {
         <Avatar uri={card.profile?.avatarUrl} name={card.profile?.username ?? '?'} size={30} />
         <View style={styles.ptPersonCol}>
           <Text numberOfLines={1} style={[styles.ptName, { color: colors.homeInk }]}>
-            {card.profile?.displayName || card.profile?.username || 'Collector'}
+            {card.profile?.displayName || (card.profile?.username ? `@${card.profile.username}` : 'Collector')}
           </Text>
           {card.profile?.town ? (
             <Text numberOfLines={1} style={[styles.ptTown, { color: colors.homeMuted }]}>{card.profile.town}</Text>

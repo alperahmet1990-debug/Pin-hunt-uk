@@ -9,6 +9,7 @@ import {
   proposalRefusalLine,
   sendFailureLine,
   otherSideTracking,
+  ownSideTracking,
   tradeActionsFor,
   tradeCardTitle,
   tradeStatusLabel,
@@ -118,6 +119,15 @@ describe('trade lists', () => {
   it('labels every status', () => {
     expect(tradeStatusLabel('pending')).toBe('Proposed');
     expect(tradeStatusLabel('rejected')).toBe('Declined');
+  });
+});
+
+describe('ownSideTracking', () => {
+  it('shows your own details, so you can check what you sent', () => {
+    const t = trade({ initiatorCarrier: 'Royal Mail', initiatorTracking: 'AB1', recipientTracking: 'CD2' });
+    expect(ownSideTracking(t, 'a')).toBe('Royal Mail · AB1');
+    expect(ownSideTracking(t, 'b')).toBe('CD2');
+    expect(ownSideTracking(trade({}), 'b')).toBeUndefined();
   });
 });
 

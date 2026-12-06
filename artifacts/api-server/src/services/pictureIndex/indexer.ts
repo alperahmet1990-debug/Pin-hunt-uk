@@ -61,9 +61,23 @@ export function stopIndexer() {
 export function resetIndexerForTests() {
   Object.assign(state, { running: false, startedAt: null, finishedAt: null, done: 0, failed: 0, lastError: null, stopReason: null });
   stopRequested = false;
+  nextSlot = 0;
 }
 
 /** Requests per minute to Vertex: under its default quota unless raised. */
+/**
+ * One pace for every Vertex call this server makes for the index: the build
+ * and the newly published photos (queue.ts) share it, so together they stay
+ * within PICTURE_INDEX_RATE_PER_MIN.
+ */
+let nextSlot = 0;
+export async function takeVertexSlot(intervalMs: number, sleep: (ms: number) => Promise<void>): Promise<void> {
+  const now = Date.now();
+  const wait = Math.max(0, nextSlot - now);
+  nextSlot = Math.max(now, nextSlot) + intervalMs;
+  if (wait > 0) await sleep(wait);
+}
+
 export function ratePerMinute(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env.PICTURE_INDEX_RATE_PER_MIN);
   return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 3000) : 100;
@@ -91,15 +105,10 @@ export async function runIndexer(
   Object.assign(state, { running: true, startedAt: new Date().toISOString(), finishedAt: null, done: 0, failed: 0, lastError: null, stopReason: null });
   stopRequested = false;
   const interval = 60_000 / (opts.rate ?? ratePerMinute());
-  let nextSlot = 0;
   let rateLimitWaits = 0;
-  // Wait for this request's turn: requests start at most `rate` per minute.
-  const pace = async () => {
-    const now = Date.now();
-    const wait = Math.max(0, nextSlot - now);
-    nextSlot = Math.max(now, nextSlot) + interval;
-    if (wait > 0) await deps.sleep(wait);
-  };
+  // Wait for this request's turn: requests start at most `rate` per minute,
+  // counting the newly published photos indexed alongside (queue.ts).
+  const pace = () => takeVertexSlot(interval, deps.sleep);
   const retryFailed = opts.retryFailed ?? false;
   const limit = opts.maxPictures ?? Infinity;
 

@@ -127,6 +127,24 @@ describe('Admin contributed photos', () => {
     await waitFor(() => expect(screen.queryByText('Castle Fireworks')).toBeNull());
   });
 
+  it('asks in the page on web too (no Alert, which does nothing there)', async () => {
+    const { Platform } = jest.requireActual('react-native');
+    const original = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'web' });
+    try {
+      listOnly(withCurrent);
+      await render(<AdminContributedImagesScreen />);
+      await screen.findByText('Castle Fireworks');
+      await fireEvent.press(screen.getByText('Approve'));
+      await screen.findByTestId('replace-confirm');
+      expect(approveCalls()).toHaveLength(0);
+      await fireEvent.press(screen.getByText('Replace and approve'));
+      await waitFor(() => expect(approveCalls()).toHaveLength(1));
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, get: () => original });
+    }
+  });
+
   it('approves the first photo for a pin without asking', async () => {
     listOnly([pending[1]]);
     await render(<AdminContributedImagesScreen />);

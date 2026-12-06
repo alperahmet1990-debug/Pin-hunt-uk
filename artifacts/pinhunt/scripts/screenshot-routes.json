@@ -3130,5 +3130,7 @@
   {
     "name": "board-scan-limit",
     "path": "/board-scan-preview?state=limit"
-  }
+  },
+  {"name": "pin-no-photo-contributor", "path": "/pin/dp-001?demo_contributor=1"},
+  {"name": "pin-no-photo-not-contributor", "path": "/pin/dp-001"}
 ]

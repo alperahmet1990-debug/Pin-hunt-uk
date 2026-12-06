@@ -7,7 +7,9 @@
 --
 -- What: search_pins_similar_title(term, limit) returns the verified, searchable,
 -- active pins whose title contains a word close to `term` (pg_trgm word
--- similarity, 0.5 or more; "Malificent" ~ "Maleficent"), closest first.
+-- similarity at the default 0.6 or more; "Malificent" scores ~0.73 against
+-- "Maleficent"), closest first. The threshold can't be set per function on
+-- Supabase ("permission denied to set parameter"), so the default is used.
 -- It runs as the owner, like search_catalogue_pins (076), so the trigram index
 -- on title (075) is used; under RLS it would scan every row. It returns only
 -- what every collector can already see (verified and searchable), so running
@@ -39,7 +41,6 @@ language sql
 stable
 security definer
 set search_path = public, extensions, pg_temp
-set pg_trgm.word_similarity_threshold = 0.5
 as $fn$
   select p.*
     from public.pins p

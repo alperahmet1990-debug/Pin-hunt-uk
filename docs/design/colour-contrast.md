@@ -23,6 +23,7 @@ Never change palette values without a design decision (memory note
 | `text-action-canvas` | homeCoralDeep on homeBackground | text | 7.31 | 8.67 | Text buttons and links on the page |
 | `text-action-surface` | homeCoralDeep on homeSurface | text | 7.87 | 7.78 | Text buttons and links on cards |
 | `primary-icon` | homeCoral on homeSurface | icon | 4.75 | 6.11 | Active icons and selection marks |
+| `tab-selected` | homeCoral on homeSurface | text | 4.75 | 6.11 | Selected tab icon and label in the bottom tab bar (10 pt), iOS and Android/web |
 | `danger-label` | destructiveForeground on destructive | text | **4.29** | **4.29** | Destructive button label (15 pt bold) |
 | `danger-text` | destructive on homeSurface | text | **4.29** | **3.54** | Error messages and "Delete" rows |
 | `treasure-warm` | homeSandInk on homeWarmSurface | text | 6.23 | 5.76 | Official callouts, seed-record banner |

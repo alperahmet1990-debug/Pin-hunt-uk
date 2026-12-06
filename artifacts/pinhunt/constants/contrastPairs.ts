@@ -37,6 +37,7 @@ export const CONTRAST_PAIRS: ContrastPair[] = [
   { id: 'text-action-canvas', fg: 'homeCoralDeep', bg: 'homeBackground', role: 'text', use: 'Text buttons and links on the page' },
   { id: 'text-action-surface', fg: 'homeCoralDeep', bg: 'homeSurface', role: 'text', use: 'Text buttons and links on cards' },
   { id: 'primary-icon', fg: 'homeCoral', bg: 'homeSurface', role: 'icon', use: 'Active icons and selection marks' },
+  { id: 'tab-selected', fg: 'homeCoral', bg: 'homeSurface', role: 'text', use: 'Selected tab icon and label in the bottom tab bar (10 pt), iOS and Android/web' },
   { id: 'danger-label', fg: 'destructiveForeground', bg: 'destructive', role: 'text', use: 'Destructive button label (15 pt bold)' },
   { id: 'danger-text', fg: 'destructive', bg: 'homeSurface', role: 'text', use: 'Error messages and "Delete" rows' },
   // Treasure (plum)

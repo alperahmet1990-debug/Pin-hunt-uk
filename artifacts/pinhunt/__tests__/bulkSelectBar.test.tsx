@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { BulkSelectBar, bulkStatusMessage } from '../components/BulkSelectBar';
+import { BulkSelectBar, bulkAlreadyMessage, bulkStatusMessage } from '../components/BulkSelectBar';
 
 const mockSetStatuses = jest.fn();
 const mockRestore = jest.fn();
@@ -93,8 +93,38 @@ describe('BulkSelectBar (UX-017)', () => {
     expect(mockSetStatuses).not.toHaveBeenCalled();
   });
 
+  it('only changes pins that are not already in that status, and says so when none are', async () => {
+    await render(<BulkSelectBar ids={['a', 'b']} onDone={onDone} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'For Trade, 2 pins' }));
+    expect(mockSetStatuses).toHaveBeenCalledWith(['a'], 'for_trade');
+    expect(mockToast.mock.calls[0][0].message).toBe('Marked 1 pin as For Trade');
+
+    jest.clearAllMocks();
+    await screen.rerender(<BulkSelectBar ids={['b']} onDone={onDone} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'For Trade, 1 pin' }));
+    expect(mockSetStatuses).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled(); // still selecting: pick another action
+    expect(mockToast.mock.calls[0][0]).toEqual({ message: 'This pin is already For Trade' });
+  });
+
+  it('on the For Trade tab hides For Trade; on the ISO tab hides ISO and Board', async () => {
+    await render(<BulkSelectBar ids={['b']} onDone={onDone} tabStatus="for_trade" />);
+    expect(screen.queryByRole('button', { name: /^For Trade/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'ISO, 1 pin' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Board, 1 pin' })).toBeTruthy();
+
+    await screen.rerender(<BulkSelectBar ids={['c']} onDone={onDone} tabStatus="wanted" />);
+    expect(screen.queryByRole('button', { name: /^ISO/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Board/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Owned, 1 pin' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'For Trade, 1 pin' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove, 1 pin' })).toBeTruthy();
+  });
+
   it('words toasts with the glossary', () => {
     expect(bulkStatusMessage('owned', 1)).toBe('Marked 1 pin as Owned');
     expect(bulkStatusMessage('wanted', 5)).toBe('Moved 5 pins to your ISO');
+    expect(bulkAlreadyMessage('owned', 2)).toBe('Both pins are already Owned');
+    expect(bulkAlreadyMessage('wanted', 4)).toBe('All 4 pins are already in your ISO');
   });
 });

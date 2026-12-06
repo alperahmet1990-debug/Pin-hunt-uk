@@ -37,8 +37,25 @@ describe('buildBoardItems', () => {
     expect(items[0].pins).toHaveLength(4);
   });
 
-  it('search matches board names or their pins, and hides All pins', () => {
+  it('search matches board names or their pins; All pins shows only when owned pins match', () => {
     expect(buildBoardItems(boards, getBoardPins, pins, collection, 'recent', 'zoo').map(i => i.id)).toEqual(['b1']);
-    expect(buildBoardItems(boards, getBoardPins, pins, collection, 'recent', 'pin e').map(i => i.id)).toEqual(['b3']);
+    const items = buildBoardItems(boards, getBoardPins, pins, collection, 'recent', 'pin e');
+    expect(items.map(i => i.id)).toEqual([ALL_PINS_BOARD_ID, 'b3']);
+    expect(items[0]).toMatchObject({ title: 'Matching pins', count: 1, tradeCount: 0, isAll: true });
+  });
+
+  it('a searched pin on no board can still be found (walk-through, Dec 2026)', () => {
+    const loose = [...pins, pin('f', 'Castle Fireworks Night')];
+    const items = buildBoardItems(boards, getBoardPins, loose, { ...collection, f: { status: 'for_trade' } }, 'recent', 'castle');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: ALL_PINS_BOARD_ID, title: 'Matching pins', count: 1, tradeCount: 1 });
+    expect(items[0].pins.map(p => p.id)).toEqual(['f']);
+  });
+
+  it("uses the screen's matcher, so a set or character name finds pins too", () => {
+    const bySet = (p: CataloguePin, q: string) => p.id === 'c' && q === 'park icons';
+    const items = buildBoardItems(boards, getBoardPins, pins, collection, 'recent', 'Park Icons', undefined, bySet);
+    expect(items.map(i => i.id)).toEqual([ALL_PINS_BOARD_ID, 'b2']);
+    expect(items[0].count).toBe(1);
   });
 });

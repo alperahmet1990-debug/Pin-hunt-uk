@@ -28,6 +28,7 @@ import { getPinImageSource } from '@/utils/pinImage';
 import { EmptyState } from '@/components/EmptyState';
 import { usePinActions } from '@/components/PinActionsSheet';
 import { BulkSelectBar, BULK_BAR_HEIGHT } from '@/components/BulkSelectBar';
+import { BOARD_NAME_MAX, boardNameProblem } from '@/utils/collectionBoards';
 import { usePinSelection } from '@/hooks/usePinSelection';
 import { ConfirmDialog, IconButton, PinGrid, PinTile, ScreenContainer, Sheet } from '@/components/ui';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -67,7 +68,7 @@ export default function BoardDetailScreen() {
   const pinActions = usePinActions();
   // Bulk edits (UX-017); never at the same time as edit mode.
   const selection = usePinSelection();
-  const { getBoardById, getBoardPins, addPinToBoard, removePinFromBoard, deleteBoard, setBoardThumbnail, renameBoard } = useBoards();
+  const { getBoardById, getBoardPins, addPinToBoard, removePinFromBoard, deleteBoard, setBoardThumbnail, renameBoard, customBoards } = useBoards();
   const { pins: catalogue } = usePinCatalogue();
   const { collection } = useCollection();
 
@@ -77,6 +78,8 @@ export default function BoardDetailScreen() {
   const [menuVisible, setMenuVisible] = useState(false);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [renameVisible, setRenameVisible] = useState(false);
+  // Opened from a link or after a reload there is no history: go to Collection instead.
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/collection'));
   const [newName, setNewName] = useState('');
   const [pinToRemove, setPinToRemove] = useState<CataloguePin | null>(null);
   const [sort, setSort] = useState<BoardPinSort>('recent');
@@ -186,7 +189,7 @@ export default function BoardDetailScreen() {
         <ScreenHeader />
         <View style={styles.notFound}>
           <Text style={[styles.notFoundText, { color: colors.homeInk }]}>Board not found.</Text>
-          <TouchableOpacity onPress={() => router.back()}>
+          <TouchableOpacity onPress={leave} accessibilityRole="button">
             <Text style={{ color: colors.homeCoral, fontFamily: 'Inter_500Medium', fontSize: 14 }}>
               Go Back
             </Text>
@@ -196,8 +199,10 @@ export default function BoardDetailScreen() {
     );
   }
 
+  const renameProblem = board ? boardNameProblem(newName, customBoards, board.id) : null;
+  const canRename = !!newName.trim() && !renameProblem;
   const saveRename = () => {
-    if (!board || !newName.trim()) return;
+    if (!board || !canRename) return;
     renameBoard(board.id, newName);
     setRenameVisible(false);
   };
@@ -730,11 +735,12 @@ export default function BoardDetailScreen() {
         footer={
           <TouchableOpacity
             onPress={saveRename}
-            disabled={!newName.trim()}
+            disabled={!canRename}
             accessibilityRole="button"
-            style={[styles.sheetPrimary, { backgroundColor: newName.trim() ? colors.homeCoral : colors.homeAqua }]}
+            accessibilityState={{ disabled: !canRename }}
+            style={[styles.sheetPrimary, { backgroundColor: canRename ? colors.homeCoral : colors.homeAqua }]}
           >
-            <Text style={[styles.confirmButtonText, { color: newName.trim() ? colors.homeSurface : colors.homeMuted }]}>Save</Text>
+            <Text style={[styles.confirmButtonText, { color: canRename ? colors.homeSurface : colors.homeMuted }]}>Save</Text>
           </TouchableOpacity>
         }
       >
@@ -746,10 +752,14 @@ export default function BoardDetailScreen() {
           autoCapitalize="words"
           placeholderTextColor={colors.homeMuted}
           accessibilityLabel="Board name"
+          maxLength={BOARD_NAME_MAX}
           autoFocus
           returnKeyType="done"
           onSubmitEditing={saveRename}
         />
+        {renameProblem && (
+          <Text accessibilityRole="alert" style={[styles.inputError, { color: colors.destructive }]}>{renameProblem}</Text>
+        )}
       </Sheet>
 
       <ConfirmDialog
@@ -761,7 +771,7 @@ export default function BoardDetailScreen() {
         onCancel={() => setDeleteConfirmVisible(false)}
         onConfirm={() => {
           deleteBoard(board.id);
-          router.back();
+          leave();
         }}
       />
       <ConfirmDialog
@@ -891,6 +901,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  inputError: { fontSize: 13, fontFamily: 'Inter_400Regular', marginTop: 6 },
   renameInput: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, height: 44, fontSize: 15, fontFamily: 'Inter_500Medium' },
   sheetPrimary: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
   confirmButtonText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },

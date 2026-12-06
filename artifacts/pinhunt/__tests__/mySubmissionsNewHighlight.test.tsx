@@ -29,7 +29,7 @@ jest.mock('@/lib/supabase', () => ({
   supabase: { storage: { from: () => ({ createSignedUrl: async () => ({ data: null }) }) } },
 }));
 // Stable identity: the screen's load() depends on `repo`.
-const mockMarketplace = { userId: 'u1', repo: { getMyPinSubmissions: async () => mockSubs } };
+const mockMarketplace = { userId: 'u1', repo: { getMyPinSubmissions: async () => mockSubs, getMyContributedImages: async () => [] } };
 jest.mock('@/hooks/useMarketplace', () => ({
   useMarketplace: () => mockMarketplace,
 }));

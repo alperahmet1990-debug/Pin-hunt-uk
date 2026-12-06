@@ -296,6 +296,7 @@ function rowToContributedImage(row: Record<string, unknown>): ContributedPinImag
     reviewedBy: (row.reviewed_by as string | null) ?? undefined,
     reviewedAt: (row.reviewed_at as string | null) ?? undefined,
     createdAt: row.created_at as string,
+    ...(typeof row.source === 'string' ? { source: row.source } : {}),
   };
 }
 

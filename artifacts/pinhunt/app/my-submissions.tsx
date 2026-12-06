@@ -1,6 +1,8 @@
 /**
  * My Submissions — list of the authenticated user's pin catalogue contributions.
  * Shows front-image thumbnail, proposed name, status, date, and reviewer notes.
+ * Below them, "Photos you sent" (#920): photos for existing catalogue pins,
+ * waiting / approved / not used with the admin's reason.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -28,6 +30,8 @@ import { useSubmissionNotifications } from '@/context/SubmissionNotificationsCon
 import { submissionDisplayName } from '@/utils/suggestPin';
 import { formatDate } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
+import { useMyPhotoContributions } from '@/hooks/useMyPhotoContributions';
+import { PhotoContributionCard } from '@/components/PhotoContributions';
 
 /** Lifetime of signed image URLs (seconds). */
 const SIGNED_URL_TTL_SECONDS = 3600;
@@ -181,6 +185,9 @@ export default function MySubmissionsScreen() {
   const [loading, setLoading]         = useState(true);
   const [refreshing, setRefreshing]   = useState(false);
   const [error, setError]             = useState<string | null>(null);
+  // Photo contributions reload with the list (pull to refresh, back to the app).
+  const [photoKey, setPhotoKey]       = useState(0);
+  const photos = useMyPhotoContributions(photoKey);
 
   const loadImageUrl = async (path: string): Promise<string | null> => {
     try {
@@ -223,6 +230,7 @@ export default function MySubmissionsScreen() {
   }, []);
 
   const load = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setPhotoKey(k => k + 1);
     if (!repo || !userId) { setLoading(false); return; }
     try {
       if (isRefresh) setRefreshing(true); else setLoading(true);
@@ -260,7 +268,7 @@ export default function MySubmissionsScreen() {
   // returns to the foreground (no polling).
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => {
-      if (state === 'active') { loadRef.current(); }
+      if (state === 'active') { loadRef.current(); setPhotoKey(k => k + 1); }
     });
     return () => { sub.remove(); };
   }, []);
@@ -394,7 +402,7 @@ export default function MySubmissionsScreen() {
               <Text style={{ color: colors.homeCoral, fontFamily: 'Inter_500Medium' }}>Try Again</Text>
             </TouchableOpacity>
           </View>
-        ) : submissions.length === 0 ? (
+        ) : submissions.length === 0 && photos.photos.length === 0 && !photos.loading ? (
           <View style={styles.empty}>
             <Feather name="inbox" size={40} color={colors.homeMuted} />
             <Text style={[styles.emptyTitle, { color: colors.homeInk }]}>No submissions yet</Text>
@@ -404,9 +412,11 @@ export default function MySubmissionsScreen() {
           </View>
         ) : (
           <>
+            {submissions.length > 0 && (
             <Text style={[styles.countLabel, { color: colors.homeMuted }]}>
               {submissions.length} submission{submissions.length !== 1 ? 's' : ''}
             </Text>
+            )}
             {submissions.map(s => (
               <SubmissionCard
                 key={s.id}
@@ -424,6 +434,26 @@ export default function MySubmissionsScreen() {
                 onImageError={() => refreshImageUrl(s.id)}
               />
             ))}
+
+            {photos.photos.length > 0 && (
+              <View testID="photo-contributions">
+                <Text style={[styles.sectionLabel, { color: colors.homeMuted }]} accessibilityRole="header">
+                  PHOTOS YOU SENT · {photos.photos.length}
+                </Text>
+                {photos.photos.map(p => (
+                  <PhotoContributionCard
+                    key={p.id}
+                    photo={p}
+                    onOpenPin={p.status === 'approved' && p.pinhuntId
+                      ? () => router.push({ pathname: '/pin/[id]', params: { id: p.pinhuntId! } })
+                      : undefined}
+                  />
+                ))}
+              </View>
+            )}
+            {photos.error && (
+              <Text style={[styles.countLabel, { color: colors.homeMuted }]}>Couldn’t load the photos you sent. Pull down to try again.</Text>
+            )}
           </>
         )}
       </ScrollView>
@@ -440,6 +470,7 @@ const styles = StyleSheet.create({
   },
   addBtnLabel: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
   countLabel: { fontSize: 12, fontFamily: 'Inter_400Regular', marginBottom: spacing.sm + 2 },
+  sectionLabel: { fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.8, marginTop: spacing.sm, marginBottom: spacing.sm + 2 },
   empty: { alignItems: 'center', paddingTop: 60, gap: spacing.md },
   emptyTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold' },
   emptySub: { fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center', lineHeight: 20, maxWidth: 280 },

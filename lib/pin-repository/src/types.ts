@@ -1069,6 +1069,8 @@ export interface ContributedPinImage {
   reviewedBy?: string;
   reviewedAt?: string;
   createdAt: string;
+  /** Where the photo came from, e.g. 'pinhunt_board_scan' for an admin's board crop. Absent on contributor uploads. */
+  source?: string;
 }
 
 /**

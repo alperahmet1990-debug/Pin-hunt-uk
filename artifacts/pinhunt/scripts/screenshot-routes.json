@@ -3132,5 +3132,6 @@
     "path": "/board-scan-preview?state=limit"
   },
   {"name": "pin-no-photo-contributor", "path": "/pin/dp-001?demo_contributor=1"},
-  {"name": "pin-no-photo-not-contributor", "path": "/pin/dp-001"}
+  {"name": "pin-no-photo-not-contributor", "path": "/pin/dp-001"},
+  {"name": "my-submissions-photos", "path": "/my-submissions"}
 ]

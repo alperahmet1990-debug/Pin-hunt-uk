@@ -56,7 +56,7 @@ describe('Board detail: options, rename and delete (UX-041)', () => {
     await render(<BoardDetailScreen />);
     await fireEvent.press(screen.getByLabelText('Board options'));
     expect(screen.getByRole('header', { name: 'Board options' })).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: /Rename Board/ }));
+    await fireEvent.press(screen.getByRole('button', { name: /Rename board/ }));
     expect(screen.getByRole('header', { name: 'Rename board' })).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Board name'), 'Swaps');
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
@@ -66,7 +66,7 @@ describe('Board detail: options, rename and delete (UX-041)', () => {
   it('will not rename to the name of another board, ignoring case and spaces', async () => {
     await render(<BoardDetailScreen />);
     await fireEvent.press(screen.getByLabelText('Board options'));
-    await fireEvent.press(screen.getByRole('button', { name: /Rename Board/ }));
+    await fireEvent.press(screen.getByRole('button', { name: /Rename board/ }));
     await fireEvent.changeText(screen.getByLabelText('Board name'), '  trade bait');
     expect(screen.getByRole('alert')).toHaveTextContent('You already have a board called “Trade Bait”.');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -81,8 +81,8 @@ describe('Board detail: options, rename and delete (UX-041)', () => {
   it('Delete asks first in an in-app dialog; Cancel deletes nothing', async () => {
     await render(<BoardDetailScreen />);
     await fireEvent.press(screen.getByLabelText('Board options'));
-    await fireEvent.press(screen.getByRole('button', { name: /Delete Board/ }));
-    expect(screen.getByRole('header', { name: 'Delete Board?' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: /Delete board/ }));
+    expect(screen.getByRole('header', { name: 'Delete board?' })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockDelete).not.toHaveBeenCalled();
   });
@@ -90,7 +90,7 @@ describe('Board detail: options, rename and delete (UX-041)', () => {
   it('confirming Delete deletes the board and goes back', async () => {
     await render(<BoardDetailScreen />);
     await fireEvent.press(screen.getByLabelText('Board options'));
-    await fireEvent.press(screen.getByRole('button', { name: /Delete Board/ }));
+    await fireEvent.press(screen.getByRole('button', { name: /Delete board/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
     expect(mockDelete).toHaveBeenCalledWith('b1');
     expect(mockBack).toHaveBeenCalled();
@@ -100,7 +100,7 @@ describe('Board detail: options, rename and delete (UX-041)', () => {
     mockCanGoBack = false;
     await render(<BoardDetailScreen />);
     await fireEvent.press(screen.getByLabelText('Board options'));
-    await fireEvent.press(screen.getByRole('button', { name: /Delete Board/ }));
+    await fireEvent.press(screen.getByRole('button', { name: /Delete board/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
     expect(mockBack).not.toHaveBeenCalled();
     expect(mockReplace).toHaveBeenCalledWith('/collection');
@@ -109,7 +109,7 @@ describe('Board detail: options, rename and delete (UX-041)', () => {
   it('keeps the board name field above the keyboard (B-P1-21)', async () => {
     await render(<BoardDetailScreen />);
     await fireEvent.press(screen.getByLabelText('Board options'));
-    await fireEvent.press(screen.getByRole('button', { name: /Rename Board/ }));
+    await fireEvent.press(screen.getByRole('button', { name: /Rename board/ }));
     expect(insideKeyboardAvoidingView(screen.getByLabelText('Board name'))).toBe(true);
   });
 });

@@ -860,9 +860,10 @@ export default function CollectionScreen() {
                   ) : preview.length === 1 ? (
                     <PinImage source={getPinImageSource(preview[0])} style={s.groupPreviewSingle} />
                   ) : (
-                    <View style={s.groupPreviewGrid}>
+                    <View style={s.groupPreviewGrid} testID="set-preview-grid">
                       {preview.map(p => (
-                        <PinImage key={p.id} source={getPinImageSource(p)} style={[s.groupPreviewSmall, { borderColor: colors.homeSurface }]} />
+                        // Two pins sit side by side at full height; three or four make a 2x2 mosaic.
+                        <PinImage key={p.id} source={getPinImageSource(p)} style={[s.groupPreviewSmall, preview.length === 2 && s.groupPreviewHalf, { borderColor: colors.homeSurface }]} />
                       ))}
                     </View>
                   )}
@@ -1302,6 +1303,7 @@ const s = StyleSheet.create({
   groupPreviewSingle: { width: '100%', height: '100%', resizeMode: 'cover' },
   groupPreviewGrid: { flexDirection: 'row', flexWrap: 'wrap', width: '100%', height: '100%' },
   groupPreviewSmall: { width: '50%', height: '50%', resizeMode: 'cover', borderWidth: 0.5 },
+  groupPreviewHalf: { height: '100%' },
   groupCardBottom: { padding: 10, position: 'relative' },
   groupCardTitle: { fontSize: 14, fontFamily: 'Inter_600SemiBold', marginBottom: 2 },
   groupCardSub: { fontSize: 12, fontFamily: 'Inter_400Regular' },

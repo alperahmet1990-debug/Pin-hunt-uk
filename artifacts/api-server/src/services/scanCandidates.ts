@@ -47,3 +47,71 @@ export async function findCandidates(
   }
   return [...byId.values()].slice(0, MAX_CANDIDATES);
 }
+
+/**
+ * Words for the same pin style that collectors, sellers and catalogues use
+ * interchangeably (#944). The describe step says "chibi" where the catalogue
+ * says "Animated Cuties", so a search for one also tries the others.
+ */
+const STYLE_WORD_GROUPS: string[][] = [
+  ["chibi", "cuties", "cutie", "kawaii"],
+];
+
+/**
+ * Other words for the style words among `keywords`, not already present,
+ * at most `max`. Matched case-insensitively on whole keywords and on words
+ * inside a keyword ("chibi style" → cuties, cutie, kawaii).
+ */
+export function styleSynonyms(keywords: string[], max = 2): string[] {
+  const have = new Set(keywords.map((k) => k.trim().toLowerCase()));
+  const words = new Set([...have].flatMap((k) => k.split(/[^a-z0-9]+/)).filter(Boolean));
+  const out: string[] = [];
+  for (const group of STYLE_WORD_GROUPS) {
+    if (!group.some((w) => words.has(w))) continue;
+    for (const w of group) if (!have.has(w) && !words.has(w) && !out.includes(w)) out.push(w);
+  }
+  return out.slice(0, max);
+}
+
+const charactersOf = (p: CataloguePin): string[] => [
+  ...(p.mainCharacter ? [p.mainCharacter] : []),
+  ...(p.characters ?? []),
+  ...(p.allCharacters ?? "").split(/[;,]/),
+].map((c) => c.trim().toLowerCase()).filter(Boolean);
+
+/**
+ * Candidates showing one of `characters` that have a real catalogue photo,
+ * skipping `exclude`, at most `max` (#944). Those whose title or set share
+ * the most words with the description's `keywords` (and their style
+ * synonyms) come first; ties keep candidate order.
+ *
+ * The ranking reads titles only, so among hundreds of pins of one character
+ * the right one can miss its top few and never reach the picture check —
+ * even when it is one of the few with a photo. Photos are scarce, so giving
+ * a handful of these a place in the comparison is cheap and is exactly
+ * where comparing pictures decides.
+ */
+export function photoPeers(
+  candidates: CataloguePin[],
+  characters: string[],
+  exclude: Set<string>,
+  max = 3,
+  keywords: string[] = [],
+): CataloguePin[] {
+  const wanted = characters.map((c) => c.trim().toLowerCase()).filter((c) => c.length >= 2);
+  if (!wanted.length || max <= 0) return [];
+  const words = [...new Set([...keywords, ...styleSynonyms(keywords, 4)]
+    .flatMap((k) => k.toLowerCase().split(/[^a-z0-9]+/))
+    .filter((w) => w.length >= 3 && !wanted.includes(w)))];
+  const seen = new Set<string>();
+  const peers: Array<{ p: CataloguePin; score: number; i: number }> = [];
+  candidates.forEach((p, i) => {
+    if (!p.imageUrl || exclude.has(p.id) || seen.has(p.id)) return;
+    const title = (p.title ?? "").toLowerCase();
+    if (!wanted.some((w) => charactersOf(p).includes(w) || title.includes(w))) return;
+    seen.add(p.id);
+    const text = `${title} ${(p.collection ?? "").toLowerCase()}`;
+    peers.push({ p, i, score: words.filter((w) => text.includes(w)).length });
+  });
+  return peers.sort((a, b) => b.score - a.score || a.i - b.i).slice(0, max).map((x) => x.p);
+}

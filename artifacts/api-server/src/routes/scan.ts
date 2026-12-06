@@ -15,6 +15,7 @@ import { findBoardCandidates } from "../services/boardScan/candidates";
 import { FORMAT_MISMATCH_MAX, FORMAT_RULES, formatMismatches, MATCH_PLAUSIBLE_MIN, MATCH_VERIFIED_MIN, UNVERIFIED_MAX } from "../services/boardScan/match";
 import { fetchReferenceImage } from "../services/boardScan/references";
 import { lookalikePins } from "../services/pictureIndex/search";
+import { photoPeers } from "../services/scanCandidates";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { createStageTimer } from "../services/scanTiming";
 import {
@@ -87,6 +88,10 @@ export const SCAN_MAX_CANDIDATES = 150;
 export const SCAN_LOOKALIKES = 30;
 /** Of those, the closest few always get a place in the picture check. */
 export const SCAN_LOOKALIKES_COMPARED = 3;
+/** Same-character candidates with a catalogue photo that always get a place in the picture check (#944). */
+export const SCAN_PHOTO_PEERS_COMPARED = 2;
+/** Pins of the top character with a catalogue photo looked up for that (#944). */
+export const SCAN_PHOTO_PEERS_SEARCHED = 10;
 /** A slow picture search mustn't hold up the scan: it's dropped after this. */
 export const LOOKALIKE_TIMEOUT_MS = 5_000;
 
@@ -445,10 +450,22 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
     // describe step's and Vision's OCR), then the broad search.
     const lookalikes = await lookalikesPromise;
     timer.mark("lookalikes");
-    const catalogue = await findBoardCandidates(
-      repository, description, scanTextTerms(describedText, visionSignals, visionTerms), SCAN_MAX_CANDIDATES,
-      [], lookalikes,
-    );
+    // Pins of the top character that have a catalogue photo, looked up
+    // directly (#944): with hundreds of pins per character they're often
+    // past the candidate cap, yet a photo is what the picture check needs.
+    const photoCharacter = description.characters[0]?.trim();
+    const [found, withPhotos] = await Promise.all([
+      findBoardCandidates(
+        repository, description, scanTextTerms(describedText, visionSignals, visionTerms), SCAN_MAX_CANDIDATES,
+        [], lookalikes,
+      ),
+      photoCharacter && photoCharacter.length >= 2
+        ? repository.searchPins("", { status: "active", character: photoCharacter, hasImage: true, limit: SCAN_PHOTO_PEERS_SEARCHED })
+            .catch(() => [] as CataloguePin[])
+        : Promise.resolve([] as CataloguePin[]),
+    ]);
+    const foundIds = new Set(found.map((p) => p.id));
+    const catalogue = [...found, ...withPhotos.filter((p) => !foundIds.has(p.id))];
     timer.mark("candidates");
     if (catalogue.length === 0) {
       logTimings("empty-catalogue");
@@ -608,6 +625,22 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
       timer.mark("siblings");
       validIds.clear();
       for (const id of byPinId.keys()) validIds.add(id);
+
+      // Candidates of the same character that have a real catalogue photo
+      // also get a place, right after the ranking's top 2 (#944): the ranking
+      // reads titles only, and among hundreds of pins of one character the
+      // right one can miss its top few. Only the first few pictures are
+      // compared (3–5), so these go near the front; photos are scarce, so
+      // there are rarely more than a couple.
+      const peerExtras = photoPeers(
+        catalogue, description.characters, new Set(matches.slice(0, 2).map((m) => m.pinId)),
+        SCAN_PHOTO_PEERS_COMPARED, description.keywords,
+      ).map((p) => ({ pinId: p.id, confidence: 25, reasoning: "Same character, has a catalogue photo to compare." }));
+      if (peerExtras.length) {
+        const peerIds = new Set(peerExtras.map((m) => m.pinId));
+        matches = [...matches.slice(0, 2), ...peerExtras, ...matches.slice(2).filter((m) => !peerIds.has(m.pinId))];
+      }
+
       // Hard cap the rerank candidate list to keep stage-3 prompts bounded.
       matches = matches.slice(0, 10);
 

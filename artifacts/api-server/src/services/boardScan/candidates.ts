@@ -25,9 +25,11 @@
  * like the crop come before all of these.
  */
 import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
-import { findCandidates } from "../scanCandidates";
+import { findCandidates, styleSynonyms } from "../scanCandidates";
 
 const FOCUSED_CHARACTERS = 2;
+/** Other words for a style keyword searched with each character (#944). */
+const STYLE_SYNONYMS = 2;
 const FOCUSED_KEYWORDS = 5;
 const FOCUSED_LIMIT = 30;
 const TEXT_LIMIT = 40;
@@ -149,6 +151,11 @@ export async function findBoardCandidates(
     for (const keyword of keywords) {
       focused.push(search(keyword, { status: "active", character, limit: FOCUSED_LIMIT }));
       focused.push(search(`${character} ${keyword}`, { status: "active", limit: FOCUSED_LIMIT }));
+      // A style word ("chibi") also tries the catalogue's words for that
+      // style ("cuties"), right behind it so the cap can't push them out (#944).
+      for (const synonym of styleSynonyms([keyword], STYLE_SYNONYMS)) {
+        focused.push(search(synonym, { status: "active", character, limit: FOCUSED_LIMIT }));
+      }
     }
   }
   // The board's sets: exact catalogue collections where the name resolves

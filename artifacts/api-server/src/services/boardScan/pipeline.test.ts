@@ -32,7 +32,8 @@ vi.mock("@workspace/integrations-openai-ai-server", () => ({
   isAiConfigured: () => true,
   getOpenAIClient: () => ({ chat: { completions: { create: mem.create } } }),
 }));
-vi.mock("../scanCandidates", () => ({
+vi.mock("../scanCandidates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../scanCandidates")>()),
   findCandidates: async () => [
     { id: "PHUK-1", title: "Grogu with cup", brand: "Disney", collection: "Mandalorian", characters: ["Grogu"], imageUrl: undefined },
     { id: "PHUK-2", title: "Remy chef", brand: "Disney", collection: "Ratatouille", characters: ["Remy"], imageUrl: "https://cdn.test/remy.jpg" },

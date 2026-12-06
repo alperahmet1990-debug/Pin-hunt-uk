@@ -30,7 +30,8 @@ vi.mock("../services/google-vision", () => ({
   getVisionSignals: async () => null,
   visionSearchTerms: () => [],
 }));
-vi.mock("../services/scanCandidates", () => ({
+vi.mock("../services/scanCandidates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/scanCandidates")>()),
   findCandidates: async () => [
     { id: "PHUK-10000001", title: "Stitch Surfing", brand: "Disney", collection: "Lilo & Stitch", characters: [], imageUrl: null },
     { id: "PHUK-10000002", title: "Stitch Sleeping", brand: "Disney", collection: "Lilo & Stitch", characters: [], imageUrl: null },

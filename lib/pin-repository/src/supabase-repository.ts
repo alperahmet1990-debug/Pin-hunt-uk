@@ -144,7 +144,7 @@ export function canBoundSearch(tokens: string[], filters: PinFilters): boolean {
   if (!tokens.length && !filters.character?.trim()) return false;
   if (!filters.limit || filters.limit < 1 || filters.limit > BOUNDED_MAX_LIMIT || filters.offset) return false;
   return !filters.brand && !filters.category && !filters.edition && filters.isNewRelease === undefined
-    && !filters.needsAnyImage && !filters.verificationStatus;
+    && !filters.needsAnyImage && !filters.hasImage && !filters.verificationStatus;
 }
 
 /** PostgREST "function not found" (PGRST202), or Postgres undefined_function (42883). */
@@ -344,6 +344,10 @@ class SupabasePinRepository implements PinRepository {
 
     if (filters.isNewRelease !== undefined) {
       q = q.eq('is_new_release', filters.isNewRelease);
+    }
+
+    if (filters.hasImage) {
+      q = q.not('image_url', 'is', null);
     }
 
     if (filters.needsAnyImage) {

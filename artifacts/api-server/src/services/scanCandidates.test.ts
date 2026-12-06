@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
-import { findCandidates, MAX_CANDIDATES } from "./scanCandidates";
+import { findCandidates, MAX_CANDIDATES, photoPeers, styleSynonyms } from "./scanCandidates";
 
 const pin = (id: string) => ({ id, title: id }) as CataloguePin;
 
@@ -57,5 +57,44 @@ describe("findCandidates (#349)", () => {
     expect(await findCandidates(repo, { characters: [], keywords: ["aaa", "bbb"] })).toHaveLength(MAX_CANDIDATES);
     const { repo: empty } = fakeRepo((query) => (query ? [] : [pin("fallback")]));
     expect((await findCandidates(empty, { characters: [], keywords: ["zzz"] })).map((p) => p.id)).toEqual(["fallback"]);
+  });
+});
+
+describe("styleSynonyms (#944)", () => {
+  it("adds the catalogue's words for a style word, at most two", () => {
+    expect(styleSynonyms(["chibi"])).toEqual(["cuties", "cutie"]);
+    expect(styleSynonyms(["Chibi style", "horns"], 3)).toEqual(["cuties", "cutie", "kawaii"]);
+    expect(styleSynonyms(["cuties", "chibi"])).toEqual(["cutie", "kawaii"]);
+  });
+  it("adds nothing for other words", () => {
+    expect(styleSynonyms(["horns", "staff", "Sleeping Beauty"])).toEqual([]);
+  });
+});
+
+describe("photoPeers (#944)", () => {
+  const p = (id: string, o: Partial<CataloguePin> = {}) => ({ id, title: "Pin", characters: [], ...o }) as CataloguePin;
+  const list = [
+    p("a", { characters: ["Maleficent"] }),
+    p("b", { characters: ["Maleficent"], imageUrl: "https://x/b.jpg" }),
+    p("c", { mainCharacter: "Ursula", imageUrl: "https://x/c.jpg" }),
+    p("d", { allCharacters: "Diablo; Maleficent", imageUrl: "https://x/d.jpg" }),
+    p("e", { title: "Maleficent Cutie", imageUrl: "https://x/e.jpg" }),
+    p("f", { characters: ["Maleficent"], imageUrl: "https://x/f.jpg" }),
+  ];
+  it("keeps candidate order, needs a photo and the character, skips excluded, caps", () => {
+    expect(photoPeers(list, ["maleficent"], new Set(), 3).map((x) => x.id)).toEqual(["b", "d", "e"]);
+    expect(photoPeers(list, ["Maleficent"], new Set(["b"]), 2).map((x) => x.id)).toEqual(["d", "e"]);
+  });
+  it("returns nothing without a character", () => {
+    expect(photoPeers(list, [], new Set())).toEqual([]);
+  });
+  it("puts the ones whose title or set match the description's words first, style synonyms included", () => {
+    const peers = [
+      p("v1", { characters: ["Maleficent"], collection: "Villains Frames", imageUrl: "https://x/1.jpg" }),
+      p("v2", { characters: ["Maleficent"], collection: "Sleeping Beauty 65th", imageUrl: "https://x/2.jpg" }),
+      p("cu", { characters: ["Maleficent"], collection: "Animated Cuties Mystery Collection Series 2", imageUrl: "https://x/3.jpg" }),
+    ];
+    expect(photoPeers(peers, ["Maleficent"], new Set(), 2, ["chibi", "horns"]).map((x) => x.id)).toEqual(["cu", "v1"]);
+    expect(photoPeers(peers, ["Maleficent"], new Set(), 1, ["Sleeping Beauty"]).map((x) => x.id)).toEqual(["v2"]);
   });
 });

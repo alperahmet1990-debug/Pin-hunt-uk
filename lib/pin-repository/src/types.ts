@@ -124,6 +124,8 @@ export interface PinFilters {
   verificationStatus?: PinVerificationStatus;
   /** When true, returns only pins where needs_front_image OR needs_back_image is true. */
   needsAnyImage?: boolean;
+  /** When true, returns only pins that have a catalogue photo (image_url set). */
+  hasImage?: boolean;
   /**
    * By default, archived pins (catalogue_status='archived' or archived_at
    * set — e.g. retired legacy records or catalogue-filler seed batches) are

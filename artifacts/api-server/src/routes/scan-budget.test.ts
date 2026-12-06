@@ -33,7 +33,8 @@ const PINS = [
   { id: "PHUK-1", title: "Woody and Rex", brand: "Disney", collection: "Toy Story", characters: ["Woody"], imageUrl: "https://img.test/1.jpg" },
   { id: "PHUK-2", title: "Slinky", brand: "Disney", collection: "Toy Story", characters: ["Slinky"], imageUrl: "https://img.test/2.jpg" },
 ];
-vi.mock("../services/scanCandidates", () => ({ findCandidates: async () => PINS }));
+vi.mock("../services/scanCandidates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/scanCandidates")>()), findCandidates: async () => PINS }));
 vi.mock("../services/usage-caps", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/usage-caps")>()),
   cachedResult: async () => null,

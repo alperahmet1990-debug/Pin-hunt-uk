@@ -26,6 +26,7 @@ const PINS = [
   [5, "Hidden Mickey Goofy", "Hidden Mickey 2020", "Goofy", "Disneyland Paris"],
   [6, "Stitch", "Paris Cast Lanyard 2019", "Stitch", "Disneyland Paris"],
   [7, "Minnie", "Limited Edition 500", "Minnie Mouse", "Disneyland Resort"],
+  [8, "Stitch", "Walt Disney World 50th Anniversary", "Stitch", "Walt Disney World"],
 ];
 
 async function setUp(...sql) {
@@ -99,10 +100,10 @@ test("what 106 did still works", async () => {
   // The issue's example searches, as 107 runs them.
   assert.deepEqual(await search(db, "wdw hiden wave-a"), [1, 2, 4]); // "wave a" as a phrase; not Wave B
   assert.deepEqual(await search(db, "WDW Hidden Disney…"), [1, 2, 3, 4]);
-  assert.deepEqual(await search(db, "wdw stitch"), []); // the only Stitch is at Paris
+  assert.deepEqual(await search(db, "wdw stitch"), [8]);
   assert.deepEqual(await search(db, "dlp stitch"), [6]);
   assert.deepEqual(await search(db, "le minnie"), [7]); // short abbreviation stays a word
-  assert.deepEqual(await search(db, "PHUK-0000000"), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(await search(db, "PHUK-0000000"), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual(await search(db, "PHUK\\"), []);
   assert.deepEqual(await search(db, `"; drop table pins; --`), []);
   const words = (w) => (w.match(/ilike '%[^%']*%'/g) ?? []).length;

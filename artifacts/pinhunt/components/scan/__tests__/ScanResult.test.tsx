@@ -71,6 +71,17 @@ describe('ScanResult', () => {
     expect(props.onNoneOfThese).toHaveBeenCalled();
   });
 
+  it('"None of these" is a real button with its subtitle, not a text link (#938)', async () => {
+    const { props, view } = setup();
+    await view;
+    await fireEvent.press(screen.getByRole('button', { name: 'Not it' }));
+    const none = screen.getByRole('button', { name: 'None of these' });
+    expect(none.props.accessibilityHint).toBe('Search by name, retake the photo or add the pin');
+    expect(screen.getByText('Search by name or add the pin')).toBeTruthy();
+    await fireEvent.press(none);
+    expect(props.onNoneOfThese).toHaveBeenCalledTimes(1);
+  });
+
   it('says which picture is which (#298)', async () => {
     await setup().view;
     expect(screen.getByText('Your photo')).toBeTruthy();

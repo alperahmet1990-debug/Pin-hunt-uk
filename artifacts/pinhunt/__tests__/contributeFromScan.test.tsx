@@ -143,7 +143,10 @@ describe('Admin contributions are reviewed by default', () => {
   it('an admin is told their photo goes to the review queue', async () => {
     mockIsAdmin = true;
     await render(<ContributeImageScreen />);
-    expect(screen.getByText(/your photo goes to the review queue too/)).toBeTruthy();
+    // main's wording, word for word (#938 shortened the rest of the text, not this).
+    expect(screen.getByText(
+      /As an admin, your photo goes to the review queue too, so you can check it against the Pin & Pop image before it goes live\. You can choose to publish it straight away on the next step\./,
+    )).toBeTruthy();
   });
 
   it('an admin submits for review unless they switch on Publish now', async () => {

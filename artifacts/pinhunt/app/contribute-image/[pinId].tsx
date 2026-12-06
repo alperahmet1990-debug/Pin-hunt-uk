@@ -328,7 +328,7 @@ export default function ContributeImageScreen() {
             <Text style={[styles.body, { color: colors.homeMuted }]}>
               Plain background, good light, pin filling the frame. It becomes this pin&apos;s photo for everyone.{' '}
               {isAdmin
-                ? 'As an admin, your photo goes to the review queue too, unless you choose to publish it straight away on the next step.'
+                ? 'As an admin, your photo goes to the review queue too, so you can check it against the Pin & Pop image before it goes live. You can choose to publish it straight away on the next step.'
                 : isReplacement
                 ? 'The current photo stays until yours is approved.'
                 : 'A moderator checks it before it goes live.'}

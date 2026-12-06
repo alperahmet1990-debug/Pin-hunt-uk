@@ -89,3 +89,14 @@ describe('Profile support rows', () => {
     expect(screen.queryByText('Export Collection')).toBeNull();
   });
 });
+
+describe('Profile section headings (#942)', () => {
+  it('no two sections share a heading; Sign Out and Delete Account stay last under Account', async () => {
+    await render(<ProfileScreen />);
+    const headings = screen.getAllByText(/^[A-Z][A-Z ]+$/).map((n) => n.props.children as string);
+    expect(new Set(headings).size).toBe(headings.length);
+    expect(screen.getByText('YOU')).toBeTruthy();
+    expect(screen.getAllByText('ACCOUNT')).toHaveLength(1);
+    expect(headings[headings.length - 1]).toBe('ACCOUNT');
+  });
+});

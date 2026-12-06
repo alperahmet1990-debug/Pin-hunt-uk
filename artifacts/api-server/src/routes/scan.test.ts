@@ -28,7 +28,8 @@ vi.mock("../services/google-vision", () => ({
 }));
 // One catalogue pin, so a scan whose description timed out still reaches
 // ranking (a timed-out description is no longer fatal: scan budget).
-vi.mock("../services/scanCandidates", () => ({
+vi.mock("../services/scanCandidates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/scanCandidates")>()),
   findCandidates: async () => [{ id: "PHUK-1", title: "Pin", brand: "Disney", collection: "Set", characters: [] }],
 }));
 

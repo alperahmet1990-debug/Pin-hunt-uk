@@ -15,6 +15,7 @@ import { findBoardCandidates } from "../services/boardScan/candidates";
 import { FORMAT_MISMATCH_MAX, FORMAT_RULES, formatMismatches, MATCH_PLAUSIBLE_MIN, MATCH_VERIFIED_MIN, UNVERIFIED_MAX } from "../services/boardScan/match";
 import { fetchReferenceImage } from "../services/boardScan/references";
 import { lookalikePins } from "../services/pictureIndex/search";
+import { photoPeers } from "../services/scanCandidates";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { createStageTimer } from "../services/scanTiming";
 import {
@@ -44,6 +45,39 @@ function makeRepository(): PinRepository | null {
 }
 
 const repository: PinRepository | null = makeRepository();
+
+/**
+ * The spelling-tolerant title search (migration 105) is granted to the
+ * service role only. That client asks for the matching pin ids; the pins
+ * themselves are loaded by the scan's own repository, under RLS (#944).
+ */
+function makeSimilarTitleSource(): PinRepository | null {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return createSupabasePinRepository(url, key);
+}
+
+/** `repo`, with searchSimilarTitles = ids from `source`, pins from `repo`, in the ids' order. */
+export function withSimilarTitles(repo: PinRepository, source: PinRepository | null): PinRepository {
+  const idsFrom = source?.similarTitleIds?.bind(source);
+  if (!idsFrom) return repo;
+  const searchSimilarTitles = async (term: string, limit?: number): Promise<CataloguePin[]> => {
+    const ids = await idsFrom(term, limit);
+    if (ids.length === 0) return [];
+    const byId = new Map((await repo.getPinsByIds(ids)).map((p) => [p.id, p]));
+    return ids.map((id) => byId.get(id)).filter((p): p is CataloguePin => !!p);
+  };
+  return new Proxy(repo, {
+    get(target, prop) {
+      if (prop === "searchSimilarTitles") return searchSimilarTitles;
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+const candidateRepository: PinRepository | null = repository && withSimilarTitles(repository, makeSimilarTitleSource());
 
 // ── Catalogue helpers ─────────────────────────────────────────────────────────
 
@@ -87,8 +121,14 @@ export const SCAN_MAX_CANDIDATES = 150;
 export const SCAN_LOOKALIKES = 30;
 /** Of those, the closest few always get a place in the picture check. */
 export const SCAN_LOOKALIKES_COMPARED = 3;
+/** Same-character candidates with a catalogue photo that always get a place in the picture check (#944). */
+export const SCAN_PHOTO_PEERS_COMPARED = 2;
+/** Pins of the top character with a catalogue photo looked up for that (#944). */
+export const SCAN_PHOTO_PEERS_SEARCHED = 10;
 /** A slow picture search mustn't hold up the scan: it's dropped after this. */
 export const LOOKALIKE_TIMEOUT_MS = 5_000;
+/** The "this character, with a photo" lookup (#944) gives up after this; it then adds nothing. */
+export const PHOTO_PEERS_TIMEOUT_MS = 3_000;
 
 /**
  * Look-alikes in collector scans need SCAN_PICTURE_SEARCH=true as well as the
@@ -445,10 +485,33 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
     // describe step's and Vision's OCR), then the broad search.
     const lookalikes = await lookalikesPromise;
     timer.mark("lookalikes");
-    const catalogue = await findBoardCandidates(
-      repository, description, scanTextTerms(describedText, visionSignals, visionTerms), SCAN_MAX_CANDIDATES,
-      [], lookalikes,
-    );
+    // Pins of the top character that have a catalogue photo, looked up
+    // directly (#944): with hundreds of pins per character they're often
+    // past the candidate cap, yet a photo is what the picture check needs.
+    const photoCharacter = description.characters[0]?.trim();
+    const [found, withPhotos] = await Promise.all([
+      findBoardCandidates(
+        candidateRepository ?? repository, description, scanTextTerms(describedText, visionSignals, visionTerms), SCAN_MAX_CANDIDATES,
+        [], lookalikes,
+      ),
+      photoCharacter && photoCharacter.length >= 2
+        ? withTimeout(
+            repository.searchPins("", { status: "active", character: photoCharacter, hasImage: true, limit: SCAN_PHOTO_PEERS_SEARCHED }),
+            PHOTO_PEERS_TIMEOUT_MS,
+          ).then((pins) => {
+            if (pins === null) { skipped.push("photo-peers:timeout"); return [] as CataloguePin[]; }
+            return pins;
+          }).catch(() => {
+            skipped.push("photo-peers:failed");
+            return [] as CataloguePin[];
+          })
+        : Promise.resolve([] as CataloguePin[]),
+    ]);
+    // The pins with photos take reserved places at the end, so the list the
+    // ranking reads never grows past SCAN_MAX_CANDIDATES.
+    const foundIds = new Set(found.map((p) => p.id));
+    const photoExtras = withPhotos.filter((p) => !foundIds.has(p.id)).slice(0, SCAN_PHOTO_PEERS_SEARCHED);
+    const catalogue = [...found.slice(0, SCAN_MAX_CANDIDATES - photoExtras.length), ...photoExtras];
     timer.mark("candidates");
     if (catalogue.length === 0) {
       logTimings("empty-catalogue");
@@ -608,6 +671,22 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
       timer.mark("siblings");
       validIds.clear();
       for (const id of byPinId.keys()) validIds.add(id);
+
+      // Candidates of the same character that have a real catalogue photo
+      // also get a place, right after the ranking's top 2 (#944): the ranking
+      // reads titles only, and among hundreds of pins of one character the
+      // right one can miss its top few. Only the first few pictures are
+      // compared (3–5), so these go near the front; photos are scarce, so
+      // there are rarely more than a couple.
+      const peerExtras = photoPeers(
+        catalogue, description.characters, new Set(matches.slice(0, 2).map((m) => m.pinId)),
+        SCAN_PHOTO_PEERS_COMPARED, description.keywords,
+      ).map((p) => ({ pinId: p.id, confidence: 25, reasoning: "Same character, has a catalogue photo to compare." }));
+      if (peerExtras.length) {
+        const peerIds = new Set(peerExtras.map((m) => m.pinId));
+        matches = [...matches.slice(0, 2), ...peerExtras, ...matches.slice(2).filter((m) => !peerIds.has(m.pinId))];
+      }
+
       // Hard cap the rerank candidate list to keep stage-3 prompts bounded.
       matches = matches.slice(0, 10);
 

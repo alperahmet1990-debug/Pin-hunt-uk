@@ -25,9 +25,11 @@
  * like the crop come before all of these.
  */
 import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
-import { findCandidates } from "../scanCandidates";
+import { findCandidates, SIMILAR_TITLE_LIMIT, styleSynonyms } from "../scanCandidates";
 
 const FOCUSED_CHARACTERS = 2;
+/** Other words for a style keyword searched with each character (#944). */
+const STYLE_SYNONYMS = 2;
 const FOCUSED_KEYWORDS = 5;
 const FOCUSED_LIMIT = 30;
 const TEXT_LIMIT = 40;
@@ -103,9 +105,22 @@ export function withSearchCache(repository: PinRepository, now: () => number = D
     result.catch(() => { if (entries.get(key)?.result === result) entries.delete(key); });
     return result;
   };
+  // The spelling-tolerant search (#944) too, under its own keys.
+  const similar = repository.searchSimilarTitles?.bind(repository);
+  const searchSimilarTitles = similar && ((term: string, limit?: number) => {
+    const key = JSON.stringify(["similar-title", term, limit]);
+    const hit = entries.get(key);
+    if (hit && now() - hit.at < SEARCH_CACHE_MS) return hit.result;
+    if (entries.size >= SEARCH_CACHE_MAX) entries.clear();
+    const result = similar(term, limit);
+    entries.set(key, { at: now(), result });
+    result.catch(() => { if (entries.get(key)?.result === result) entries.delete(key); });
+    return result;
+  });
   return new Proxy(repository, {
     get(target, prop) {
       if (prop === "searchPins") return searchPins;
+      if (prop === "searchSimilarTitles") return searchSimilarTitles;
       const value = Reflect.get(target, prop, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
@@ -149,6 +164,11 @@ export async function findBoardCandidates(
     for (const keyword of keywords) {
       focused.push(search(keyword, { status: "active", character, limit: FOCUSED_LIMIT }));
       focused.push(search(`${character} ${keyword}`, { status: "active", limit: FOCUSED_LIMIT }));
+      // A style word ("chibi") also tries the catalogue's words for that
+      // style ("cuties"), right behind it so the cap can't push them out (#944).
+      for (const synonym of styleSynonyms([keyword], STYLE_SYNONYMS)) {
+        focused.push(search(synonym, { status: "active", character, limit: FOCUSED_LIMIT }));
+      }
     }
   }
   // The board's sets: exact catalogue collections where the name resolves
@@ -171,17 +191,22 @@ export async function findBoardCandidates(
       ? search("", { status: "active", collection: set.collection, limit: SET_LIMIT })
       : search(set.name, { status: "active", limit: LOOSE_SET_LIMIT }));
   }
+  // Titles spelled a letter or two differently from the character
+  // ("Malificent"), where the database has that search (migration 105, #944).
+  const similar: Array<Promise<CataloguePin[]>> = (opts.narrow ? [] : characters).map((character) =>
+    (repository.searchSimilarTitles?.(character, SIMILAR_TITLE_LIMIT) ?? Promise.resolve([])).catch(() => [] as CataloguePin[]));
   const text = textTerms
     .map((t) => t.trim())
     .filter((t) => t.length >= 3)
     .slice(0, 2)
     .map((t) => search(t, { status: "active", limit: TEXT_LIMIT }));
 
-  const [looksAlike, inSet, wholeSet, narrow, printed, broad] = await Promise.all([
+  const [looksAlike, inSet, wholeSet, narrow, spelledClose, printed, broad] = await Promise.all([
     Promise.resolve(lookalikes).catch(() => [] as CataloguePin[]),
     Promise.all(setSearches),
     Promise.all(wholeSets),
     Promise.all(focused),
+    Promise.all(similar),
     Promise.all(text),
     opts.narrow ? Promise.resolve([] as CataloguePin[]) : findCandidates(repository, description, textTerms).catch(() => [] as CataloguePin[]),
   ]);
@@ -201,6 +226,6 @@ export async function findBoardCandidates(
   for (const pins of inSet) add(pins);
   const setBudget = byId.size + Math.floor(cap * SET_SHARE);
   for (const pins of wholeSet) add(pins, setBudget);
-  for (const pins of [...narrow, ...printed, broad]) add(pins);
+  for (const pins of [...narrow, ...spelledClose, ...printed, broad]) add(pins);
   return [...byId.values()];
 }

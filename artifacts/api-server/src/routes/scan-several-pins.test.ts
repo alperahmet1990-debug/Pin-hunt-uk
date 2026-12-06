@@ -17,7 +17,8 @@ const pin = (id: string, title: string) => ({ id, title, brand: "Disney", collec
 vi.mock("@workspace/pin-repository", () => ({
   createSupabasePinRepository: () => ({ searchPins: async () => [], getPinsByIds: async () => [] }),
 }));
-vi.mock("../services/scanCandidates", () => ({
+vi.mock("../services/scanCandidates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/scanCandidates")>()),
   findCandidates: async () => [pin("PHUK-10000001", "Woody Sheriff Star")],
 }));
 vi.mock("../services/boardScan/references", async (importOriginal) => ({

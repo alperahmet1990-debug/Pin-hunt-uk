@@ -142,6 +142,18 @@ describe("narrow search (a clear seller listing match)", () => {
 });
 
 describe("withSearchCache", () => {
+  it("runs the spelling-tolerant search once per character for a whole scan (#944)", async () => {
+    const terms: string[] = [];
+    const repository = {
+      searchPins: async () => [],
+      searchSimilarTitles: async (term: string) => { terms.push(term); return [{ id: "PHUK-10128924", title: "Malificent" }]; },
+    } as unknown as PinRepository;
+    const out = await findBoardCandidates(repository, { characters: ["Maleficent"], keywords: ["chibi"] }, [], 150);
+    // findBoardCandidates and the broad findCandidates inside it both ask; the second is a cache hit.
+    expect(terms).toEqual(["Maleficent"]);
+    expect(out.map((p) => p.id)).toContain("PHUK-10128924");
+  });
+
   const counting = () => {
     let n = 0;
     let fail = false;
@@ -175,5 +187,33 @@ describe("withSearchCache", () => {
     setFail(false);
     expect(await a.searchPins("stitch")).toHaveLength(1);
     expect(calls()).toBe(2);
+  });
+});
+
+describe("style words (#944)", () => {
+  it("finds a 'Cuties' pin from a 'chibi' description, within the cap, behind the chibi matches", async () => {
+    const malPins = Array.from({ length: 200 }, (_, i) => pin(`M-${i}`, `Maleficent ${i}`, ["Maleficent"]));
+    const chibi = pin("CHIBI", "Maleficent", ["Maleficent"]);
+    const cutie = pin("CUTIE", "Maleficent", ["Maleficent"]);
+    const calls: Array<{ q: string; character?: string }> = [];
+    const r = {
+      searchPins: async (q: string, f: { character?: string } = {}) => {
+        calls.push({ q, character: f.character });
+        const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+        if (f.character === "Maleficent" && words.join(" ") === "chibi") return [chibi];
+        if (f.character === "Maleficent" && words.join(" ") === "cuties") return [cutie];
+        if ((f.character === "Maleficent" && words.length === 0) || words.join(" ") === "maleficent") return malPins;
+        return [];
+      },
+    } as unknown as PinRepository;
+    const ids = (await findBoardCandidates(r, { characters: ["Maleficent"], keywords: ["chibi", "horns"] }, [], 150)).map((p) => p.id);
+    expect(ids.indexOf("CHIBI")).toBe(0);
+    expect(ids.indexOf("CUTIE")).toBeGreaterThan(0);
+    expect(ids.indexOf("CUTIE")).toBeLessThan(5);
+    // Only character-filtered searches for the extra words, two of them.
+    expect(calls.filter((c) => ["cuties", "cutie"].includes(c.q))).toEqual([
+      { q: "cuties", character: "Maleficent" }, { q: "cutie", character: "Maleficent" },
+    ]);
+    expect(calls.some((c) => c.q === "kawaii")).toBe(false);
   });
 });

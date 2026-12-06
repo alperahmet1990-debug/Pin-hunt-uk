@@ -20,7 +20,8 @@ vi.mock("@workspace/pin-repository", () => ({
     getPinsByIds: async (ids: string[]) => ids.map((id) => pin(id, id === "PHUK-10000009" ? "Stitch Hula (look-alike)" : id)),
   }),
 }));
-vi.mock("../services/scanCandidates", () => ({
+vi.mock("../services/scanCandidates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/scanCandidates")>()),
   findCandidates: async () => [pin("PHUK-10000001", "Stitch Surfing"), pin("PHUK-10000002", "Stitch Sleeping")],
 }));
 vi.mock("../services/pictureIndex/vertex", async (importOriginal) => ({

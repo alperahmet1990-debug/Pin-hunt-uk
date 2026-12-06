@@ -4,7 +4,8 @@
  * screen: results (default) | progress | error | limit.
  */
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { isDemoMode } from '@/lib/demoMode';
@@ -80,6 +81,10 @@ function Results() {
   const [sent, setSent] = useState<string[]>([]);
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const n = selected.length;
+  // On short screens (320 x 568) the bar drops its label and tightens up, so
+  // more of the results show above it. It pads for the home indicator itself.
+  const compact = useWindowDimensions().height < 700;
+  const insets = useSafeAreaInsets();
 
   return (
     <View style={styles.flex}>
@@ -143,8 +148,11 @@ function Results() {
         </View>
       </ScrollView>
 
-      <View style={[styles.bar, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
-        <Text style={[styles.barLabel, { color: colors.homeMuted }]}>Add selected pins as</Text>
+      <View
+        accessibilityLabel="Add selected pins as"
+        style={[styles.bar, compact && styles.barCompact, { paddingBottom: (compact ? spacing.md : spacing.lg) + insets.bottom, backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}
+      >
+        {!compact && <Text style={[styles.barLabel, { color: colors.homeMuted }]}>Add selected pins as</Text>}
         <SegmentedControl options={STATUS_OPTIONS} value={status} onChange={setStatus} />
         <Button label={n === 0 ? 'Tick pins to add' : `Add ${n} to collection`} icon="plus" disabled={n === 0} onPress={() => {}} />
       </View>
@@ -190,8 +198,10 @@ export default function BoardScanPreview() {
   const { state } = useLocalSearchParams<{ state?: string }>();
   if (!isDemoMode) return <FeatureOffRedirect />;
   const s = (['results', 'progress', 'error', 'limit'] as PreviewState[]).includes(state as PreviewState) ? (state as PreviewState) : 'results';
+  // The stack header already covers the top safe area. On results the sticky
+  // bar pads for the bottom itself, so nothing sits below it.
   return (
-    <ScreenContainer>
+    <ScreenContainer edges={{ top: false, bottom: s !== 'results' }}>
       {s === 'results' && <Results />}
       {s === 'progress' && <Progress />}
       {(s === 'error' || s === 'limit') && <Failure limit={s === 'limit'} />}
@@ -219,6 +229,7 @@ const styles = StyleSheet.create({
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   rowAction: { marginTop: spacing.sm, alignItems: 'flex-start' },
   bar: { borderTopWidth: 1, padding: spacing.lg, gap: spacing.sm },
+  barCompact: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: spacing.sm },
   barLabel: { fontSize: 12.5, fontFamily: 'Inter_600SemiBold' },
   track: { height: 8, borderRadius: 4, alignSelf: 'stretch', overflow: 'hidden' },
   fill: { height: 8, borderRadius: 4 },

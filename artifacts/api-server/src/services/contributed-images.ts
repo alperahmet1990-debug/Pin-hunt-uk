@@ -37,6 +37,7 @@ import type {
   IUserPinRepository,
 } from "@workspace/pin-repository";
 import { PublishBlockedError } from "./bulkImages/publish";
+import { queuePublishedPicture } from "./pictureIndex/queue";
 import { watermarkPinPhoto } from "./watermark";
 
 export { PublishBlockedError };
@@ -157,6 +158,8 @@ export async function publishContributedImage(
     : await deps.userRepo.markContributedImageReviewed(image.id, reviewerId, { action: "approve" });
   // Only after the row is approved, so a failed publish keeps it for the retry.
   await discardRawOriginal(image, deps.serviceClient);
+  // Best-effort: describe the new photo for look-alike search; never fails the publish.
+  queuePublishedPicture({ pin_image_id: image.id, pin_id: current.id, image_url: publicUrlData.publicUrl });
   return {
     ...reviewed,
     publicUrl: publicUrlData.publicUrl,

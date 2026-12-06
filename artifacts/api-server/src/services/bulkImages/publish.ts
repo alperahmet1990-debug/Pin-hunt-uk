@@ -27,6 +27,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PinRepository } from "@workspace/pin-repository";
+import { queuePublishedPicture } from "../pictureIndex/queue";
 import { watermarkPinPhoto } from "../watermark";
 import { BUCKET, download } from "./pipeline";
 import { logRetry, withRetry, type RetryOptions } from "./retry";
@@ -190,6 +191,9 @@ export async function publishItem(
   }
 
   await withRetry(() => deps.pinRepo.updatePin(item.matched_pinhunt_id!, { imageUrl: publicUrl, needsFrontImage: false }), retry);
+
+  // Best-effort: describe the new photo for look-alike search; never fails the publish.
+  queuePublishedPicture({ pin_image_id: pinImageId, pin_id: pinRow.id, image_url: publicUrl });
 
   return {
     publicUrl,

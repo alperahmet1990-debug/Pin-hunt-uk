@@ -3132,5 +3132,72 @@
     "path": "/board-scan-preview?state=limit"
   },
   {"name": "pin-no-photo-contributor", "path": "/pin/dp-001?demo_contributor=1"},
-  {"name": "pin-no-photo-not-contributor", "path": "/pin/dp-001"}
+  {"name": "pin-no-photo-not-contributor", "path": "/pin/dp-001"},
+  {
+    "name": "admin-pipeline",
+    "path": "/admin?demo_admin=1",
+    "api": {
+      "/admin/pipeline/summary": {
+        "status": 200,
+        "body": {
+          "seller": {
+            "finishedAt": "2026-12-06T13:42:36.134Z",
+            "status": "ok",
+            "sellers": 4,
+            "failedSellers": 0,
+            "newPhotos": 38
+          },
+          "waiting": {
+            "lanes": [
+              {
+                "key": "seller_matches",
+                "label": "Seller photos",
+                "count": 1160
+              },
+              {
+                "key": "contributed_photos",
+                "label": "Contributed photos",
+                "count": 2
+              },
+              {
+                "key": "board_photos",
+                "label": "Board photos",
+                "count": 0
+              }
+            ],
+            "total": 1162
+          },
+          "pinAndPop": {
+            "highestPinhuntId": "PHUK-10130583",
+            "addedAt": "2026-12-05T12:42:36.135Z",
+            "health": "ok"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-pipeline-trouble",
+    "path": "/admin?demo_admin=1",
+    "api": {
+      "/admin/pipeline/summary": {
+        "status": 200,
+        "body": {
+          "seller": {
+            "finishedAt": "2026-12-05T13:42:36.135Z",
+            "status": "partial",
+            "sellers": 4,
+            "failedSellers": 1,
+            "newPhotos": 0
+          },
+          "waiting": null,
+          "pinAndPop": {
+            "highestPinhuntId": "PHUK-10130583",
+            "addedAt": "2026-11-26T18:42:36.135Z",
+            "health": "quiet"
+          }
+        }
+      }
+    }
+  }
 ]

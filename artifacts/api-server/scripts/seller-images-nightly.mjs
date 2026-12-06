@@ -33,7 +33,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireStaging } from "./lib/staging-guard.mjs";
 import { ebayBrowseQuota } from "./lib/provider-balance.mjs";
-import { detailsAfterVariations, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples } from "./lib/seller-nightly.mjs";
+import { detailsAfterVariations, detailsBudget, lastJson, parseNightlyArgs, planNightly, sellerOutcomes, shareCalls, skipReason, withoutExamples } from "./lib/seller-nightly.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const API_DIR = path.dirname(HERE);
@@ -43,7 +43,8 @@ const opts = (() => {
 })();
 
 // Staging only, checked before anything else (each child checks again).
-await requireStaging();
+const target = await requireStaging();
+const runStartedAt = new Date().toISOString();
 
 const day = new Date().toISOString().slice(0, 10);
 const logDir = path.resolve(opts.logDir ?? path.join(os.homedir(), "PinHunt-Private", "seller-nightly", day));
@@ -81,6 +82,24 @@ for (const step of planNightly(opts, calls)) {
   if (step.step === "variations") variationCalls[step.seller] = Number(parsed?.callsUsed) || 0;
   results.push({ seller: step.seller, step: step.step, ok, seconds: Math.round((Date.now() - started) / 1000), summary: parsed });
   console.log(`${ok ? "ok    " : "FAILED"} ${step.seller} ${step.step}`);
+}
+
+// Each seller's result, for the pipeline card on Admin home (#931). Only a
+// real run is recorded; best-effort, a failure here never fails the night.
+if (opts.apply) {
+  try {
+    const { createClient } = await import("@supabase/supabase-js");
+    const db = createClient(target.url, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const finishedAt = new Date().toISOString();
+    for (const [seller, o] of Object.entries(sellerOutcomes(results, opts.sellers))) {
+      const { error } = await db.from("authorised_sellers")
+        .update({ last_sync_started_at: runStartedAt, last_sync_finished_at: finishedAt, last_sync_status: o.status, last_sync_error: o.error })
+        .eq("platform", "ebay").ilike("platform_username", seller.replace(/[%_]/g, "\\$&"));
+      if (error) console.warn(`Could not record ${seller}'s result: ${error.message}`);
+    }
+  } catch (err) {
+    console.warn(`Could not record the sellers' results: ${err.message}`);
+  }
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -99,6 +99,15 @@ describe("admin review queue: access", () => {
     expect((await get("/api/admin/review/pin_submissions", "user-token")).status).toBe(403);
   });
 
+  it("pipeline summary (#931): App Creator only, with its three parts", async () => {
+    expect((await request(app).get("/api/admin/pipeline/summary")).status).toBe(401);
+    expect((await get("/api/admin/pipeline/summary", "user-token")).status).toBe(403);
+    expect((await get("/api/admin/pipeline/summary", "admin-token")).status).toBe(404);
+    const res = await get("/api/admin/pipeline/summary", "creator-token");
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body).sort()).toEqual(["pinAndPop", "seller", "waiting"]);
+  });
+
   it("plain admins see only the moderation lanes, most urgent first", async () => {
     const res = await get("/api/admin/review/summary");
     expect(res.status).toBe(200);

@@ -1,6 +1,6 @@
 /**
  * Test-only stand-in for the Supabase client, enough for the review lanes:
- * select (with count / head), eq, neq, in (also on an embedded table, e.g.
+ * select (with count / head), eq, neq, gte, lte, in (also on an embedded table, e.g.
  * "board_scans.status"), not(col, "is", null), or("a.is.null,a.neq.x"),
  * order, range, limit, maybeSingle, and storage.createSignedUrls.
  */
@@ -40,6 +40,8 @@ export function createReviewDb(tables: Record<string, Row[]>, opts: { failTables
       eq(col: string, v: unknown) { filters.push((r) => get(r, col) === v); return q; },
       neq(col: string, v: unknown) { filters.push((r) => get(r, col) !== null && get(r, col) !== undefined && get(r, col) !== v); return q; },
       in(col: string, vs: unknown[]) { filters.push((r) => vs.includes(get(r, col))); return q; },
+      gte(col: string, v: unknown) { filters.push((r) => String(get(r, col)) >= String(v)); return q; },
+      lte(col: string, v: unknown) { filters.push((r) => String(get(r, col)) <= String(v)); return q; },
       not(col: string, op: string, v: unknown) {
         if (op !== "is" || v !== null) throw new Error("fake: only not(col, 'is', null)");
         filters.push((r) => get(r, col) !== null && get(r, col) !== undefined);

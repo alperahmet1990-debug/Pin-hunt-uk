@@ -25,6 +25,7 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { useMyAccess } from '@/hooks/useMyAccess';
+import { PipelineCard } from '@/components/admin/PipelineCard';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { radius, spacing } from '@/constants/theme';
@@ -217,6 +218,9 @@ export default function AdminIndexScreen() {
             </View>
           )}
         </View>
+
+        {/* Seller nightly, photos waiting and Pin & Pop sync at a glance (#931). */}
+        {isAppCreator && <PipelineCard token={token} />}
 
         <LinkSection title="Moderation" items={MODERATION_LINKS} />
         <LinkSection title="Contribute" items={CONTRIBUTE_LINKS} />

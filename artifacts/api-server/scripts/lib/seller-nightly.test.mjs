@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples, detailsAfterVariations } from "./seller-nightly.mjs";
+import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, sellerOutcomes, shareCalls, skipReason, withoutExamples, detailsAfterVariations } from "./seller-nightly.mjs";
 
 describe("parseNightlyArgs", () => {
   it("defaults to a dry run, every seller, queueing off", () => {
@@ -87,5 +87,23 @@ describe("withoutExamples", () => {
   it("drops listing examples and keeps the counts", () => {
     expect(withoutExamples({ checked: 3, examples: ["a title"] })).toEqual({ checked: 3 });
     expect(withoutExamples(null)).toBeNull();
+  });
+});
+
+describe("sellerOutcomes (#931)", () => {
+  const r = (seller, step, ok, skipped) => ({ seller, step, ok, ...(skipped ? { skipped } : {}) });
+  it("ok, partial or failed per seller; skipped steps and the shared match step don't count", () => {
+    const results = [
+      r("a", "precheck", true), r("a", "details", true),
+      r("b", "precheck", true), r("b", "details", false),
+      r("c", "precheck", false), r("c", "details", false),
+      r("d", "precheck", true, "dry run"),
+      r("all", "match", false),
+    ];
+    expect(sellerOutcomes(results, ["a", "b", "c", "d"])).toEqual({
+      a: { status: "ok", error: null },
+      b: { status: "partial", error: "Failed: details" },
+      c: { status: "failed", error: "Failed: precheck, details" },
+    });
   });
 });

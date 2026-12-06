@@ -141,3 +141,26 @@ export function withoutExamples(summary) {
   const { examples, ...rest } = summary;
   return rest;
 }
+
+/**
+ * Each seller's result for tonight's run (#931), for authorised_sellers'
+ * last_sync_* columns, which Admin home reads. Skipped steps don't count;
+ * a seller whose steps were all skipped gets nothing (nothing ran).
+ *   ok       every step that ran succeeded
+ *   failed   every step that ran failed
+ *   partial  some of each
+ * `error` names the failed steps only (no output, no listing data).
+ */
+export function sellerOutcomes(results, sellers) {
+  const out = {};
+  for (const seller of sellers) {
+    const ran = results.filter((r) => r.seller === seller && !r.skipped);
+    if (!ran.length) continue;
+    const failed = ran.filter((r) => !r.ok).map((r) => r.step);
+    out[seller] = {
+      status: failed.length === 0 ? "ok" : failed.length === ran.length ? "failed" : "partial",
+      error: failed.length ? `Failed: ${failed.join(", ")}` : null,
+    };
+  }
+  return out;
+}

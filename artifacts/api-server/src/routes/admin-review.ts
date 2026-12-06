@@ -3,6 +3,8 @@
  *
  *   GET /api/admin/review/summary        counts per lane, most urgent first
  *   GET /api/admin/review/:lane?cursor=  one page of cards for a lane
+ *   GET /api/admin/pipeline/summary      image pipeline card for Admin home (#931),
+ *                                        App Creator only (404 for plain admins)
  *
  * Read-only: each card's actions keep using that source's existing route.
  *
@@ -23,6 +25,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { requireUser, type AuthedRequest } from "../middlewares/auth";
 import { logger } from "../lib/logger";
 import { visibleLanes, type LaneKey } from "../services/adminReview/lanes";
+import { pipelineSummary } from "../services/adminReview/pipeline";
 
 const router: IRouter = Router();
 
@@ -87,6 +90,14 @@ export function decodeCursor(cursor: unknown): number | null {
   const n = Number(m[1]);
   return n <= MAX_OFFSET ? n : null;
 }
+
+router.get("/admin/pipeline/summary", requireUser, requireAdmin, async (req: ReviewRequest, res) => {
+  if (!req.isAppCreator) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  res.json(await pipelineSummary(getServiceClient()!));
+});
 
 router.get("/admin/review/summary", requireUser, requireAdmin, async (req: ReviewRequest, res) => {
   const db = getServiceClient()!;

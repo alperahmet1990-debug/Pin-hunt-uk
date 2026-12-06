@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { Platform } from 'react-native';
 import ContributeImageScreen from '../app/contribute-image/[pinId]';
 import { saveAiPhotoConsent } from '../utils/aiPhotoConsent';
 import { clearScanPhotoForContribution, getScanPhotoForContribution, setScanPhotoForContribution } from '../utils/scanPhotoHandoff';
@@ -68,7 +69,7 @@ describe('Add your photo from a scan', () => {
     expect(screen.getByText('We don’t have a photo of this pin yet')).toBeTruthy();
     expect(screen.getByLabelText('Your scan photo')).toBeTruthy();
     expect(screen.getByText('Use this photo')).toBeTruthy();
-    expect(screen.getByText('Take a new photo')).toBeTruthy();
+    expect(screen.getByText('New photo')).toBeTruthy();
   }, 20_000);
 
   it('"Use this photo" cleans the scan photo without opening the camera', async () => {
@@ -81,10 +82,10 @@ describe('Add your photo from a scan', () => {
     await screen.findByText('Happy with this?');
   });
 
-  it('"Take a new photo" uses a new shot instead', async () => {
+  it('"New photo" uses a new shot instead', async () => {
     await render(<ContributeImageScreen />);
     await consent();
-    await fireEvent.press(screen.getByText('Take a new photo'));
+    await fireEvent.press(screen.getByText('New photo'));
     await waitFor(() => expect(bodyOf('/contribute/preview')).toMatchObject({ imageBase64: 'new64' }));
   });
 
@@ -98,7 +99,7 @@ describe('Add your photo from a scan', () => {
     clearScanPhotoForContribution();
     await render(<ContributeImageScreen />);
     expect(screen.queryByText('Use this photo')).toBeNull();
-    expect(screen.getByText('Take Photo')).toBeTruthy();
+    expect(screen.getByText('Take photo')).toBeTruthy();
   });
 
   it('never offers a scan photo taken by a different signed-in user', async () => {
@@ -110,7 +111,8 @@ describe('Add your photo from a scan', () => {
 
   it('says the original is kept privately for moderators', async () => {
     await render(<ContributeImageScreen />);
-    expect(screen.getByText(/We also keep your original photo privately, without its location/)).toBeTruthy();
+    expect(screen.getByTestId('original-notice')).toBeTruthy();
+    expect(screen.getByText(/We keep your original privately, without location or camera details/)).toBeTruthy();
   });
 
   it('forgets the scan photo once the photo is submitted', async () => {
@@ -164,5 +166,53 @@ describe('Admin contributions are reviewed by default', () => {
   it('a collector never sees Publish now', async () => {
     await toConfirm();
     expect(screen.queryByTestId('publish-now-row')).toBeNull();
+  });
+});
+
+describe('Take a photo or upload one (#938)', () => {
+  beforeEach(() => {
+    clearScanPhotoForContribution();
+    (ImagePicker.launchCameraAsync as jest.Mock).mockClear();
+    (ImagePicker.launchImageLibraryAsync as jest.Mock).mockClear();
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('"Upload" (choose-photo) opens the photo library, not the camera', async () => {
+    await render(<ContributeImageScreen />);
+    await consent();
+    await fireEvent.press(screen.getByTestId('choose-photo'));
+    await waitFor(() => expect(bodyOf('/contribute/preview')).toMatchObject({ imageBase64: 'new64', keepOriginalNoticeShown: true }));
+    expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();
+  });
+
+  it('"Take photo" (take-photo) opens the camera, not the library', async () => {
+    await render(<ContributeImageScreen />);
+    await consent();
+    await fireEvent.press(screen.getByTestId('take-photo'));
+    await waitFor(() => expect(bodyOf('/contribute/preview')).toMatchObject({ imageBase64: 'new64' }));
+    expect(ImagePicker.launchCameraAsync).toHaveBeenCalledTimes(1);
+    expect(ImagePicker.launchImageLibraryAsync).not.toHaveBeenCalled();
+  });
+
+  it('neither opens anything before the rights consent', async () => {
+    await render(<ContributeImageScreen />);
+    await fireEvent.press(screen.getByTestId('choose-photo'));
+    await fireEvent.press(screen.getByTestId('take-photo'));
+    expect(ImagePicker.launchImageLibraryAsync).not.toHaveBeenCalled();
+    expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();
+  });
+
+  it('on web there is no camera button, only "Upload a photo"', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    await render(<ContributeImageScreen />);
+    expect(screen.queryByTestId('take-photo')).toBeNull();
+    expect(screen.getByTestId('choose-photo')).toBeTruthy();
+    expect(screen.getByText('Upload a photo')).toBeTruthy();
+  });
+
+  it('shows the original-photo notice without a scan photo too', async () => {
+    await render(<ContributeImageScreen />);
+    expect(screen.getByTestId('original-notice')).toBeTruthy();
   });
 });

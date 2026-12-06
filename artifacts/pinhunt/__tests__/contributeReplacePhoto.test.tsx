@@ -62,18 +62,18 @@ describe('Suggest a better photo (#383)', () => {
     expect(screen.getByTestId('current-photo-card')).toBeTruthy();
     expect(screen.getByText('Current photo')).toBeTruthy();
     expect(screen.getByText('Why replace the current photo?')).toBeTruthy();
-    expect(screen.getByText('The current photo stays until a PinHunt moderator reviews yours — nothing changes unless it’s approved.')).toBeTruthy();
+    expect(screen.getByText(/The current photo stays until yours is approved\./)).toBeTruthy();
   }, 20_000);
 
   it('needs a reason and consent, then sends the reason with the photo', async () => {
     await render(<ContributeImageScreen />);
     await fireEvent(screen.getByRole('switch'), 'valueChange', true);
     // Still no reason: Take Photo does nothing.
-    await fireEvent.press(screen.getByText('Take Photo'));
+    await fireEvent.press(screen.getByText('Take photo'));
     expect(fetchMock).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByText('Current photo is poor quality'));
-    await fireEvent.press(screen.getByText('Take Photo'));
+    await fireEvent.press(screen.getByText('Take photo'));
     await waitFor(() => expect(bodyOf('/contribute/preview')).toMatchObject({ pinId: 'PHUK-1', proposalReason: 'poor_quality' }));
   });
 

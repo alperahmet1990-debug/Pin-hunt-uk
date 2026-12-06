@@ -3109,5 +3109,26 @@
   { "name": "scan-result-not-sure", "path": "/scan", "upload": "Choose Photo", "click": "Not it", "identify": { "matches": [ { "pinId": "dp-003", "confidence": 55, "reasoning": "Castle and fireworks" }, { "pinId": "dp-007", "confidence": 50, "reasoning": "Similar castle" }, { "pinId": "dp-004", "confidence": 45, "reasoning": "Night sky" } ] } },
   { "name": "find-trades-noir-gold", "path": "/find-trades", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
   { "name": "collection-noir-gold", "path": "/collection", "storage": { "@pinhunt_colour_theme_v1": "noirGold" } },
-  { "name": "board-display-noir-gold", "path": "/board/demo-board-1", "storage": { "@pinhunt_board_display_view_v1": "1", "@pinhunt_colour_theme_v1": "noirGold" } }
+  { "name": "board-display-noir-gold", "path": "/board/demo-board-1", "storage": { "@pinhunt_board_display_view_v1": "1", "@pinhunt_colour_theme_v1": "noirGold" } },
+  {
+    "name": "board-scan-results",
+    "path": "/board-scan-preview?state=results"
+  },
+  {
+    "name": "board-scan-results-end",
+    "path": "/board-scan-preview?state=results",
+    "scroll": "end"
+  },
+  {
+    "name": "board-scan-progress",
+    "path": "/board-scan-preview?state=progress"
+  },
+  {
+    "name": "board-scan-error",
+    "path": "/board-scan-preview?state=error"
+  },
+  {
+    "name": "board-scan-limit",
+    "path": "/board-scan-preview?state=limit"
+  }
 ]

@@ -109,6 +109,7 @@ function RootLayoutNav() {
       <Stack.Screen name="collector/[username]" options={{ title: 'Collector' }} />
       <Stack.Screen name="pin/[id]" options={{ title: 'Pin Detail' }} />
       <Stack.Screen name="board/[id]" options={{ title: 'Board' }} />
+      <Stack.Screen name="board-scan-preview" options={{ title: "Board scan (preview)" }} />
       <Stack.Screen name="places/index" options={{ title: 'Where your pins live' }} />
       <Stack.Screen name="places/[id]" options={{ title: 'Place' }} />
       <Stack.Screen name="places/home" options={{ title: 'Find them a home' }} />

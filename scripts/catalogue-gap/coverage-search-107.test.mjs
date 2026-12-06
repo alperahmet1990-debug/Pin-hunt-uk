@@ -96,6 +96,11 @@ test("the park is searched, with abbreviations", async () => {
 
 test("what 106 did still works", async () => {
   assert.deepEqual(await search(db, "hiden mickey"), [5]); // close spelling
+  // The issue's example searches, as 107 runs them.
+  assert.deepEqual(await search(db, "wdw hiden wave-a"), [1, 2, 4]); // "wave a" as a phrase; not Wave B
+  assert.deepEqual(await search(db, "WDW Hidden Disney…"), [1, 2, 3, 4]);
+  assert.deepEqual(await search(db, "wdw stitch"), []); // the only Stitch is at Paris
+  assert.deepEqual(await search(db, "dlp stitch"), [6]);
   assert.deepEqual(await search(db, "le minnie"), [7]); // short abbreviation stays a word
   assert.deepEqual(await search(db, "PHUK-0000000"), [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(await search(db, "PHUK\\"), []);

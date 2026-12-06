@@ -608,7 +608,7 @@ export default function BoardDetailScreen() {
           <View style={[styles.menuIcon, { backgroundColor: colors.homeAqua }]}>
             <Feather name="edit-2" size={16} color={colors.homeInk} />
           </View>
-          <Text style={[styles.menuLabel, { color: colors.homeInk }]}>Rename Board</Text>
+          <Text style={[styles.menuLabel, { color: colors.homeInk }]}>Rename board</Text>
         </TouchableOpacity>
         <View style={[styles.menuDivider, { backgroundColor: colors.homeLine }]} />
         <TouchableOpacity
@@ -620,7 +620,7 @@ export default function BoardDetailScreen() {
           <View style={[styles.menuIcon, { backgroundColor: colors.destructive + '18' }]}>
             <Feather name="trash-2" size={16} color={colors.destructive} />
           </View>
-          <Text style={[styles.menuLabel, { color: colors.destructive }]}>Delete Board</Text>
+          <Text style={[styles.menuLabel, { color: colors.destructive }]}>Delete board</Text>
         </TouchableOpacity>
       </Sheet>
 
@@ -764,7 +764,7 @@ export default function BoardDetailScreen() {
 
       <ConfirmDialog
         visible={deleteConfirmVisible}
-        title="Delete Board?"
+        title="Delete board?"
         message={`Delete "${board.name}"? Your pins won't be removed from your Collection.`}
         confirmLabel="Delete"
         destructive
@@ -777,7 +777,7 @@ export default function BoardDetailScreen() {
       <ConfirmDialog
         visible={pinToRemove !== null}
         title="Remove Pin?"
-        message={`Remove "${pinToRemove?.title ?? 'this pin'}" from this Board?`}
+        message={`Remove "${pinToRemove?.title ?? 'this pin'}" from this board?`}
         confirmLabel="Remove"
         destructive
         onCancel={() => setPinToRemove(null)}

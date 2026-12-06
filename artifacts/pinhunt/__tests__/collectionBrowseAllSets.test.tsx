@@ -1,4 +1,5 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import CollectionScreen from '../app/(tabs)/collection';
 
@@ -65,6 +66,18 @@ describe('Collection → Sets: Browse all sets (UX-025)', () => {
     expect(screen.queryByRole('button', { name: /^Browse all sets\./ })).toBeNull();
     await fireEvent.press(screen.getByText('Add from catalogue'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/browse-catalogue', params: { mode: 'add' } });
+  });
+
+  it('shows a 2-pin set side by side at full height, not half of a 2x2 mosaic', async () => {
+    mockTab = 'sets';
+    mockCollection = {
+      p1: { pinId: 'p1', status: 'owned', quantity: 1 },
+      p2: { pinId: 'p2', status: 'owned', quantity: 1 },
+    };
+    await render(<CollectionScreen />);
+    const images = screen.getByTestId('set-preview-grid').children as unknown as { props: { style: unknown } }[];
+    expect(images).toHaveLength(2);
+    for (const img of images) expect(StyleSheet.flatten(img.props.style as never)).toMatchObject({ width: '50%', height: '100%' });
   });
 
   it('does not show the row on other tabs', async () => {

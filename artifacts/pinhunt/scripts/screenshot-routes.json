@@ -3120,6 +3120,11 @@
     "scroll": "end"
   },
   {
+    "name": "board-scan-results-mid",
+    "path": "/board-scan-preview?state=results",
+    "scrollTo": "Matched, needs a photo (2)"
+  },
+  {
     "name": "board-scan-progress",
     "path": "/board-scan-preview?state=progress"
   },

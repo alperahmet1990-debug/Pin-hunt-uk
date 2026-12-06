@@ -3,6 +3,8 @@
  *
  *   GET /api/admin/review/summary        counts per lane, most urgent first
  *   GET /api/admin/review/:lane?cursor=  one page of cards for a lane
+ *   GET /api/admin/review/:lane/confident  up to 12 cards to approve together
+ *                                        (seller and board photos only, #928)
  *
  * Read-only: each card's actions keep using that source's existing route.
  *
@@ -22,7 +24,7 @@ import { Router, type IRouter, type NextFunction, type Response } from "express"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { requireUser, type AuthedRequest } from "../middlewares/auth";
 import { logger } from "../lib/logger";
-import { visibleLanes, type LaneKey } from "../services/adminReview/lanes";
+import { CONFIDENT_MAX, visibleLanes, type LaneKey } from "../services/adminReview/lanes";
 
 const router: IRouter = Router();
 
@@ -131,6 +133,20 @@ router.get("/admin/review/:lane", requireUser, requireAdmin, async (req: ReviewR
   } catch (err) {
     logger.warn({ route: "admin.review.lane", lane: lane.key, err: err instanceof Error ? err.message : String(err) }, "lane read failed");
     res.status(500).json({ error: "Could not load this lane. Try again." });
+  }
+});
+
+router.get("/admin/review/:lane/confident", requireUser, requireAdmin, async (req: ReviewRequest, res) => {
+  const lane = visibleLanes(req.isAppCreator === true).find((l) => l.key === (req.params.lane as LaneKey));
+  if (!lane?.confident) {
+    res.status(404).json({ error: "This lane has no batch approval." });
+    return;
+  }
+  try {
+    res.json({ lane: lane.key, label: lane.label, items: await lane.confident(getServiceClient()!, CONFIDENT_MAX) });
+  } catch (err) {
+    logger.warn({ route: "admin.review.confident", lane: lane.key, err: err instanceof Error ? err.message : String(err) }, "confident read failed");
+    res.status(500).json({ error: "Could not load confident matches. Try again." });
   }
 });
 

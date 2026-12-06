@@ -309,3 +309,49 @@ export function cardFacts(item: ReviewItem): string {
 }
 
 export const UNDO_MS = 5000;
+
+// ─── #928: approve confident matches as a batch ─────────────────────────────
+
+export const BATCH_LANES: readonly LaneKey[] = ['seller_matches', 'board_photos'];
+
+export const fetchConfident = (token: string, lane: LaneKey): Promise<{ items: ReviewItem[] }> =>
+  call(token, 'GET', `/admin/review/${lane}/confident`);
+
+export interface BatchResult { approved: number; left: number; problems: string[] }
+
+/**
+ * Approve the cards the admin kept in the grid (excluded ones aren't sent,
+ * so they stay in the queue). Seller photos go through the matcher's own
+ * "Confirm all confident" per batch; board photos are published one by one
+ * with the board's approve route. The server re-checks every item.
+ */
+export async function approveBatch(token: string, items: ReviewItem[]): Promise<BatchResult> {
+  const out: BatchResult = { approved: 0, left: 0, problems: [] };
+  const seller = items.filter((i) => i.lane === 'seller_matches');
+  const byBatch = new Map<string, string[]>();
+  for (const i of seller) {
+    const b = String(i.context.batchId ?? '');
+    if (!b) { out.left++; continue; }
+    byBatch.set(b, [...(byBatch.get(b) ?? []), i.id]);
+  }
+  for (const [batchId, itemIds] of byBatch) {
+    try {
+      const r = await call(token, 'POST', `/admin/bulk-images/batches/${batchId}/confirm-confident`, { itemIds });
+      out.approved += Number(r?.confirmed ?? 0);
+      out.left += Number(r?.left ?? 0);
+    } catch (e) {
+      out.left += itemIds.length;
+      out.problems.push(e instanceof Error ? e.message : 'A batch could not be confirmed.');
+    }
+  }
+  for (const i of items.filter((x) => x.lane === 'board_photos')) {
+    try {
+      await call(token, 'POST', `/admin/board-scans/${String(i.context.boardScanId)}/items/${i.id}/approve`, { pinId: i.pin?.pinhuntId });
+      out.approved++;
+    } catch (e) {
+      out.left++;
+      out.problems.push(`${i.title}: ${e instanceof Error ? e.message : 'not published'}`);
+    }
+  }
+  return out;
+}

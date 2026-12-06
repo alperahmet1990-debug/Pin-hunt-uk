@@ -24,7 +24,7 @@ import { useMarketplace } from '@/hooks/useMarketplace';
 import { usePinSearch } from '@/hooks/usePinSearch';
 import { radius, spacing } from '@/constants/theme';
 import {
-  approveFor, cardFacts, fetchLane, fetchSummary, LANE_SPECS, rejectFor, UNDO_MS,
+  approveFor, BATCH_LANES, cardFacts, fetchLane, fetchSummary, LANE_SPECS, rejectFor, UNDO_MS,
   type ActionContext, type LaneKey, type LaneSummary, type ReviewItem, type Suggestion,
 } from '@/lib/adminReview';
 
@@ -240,6 +240,18 @@ export default function ReviewRunScreen() {
         ) : (
           <>
             <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md }}>
+              {BATCH_LANES.includes(item.lane) ? (
+                <TouchableOpacity
+                  testID="open-batch"
+                  onPress={() => { flush(); router.push({ pathname: '/admin/review-batch', params: { lane: item.lane } } as never); }}
+                  accessibilityRole="button"
+                  style={[styles.batchLink, { borderColor: colors.homeLine, backgroundColor: colors.homeSurface }]}
+                >
+                  <Feather name="grid" size={15} color={colors.homeCoralDeep} />
+                  <Text style={[styles.batchLabel, { color: colors.homeCoralDeep }]}>Approve confident matches as a batch</Text>
+                  <Feather name="chevron-right" size={15} color={colors.homeMuted} />
+                </TouchableOpacity>
+              ) : null}
               <Card item={item} />
             </ScrollView>
 
@@ -499,6 +511,8 @@ const styles = StyleSheet.create({
   toast:      { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: 16, paddingVertical: 10, borderRadius: radius.pill, maxWidth: '90%' },
   toastText:  { flexShrink: 1, fontSize: 13, fontFamily: 'Inter_500Medium' },
   toastUndo:  { fontSize: 13, fontFamily: 'Inter_700Bold', textDecorationLine: 'underline' },
+  batchLink:  { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderRadius: radius.md, minHeight: 44 },
+  batchLabel: { flex: 1, fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   search:     { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, fontFamily: 'Inter_400Regular' },
   pickRow:    { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: 10, borderWidth: 1, borderRadius: radius.md, minHeight: 64 },
   pickImg:    { width: 52, height: 52, borderRadius: radius.sm, overflow: 'hidden' },

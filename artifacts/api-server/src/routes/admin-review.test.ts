@@ -242,3 +242,59 @@ describe("admin review queue: cards", () => {
     expect(writes).toEqual([]);
   });
 });
+
+describe("admin review queue: confident matches for a batch (#928)", () => {
+  const conf = (id: string, over: Record<string, unknown> = {}) => ({
+    id, batch_id: "batch-1", status: "suggested", original_path: `batch-1/${id}.jpg`, match_band: "confident", match_verified: true,
+    candidates: [{ pinhuntId: "PHUK-1", title: "Kuzco", confidence: 0.96 }], top_confidence: 0.96, description: { pinCount: 1 }, created_at: at(20), ...over,
+  });
+  const crop = (id: string, over: Record<string, unknown> = {}) => ({
+    id, board_scan_id: "bs-1", crop_path: `bs-1/${id}.jpg`, cleaned_path: `clean/${id}.jpg`, cleanup_status: "done", suggested_pin_id: `PIN-${id}`,
+    decided_pin_id: null, match_confidence: 90, decision: "undecided", image_review: "none", pin_has_image: false, quality: { suitable: true }, created_at: at(30),
+    board_scans: { status: "ready", contributor_name: "Alicia", permission_public_display: true }, ...over,
+  });
+
+  it("offers only picture-checked confident seller matches of one pin, at most 12", async () => {
+    const w = world();
+    w.bulk_image_items.push(
+      ...Array.from({ length: 14 }, (_, i) => conf(`ok-${String(i).padStart(2, "0")}`)),
+      conf("unverified", { match_verified: false }),
+      conf("possible", { match_band: "possible" }),
+      conf("group", { description: { pinCount: 3 } }),
+      conf("flagged", { status: "flagged" }),
+      conf("no-top", { candidates: [] }),
+    );
+    state.db = createReviewDb(w);
+    const res = await get("/api/admin/review/seller_matches/confident", "creator-token");
+    expect(res.status).toBe(200);
+    const ids = res.body.items.map((i: { id: string }) => i.id);
+    expect(ids).toHaveLength(12);
+    expect(ids.every((id: string) => id.startsWith("ok-"))).toBe(true);
+    expect(res.body.items[0]).toMatchObject({ context: { batchId: "batch-1" }, pin: { pinhuntId: "PHUK-1" } });
+  });
+
+  it("offers board crops that are cleaned, allowed, good and either confirmed or above the threshold, one per pin", async () => {
+    const w = world();
+    w.board_scan_items.push(
+      crop("high"),
+      crop("confirmed-low", { match_confidence: 40, decision: "confirmed" }),
+      crop("low", { match_confidence: 60 }),
+      crop("not-cleaned", { cleanup_status: "skipped", cleaned_path: null }),
+      crop("no-permission", { board_scans: { status: "ready", permission_public_display: false } }),
+      crop("bad-crop", { quality: { suitable: false } }),
+      crop("has-photo", { pin_has_image: true }),
+      crop("excluded", { decision: "excluded" }),
+      crop("dup", { suggested_pin_id: "PIN-high", created_at: at(31) }),
+    );
+    state.db = createReviewDb(w);
+    const res = await get("/api/admin/review/board_photos/confident", "creator-token");
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["confirmed-low", "high"]);
+    expect(res.body.items.find((i: { id: string }) => i.id === "high")).toMatchObject({ confidence: 0.9, theirImageUrl: "https://signed.test/pin-contributed-images/clean/high.jpg" });
+  });
+
+  it("is only for seller and board photos, and only for the App Creator", async () => {
+    expect((await get("/api/admin/review/contributed_photos/confident")).status).toBe(404);
+    expect((await get("/api/admin/review/seller_matches/confident")).status).toBe(404);
+    expect((await get("/api/admin/review/seller_matches/confident", "user-token")).status).toBe(403);
+  });
+});

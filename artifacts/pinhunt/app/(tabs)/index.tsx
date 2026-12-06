@@ -47,6 +47,7 @@ import type { CommunityPost } from '@workspace/pin-repository';
 import { tabScreenBottomPad } from '@/utils/tabBarSpace';
 import { formatDayMonth } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
+import { PolkaDots } from '@/components/PolkaDots';
 
 type Colors = ReturnType<typeof useColors>;
 type IconName = React.ComponentProps<typeof Feather>['name'];
@@ -185,11 +186,13 @@ export default function HomeScreen() {
 
       <View style={styles.row}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Find a pin. Scan to identify and price it" onPress={() => router.push('/(tabs)/scan')} activeOpacity={0.9} style={styles.half}>
-          <LinearGradient colors={[colors.homeCoral, colors.homeCoralDeep]} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 1 }} style={[styles.action, styles.fill, { shadowColor: colors.homeShadow }]}>
-            <View style={[styles.actionIcon, { backgroundColor: colors.homeSurface + '2E' }]}><Feather name="maximize" size={22} color={colors.homeSurface} /></View>
+          {/* The theme's own "Find a pin" fill and label colour, plus its stripe or dots if it has them. */}
+          <LinearGradient testID="home-find-card" colors={[colors.homeHeroFill, colors.homeHeroFillEnd]} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 1 }} style={[styles.action, styles.fill, { shadowColor: colors.homeShadow }, !!colors.homeHeroStripe && { borderBottomWidth: 6, borderBottomColor: colors.homeHeroStripe }]}>
+            {!!colors.homeHeroDots && <PolkaDots color={colors.homeHeroDots} radius={styles.action.borderRadius} />}
+            <View style={[styles.actionIcon, { backgroundColor: colors.homeHeroOn + '2E' }]}><Feather name="maximize" size={22} color={colors.homeHeroOn} /></View>
             <View style={styles.actionText}>
-              <Text style={[styles.actionTitle, { color: colors.homeSurface }]}>Find a pin</Text>
-              <Text style={[styles.actionDetail, { color: colors.homeSurface }]}>Scan to identify and price it</Text>
+              <Text style={[styles.actionTitle, { color: colors.homeHeroOn }]}>Find a pin</Text>
+              <Text style={[styles.actionDetail, { color: colors.homeHeroOn }]}>Scan to identify and price it</Text>
             </View>
           </LinearGradient>
         </TouchableOpacity>

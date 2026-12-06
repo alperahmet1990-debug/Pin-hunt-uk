@@ -42,10 +42,11 @@ export const CONTRAST_PAIRS: ContrastPair[] = [
   // Treasure (plum)
   { id: 'treasure-warm', fg: 'homeSandInk', bg: 'homeWarmSurface', role: 'text', use: 'Official callouts and seed-record banner' },
   { id: 'treasure-surface', fg: 'homeSandInk', bg: 'homeSurface', role: 'text', use: 'LE and completion accents on cards' },
-  // Home "Find a pin" card (text sits over the Coral → CoralDeep gradient)
-  { id: 'hero-title-deep', fg: 'homeSurface', bg: 'homeCoralDeep', role: 'large', use: 'Home "Find a pin" card title (17 pt bold)' },
-  { id: 'hero-title', fg: 'homeSurface', bg: 'homeCoral', role: 'large', use: 'Home "Find a pin" card title (17 pt bold)' },
-  { id: 'hero-subtitle', fg: 'homeSurface', bg: 'homeCoral', role: 'text', use: 'Home "Find a pin" card detail (12 pt)' },
+  // Home "Find a pin" card (text sits over the HeroFill → HeroFillEnd gradient,
+  // the theme's primary pair unless it sets its own)
+  { id: 'hero-title-deep', fg: 'homeHeroOn', bg: 'homeHeroFillEnd', role: 'large', use: 'Home "Find a pin" card title (17 pt bold)' },
+  { id: 'hero-title', fg: 'homeHeroOn', bg: 'homeHeroFill', role: 'large', use: 'Home "Find a pin" card title (17 pt bold)' },
+  { id: 'hero-subtitle', fg: 'homeHeroOn', bg: 'homeHeroFill', role: 'text', use: 'Home "Find a pin" card detail (12 pt)' },
   // Continue Collecting card
   { id: 'collect-title', fg: 'homeCollectText', bg: 'homeTeal', role: 'text', use: 'Continue Collecting set name' },
   { id: 'collect-detail', fg: 'homeHeroMuted', bg: 'homeTeal', role: 'text', use: 'Continue Collecting "3 of 5 collected" (11 pt)' },
@@ -72,7 +73,7 @@ export const KNOWN_CONTRAST_GAPS: Array<{ id: string; scheme: 'light' | 'dark'; 
   { id: 'danger-text', scheme: 'dark', recorded: 3.54, note: 'Error and Delete text on dark cards' },
   { id: 'teal-icon', scheme: 'dark', recorded: 1.70, note: 'Dark teal icon on a dark card' },
   // The destructive red is shared by every theme, so its gaps repeat there.
-  ...(['castleDusk', 'noirGold', 'neonArcade'] as const).flatMap(palette => [
+  ...(['castleDusk', 'noirGold', 'neonArcade', 'classicShorts', 'rosyBowDots', 'sailorBlue', 'turtleneckOrange', 'blossomBow'] as const).flatMap(palette => [
     { id: 'danger-label', scheme: 'light' as const, palette, recorded: 4.29, note: 'Shared destructive red' },
     { id: 'danger-label', scheme: 'dark' as const, palette, recorded: 4.29, note: 'Shared destructive red' },
     { id: 'danger-text', scheme: 'light' as const, palette, recorded: 4.29, note: 'Shared destructive red on white cards' },
@@ -80,4 +81,9 @@ export const KNOWN_CONTRAST_GAPS: Array<{ id: string; scheme: 'light' | 'dark'; 
   { id: 'danger-text', scheme: 'dark', palette: 'castleDusk', recorded: 3.74, note: 'Shared destructive red on dark cards' },
   { id: 'danger-text', scheme: 'dark', palette: 'noirGold', recorded: 4.30, note: 'Shared destructive red on dark cards' },
   { id: 'danger-text', scheme: 'dark', palette: 'neonArcade', recorded: 4.37, note: 'Shared destructive red on dark cards' },
+  { id: 'danger-text', scheme: 'dark', palette: 'classicShorts', recorded: 4.16, note: 'Shared destructive red on dark cards' },
+  { id: 'danger-text', scheme: 'dark', palette: 'rosyBowDots', recorded: 4.11, note: 'Shared destructive red on dark cards' },
+  { id: 'danger-text', scheme: 'dark', palette: 'sailorBlue', recorded: 3.82, note: 'Shared destructive red on dark cards' },
+  { id: 'danger-text', scheme: 'dark', palette: 'turtleneckOrange', recorded: 4.00, note: 'Shared destructive red on dark cards' },
+  { id: 'danger-text', scheme: 'dark', palette: 'blossomBow', recorded: 3.73, note: 'Shared destructive red on dark cards' },
 ];

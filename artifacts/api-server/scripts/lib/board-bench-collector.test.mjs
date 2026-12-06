@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectorLabel, collectorMetrics, LIST_PRICE, MATCHED_MIN } from "./board-bench-collector.mjs";
+import { boardSpendUsd, collectorLabel, collectorMetrics, createSpendCap, envPrice, LIST_PRICE, MATCHED_MIN, parseMaxUsd } from "./board-bench-collector.mjs";
 
 const cand = (pinId, extra = {}) => ({ pinId, title: pinId, collection: "Toy Story", imageUrl: null, confidence: 50, reasoning: "", ...extra });
 
@@ -109,5 +109,73 @@ describe("collectorMetrics", () => {
   it("copes with an unreviewed, empty board", () => {
     const m = collectorMetrics(board([]));
     expect(m).toMatchObject({ pins: 0, answered: 0, top1: null, top5: null, confidentlyWrongRate: null, costUsd: 0, costPerPinUsd: null });
+  });
+});
+
+describe("spending cap", () => {
+  /** A scanned board whose OpenAI tokens cost exactly `usd` at list price (no pins, so no Vertex estimate). */
+  const board = (usd, id = "b") => ({ scan: { id, stats: { inputTokens: (usd * 1e6) / LIST_PRICE.inputPerM, outputTokens: 0 } }, items: [] });
+
+  it("stops before the next board once measured spend reaches the cap", () => {
+    const cap = createSpendCap(1.5);
+    const uploaded = [];
+    for (const b of [board(0.6, "1"), board(0.6, "2"), board(0.6, "3"), board(0.6, "4")]) {
+      if (!cap.canUpload()) break;
+      uploaded.push(b.scan.id);
+      cap.add(b);
+    }
+    // 0.6 + 0.6 = 1.2 < 1.5, so the third board goes; then 1.8 stops the fourth.
+    expect(uploaded).toEqual(["1", "2", "3"]);
+    expect(cap.spentUsd).toBeCloseTo(1.8);
+    expect(cap.canUpload()).toBe(false);
+  });
+
+  it("doesn't count a re-uploaded duplicate, which is reused rather than scanned", () => {
+    const cap = createSpendCap(1);
+    cap.add(board(0.9));
+    cap.add(board(0.9), { duplicate: true });
+    expect(cap.spentUsd).toBeCloseTo(0.9);
+    expect(cap.canUpload()).toBe(true);
+  });
+
+  it("has no limit without --max-usd, but still counts spend", () => {
+    const cap = createSpendCap(null);
+    cap.add(board(5));
+    expect(cap.canUpload()).toBe(true);
+    expect(cap.spentUsd).toBeCloseTo(5);
+  });
+
+  it("fails loudly when a board reports no token counts, instead of counting $0", () => {
+    const cap = createSpendCap(1);
+    for (const stats of [undefined, {}, { inputTokens: 1000 }, { inputTokens: "1000", outputTokens: 0 }, { inputTokens: -1, outputTokens: 0 }]) {
+      expect(() => cap.add({ scan: { id: "x", stats }, items: [] })).toThrow(/no token counts/);
+    }
+    expect(cap.spentUsd).toBe(0);
+    expect(boardSpendUsd({ scan: { stats: { inputTokens: 0, outputTokens: 0 } }, items: [] })).toBe(0);
+  });
+
+  it("accepts only a positive number of dollars for --max-usd", () => {
+    expect(parseMaxUsd(null)).toBeNull();
+    expect(parseMaxUsd(undefined)).toBeNull();
+    expect(parseMaxUsd("1.50")).toBe(1.5);
+    for (const v of ["0", "-1", "", " ", "abc", "Infinity", "--no-public", true]) {
+      expect(() => parseMaxUsd(v)).toThrow(/positive number of dollars/);
+    }
+  });
+
+  it("keeps an explicit price override of 0, and rejects a non-number", () => {
+    expect(envPrice(undefined, 0.2)).toBe(0.2);
+    expect(envPrice("", 0.2)).toBe(0.2);
+    expect(envPrice("0", 0.2)).toBe(0);
+    expect(envPrice("0.5", 0.2)).toBe(0.5);
+    expect(() => envPrice("cheap", 0.2)).toThrow();
+    expect(() => envPrice("-1", 0.2)).toThrow();
+  });
+
+  it("reports the measured OpenAI cost and the Vertex estimate separately", () => {
+    const m = collectorMetrics({ scan: { stats: { inputTokens: 1e6, outputTokens: 0 } }, items: [item(1, "A", 80)] });
+    expect(m.aiCostUsd).toBeCloseTo(0.2);
+    expect(m.vertexEstimateUsd).toBeCloseTo(0.0001);
+    expect(m.costUsd).toBeCloseTo(0.2001);
   });
 });

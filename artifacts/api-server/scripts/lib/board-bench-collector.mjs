@@ -116,8 +116,65 @@ export function collectorMetrics(view, price = LIST_PRICE) {
     matchSeconds: stats.matchMs != null ? Math.round(stats.matchMs / 100) / 10 : null,
     inputTokens,
     outputTokens,
+    // Measured OpenAI tokens at the given price, and the Vertex estimate, kept apart.
+    aiCostUsd: Math.round(aiCostUsd * 10000) / 10000,
+    vertexEstimateUsd: Math.round(vertexUsd * 10000) / 10000,
     costUsd: Math.round((aiCostUsd + vertexUsd) * 10000) / 10000,
     costPerPinUsd: suggested.length ? Math.round(((aiCostUsd + vertexUsd) / suggested.length) * 100000) / 100000 : null,
     misses,
+  };
+}
+
+/**
+ * A price per million tokens from the environment: unset or blank keeps the
+ * list price; anything else must be a number of dollars, 0 included.
+ */
+export function envPrice(raw, fallback) {
+  if (raw == null || String(raw).trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`price per million tokens must be a number of dollars, got "${raw}"`);
+  return n;
+}
+
+/** --max-usd: null when not given; otherwise a positive number of dollars. */
+export function parseMaxUsd(raw) {
+  if (raw == null) return null;
+  const n = Number(raw);
+  if (raw === true || String(raw).trim() === "" || !Number.isFinite(n) || n <= 0) {
+    throw new Error("--max-usd needs a positive number of dollars.");
+  }
+  return n;
+}
+
+/**
+ * What one uploaded board cost, from the token counts the board view
+ * (GET /admin/board-scans/:id returns `scan.stats`, which
+ * boardScan/pipeline.ts mergeUsage fills) reports. Missing counts throw
+ * rather than count as $0, so the spending cap can't silently stop working.
+ */
+export function boardSpendUsd(view, price = LIST_PRICE) {
+  const stats = view?.scan?.stats;
+  const ok = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  if (!stats || !ok(stats.inputTokens) || !ok(stats.outputTokens)) {
+    throw new Error(`board ${view?.scan?.id ?? "?"} reports no token counts (scan.stats.inputTokens/outputTokens), so its cost is unknown. Stopping rather than counting it as $0.`);
+  }
+  return collectorMetrics(view, price).costUsd;
+}
+
+/**
+ * The spending cap for `upload`: checked before each board, so the run stops
+ * once measured spend reaches maxUsd. One board can take it past the cap,
+ * since a board's cost is known only once it has been scanned.
+ * A re-uploaded duplicate is reused, not rescanned, and costs nothing.
+ */
+export function createSpendCap(maxUsd, price = LIST_PRICE) {
+  let spentUsd = 0;
+  return {
+    get spentUsd() { return spentUsd; },
+    canUpload: () => maxUsd == null || spentUsd < maxUsd,
+    add(view, { duplicate = false } = {}) {
+      if (!duplicate) spentUsd += boardSpendUsd(view, price);
+      return spentUsd;
+    },
   };
 }

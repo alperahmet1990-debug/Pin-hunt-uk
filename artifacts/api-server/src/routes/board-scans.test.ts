@@ -9,6 +9,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   isAdmin: true,
   isAppCreator: false,
+  scanStats: {} as Record<string, unknown>,
   refLookups: [] as string[][],
   learned: [] as Array<[string, string]>,
   rescans: [] as Array<[string, string | null]>,
@@ -52,7 +53,7 @@ vi.mock("../services/boardScan/store", async (importOriginal) => ({
   },
   updateScan: async (id: string, patch: Record<string, unknown>) => { state.scanUpdates.push([id, patch]); },
   uploadObject: async (_b: string, path: string) => { state.uploads.push(path); },
-  getScan: async (id: string) => ({ id, status: "ready", created_by: "admin-1", image_path: `${id}/board.jpg`, stats: {}, updated_at: new Date().toISOString() }),
+  getScan: async (id: string) => ({ id, status: "ready", created_by: "admin-1", image_path: `${id}/board.jpg`, stats: state.scanStats, updated_at: new Date().toISOString() }),
   downloadObject: async () => Buffer.from("crop"),
   getItem: async (_scan: string, id: string) => ({ id, crop_path: "scan-1/crops/001.jpg", candidates: [{ pinId: "PHUK-2", collection: "Rescue Rangers" }, { pinId: "PHUK-3", collection: "tails of friendship" }], cleanup_status: "done", cleaned_path: "x.jpg", image_review: "none", decision: "undecided", suggested_pin_id: "PHUK-10122801", decided_pin_id: null }),
   updateItem: async (_id: string, patch: Record<string, unknown>) => ({ id: "i1", cleanup_status: "done", image_review: "none", suggested_pin_id: "PHUK-10122801", ...patch }),
@@ -240,6 +241,17 @@ describe("board review extras", () => {
     Object.assign(state, { isAdmin: true, isAppCreator: false, refLookups: [], learned: [], rescans: [], deleted: [], published: false });
   });
   const getBoard = () => request(app).get("/api/admin/board-scans/scan-1").set("Authorization", "Bearer t");
+
+  it("reports the board's token counts, which the benchmark's spending cap reads", async () => {
+    state.scanStats = { openaiCalls: 12, inputTokens: 12000, outputTokens: 900, detectMs: 4000 };
+    try {
+      const res = await getBoard();
+      expect(res.status).toBe(200);
+      expect(res.body.scan.stats).toMatchObject({ inputTokens: 12000, outputTokens: 900 });
+    } finally {
+      state.scanStats = {};
+    }
+  });
 
   it("sends Pin & Pop reference images to the App Creator only", async () => {
     const admin = await getBoard();

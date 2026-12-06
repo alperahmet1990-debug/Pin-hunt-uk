@@ -37,7 +37,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { requireStaging } from "./lib/staging-guard.mjs";
-import { collectorMetrics, LIST_PRICE } from "./lib/board-bench-collector.mjs";
+import { collectorMetrics, createSpendCap, envPrice, LIST_PRICE, parseMaxUsd } from "./lib/board-bench-collector.mjs";
 
 const [, , command, ...rest] = process.argv;
 const flags = {};
@@ -96,8 +96,8 @@ async function waitFor(id) {
 
 const pct = (n) => (n == null ? "—" : `${Math.round(n * 100)}%`);
 const price = {
-  inputPerM: Number(process.env.BOARD_BENCH_USD_PER_M_INPUT) || LIST_PRICE.inputPerM,
-  outputPerM: Number(process.env.BOARD_BENCH_USD_PER_M_OUTPUT) || LIST_PRICE.outputPerM,
+  inputPerM: envPrice(process.env.BOARD_BENCH_USD_PER_M_INPUT, LIST_PRICE.inputPerM),
+  outputPerM: envPrice(process.env.BOARD_BENCH_USD_PER_M_OUTPUT, LIST_PRICE.outputPerM),
 };
 
 function row(view, expected) {
@@ -150,6 +150,8 @@ function collectorColumns(view) {
     answerHasPublicPhoto: c.answered ? pct(c.answerPictured) : "review first",
     detectSeconds: c.detectSeconds,
     matchSeconds: c.matchSeconds,
+    openaiUsd: c.aiCostUsd,
+    vertexEstimateUsd: c.vertexEstimateUsd,
     listPriceUsd: c.costUsd,
     perPinUsd: c.costPerPinUsd,
   };
@@ -167,15 +169,19 @@ const views = [];
 if (command === "upload") {
   // --max-usd: stop before the next board once measured spend reaches this
   // (OpenAI at list price plus the Vertex estimate, from each board's tokens).
-  const maxUsd = flags["max-usd"] != null ? Number(flags["max-usd"]) : null;
-  if (maxUsd != null && !(maxUsd > 0)) {
-    console.error("--max-usd needs a positive number of dollars.");
+  // One board can take spend past it: its cost is known only once scanned.
+  let maxUsd;
+  try {
+    // A bare --max-usd with no amount is an error, not "no cap".
+    maxUsd = parseMaxUsd("max-usd" in flags ? (flags["max-usd"] ?? "") : null);
+  } catch (err) {
+    console.error(err.message);
     process.exit(2);
   }
-  let spentUsd = 0;
+  const cap = createSpendCap(maxUsd, price);
   for (const file of args) {
-    if (maxUsd != null && spentUsd >= maxUsd) {
-      console.log(`Stopping: measured spend $${spentUsd.toFixed(4)} has reached --max-usd ${maxUsd}. Not uploaded: ${args.slice(args.indexOf(file)).map((f) => path.basename(f)).join(", ")}`);
+    if (!cap.canUpload()) {
+      console.log(`Stopping: measured spend $${cap.spentUsd.toFixed(4)} has reached --max-usd ${maxUsd}. Not uploaded: ${args.slice(args.indexOf(file)).map((f) => path.basename(f)).join(", ")}`);
       break;
     }
     const imageBase64 = fs.readFileSync(file).toString("base64");
@@ -198,8 +204,9 @@ if (command === "upload") {
     console.log(`${path.basename(file)} → ${scan.id}${duplicate ? " (already uploaded — reusing)" : ""}`);
     const view = await waitFor(scan.id);
     views.push(view);
-    if (!duplicate) spentUsd += collectorMetrics(view, price).costUsd;
-    if (maxUsd != null) console.log(`  spent so far ≈ $${spentUsd.toFixed(4)} of $${maxUsd}`);
+    // Throws if the board reports no token counts, rather than counting $0.
+    cap.add(view, { duplicate });
+    if (maxUsd != null) console.log(`  spent so far ≈ $${cap.spentUsd.toFixed(4)} of $${maxUsd}`);
   }
   console.log("\nNow review each board in the app (Admin → Board Scans), then run `report` with these ids for accuracy:");
   console.log(views.map((v) => v.scan.id).join(" "));

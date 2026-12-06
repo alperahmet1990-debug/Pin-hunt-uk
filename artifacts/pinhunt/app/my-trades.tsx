@@ -16,7 +16,8 @@ import { groupTrades, tradeStatusLabel, yourTurnLine } from '@/utils/tradeAction
 import { formatDate, type HomeMarket } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 
-const day = (iso: string, market: HomeMarket) => formatDate(iso, 'numeric', { market });
+// Same style as the trade's own timeline ("4 Dec 2026").
+const day = (iso: string, market: HomeMarket) => formatDate(iso, 'medium', { market });
 
 export default function MyTradesScreen() {
   const market = useFormatMarket();
@@ -81,7 +82,7 @@ export default function MyTradesScreen() {
                   {item.otherUsername ? `@${item.otherUsername}` : 'Another collector'}
                 </Text>
                 <Text style={[styles.meta, { color: colors.homeMuted }]}>
-                  {tradeStatusLabel(item.status)} · {day(item.updatedAt, market)}
+                  {tradeStatusLabel(item.status)} · {day(item.status === 'pending' ? item.createdAt : item.updatedAt, market)}
                 </Text>
                 {turn && <Text style={[styles.turn, { color: colors.homeCoral }]}>{turn}</Text>}
               </View>

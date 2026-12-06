@@ -384,7 +384,7 @@ export default function CollectorProfileScreen() {
               {acceptsMessages ? (
                 <Button label="Start Conversation" icon="message-circle" onPress={startConversation} style={styles.convoBtn} />
               ) : (
-                <Text testID="collector-no-messages" style={[styles.safetyText, { color: colors.homeMuted }]}>
+                <Text testID="collector-no-messages" style={[styles.safetyText, styles.noMessagesNote, { color: colors.homeMuted }]}>
                   Not taking new messages
                 </Text>
               )}
@@ -620,4 +620,6 @@ const styles = StyleSheet.create({
   },
   safetyText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
   convoBtn: { margin: spacing.lg - 2, marginTop: spacing.xs },
+  // Sits where Start Conversation would, inside the match card.
+  noMessagesNote: { margin: spacing.lg - 2, marginTop: spacing.xs, textAlign: 'center' },
 });

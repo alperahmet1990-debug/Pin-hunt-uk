@@ -87,6 +87,14 @@ export function otherSideTracking(trade: Trade, userId: string | null | undefine
   return [carrier, tracking].filter(Boolean).join(' · ') || undefined;
 }
 
+/** Your own tracking details, if you gave any: shown so you can check what you sent. */
+export function ownSideTracking(trade: Trade, userId: string | null | undefined): string | undefined {
+  const isInitiator = trade.initiatorId === userId;
+  const carrier = isInitiator ? trade.initiatorCarrier : trade.recipientCarrier;
+  const tracking = isInitiator ? trade.initiatorTracking : trade.recipientTracking;
+  return [carrier, tracking].filter(Boolean).join(' · ') || undefined;
+}
+
 /**
  * Whether a chat can offer Propose Trade: there's no trade yet, or the last one
  * has finished. While the status of a linked trade is loading, the answer is no.

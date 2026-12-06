@@ -27,7 +27,8 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), Stack: { Screen: () => null } }));
 jest.mock('@/hooks/useFindTrades', () => ({ useFindTrades: () => mockResults }));
-jest.mock('@/context/CollectionContext', () => ({ useCollection: () => ({ collection: {} }) }));
+let mockCollection: Record<string, { status: string }> = {};
+jest.mock('@/context/CollectionContext', () => ({ useCollection: () => ({ collection: mockCollection }) }));
 jest.mock('@/components/Avatar', () => ({ Avatar: () => null }));
 
 it('"View match" is at least 44 pt tall', async () => {
@@ -40,4 +41,32 @@ it('"View match" is at least 44 pt tall', async () => {
     node = node.parent;
   }
   expect(minHeight).toBeGreaterThanOrEqual(44);
+});
+
+it('names a collector with no display name by @username, as elsewhere', async () => {
+  const card = mockResults.potentialTrades[0];
+  const saved = card.profile;
+  card.profile = { id: 'u2', username: 'pinpal' } as typeof saved;
+  try {
+    await render(<FindTradesScreen />);
+    expect(screen.getByText('@pinpal')).toBeTruthy();
+  } finally {
+    card.profile = saved;
+  }
+});
+
+describe('Based on your collection, with nothing to suggest', () => {
+  afterEach(() => { mockCollection = {}; });
+
+  it('asks a collector with no pins to add some', async () => {
+    await render(<FindTradesScreen />);
+    expect(screen.getByText(/^Add a few pins you own/)).toBeTruthy();
+  });
+
+  it('does not tell a collector who has pins to add some', async () => {
+    mockCollection = { p1: { status: 'owned' } };
+    await render(<FindTradesScreen />);
+    expect(screen.queryByText(/^Add a few pins you own/)).toBeNull();
+    expect(screen.getByText(/^Nothing new to suggest yet\./)).toBeTruthy();
+  });
 });

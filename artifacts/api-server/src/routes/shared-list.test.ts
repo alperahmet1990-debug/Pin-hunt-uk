@@ -117,6 +117,23 @@ describe("GET /u/:username/:list", () => {
   });
 });
 
+describe("slow lookups", () => {
+  it("answers 503 without details when the lookup is cut off by the time limit", async () => {
+    const aborted = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    const res = await request(appWith(async () => { throw aborted; })).get("/u/pinfan/trade");
+    expect(res.status).toBe(503);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.text).not.toMatch(/abort|timeout/i);
+  });
+
+  it("gives the database call a time limit", async () => {
+    const src = await import("node:fs").then(fs => fs.readFileSync(new URL("./shared-list.ts", import.meta.url), "utf8"));
+    expect(src).toMatch(/\.abortSignal\(AbortSignal\.timeout\(LOOKUP_TIMEOUT_MS\)\)/);
+    const { LOOKUP_TIMEOUT_MS } = await import("./shared-list");
+    expect(LOOKUP_TIMEOUT_MS).toBeLessThanOrEqual(5_000);
+  });
+});
+
 describe("cachedSource", () => {
   it("keeps a found list and a not-shared answer for a minute, per list, ignoring username case", async () => {
     let t = 0;

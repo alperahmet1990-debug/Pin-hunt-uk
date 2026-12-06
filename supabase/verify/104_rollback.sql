@@ -3,8 +3,9 @@
 --
 -- Never applied by an agent. Run in the SQL editor of the project where 104
 -- was applied. Restores 103's get_shared_list (which returns the avatar URL
--- and does not exclude private or under-18-closed accounts) and removes the
--- signed-in column grants, so Edit Profile hides "Shared lists" again.
+-- and does not exclude private or under-18-closed accounts), drops
+-- get_my_list_sharing and removes the column update grant, so Edit Profile
+-- hides "Shared lists" again.
 -- To remove the feature entirely, run 103_rollback.sql instead (it drops the
 -- function and the columns, which also removes these grants).
 -- ============================================================
@@ -18,8 +19,9 @@ end $$;
 
 begin;
 
-revoke select (share_iso_list, share_trade_list), update (share_iso_list, share_trade_list)
-  on public.profiles from authenticated;
+drop function if exists public.get_my_list_sharing();
+
+revoke update (share_iso_list, share_trade_list) on public.profiles from authenticated;
 
 create or replace function public.get_shared_list(p_username text, p_list text)
 returns table (

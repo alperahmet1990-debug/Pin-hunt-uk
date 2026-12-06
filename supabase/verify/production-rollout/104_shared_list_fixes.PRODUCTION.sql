@@ -14,12 +14,16 @@
 -- Rollback: supabase/verify/104_rollback.sql.
 --
 -- What:
---   1. Lets signed-in users read and change the two opt-in columns from 103.
+--   1. Lets the owner read and change the two opt-in columns from 103.
 --      Since 063, signed-in clients only reach the profile columns listed one
 --      by one, and 103 didn't add its columns, so Edit Profile couldn't read
---      or save the setting. Same pattern as 068 (home_market). The existing
---      row policies still limit changes to your own profile. Other signed-in
---      users can read the flags, which only say a public page exists.
+--      or save the setting.
+--        - Read: get_my_list_sharing(), SECURITY DEFINER, returns only the
+--          caller's own two flags (as get_my_postcode, 062). No column select
+--          grant, so other users can't see who has opted in.
+--        - Change: update grant on the two columns, as 068 did for
+--          home_market. The existing row policy (profiles_update_own,
+--          id = auth.uid()) limits it to your own profile.
 --   2. get_shared_list also returns nothing when the owner:
 --        - had their account closed as under 18 (age_declined_at, 073),
 --        - has a private profile (profile_visibility = 'private').
@@ -48,8 +52,25 @@ begin;
 
 -- ── 1. The owner can read and change their own opt-ins ──────────────────────
 
-grant select (share_iso_list, share_trade_list) on public.profiles to authenticated;
 grant update (share_iso_list, share_trade_list) on public.profiles to authenticated;
+
+create or replace function public.get_my_list_sharing()
+returns table (share_iso_list boolean, share_trade_list boolean)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select p.share_iso_list, p.share_trade_list
+  from public.profiles p
+  where p.id = auth.uid();
+$$;
+
+comment on function public.get_my_list_sharing() is
+  'The signed-in collector''s own public list page opt-ins (#147). Owner only.';
+
+revoke all on function public.get_my_list_sharing() from public, anon;
+grant execute on function public.get_my_list_sharing() to authenticated;
 
 -- ── 2 and 3. Read one shared list ────────────────────────────────────────────
 
@@ -114,9 +135,11 @@ notify pgrst, 'reload schema';
 commit;
 
 -- ── Verification ──────────────────────────────────────────────────────────────
---   select has_column_privilege('authenticated', 'public.profiles', 'share_trade_list', 'select'); -- true
+--   select has_column_privilege('authenticated', 'public.profiles', 'share_trade_list', 'select'); -- false
 --   select has_column_privilege('authenticated', 'public.profiles', 'share_trade_list', 'update'); -- true
---   select has_column_privilege('anon', 'public.profiles', 'share_trade_list', 'select');          -- false
+--   select has_function_privilege('anon', 'public.get_my_list_sharing()', 'execute');           -- false
+--   select has_function_privilege('authenticated', 'public.get_my_list_sharing()', 'execute');  -- true
+--   select * from public.get_my_list_sharing();  -- in the SQL editor (no auth.uid()): no rows
 --   select has_function_privilege('anon', 'public.get_shared_list(text, text)', 'execute');          -- false
 --   select has_function_privilege('authenticated', 'public.get_shared_list(text, text)', 'execute'); -- false
 --   -- A public, adult test account with share_trade_list = true:

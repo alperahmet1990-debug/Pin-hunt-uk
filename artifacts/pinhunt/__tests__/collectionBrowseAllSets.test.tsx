@@ -10,6 +10,9 @@ const mockCatalogue = [
   { id: 'p1', title: 'Mickey Classic', collection: 'Classics 2024', characters: [] },
   { id: 'p2', title: 'Minnie Bow', collection: 'Classics 2024', characters: [] },
   { id: 'p3', title: 'Dumbo', collection: 'Park Icons', characters: [] },
+  { id: 'p4', title: 'Goofy Hat', collection: 'Trio', characters: [] },
+  { id: 'p5', title: 'Pluto Bone', collection: 'Trio', characters: [] },
+  { id: 'p6', title: 'Donald Sailor', collection: 'Trio', characters: [] },
 ];
 const mockEnsure = () => Promise.resolve();
 
@@ -78,6 +81,19 @@ describe('Collection → Sets: Browse all sets (UX-025)', () => {
     const images = screen.getByTestId('set-preview-grid').children as unknown as { props: { style: unknown } }[];
     expect(images).toHaveLength(2);
     for (const img of images) expect(StyleSheet.flatten(img.props.style as never)).toMatchObject({ width: '50%', height: '100%' });
+  });
+
+  it('keeps a 3-pin set as a 2x2 mosaic (quarter-size images)', async () => {
+    mockTab = 'sets';
+    mockCollection = {
+      p4: { pinId: 'p4', status: 'owned', quantity: 1 },
+      p5: { pinId: 'p5', status: 'owned', quantity: 1 },
+      p6: { pinId: 'p6', status: 'owned', quantity: 1 },
+    };
+    await render(<CollectionScreen />);
+    const images = screen.getByTestId('set-preview-grid').children as unknown as { props: { style: unknown } }[];
+    expect(images).toHaveLength(3);
+    for (const img of images) expect(StyleSheet.flatten(img.props.style as never)).toMatchObject({ width: '50%', height: '50%' });
   });
 
   it('does not show the row on other tabs', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  firstNotice, queueArgs,
   PINHUNT_SOURCE, archiveName, batchIdFrom, doneName, folderName, isInboxChange, planInbox, sourcesFromSellers,
 } from "./drop-folder.mjs";
 
@@ -78,5 +79,24 @@ describe("batchIdFrom / isInboxChange", () => {
     expect(isInboxChange("Sellers/Ace/Done/2026-12-06/IMG_1.HEIC")).toBe(false);
     expect(isInboxChange("PinHunt photos/Problems/x.jpg.txt")).toBe(false);
     expect(isInboxChange("Activity log.txt")).toBe(false);
+  });
+});
+
+describe("queueArgs", () => {
+  it("queues only this pass's own uploads, never the seller's older listings", () => {
+    const args = queueArgs(["--platform", "ebay", "--seller", "ace"], "2026-12-06T10:00:00.000Z");
+    expect(args[0]).toBe("queue");
+    expect(args.slice(args.indexOf("--source"), args.indexOf("--source") + 2)).toEqual(["--source", "seller_upload"]);
+    expect(args.slice(args.indexOf("--since"), args.indexOf("--since") + 2)).toEqual(["--since", "2026-12-06T10:00:00.000Z"]);
+    expect(args).toContain("--apply");
+  });
+});
+
+describe("firstNotice", () => {
+  it("reports each key once", () => {
+    const seen = new Set();
+    expect(firstNotice(seen, ["a/1.jpg", "a/2.jpg"])).toEqual(["a/1.jpg", "a/2.jpg"]);
+    expect(firstNotice(seen, ["a/1.jpg", "a/3.jpg"])).toEqual(["a/3.jpg"]);
+    expect(firstNotice(seen, ["a/1.jpg"])).toEqual([]);
   });
 });

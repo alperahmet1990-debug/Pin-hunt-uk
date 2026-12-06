@@ -129,3 +129,19 @@ export function isInboxChange(rel) {
   if (last === LOG_FILE || last === MAP_FILE || last === "README.txt") return false;
   return true;
 }
+
+/**
+ * The queue command for one pass: only photos imported since `since`, from
+ * the seller's own uploads, so a seller's older listings (eBay ones the
+ * pin filter set aside included) never reach the matcher from here.
+ */
+export function queueArgs(who, since) {
+  return ["queue", ...who, "--source", "seller_upload", "--since", since, "--limit", "500", "--include-non-pins", "--apply"];
+}
+
+/** The keys not seen before, now remembered in `seen`. */
+export function firstNotice(seen, keys) {
+  const fresh = keys.filter((k) => !seen.has(k));
+  for (const k of fresh) seen.add(k);
+  return fresh;
+}

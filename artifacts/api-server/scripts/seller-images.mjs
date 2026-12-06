@@ -30,6 +30,7 @@
  *   node --env-file=.env.staging scripts/seller-images.mjs probe --seller disneypinlocators23 [--out probe.json]
  *   node --env-file=.env.staging scripts/seller-images.mjs queue --seller disneypinlocators23 --limit 50 [--apply]
  *   details, store-photos and queue take --only missing_image (or any precheck results, comma-separated)
+ *   queue also takes --since <time> and --source <seller_upload|ebay_active>: only photos added since then, from that kind of listing
  *   to work through the strong matches whose pin has no catalogue photo first.
  *
  * See scripts/SELLER-IMAGES.md for the full walkthrough.
@@ -350,10 +351,14 @@ function repo(db) {
       }
     },
     async photosToQueue(sellerId, positions, limit, set, skip = {}) {
+      const { since = null, source = null } = skip;
       let q = skipPrechecked(db.from("seller_photos")
         .select("id, sha256, storage_path, position, item:seller_items!inner(id, source, external_id, title, category, item_specifics, description_text, extractor_version, characters, pin_name, franchise, edition_size, release_year, release_location, set_name, series, catalogue_check, catalogue_candidates)")
         .eq("seller_id", sellerId).eq("status", "stored").in("position", positions), skip)
         .order("created_at", { ascending: true }).limit(limit);
+      // --since / --source: only photos added since then, from that kind of listing (the drop folder's own imports).
+      if (since) q = q.gte("created_at", since);
+      if (source) q = q.eq("seller_items.source", source);
       if (set) q = q.or(`set_name.ilike.%${set.replace(/[%,()]/g, " ")}%,series.ilike.%${set.replace(/[%,()]/g, " ")}%`, { referencedTable: "seller_items" });
       return must(await q, "seller_photos");
     },
@@ -663,7 +668,8 @@ async function main() {
     case "queue": {
       const stats = await runQueue({
         db: repo(db), bulk: bulkMatcher(db), sharp, seller, positions: opts.positions, limit: opts.limit,
-        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, includeImaged: !!opts.includeImaged, only: opts.only ?? null, apply: opts.apply,
+        set: opts.set, includeLots: opts.includeLots, includeNonPins: opts.includeNonPins, includeImaged: !!opts.includeImaged, only: opts.only ?? null,
+        since: opts.since ?? null, source: opts.source ?? null, apply: opts.apply,
       });
       if (stats.notPrechecked) log(`${stats.notPrechecked} of these listings haven't been through precheck, so pins that already have a photo may still be matched. Run precheck first to save AI calls.`);
       show("queue:", stats);

@@ -46,7 +46,7 @@ import { createClient } from "@supabase/supabase-js";
 import { requireStaging } from "./lib/staging-guard.mjs";
 import {
   BOARDS, DONE, LOG_FILE, MAP_FILE, NEEDS_CONVERSION, PINHUNT_SOURCE, PROBLEMS, SELLERS_FOLDER,
-  archiveName, batchIdFrom, doneName, isInboxChange, logLine, planInbox, sourcesFromSellers,
+  archiveName, batchIdFrom, doneName, firstNotice, isInboxChange, logLine, planInbox, queueArgs, sourcesFromSellers,
 } from "./lib/drop-folder.mjs";
 
 const run = promisify(execFile);
@@ -206,14 +206,23 @@ async function processPhotos(source, dir, names) {
     for (const [n, why] of failed) await moveAll(dir, [n], PROBLEMS, why);
     if (!ok.length) return;
     const who = ["--platform", source.platform, "--seller", source.username];
+    // Only this pass's photos go to the matcher (a minute's margin for clock
+    // drift is safe: photos already queued are no longer "stored").
+    const since = new Date(Date.now() - 60_000).toISOString();
     const imp = await child("seller-images.mjs", ["import-files", ...who, "--dir", tmp, "--apply"], { quiet: true });
     if (imp.code !== 0) {
       await moveAll(dir, ok, PROBLEMS, `Import failed:\n${imp.out.slice(-1500)}`);
       return appendLog(source.displayName, `${ok.length} photo(s) couldn't be imported; see Problems/.`);
     }
     await moveAll(dir, ok, DONE);
-    await child("seller-images.mjs", ["precheck", ...who, "--apply"], { quiet: true });
-    const q = await child("seller-images.mjs", ["queue", ...who, "--limit", "500", "--include-non-pins", "--apply"], { quiet: true });
+    const pre = await child("seller-images.mjs", ["precheck", ...who, "--apply"], { quiet: true });
+    if (pre.code !== 0) console.warn(`precheck failed for ${source.displayName} (queueing anyway):\n${pre.out.slice(-800)}`);
+    const queue = queueArgs(who, since);
+    const q = await child("seller-images.mjs", queue, { quiet: true });
+    if (q.code !== 0) {
+      console.warn(`queue failed for ${source.displayName}:\n${q.out.slice(-800)}`);
+      return appendLog(source.displayName, `${ok.length} photo(s) imported but not sent to the matcher (queue failed). To retry: node scripts/seller-images.mjs ${queue.join(" ")}`);
+    }
     const batchId = batchIdFrom(q.out);
     const skipped = /"skippedPinHasImage":\s*(\d+)/.exec(q.out)?.[1];
     if (!batchId) {
@@ -223,6 +232,8 @@ async function processPhotos(source, dir, names) {
     if (MATCH && process.env.OPENAI_API_KEY) {
       const m = await child("bulk-images-process.mjs", ["--batch", batchId], { quiet: true });
       matched = m.code === 0 ? " and matched" : " (matching paused or failed: open the batch to resume)";
+    } else {
+      matched = MATCH ? " (not matched: no OpenAI key in the drop folder's settings; open the batch to match)" : " (not matched: --no-match)";
     }
     await appendLog(source.displayName, `${ok.length} photo(s) imported${matched}. Review: Admin > Bulk Image Matcher (batch ${batchId.slice(0, 8)}).`);
   } finally {
@@ -230,9 +241,14 @@ async function processPhotos(source, dir, names) {
   }
 }
 
+/** Board photos already reported as waiting, so each is logged once per run rather than every pass. */
+const heldBoards = new Set();
+
 async function processBoards(source, dir, names) {
   if (!process.env.BOARD_BENCH_EMAIL || !process.env.BOARD_BENCH_PASSWORD) {
-    return appendLog(source.displayName, `${names.length} board photo(s) waiting: board scanning isn't set up for the drop folder yet.`);
+    const fresh = firstNotice(heldBoards, names.map((n) => `${source.username}/${n}`));
+    if (!fresh.length) return;
+    return appendLog(source.displayName, `${fresh.length} board photo(s) waiting: board scanning isn't set up for the drop folder yet.`);
   }
   for (const n of names) {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pinhunt-board-"));
@@ -241,7 +257,10 @@ async function processBoards(source, dir, names) {
       const extra = source.username === PINHUNT_SOURCE.username ? [] : ["--contributor", source.displayName, "--evidence", `Authorised seller ${source.platform}:${source.username}`];
       const r = await child("board-scan-benchmark.mjs", ["upload", file, ...extra], { quiet: true });
       if (r.code !== 0) {
-        if (/ECONNREFUSED|fetch failed|404/.test(r.out)) { await appendLog(source.displayName, `Board "${n}" waiting: the staging API with board scanning isn't reachable.`); continue; }
+        if (/ECONNREFUSED|fetch failed|404/.test(r.out)) {
+          if (firstNotice(heldBoards, [`${source.username}/${n}`]).length) await appendLog(source.displayName, `Board "${n}" waiting: the staging API with board scanning isn't reachable.`);
+          continue;
+        }
         await moveAll(dir, [n], PROBLEMS, `Board upload failed:\n${r.out.slice(-1500)}`);
         await appendLog(source.displayName, `Board "${n}" failed; see Boards/Problems/.`);
         continue;

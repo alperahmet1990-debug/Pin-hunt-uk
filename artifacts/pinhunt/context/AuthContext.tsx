@@ -9,7 +9,7 @@
  * Do NOT import SUPABASE_SERVICE_ROLE_KEY here.
  * This file is bundled into the mobile app and must only use the anon key.
  */
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
@@ -17,6 +17,7 @@ import { DEMO_SESSION, demoStartsSignedOut, isDemoMode } from '@/lib/demoMode';
 import * as Linking from 'expo-linking';
 import { parseConfirmLink, parseRecoveryLink } from '@/utils/recoveryLink';
 import { SIGNUP_AGE_METADATA_KEY } from '@workspace/pin-repository';
+import { STARTUP_TIMEOUT_MS, withTimeout } from '@/lib/withTimeout';
 
 // Shown to the user when they attempt auth without Supabase configured.
 const NOT_CONFIGURED =
@@ -112,6 +113,14 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   loading: boolean;
+  /**
+   * The stored session couldn't be checked at start-up: Supabase didn't
+   * answer within STARTUP_TIMEOUT_MS, or the check failed (#892). `loading`
+   * stays true; a late answer still ends it.
+   */
+  startupFailed: boolean;
+  /** Check the stored session again after `startupFailed`. */
+  retryStartup(): void;
   /** True while a password-recovery session is active and the password is not yet updated. */
   isRecovery: boolean;
   signIn(email: string, password: string): Promise<{ error: string | null }>;
@@ -137,6 +146,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [isRecovery, setIsRecovery] = useState(false);
+  const [startupFailed, setStartupFailed] = useState(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // Hydrate the session from AsyncStorage. This can wait on Supabase (an
+  // expired token is refreshed first), so it gets a time limit. A late
+  // answer still counts: it ends the wait, or replaces the error screen.
+  const checkSession = useCallback(() => {
+    setStartupFailed(false);
+    setLoading(true);
+    const check = supabase.auth.getSession();
+    check
+      .then(({ data }) => {
+        if (!mounted.current) return;
+        setSession(data.session);
+        setStartupFailed(false);
+        setLoading(false);
+      })
+      .catch(() => {});
+    withTimeout(check, STARTUP_TIMEOUT_MS).catch(() => {
+      if (mounted.current) setStartupFailed(true);
+    });
+  }, []);
 
   useEffect(() => {
     // Skip Supabase calls entirely when not configured — avoids the
@@ -148,11 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Hydrate session from AsyncStorage on first mount
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setLoading(false);
-    });
+    checkSession();
 
     // Subscribe to auth state changes (login, logout, token refresh)
     const {
@@ -209,7 +243,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       subscription.unsubscribe();
       linkSub.remove();
     };
-  }, []);
+  }, [checkSession]);
 
   const signIn = async (email: string, password: string) => {
     if (!isSupabaseConfigured) return { error: NOT_CONFIGURED };
@@ -275,6 +309,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         session,
         user: session?.user ?? null,
         loading,
+        startupFailed,
+        retryStartup: checkSession,
         isRecovery,
         signIn,
         signUp,

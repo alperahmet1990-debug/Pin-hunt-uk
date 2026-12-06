@@ -636,6 +636,7 @@ export default function TradeScreen() {
             {/* Messages */}
             <ScrollView
               ref={scrollRef}
+              testID="trade-scroll"
               style={styles.messageList}
               contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm, paddingBottom: spacing.sm }}
               showsVerticalScrollIndicator={false}

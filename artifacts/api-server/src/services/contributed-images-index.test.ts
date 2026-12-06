@@ -41,7 +41,7 @@ function deps() {
       updatePin: vi.fn(async () => ({})),
     } as never,
     userRepo: {
-      markContributedImageReviewed: async (id: string) => ({ ...image, id, status: "approved" }),
+      markContributedImageReviewed: async (id: string) => ({ ...(image as Record<string, unknown>), id, status: "approved" }),
     } as never,
   };
 }

@@ -7,6 +7,8 @@ import { publishItem, PublishBlockedError, sellerCreditForBulkItem } from "./pub
 import { createFakeDb } from "./fakeDb.test-helper";
 
 vi.mock("../watermark", () => ({ watermarkPinPhoto: async (b: Buffer) => b }));
+const queued = vi.hoisted(() => ({ calls: [] as unknown[] }));
+vi.mock("../pictureIndex/queue", () => ({ queuePublishedPhoto: (ref: unknown) => { queued.calls.push(ref); } }));
 
 const pin = (id: string, extra: Partial<CataloguePin> = {}): CataloguePin => ({
   id, title: `Pin ${id}`, brand: "Disneyland Paris", collection: "Test Set", characters: ["Mickey Mouse"],
@@ -297,6 +299,20 @@ describe("publishItem", () => {
     const again = await publishItem(item, permitted, "admin", {}, { db: fake.db, pinRepo });
     expect(again.pinImageId).toBe(first.pinImageId);
     expect(fake.tables.pin_images).toHaveLength(1);
+  });
+
+  it("queues the published photo for look-alike search, with its pin_images row (#945)", async () => {
+    queued.calls = [];
+    const { fake, pinRepo } = await setup(null);
+    const out = await publishItem(item, permitted, "admin", {}, { db: fake.db, pinRepo });
+    expect(queued.calls).toEqual([{ pin_image_id: out.pinImageId, pin_id: "uuid-1", image_url: out.publicUrl }]);
+  });
+
+  it("queues nothing when publishing is refused", async () => {
+    queued.calls = [];
+    const { fake, pinRepo } = await setup("https://cdn.test/existing.jpg");
+    await publishItem(item, permitted, "admin", {}, { db: fake.db, pinRepo }).catch(() => {});
+    expect(queued.calls).toEqual([]);
   });
 
   it("credits an authorised seller who allows public display (092)", async () => {

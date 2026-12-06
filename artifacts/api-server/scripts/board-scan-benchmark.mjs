@@ -150,10 +150,10 @@ function collectorColumns(view) {
     answerHasPublicPhoto: c.answered ? pct(c.answerPictured) : "review first",
     detectSeconds: c.detectSeconds,
     matchSeconds: c.matchSeconds,
-    openaiUsd: c.aiCostUsd,
+    openaiUsd: c.costKnown ? c.aiCostUsd : "unknown",
     vertexEstimateUsd: c.vertexEstimateUsd,
-    listPriceUsd: c.costUsd,
-    perPinUsd: c.costPerPinUsd,
+    listPriceUsd: c.costKnown ? c.costUsd : "unknown",
+    perPinUsd: c.costKnown ? c.costPerPinUsd : "unknown",
   };
 }
 
@@ -204,8 +204,14 @@ if (command === "upload") {
     console.log(`${path.basename(file)} → ${scan.id}${duplicate ? " (already uploaded — reusing)" : ""}`);
     const view = await waitFor(scan.id);
     views.push(view);
-    // Throws if the board reports no token counts, rather than counting $0.
-    cap.add(view, { duplicate });
+    try {
+      // With --max-usd, a board with no token counts stops the run rather than counting as $0.
+      cap.add(view, { duplicate });
+    } catch (err) {
+      console.error(`\n${err.message}`);
+      console.error(`Boards uploaded so far (review them, then run \`report\` with these ids): ${views.map((v) => v.scan.id).join(" ")}`);
+      process.exit(1);
+    }
     if (maxUsd != null) console.log(`  spent so far ≈ $${cap.spentUsd.toFixed(4)} of $${maxUsd}`);
   }
   console.log("\nNow review each board in the app (Admin → Board Scans), then run `report` with these ids for accuracy:");

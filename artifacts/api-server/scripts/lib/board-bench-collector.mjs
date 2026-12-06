@@ -117,6 +117,8 @@ export function collectorMetrics(view, price = LIST_PRICE) {
   const undecidedShownMatched = undecided.filter((i) => collectorLabel(i) === "matched").length;
 
   const stats = view.scan?.stats ?? {};
+  // Token counts as the board view reports them (scan.stats, falling back to metrics).
+  const tokensKnown = hasTokenCounts(stats) || hasTokenCounts(view.metrics);
   const inputTokens = stats.inputTokens ?? view.metrics?.inputTokens ?? 0;
   const outputTokens = stats.outputTokens ?? view.metrics?.outputTokens ?? 0;
   const aiCostUsd = (inputTokens * (price.inputPerM ?? LIST_PRICE.inputPerM) + outputTokens * (price.outputPerM ?? LIST_PRICE.outputPerM)) / 1e6;
@@ -141,6 +143,8 @@ export function collectorMetrics(view, price = LIST_PRICE) {
     matchSeconds: stats.matchMs != null ? Math.round(stats.matchMs / 100) / 10 : null,
     inputTokens,
     outputTokens,
+    // False when the board reported no token counts: the costs below are then unknown, not $0.
+    costKnown: tokensKnown,
     // Measured OpenAI tokens at the given price, and the Vertex estimate, kept apart.
     aiCostUsd: Math.round(aiCostUsd * 10000) / 10000,
     vertexEstimateUsd: Math.round(vertexUsd * 10000) / 10000,
@@ -177,10 +181,13 @@ export function parseMaxUsd(raw) {
  * boardScan/pipeline.ts mergeUsage fills) reports. Missing counts throw
  * rather than count as $0, so the spending cap can't silently stop working.
  */
+const isCount = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+function hasTokenCounts(o) {
+  return !!o && isCount(o.inputTokens) && isCount(o.outputTokens);
+}
+
 export function boardSpendUsd(view, price = LIST_PRICE) {
-  const stats = view?.scan?.stats;
-  const ok = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
-  if (!stats || !ok(stats.inputTokens) || !ok(stats.outputTokens)) {
+  if (!hasTokenCounts(view?.scan?.stats)) {
     throw new Error(`board ${view?.scan?.id ?? "?"} reports no token counts (scan.stats.inputTokens/outputTokens), so its cost is unknown. Stopping rather than counting it as $0.`);
   }
   return collectorMetrics(view, price).costUsd;
@@ -191,14 +198,24 @@ export function boardSpendUsd(view, price = LIST_PRICE) {
  * once measured spend reaches maxUsd. One board can take it past the cap,
  * since a board's cost is known only once it has been scanned.
  * A re-uploaded duplicate is reused, not rescanned, and costs nothing.
+ * With a cap, a board with no token counts throws (its cost is unknown).
+ * Without one, nothing is enforced: such a board just leaves spend unknown.
  */
 export function createSpendCap(maxUsd, price = LIST_PRICE) {
   let spentUsd = 0;
+  let unknown = 0;
   return {
     get spentUsd() { return spentUsd; },
+    /** Boards whose cost couldn't be measured (only possible without a cap). */
+    get unknownBoards() { return unknown; },
     canUpload: () => maxUsd == null || spentUsd < maxUsd,
     add(view, { duplicate = false } = {}) {
-      if (!duplicate) spentUsd += boardSpendUsd(view, price);
+      if (duplicate) return spentUsd;
+      if (maxUsd == null && !hasTokenCounts(view?.scan?.stats)) {
+        unknown++;
+        return spentUsd;
+      }
+      spentUsd += boardSpendUsd(view, price);
       return spentUsd;
     },
   };

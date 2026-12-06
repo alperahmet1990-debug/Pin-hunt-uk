@@ -145,7 +145,14 @@ describe("spending cap", () => {
     expect(cap.spentUsd).toBeCloseTo(5);
   });
 
-  it("fails loudly when a board reports no token counts, instead of counting $0", () => {
+  it("without --max-usd, a board with no token counts doesn't stop the run; its cost is just unknown", () => {
+    const cap = createSpendCap(null);
+    expect(() => cap.add({ scan: { id: "x", stats: {} }, items: [] })).not.toThrow();
+    expect(cap.unknownBoards).toBe(1);
+    expect(cap.spentUsd).toBe(0);
+  });
+
+  it("with --max-usd, fails loudly when a board reports no token counts, instead of counting $0", () => {
     const cap = createSpendCap(1);
     for (const stats of [undefined, {}, { inputTokens: 1000 }, { inputTokens: "1000", outputTokens: 0 }, { inputTokens: -1, outputTokens: 0 }]) {
       expect(() => cap.add({ scan: { id: "x", stats }, items: [] })).toThrow(/no token counts/);
@@ -214,5 +221,11 @@ describe("public PinHunt photos only", () => {
     const m = collectorMetrics(view);
     expect(m.suggestionPictured).toBe(0.25);
     expect(m.answerPictured).toBe(0.25);
+  });
+
+  it("reports cost as unknown, not $0, when the board gave no token counts", () => {
+    expect(collectorMetrics({ scan: { stats: {} }, items: [] }).costKnown).toBe(false);
+    expect(collectorMetrics({ scan: { stats: { inputTokens: 0, outputTokens: 0 } }, items: [] }).costKnown).toBe(true);
+    expect(collectorMetrics({ scan: {}, metrics: { inputTokens: 10, outputTokens: 1 }, items: [] }).costKnown).toBe(true);
   });
 });

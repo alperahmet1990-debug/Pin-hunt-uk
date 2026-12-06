@@ -190,7 +190,17 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
             </>
           )}
           {!recoveryOpen && (
-            <Button variant="text" label="None of these" onPress={onNoneOfThese} />
+            // A real button, not a text link: it's the way out when the match is wrong.
+            <Button
+              variant="secondary"
+              icon="search"
+              label="None of these"
+              subtitle="Search by name or add the pin"
+              accessibilityLabel="None of these"
+              accessibilityHint="Search by name, retake the photo or add the pin"
+              onPress={onNoneOfThese}
+              style={styles.noneBtn}
+            />
           )}
         </View>
       )}
@@ -266,6 +276,7 @@ const styles = StyleSheet.create({
   addPhoto: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm, alignItems: 'center' },
   addPhotoText: { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 18, textAlign: 'center' },
   alternatives: { gap: spacing.sm },
+  noneBtn: { marginTop: spacing.xs },
   altHeading: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   strip: { gap: spacing.sm, paddingRight: spacing.lg },
   stripImage: { width: STRIP_TILE, height: STRIP_TILE, borderRadius: radius.md },

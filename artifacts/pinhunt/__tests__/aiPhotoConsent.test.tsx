@@ -188,14 +188,14 @@ describe('Contribute a photo', () => {
     const imagePicker = jest.requireMock('expo-image-picker');
     await render(<ContributeImageScreen />);
     await fireEvent(screen.getByRole('switch'), 'valueChange', true);
-    await fireEvent.press(screen.getByText('Take Photo'));
+    await fireEvent.press(screen.getByText('Take photo'));
     await sheetShown();
     await decline();
     expect(imagePicker.launchCameraAsync).not.toHaveBeenCalled();
     expect(imagePicker.launchImageLibraryAsync).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByText('Take Photo'));
+    await fireEvent.press(screen.getByText('Take photo'));
     await sheetShown();
     await allow();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/pin-images/contribute/preview'), expect.anything()));

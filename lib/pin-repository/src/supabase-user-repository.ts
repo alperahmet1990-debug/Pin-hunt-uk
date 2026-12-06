@@ -444,6 +444,10 @@ function isMissingHomeMarket(err: { code?: string; message?: string } | null): b
   return isMissingColumnError(err) && Boolean(err?.message?.includes('home_market'));
 }
 
+function isMissingFunctionError(err: { code?: string; message?: string }): boolean {
+  return err.code === 'PGRST202' || err.code === '42883' || /could not find the function/i.test(err.message ?? '');
+}
+
 function isMissingColumnError(err: { code?: string; message?: string } | null): boolean {
   if (!err) return false;
   return (
@@ -579,17 +583,18 @@ class SupabaseUserPinRepository implements IUserPinRepository {
 
   // ── Public list pages (migration 103, #147) ───────────────────────────────
 
-  async getListSharing(userId: string): Promise<ListSharing | null> {
-    const { data, error } = await this.client
-      .from('profiles')
-      .select('share_iso_list, share_trade_list')
-      .eq('id', userId)
-      .maybeSingle();
-    // Migration 103 not applied yet: the setting isn't offered.
-    if (isMissingColumnError(error)) return null;
+  /**
+   * The signed-in collector's own opt-ins, through get_my_list_sharing
+   * (migration 104): only the owner can read them. userId is kept for the
+   * interface; the function uses the session's user.
+   */
+  async getListSharing(_userId: string): Promise<ListSharing | null> {
+    const { data, error } = await (this.client as any).rpc('get_my_list_sharing');
+    // Migrations 103/104 not applied yet: the setting isn't offered.
+    if (error && isMissingFunctionError(error)) return null;
     if (error) throw new Error(error.message);
-    if (!data) return null;
-    const row = data as unknown as Record<string, unknown>;
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null | undefined;
+    if (!row) return null;
     return { iso: row.share_iso_list === true, trade: row.share_trade_list === true };
   }
 

@@ -87,4 +87,13 @@ describe('Edit Profile: shared lists (#147)', () => {
     await fireEvent.press(screen.getByText('Save Changes'));
     await waitFor(() => expect(mockSetSharing).toHaveBeenCalledWith({ iso: false }));
   });
+
+  it('says the pages stay hidden while the profile is private', async () => {
+    mockGetSharing = jest.fn().mockResolvedValue({ iso: true, trade: false });
+    await render(<EditProfileScreen />);
+    await screen.findByText('Share my ISO list');
+    expect(screen.queryByText(/stay hidden until you make it public/)).toBeNull();
+    await fireEvent.press(screen.getByText('Private'));
+    expect(screen.getByText(/stay hidden until you make it public/)).toBeTruthy();
+  });
 });

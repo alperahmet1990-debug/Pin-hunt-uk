@@ -51,7 +51,6 @@ export default function CatalogueScreen() {
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const topPad = Platform.OS === 'web' ? Math.max(insets.top, 67) : insets.top;
   const botPad = Platform.OS === 'web' ? 34 : insets.bottom + 80;
 
   const activeFilters: Array<{ key: string; label: string; onClear(): void }> = [];
@@ -92,7 +91,6 @@ export default function CatalogueScreen() {
         style={[
           styles.headerBar,
           {
-            paddingTop: topPad + 12,
             backgroundColor: colors.homeSurface,
             borderBottomColor: colors.homeLine,
           },
@@ -263,6 +261,9 @@ const styles = StyleSheet.create({
   addPinLinkLabel: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   root: { flex: 1 },
   headerBar: {
+    // The Stack's own "Catalogue" header already clears the status bar / notch,
+    // so no safe-area inset is added here (#943).
+    paddingTop: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingBottom: 4,
   },

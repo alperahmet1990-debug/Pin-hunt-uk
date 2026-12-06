@@ -94,10 +94,16 @@ export function getCachedCoverage(pinhuntId: string): CatalogueImageCoverage | u
   return byId.get(pinhuntId);
 }
 
+/** The Contribute pictures screen's order within a set (catalogue_coverage_page: set, title, id). */
+const setOrder = (a: CatalogueImageCoverage, b: CatalogueImageCoverage) =>
+  a.title.localeCompare(b.title) || a.pinhuntId.localeCompare(b.pinhuntId);
+
 /**
  * The next pin worth photographing after `afterId`, from the rows loaded so
- * far: a pin with no photo that the caller hasn't already sent one for —
- * preferring pins they own.
+ * far: a pin with no photo that the caller hasn't already sent one for.
+ * The next such pin in the same set, in the order the screen lists them
+ * (wrapping round to the set's start); with none left in that set, a pin
+ * the caller owns, then any other.
  */
 export function findNextContributionTarget(
   afterId: string,
@@ -106,6 +112,11 @@ export function findNextContributionTarget(
   const open = [...byId.values()].filter(row =>
     row.pinhuntId !== afterId && row.imageSource === null && row.myStatus !== 'pending',
   );
+  const current = byId.get(afterId);
+  if (current) {
+    const inSet = open.filter(row => row.setName === current.setName).sort(setOrder);
+    if (inSet.length) return inSet.find(row => setOrder(row, current) > 0) ?? inSet[0];
+  }
   return open.find(row => ownedIds.has(row.pinhuntId)) ?? open[0];
 }
 

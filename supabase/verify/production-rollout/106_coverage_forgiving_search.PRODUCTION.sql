@@ -30,7 +30,8 @@
 -- _ in a word act as separators). A 1–2 character word is skipped unless it is
 -- a listed abbreviation, which then matches only its spelled-out name ("le" →
 -- "limited edition"). Only the first 100 characters and 8 words are used.
--- A PHUK id prefix still matches as before. Filters, facets, counts, paging,
+-- A PHUK id prefix still matches as before (a backslash in it is now
+-- escaped too, so a trailing \ finds nothing instead of raising an error). Filters, facets, counts, paging,
 -- ordering and who can see what are unchanged: the view (077) still limits
 -- rows to verified, searchable, active pins, and the callers' grants and
 -- 089's page cap are untouched.
@@ -140,11 +141,11 @@ begin
     -- A PHUK id prefix, or every word (only the prefix when no word is left).
     if v_words = '' then
       w := w || format(' and v.pinhunt_id ilike %L',
-        replace(replace(q, '%', '\%'), '_', '\_') || '%');
+        replace(replace(replace(q, '\', '\\'), '%', '\%'), '_', '\_') || '%');
     else
       w := w || format(
         ' and (v.pinhunt_id ilike %L or v.pin_uuid in (select p.id from public.pins p where true%s))',
-        replace(replace(q, '%', '\%'), '_', '\_') || '%',
+        replace(replace(replace(q, '\', '\\'), '%', '\%'), '_', '\_') || '%',
         v_words);
     end if;
   end if;

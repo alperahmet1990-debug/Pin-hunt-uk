@@ -5,7 +5,7 @@
 //   node --test scripts/catalogue-gap/coverage-search-106.test.mjs
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
@@ -96,6 +96,7 @@ test("abbreviations match their spelled-out names", async () => {
 test("PHUK id prefix still matches", async () => {
   assert.deepEqual(await search(db, "PHUK-0000000"), [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(await search(db, "phuk-00000003"), [3]);
+  assert.deepEqual(await search(db, "PHUK\\"), []); // trailing backslash: no rows, no error
 });
 
 test("odd input is quoted safely and finds nothing unexpected", async () => {
@@ -119,10 +120,21 @@ test("input is bounded: 100 characters, 8 words, short words skipped", async () 
   assert.deepEqual(await search(db, "wdw hidden wave a b"), [1, 2]);
 });
 
-test("the rollback restores 077's exact-word search", async () => {
-  const d = await setUp(null);
-  assert.deepEqual(await whereText(d, "x"), await whereText(await setUp(ROLLBACK), "x"));
-  // 077 had no fuzzy or abbreviation matching (it calls search_catalogue_pins).
+test("the rollback restores 077's coverage_where exactly", async () => {
+  // 077 is the only earlier migration that defines coverage_where (088/089/091/097 only call it).
+  const define = (text) => {
+    const start = text.indexOf("create or replace function pinhunt_private.coverage_where(");
+    const end = text.indexOf("\n", text.indexOf("revoke all on function pinhunt_private.coverage_where(", start));
+    assert.ok(start >= 0 && end > start);
+    return text.slice(start, end);
+  };
+  assert.equal(define(ROLLBACK), define(read("supabase/migrations/077_catalogue_coverage_paged.sql")));
+  const others = readdirSync(root + "supabase/migrations")
+    .filter((f) => f.endsWith(".sql") && !f.startsWith("077_") && !f.startsWith("106_"))
+    .filter((f) => read("supabase/migrations/" + f).includes("function pinhunt_private.coverage_where("));
+  assert.deepEqual(others, []);
+
+  const d = await setUp(null); // the rollback alone
   assert.match(await whereText(d, "wdw hiden"), /search_catalogue_pins/);
   await d.close();
 });

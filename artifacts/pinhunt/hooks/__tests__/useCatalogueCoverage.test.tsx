@@ -13,7 +13,7 @@ jest.mock('@workspace/pin-repository', () => ({
 }));
 
 import {
-  findNextContributionTarget, getCachedCoverage, markCoveragePending, markCoveragePublished, resetCoverageCache,
+  __rememberForTests, findNextContributionTarget, getCachedCoverage, markCoveragePending, markCoveragePublished, resetCoverageCache,
   useCoverageFor, useCoveragePage, useNewestNeedingPhotos,
 } from '../useCatalogueCoverage';
 
@@ -61,6 +61,35 @@ describe('useCoverageFor', () => {
     const { result } = await renderHook(() => useCoverageFor(false, ['PHUK-1']));
     expect(result.current.rows).toEqual([]);
     expect(mockRepo.getCatalogueCoveragePage).not.toHaveBeenCalled();
+  });
+});
+
+describe('findNextContributionTarget', () => {
+  const wave = (id: string, title: string, o: Partial<CatalogueImageCoverage> = {}) =>
+    row(id, { title, setName: 'WDW Hidden Disney Wave A', ...o });
+
+  it('suggests the next pin in the same set, in the screen\'s order, before owned or other pins', () => {
+    __rememberForTests([
+      row('PHUK-90', { title: 'Complete series', setName: 'Another series' }), // loaded first, e.g. Home strip
+      wave('PHUK-15', 'Stitch'),
+      wave('PHUK-11', 'Chip', { imageSource: 'community', myStatus: 'approved' }),
+      wave('PHUK-12', 'Daisy', { imageSource: 'community' }),
+      wave('PHUK-13', 'Figment (CHASER)'),
+      wave('PHUK-14', 'Goofy', { myStatus: 'pending', pendingCount: 1 }),
+    ]);
+    expect(findNextContributionTarget('PHUK-11', new Set(['PHUK-90']))?.pinhuntId).toBe('PHUK-13'); // Daisy has a photo
+    expect(findNextContributionTarget('PHUK-13', new Set())?.pinhuntId).toBe('PHUK-15'); // Goofy is pending
+    expect(findNextContributionTarget('PHUK-15', new Set())?.pinhuntId).toBe('PHUK-13'); // wraps to the set's start
+  });
+
+  it('falls back to an owned pin, then any pin, once the set is done', () => {
+    __rememberForTests([
+      row('PHUK-90', { title: 'Other', setName: 'Another series' }),
+      row('PHUK-91', { title: 'Mine', setName: 'Third series' }),
+      wave('PHUK-11', 'Chip', { imageSource: 'community' }),
+    ]);
+    expect(findNextContributionTarget('PHUK-11', new Set(['PHUK-91']))?.pinhuntId).toBe('PHUK-91');
+    expect(findNextContributionTarget('PHUK-11', new Set())?.pinhuntId).toBe('PHUK-90');
   });
 });
 

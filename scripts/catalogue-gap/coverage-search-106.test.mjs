@@ -121,7 +121,7 @@ test("input is bounded: 100 characters, 8 words, short words skipped", async () 
 });
 
 test("the rollback restores 077's coverage_where exactly", async () => {
-  // 077 is the only earlier migration that defines coverage_where (088/089/091/097 only call it).
+  // 077 is the only migration before 106 that defines coverage_where (088/089/091/097 only call it).
   const define = (text) => {
     const start = text.indexOf("create or replace function pinhunt_private.coverage_where(");
     const end = text.indexOf("\n", text.indexOf("revoke all on function pinhunt_private.coverage_where(", start));
@@ -130,7 +130,8 @@ test("the rollback restores 077's coverage_where exactly", async () => {
   };
   assert.equal(define(ROLLBACK), define(read("supabase/migrations/077_catalogue_coverage_paged.sql")));
   const others = readdirSync(root + "supabase/migrations")
-    .filter((f) => f.endsWith(".sql") && !f.startsWith("077_") && !f.startsWith("106_"))
+    // Migrations before 106 (later ones, such as 107, build on 106 and have their own rollback).
+    .filter((f) => f.endsWith(".sql") && parseInt(f, 10) < 106 && !f.startsWith("077_"))
     .filter((f) => read("supabase/migrations/" + f).includes("function pinhunt_private.coverage_where("));
   assert.deepEqual(others, []);
 

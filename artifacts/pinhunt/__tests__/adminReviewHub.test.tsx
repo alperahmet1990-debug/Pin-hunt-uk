@@ -1,0 +1,170 @@
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+// #927: the Review hub lane list and the one-card-at-a-time runner: counts,
+// thumb buttons, a 5-second Undo before anything is sent, and a card coming
+// back when sending fails.
+
+jest.setTimeout(20_000);
+const mockPush = jest.fn();
+const mockParams: { lane?: string } = {};
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn() }),
+  useLocalSearchParams: () => mockParams,
+  useFocusEffect: (cb: () => void) => { const React = jest.requireActual('react'); React.useEffect(cb, [cb]); },
+  Stack: { Screen: () => null },
+}));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_token: 'token' } }) }));
+jest.mock('@/hooks/useMarketplace', () => ({ useMarketplace: () => ({ repo: null, userId: 'u', isConfigured: true }) }));
+jest.mock('@/hooks/usePinSearch', () => ({ usePinSearch: (q: string) => ({ results: q ? [{ id: 'PHUK-9', title: 'Kuzco Llama', imageUrl: null }] : [], searching: false }) }));
+jest.mock('expo-haptics', () => ({ impactAsync: jest.fn(async () => {}), notificationAsync: jest.fn(async () => {}), ImpactFeedbackStyle: { Light: 'light' }, NotificationFeedbackType: { Success: 'success' } }));
+jest.mock('@/lib/apiBase', () => ({ API_BASE: 'https://api.test/api' }));
+
+import ReviewHubScreen from '../app/admin/review-hub';
+import ReviewRunScreen from '../app/admin/review-run';
+
+const summary = {
+  lanes: [
+    { key: 'reported_content', label: 'Reported content', count: 0 },
+    { key: 'seller_matches', label: 'Seller photo matches', count: 2 },
+    { key: 'contributed_photos', label: 'Contributed photos', count: 1 },
+  ],
+  total: 3,
+};
+const seller = (id: string, title: string) => ({
+  lane: 'seller_matches', id, createdAt: null, title, theirImageUrl: 'https://x/their.jpg',
+  pin: { pinhuntId: `PHUK-${id}`, title, imageUrl: null }, confidence: 0.94, source: 'Seller: Dream499',
+  context: { batchId: 'b', suggestions: [{ pinhuntId: `PHUK-${id}`, title, imageUrl: null, confidence: 0.94 }, { pinhuntId: 'PHUK-5', title: 'Kuzco 2025', imageUrl: null, confidence: 0.61 }] },
+});
+const photo = { lane: 'contributed_photos', id: 'img-1', createdAt: null, title: 'Maleficent', theirImageUrl: 'https://x/m.jpg', pin: { pinhuntId: 'PHUK-2', title: 'Maleficent', imageUrl: null }, confidence: null, source: 'Collector @sam', context: {} };
+
+let sent: Array<{ method: string; path: string; body?: unknown }>;
+let failPath: string | null;
+let sellerItems: unknown[];
+beforeEach(() => {
+  sent = [];
+  failPath = null;
+  sellerItems = [seller('1', 'Stitch Hidden Disney 2026'), seller('3', 'Kuzco')];
+  mockPush.mockClear();
+  delete mockParams.lane;
+  (global as any).fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    const path = url.replace('https://api.test/api', '');
+    const method = init.method ?? 'GET';
+    const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+    if (path === '/admin/review/summary') return json(200, summary);
+    if (path.startsWith('/admin/review/seller_matches')) return json(200, { lane: 'seller_matches', label: 'Seller photo matches', items: sellerItems, total: sellerItems.length, nextCursor: null });
+    if (path.startsWith('/admin/review/contributed_photos')) return json(200, { lane: 'contributed_photos', label: 'Contributed photos', items: [photo], total: 1, nextCursor: null });
+    sent.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    if (path === failPath) return json(409, { error: 'Already reviewed.' });
+    return json(200, {});
+  });
+});
+
+describe('Review hub', () => {
+  it('lists lanes with counts and starts reviewing', async () => {
+    await render(<ReviewHubScreen />);
+    expect(await screen.findByText('Seller photo matches')).toBeTruthy();
+    expect(screen.getByTestId('review-total')).toHaveTextContent('3');
+    expect(screen.getByLabelText('Contributed photos, 1 waiting')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('start-reviewing'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/admin/review-run', params: {} });
+    await fireEvent.press(screen.getByTestId('lane-contributed_photos'));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/admin/review-run', params: { lane: 'contributed_photos' } });
+  });
+});
+
+describe('Review card', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('shows their photo against our pin, with confidence and source', async () => {
+    await render(<ReviewRunScreen />);
+    expect(await screen.findByText('Seller photo 1 of 2')).toBeTruthy();
+    expect(screen.getByText('Stitch Hidden Disney 2026')).toBeTruthy();
+    expect(screen.getByText('Matched 94% · no photo yet · Seller: Dream499')).toBeTruthy();
+    expect(screen.getByText('Kuzco 2025 · 61%')).toBeTruthy();
+    expect(screen.getByTestId('their-photo')).toBeTruthy();
+    expect(screen.getByText('PHUK-1')).toBeTruthy();
+  });
+
+  it('Approve moves on at once and only sends after the 5-second Undo window', async () => {
+    jest.useFakeTimers();
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 2');
+    await fireEvent.press(screen.getByTestId('approve'));
+    expect(await screen.findByText('Seller photo 2 of 2')).toBeTruthy();
+    expect(sent).toEqual([]);
+    await act(async () => { jest.advanceTimersByTime(5000); });
+    expect(sent).toEqual([{ method: 'POST', path: '/admin/bulk-images/items/1/confirm', body: { pinhuntId: 'PHUK-1' } }]);
+  });
+
+  it('Undo puts the card back and sends nothing', async () => {
+    jest.useFakeTimers();
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 2');
+    await fireEvent.press(screen.getByTestId('reject'));
+    await screen.findByText('Seller photo 2 of 2');
+    await fireEvent.press(screen.getByTestId('undo'));
+    expect(await screen.findByText('Seller photo 1 of 2')).toBeTruthy();
+    await act(async () => { jest.advanceTimersByTime(6000); });
+    expect(sent).toEqual([]);
+  });
+
+  it('a second decision sends the first straight away', async () => {
+    jest.useFakeTimers();
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 2');
+    await fireEvent.press(screen.getByTestId('approve'));
+    await screen.findByText('Seller photo 2 of 2');
+    await fireEvent.press(screen.getByTestId('reject'));
+    await waitFor(() => expect(sent.map((s) => s.path)).toEqual(['/admin/bulk-images/items/1/confirm']));
+  });
+
+  it('Different pin picks a suggestion or a search result', async () => {
+    jest.useFakeTimers();
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 2');
+    await fireEvent.press(screen.getByTestId('middle'));
+    await fireEvent.changeText(screen.getByTestId('pin-search'), 'kuzco');
+    await fireEvent.press(await screen.findByTestId('use-PHUK-9'));
+    await act(async () => { jest.advanceTimersByTime(5000); });
+    expect(sent).toEqual([{ method: 'POST', path: '/admin/bulk-images/items/1/confirm', body: { pinhuntId: 'PHUK-9', method: 'manual_search' } }]);
+  });
+
+  it('a failed send brings the card back with the reason', async () => {
+    jest.useFakeTimers();
+    failPath = '/admin/bulk-images/items/1/confirm';
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 2');
+    await fireEvent.press(screen.getByTestId('approve'));
+    await screen.findByText('Seller photo 2 of 2');
+    await act(async () => { jest.advanceTimersByTime(5000); });
+    expect(await screen.findByTestId('review-notice')).toHaveTextContent(/Couldn't approve: Already reviewed\. It's back in the queue\./);
+    expect(screen.getByText('Seller photo 1 of 2')).toBeTruthy();
+  });
+
+  it('runs on to the next lane, and Reject asks for a reason where the lane has them', async () => {
+    jest.useFakeTimers();
+    sellerItems = [seller('1', 'Stitch')];
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 1');
+    await fireEvent.press(screen.getByTestId('approve'));
+    expect(await screen.findByText('Contributed photo 1 of 1')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('reject'));
+    await fireEvent.press(screen.getByTestId('reason-Blurry'));
+    expect(await screen.findByText('All done. Nothing else is waiting.')).toBeTruthy();
+    await act(async () => { jest.advanceTimersByTime(5000); });
+    expect(sent.map((s) => [s.path, s.body])).toEqual([
+      ['/admin/bulk-images/items/1/confirm', { pinhuntId: 'PHUK-1' }],
+      ['/admin/pin-images/img-1/reject', { reviewerNotes: 'Blurry' }],
+    ]);
+  });
+
+  it('starts at the lane it was opened for', async () => {
+    mockParams.lane = 'contributed_photos';
+    await render(<ReviewRunScreen />);
+    expect(await screen.findByText('Contributed photo 1 of 1')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('middle'));
+    expect(mockPush).toHaveBeenCalledWith('/admin/contributed-images');
+  });
+});

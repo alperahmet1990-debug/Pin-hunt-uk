@@ -20,6 +20,7 @@ import researchImportRouter from "./research-import";
 import researchCatalogueRouter from "./research-catalogue";
 import accountRouter from "./account";
 import messageModerationRouter from "./message-moderation";
+import adminReviewRouter from "./admin-review";
 import bulkImagesRouter from "./bulk-images";
 import boardScansRouter from "./board-scans";
 import pinAndPopSyncRouter from "./pinandpop-sync";
@@ -46,6 +47,7 @@ router.use(researchImportRouter);
 router.use(researchCatalogueRouter);
 router.use(accountRouter);
 router.use(messageModerationRouter);
+router.use(adminReviewRouter);
 router.use(bulkImagesRouter);
 router.use(boardScansRouter);
 

@@ -1,0 +1,244 @@
+import request from "supertest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createReviewDb } from "../services/adminReview/fakeReviewDb.test-helper";
+
+// GET /api/admin/review/summary and /api/admin/review/:lane (#925).
+// Supabase is an in-memory fake; nothing here writes.
+
+const ADMIN = "a0000000-0000-4000-8000-000000000001";
+const CREATOR = "a0000000-0000-4000-8000-000000000002";
+const USER = "a0000000-0000-4000-8000-000000000003";
+
+const state = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof import("../services/adminReview/fakeReviewDb.test-helper").createReviewDb> }));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    auth: {
+      getUser: async (token: string) => {
+        const id = { "admin-token": "a0000000-0000-4000-8000-000000000001", "creator-token": "a0000000-0000-4000-8000-000000000002", "user-token": "a0000000-0000-4000-8000-000000000003" }[token];
+        return id ? { data: { user: { id } }, error: null } : { data: { user: null }, error: { message: "invalid JWT" } };
+      },
+    },
+    from: (table: string) => state.db.from(table),
+    get storage() { return state.db.storage; },
+  }),
+}));
+
+import app from "../app";
+import { encodeCursor } from "./admin-review";
+
+const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
+
+function world() {
+  return {
+    profiles: [
+      { id: ADMIN, is_admin: true, is_app_creator: false, username: "mod" },
+      { id: CREATOR, is_admin: true, is_app_creator: true, username: "creator" },
+      { id: USER, is_admin: false, is_app_creator: false, username: "sam" },
+    ],
+    pins: [
+      { id: "pin-1", pinhunt_id: "PHUK-1", title: "Kuzco", image_url: null },
+      { id: "pin-2", pinhunt_id: "PHUK-2", title: "Maleficent", image_url: "https://cdn.test/2.jpg" },
+    ],
+    post_reports: [
+      { post_id: "post-1", reason: "spam", created_at: at(5) },
+      { post_id: "post-1", reason: "rude", created_at: at(9) },
+    ],
+    comment_reports: [{ comment_id: "c-1", reason: "rude", created_at: at(3) }],
+    user_reports: [{ id: "ur-1", reporter_id: ADMIN, reported_user_id: USER, message_id: "m-1", reason: "scam", created_at: at(7) }],
+    community_posts: [{ id: "post-1", author_id: USER, body: "Selling pins", photos: ["https://cdn.test/p.jpg"] }],
+    post_comments: [{ id: "c-1", post_id: "post-1", author_id: USER, body: "rude words" }],
+    trades: [
+      { id: "t-1", status: "problem", initiator_id: USER, recipient_id: ADMIN, problem_reported_by: USER, problem_reported_at: at(2), problem_reason: "Never arrived", created_at: at(1) },
+      { id: "t-2", status: "completed", initiator_id: USER, recipient_id: ADMIN },
+    ],
+    bulk_image_items: [
+      { id: "b-1", batch_id: "batch-1", status: "suggested", original_path: "batch-1/a.jpg", candidates: [{ pinhuntId: "PHUK-1", title: "Kuzco", confidence: 0.9 }], top_confidence: 0.9, matched_pinhunt_id: null, created_at: at(1) },
+      { id: "b-2", batch_id: "batch-1", status: "published", original_path: "batch-1/b.jpg", created_at: at(2) },
+    ],
+    bulk_image_batches: [{ id: "batch-1", title: "Dream499 Nov", supplier_name: "Dream499" }],
+    pin_images: [
+      { id: "img-1", pin_id: "pin-2", image_url: "user/x.jpg", uploaded_by: USER, status: "pending", source: null, created_at: at(4) },
+      { id: "img-2", pin_id: "pin-1", image_url: "board/y.jpg", uploaded_by: CREATOR, status: "pending", source: "pinhunt_board_scan", created_at: at(5) },
+      { id: "img-3", pin_id: "pin-1", image_url: "user/z.jpg", uploaded_by: USER, status: "approved", source: null, created_at: at(6) },
+      { id: "img-4", pin_id: "pin-1", image_url: "https://pinandpop.test/1.jpg", uploaded_by: null, status: "pending", source: "pinandpop", created_at: at(6) },
+    ],
+    board_scan_items: [
+      { id: "bi-1", board_scan_id: "bs-1", crop_path: "bs-1/1.jpg", cleaned_path: null, suggested_pin_id: "PHUK-1", decided_pin_id: null, match_confidence: 72, decision: "undecided", image_review: "none", created_at: at(1), board_scans: { status: "ready", contributor_name: "Alicia", permission_public_display: true } },
+      { id: "bi-2", board_scan_id: "bs-1", crop_path: "bs-1/2.jpg", decision: "excluded", image_review: "none", created_at: at(2), board_scans: { status: "ready" } },
+      { id: "bi-3", board_scan_id: "bs-2", crop_path: "bs-2/1.jpg", decision: "undecided", image_review: "none", created_at: at(3), board_scans: { status: "matching" } },
+    ],
+    pin_submissions: Array.from({ length: 25 }, (_, i) => ({
+      id: `s-${String(i).padStart(2, "0")}`, submitted_by: USER, status: i === 24 ? "approved" : i % 2 ? "under_review" : "submitted",
+      proposed_name: `Pin ${i}`, front_image_path: `sub/${i}.jpg`, source: "user", created_at: at(10 + i),
+    })),
+    pin_ebay_validations: [
+      { id: "v-1", pinhunt_id: "PHUK-2", admin_status: "pending", confidence_score: 64, pin_snapshot: { title: "Maleficent" }, created_at: at(1) },
+      { id: "v-2", pinhunt_id: "PHUK-1", admin_status: "approved", created_at: at(2) },
+    ],
+  };
+}
+
+beforeEach(() => {
+  vi.stubEnv("SUPABASE_URL", "https://supabase.test");
+  vi.stubEnv("SUPABASE_ANON_KEY", "anon");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service");
+  vi.stubEnv("BULK_IMAGE_MATCHER_ENABLED", "true");
+  vi.stubEnv("BOARD_SCAN_ENABLED", "true");
+  state.db = createReviewDb(world());
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const get = (path: string, token = "admin-token") => request(app).get(path).set("Authorization", `Bearer ${token}`);
+
+describe("admin review queue: access", () => {
+  it("needs a signed-in admin", async () => {
+    expect((await request(app).get("/api/admin/review/summary")).status).toBe(401);
+    expect((await get("/api/admin/review/summary", "bad-token")).status).toBe(401);
+    expect((await get("/api/admin/review/summary", "user-token")).status).toBe(403);
+    expect((await get("/api/admin/review/pin_submissions", "user-token")).status).toBe(403);
+  });
+
+  it("plain admins see only the moderation lanes, most urgent first", async () => {
+    const res = await get("/api/admin/review/summary");
+    expect(res.status).toBe(200);
+    expect(res.body.lanes.map((l: { key: string }) => l.key)).toEqual(["reported_content", "trade_problems", "contributed_photos", "pin_submissions"]);
+  });
+
+  it("the App Creator sees every lane", async () => {
+    const res = await get("/api/admin/review/summary", "creator-token");
+    expect(res.body.lanes.map((l: { key: string }) => l.key)).toEqual([
+      "reported_content", "trade_problems", "seller_matches", "contributed_photos", "board_photos", "pin_submissions", "catalogue_validation",
+    ]);
+  });
+
+  it("a plain admin asking for an App Creator lane gets 404, not its items", async () => {
+    for (const lane of ["seller_matches", "board_photos", "catalogue_validation"]) {
+      const res = await get(`/api/admin/review/${lane}`);
+      expect(res.status).toBe(404);
+      expect(res.body.items).toBeUndefined();
+    }
+    expect((await get("/api/admin/review/nonsense", "creator-token")).status).toBe(404);
+  });
+
+  it("hides tools whose feature flag is off", async () => {
+    vi.stubEnv("BULK_IMAGE_MATCHER_ENABLED", "false");
+    vi.stubEnv("BOARD_SCAN_ENABLED", "");
+    const keys = (await get("/api/admin/review/summary", "creator-token")).body.lanes.map((l: { key: string }) => l.key);
+    expect(keys).not.toContain("seller_matches");
+    expect(keys).not.toContain("board_photos");
+    expect((await get("/api/admin/review/board_photos", "creator-token")).status).toBe(404);
+  });
+});
+
+describe("admin review queue: counts", () => {
+  it("counts only what is waiting for review in each lane", async () => {
+    const res = await get("/api/admin/review/summary", "creator-token");
+    const counts = Object.fromEntries(res.body.lanes.map((l: { key: string; count: number }) => [l.key, l.count]));
+    expect(counts).toEqual({
+      reported_content: 3,      // one post (2 reports), one comment, one message
+      trade_problems: 1,
+      seller_matches: 1,        // published items are done
+      contributed_photos: 1,    // not board-scan rows, not approved, not Pin & Pop
+      board_photos: 1,          // not excluded, board finished
+      pin_submissions: 24,      // submitted + under review
+      catalogue_validation: 1,
+    });
+    expect(res.body.total).toBe(32);
+  });
+
+  it("one lane failing shows as null and doesn't hide the others", async () => {
+    state.db = createReviewDb(world(), { failTables: ["trades"] });
+    const res = await get("/api/admin/review/summary");
+    expect(res.status).toBe(200);
+    const trades = res.body.lanes.find((l: { key: string }) => l.key === "trade_problems");
+    expect(trades.count).toBeNull();
+    expect(res.body.lanes.find((l: { key: string }) => l.key === "pin_submissions").count).toBe(24);
+  });
+});
+
+describe("admin review queue: paging", () => {
+  it("pages oldest first with an opaque cursor until the lane runs out", async () => {
+    const first = await get("/api/admin/review/pin_submissions");
+    expect(first.status).toBe(200);
+    expect(first.body.items).toHaveLength(20);
+    expect(first.body.total).toBe(24);
+    expect(first.body.items[0].id).toBe("s-00");
+    expect(first.body.nextCursor).toEqual(expect.any(String));
+    const second = await get(`/api/admin/review/pin_submissions?cursor=${first.body.nextCursor}`);
+    expect(second.body.items.map((i: { id: string }) => i.id)).toEqual(["s-20", "s-21", "s-22", "s-23"]);
+    expect(second.body.nextCursor).toBeNull();
+  });
+
+  it("honours a smaller limit and caps a large one", async () => {
+    const small = await get("/api/admin/review/pin_submissions?limit=5");
+    expect(small.body.items).toHaveLength(5);
+    expect((await get("/api/admin/review/pin_submissions?limit=500")).body.items).toHaveLength(24);
+  });
+
+  it("rejects a bad cursor or limit", async () => {
+    expect((await get("/api/admin/review/pin_submissions?cursor=nope")).status).toBe(400);
+    expect((await get(`/api/admin/review/pin_submissions?cursor=${encodeCursor(999999)}`)).status).toBe(400);
+    expect((await get("/api/admin/review/pin_submissions?limit=0")).status).toBe(400);
+    expect((await get("/api/admin/review/pin_submissions?limit=abc")).status).toBe(400);
+  });
+
+  it("groups reports per post and pages the groups", async () => {
+    const res = await get("/api/admin/review/reported_content?limit=2");
+    expect(res.body.total).toBe(3);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["c-1", "post-1"]);
+    expect(res.body.items[1].context).toMatchObject({ kind: "post", reportCount: 2, reasons: ["spam", "rude"], text: "Selling pins" });
+    const rest = await get(`/api/admin/review/reported_content?limit=2&cursor=${res.body.nextCursor}`);
+    expect(rest.body.items[0]).toMatchObject({ id: "ur-1", source: "Chat message", context: { messageId: "m-1" } });
+  });
+});
+
+describe("admin review queue: cards", () => {
+  it("a contributed photo has their signed photo, our pin and the collector", async () => {
+    const res = await get("/api/admin/review/contributed_photos");
+    expect(res.body.items).toEqual([expect.objectContaining({
+      id: "img-1", title: "Maleficent",
+      theirImageUrl: "https://signed.test/pin-contributed-images/user/x.jpg",
+      pin: { pinhuntId: "PHUK-2", title: "Maleficent", imageUrl: "https://cdn.test/2.jpg" },
+      source: "Collector @sam",
+      context: expect.objectContaining({ pinHasPhoto: true }),
+    })]);
+  });
+
+  it("a seller match has the seller, confidence and suggestions", async () => {
+    const res = await get("/api/admin/review/seller_matches", "creator-token");
+    expect(res.body.items[0]).toMatchObject({
+      id: "b-1", title: "Kuzco", confidence: 0.9, source: "Seller: Dream499",
+      theirImageUrl: "https://signed.test/bulk-image-matcher/batch-1/a.jpg",
+      pin: { pinhuntId: "PHUK-1", title: "Kuzco" },
+      context: { batchId: "batch-1", suggestions: [{ pinhuntId: "PHUK-1", confidence: 0.9 }] },
+    });
+  });
+
+  it("board photos and catalogue suggestions put percentages on a 0–1 scale", async () => {
+    const board = await get("/api/admin/review/board_photos", "creator-token");
+    expect(board.body.items[0]).toMatchObject({ id: "bi-1", confidence: 0.72, source: "Board: Alicia", theirImageUrl: "https://signed.test/board-scans/bs-1/1.jpg" });
+    const val = await get("/api/admin/review/catalogue_validation", "creator-token");
+    expect(val.body.items[0]).toMatchObject({ id: "v-1", confidence: 0.64, title: "Maleficent", pin: { pinhuntId: "PHUK-2" } });
+  });
+
+  it("a trade problem names both collectors and the reason", async () => {
+    const res = await get("/api/admin/review/trade_problems");
+    expect(res.body.items[0]).toMatchObject({ id: "t-1", title: "Trade @sam ↔ @mod", context: { reason: "Never arrived", reportedBy: "sam" } });
+  });
+
+  it("is read-only: no writes reach the database", async () => {
+    const db = state.db as unknown as { from: (t: string) => Record<string, unknown> };
+    const writes: string[] = [];
+    const real = db.from;
+    db.from = (t: string) => {
+      const q = real(t);
+      for (const m of ["insert", "update", "upsert", "delete"]) q[m] = () => { writes.push(`${t}.${m}`); throw new Error("write"); };
+      return q;
+    };
+    for (const lane of ["reported_content", "trade_problems", "seller_matches", "contributed_photos", "board_photos", "pin_submissions", "catalogue_validation"]) {
+      expect((await get(`/api/admin/review/${lane}`, "creator-token")).status).toBe(200);
+    }
+    expect(writes).toEqual([]);
+  });
+});

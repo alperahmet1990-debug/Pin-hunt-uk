@@ -37,8 +37,13 @@ function CommunityTabIcon({ color, count }: { color: ColorValue; count: number }
 
 function NativeTabLayout() {
   const { totalUnread } = useUnreadMessages();
+  // The selected tab takes the colour theme's accent, like the classic tabs
+  // below (#893). Unselected tabs keep the system colour, which Liquid Glass
+  // adapts to whatever scrolls behind the bar. Re-renders on a theme or
+  // light/dark change, so the bar follows at once.
+  const colors = useColors();
   return (
-    <NativeTabs>
+    <NativeTabs tintColor={colors.homeCoral}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Icon sf={{ default: 'house', selected: 'house.fill' }} />
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>

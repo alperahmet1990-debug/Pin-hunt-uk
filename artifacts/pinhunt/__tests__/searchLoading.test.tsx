@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import SearchScreen from '../app/search';
+jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
 
 // UX-045: a search in flight shows result-shaped rows, not a spinner.
 let resolveSearch: (page: unknown) => void = () => {};

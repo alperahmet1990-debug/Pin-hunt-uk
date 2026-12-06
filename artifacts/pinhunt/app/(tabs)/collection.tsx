@@ -32,6 +32,7 @@ import { usePinActions } from '@/components/PinActionsSheet';
 import { Button, IconButton } from '@/components/ui/Button';
 import { BulkSelectBar, BULK_BAR_HEIGHT, tabBarOffset } from '@/components/BulkSelectBar';
 import { usePinSelection } from '@/hooks/usePinSelection';
+import { useTileSoldValues } from '@/hooks/useTileSoldValues';
 import { SegmentedControl, Sheet, PopoverMenu, measureAnchor, PinTile, pinGridColumns, pinTileSize, PIN_GRID_GUTTER, SkeletonGrid } from '@/components/ui';
 import { spacing } from '@/constants/theme';
 import type { PopoverAnchor, SegmentedControlOption } from '@/components/ui';
@@ -425,6 +426,9 @@ export default function CollectionScreen() {
     if (result === 'copied') toast.show({ message: 'List copied. Paste it into WhatsApp or a group chat.' });
   };
 
+  // For Trade tiles show a home-market sold value where one is published (#915): one request for the list.
+  const traderPinIds = useMemo(() => (activeTab === 'traders' ? filteredTraderPins.map(p => p.id) : []), [activeTab, filteredTraderPins]);
+  const soldLabelFor = useTileSoldValues(traderPinIds);
   const gridData = useMemo<GridItem[]>(() => {
     if (activeTab === 'boards') {
       // Nothing collected and no boards yet: the "start collecting" empty state.
@@ -836,7 +840,7 @@ export default function CollectionScreen() {
         columnWrapperStyle={numColumns === 1 ? undefined : pinGrid ? s.pinGridRow : s.gridRow}
         ItemSeparatorComponent={boardList ? () => <View style={{ height: spacing.sm }} /> : undefined}
         contentContainerStyle={[s.flatListContent, { paddingBottom: botPad + (selection.active && !sidePanel ? BULK_BAR_HEIGHT : 0) }]}
-        extraData={selection.selected}
+        extraData={[selection.selected, soldLabelFor]}
         renderItem={({ item }) => {
           if ('isNewBoard' in item) {
             return boardList ? (
@@ -898,6 +902,7 @@ export default function CollectionScreen() {
                 // For Trade and ISO tabs already say the status; All marks only For Trade.
                 status={activeTab === 'all' && entry?.status === 'for_trade' ? 'for_trade' : undefined}
                 copies={entry?.quantity}
+                soldLabel={activeTab === 'traders' ? soldLabelFor(pin.id) : undefined}
                 selected={selection.active ? selection.has(pin.id) : undefined}
                 onPress={() => (selection.active
                   ? selection.toggle(pin.id)

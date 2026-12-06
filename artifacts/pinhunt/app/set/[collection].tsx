@@ -14,6 +14,7 @@ import { useCollection } from '@/context/CollectionContext';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import { EmptyState } from '@/components/EmptyState';
 import { QuickAddSheet } from '@/components/QuickAddSheet';
+import { useTileSoldValues } from '@/hooks/useTileSoldValues';
 import { ScreenContainer, SegmentedControl, SetProgressBar, CompactPinTile, PinGrid, SkeletonGrid } from '@/components/ui';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import type { SegmentedControlOption } from '@/components/ui';
@@ -125,6 +126,10 @@ export default function SetDetailScreen() {
     // "all" — owned first, then missing
     return [...ownedPins, ...missingPins];
   }, [filter, ownedPins, missingPins]);
+
+  // Home-market sold values for the set's tiles (#915): one request for the set.
+  const setPinIds = useMemo(() => displayPins.map(p => p.id), [displayPins]);
+  const soldLabelFor = useTileSoldValues(loading ? [] : setPinIds);
 
   // Footer actions for the missing pins (UX-021): who has them, and ISO in one go.
   const missingIds = useMemo(() => missingPins.map(p => p.id), [missingPins]);
@@ -320,7 +325,7 @@ export default function SetDetailScreen() {
           keyExtractor={p => p.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.grid, { paddingBottom: botPad + (showFooter || selection.active ? FOOTER_SPACE : 0) }]}
-          extraData={selection.selected}
+          extraData={[selection.selected, soldLabelFor]}
           renderTile={(item, size) => {
             const isOwned = ownedIds.has(item.id);
             const entry = getEntry(item.id);
@@ -333,6 +338,7 @@ export default function SetDetailScreen() {
                 owned={isOwned}
                 status={entry?.status}
                 copies={isOwned ? entry?.quantity : undefined}
+                soldLabel={soldLabelFor(item.id)}
                 size={size}
                 // In select mode only missing pins can be ticked; owned ones stay put.
                 selected={selection.active && !isOwned ? selection.has(item.id) : undefined}

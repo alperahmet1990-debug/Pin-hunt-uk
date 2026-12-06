@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import CollectionScreen from '../app/(tabs)/collection';
+jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
 
 const mockPush = jest.fn();
 const mockSetParams = jest.fn((p: { tab?: string }) => { mockParams = { ...mockParams, ...p }; });

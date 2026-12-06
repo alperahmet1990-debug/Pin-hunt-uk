@@ -169,14 +169,13 @@ export default function ContributeImageScreen() {
     }
   }, [session?.access_token, pinId, proposalReason, preview]);
 
-  const takePhoto = useCallback(async () => {
+  // Camera or photo library. Web has no camera here, so it always uses the library.
+  const pickPhoto = useCallback(async (source: 'camera' | 'library') => {
     if (!session?.access_token) return;
     setError(null);
-    const launcher = Platform.OS === 'web'
-      ? ImagePicker.launchImageLibraryAsync
-      : ImagePicker.launchCameraAsync;
+    const useCamera = source === 'camera' && Platform.OS !== 'web';
 
-    if (Platform.OS !== 'web') {
+    if (useCamera) {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
         Alert.alert('Camera access needed', 'Please allow camera access in Settings to take a photo.');
@@ -184,6 +183,7 @@ export default function ContributeImageScreen() {
       }
     }
 
+    const launcher = useCamera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
     const result = await launcher({
       mediaTypes: 'images',
       quality: 0.9,
@@ -200,12 +200,14 @@ export default function ContributeImageScreen() {
     await processPhoto(asset.base64, asset.mimeType ?? 'image/jpeg');
   }, [session?.access_token, processPhoto]);
 
-  // Ask before the camera opens (#501): "Not now" sends nothing. Returns at
-  // once; the camera follows the answer.
-  const handleTakePhoto = useCallback(() => {
+  // Ask before the camera or library opens (#501): "Not now" sends nothing.
+  // Returns at once; the picker follows the answer.
+  const handlePick = useCallback((source: 'camera' | 'library') => {
     if (!session?.access_token) return;
-    void ensureConsent().then(ok => { if (ok) void takePhoto(); });
-  }, [session?.access_token, ensureConsent, takePhoto]);
+    void ensureConsent().then(ok => { if (ok) void pickPhoto(source); });
+  }, [session?.access_token, ensureConsent, pickPhoto]);
+  const handleTakePhoto = useCallback(() => handlePick('camera'), [handlePick]);
+  const handleChooseFromLibrary = useCallback(() => handlePick('library'), [handlePick]);
 
   // The scan photo goes through the same clean-up as a new one.
   const handleUseScanPhoto = useCallback(() => {
@@ -324,21 +326,17 @@ export default function ContributeImageScreen() {
               </View>
             )}
             <Text style={[styles.body, { color: colors.homeMuted }]}>
-              Take one clean photo — plain background, good light, pin filling the frame —
-              and we&apos;ll use it as this pin&apos;s photo everywhere in PinHunt: catalogue
-              browsing, set pages, and every collector&apos;s view, not just yours.
-            </Text>
-            <Text style={[styles.body, { color: colors.homeMuted }]}>
+              Plain background, good light, pin filling the frame. It becomes this pin&apos;s photo for everyone.{' '}
               {isAdmin
-                ? 'As an admin, your photo goes to the review queue too, so you can check it against the Pin & Pop image before it goes live. You can choose to publish it straight away on the next step.'
+                ? 'You can publish it straight away on the next step.'
                 : isReplacement
-                ? 'The current photo stays until a PinHunt moderator reviews yours \u2014 nothing changes unless it\u2019s approved.'
-                : 'A PinHunt moderator reviews every photo before it goes live, so it won\u2019t appear anywhere until approved.'}
+                ? 'The current photo stays until yours is approved.'
+                : 'A moderator checks it before it goes live.'}
             </Text>
-            <Text style={[styles.body, { color: colors.homeMuted }]}>
-              We also keep your original photo privately, without its location or camera details,
-              until a moderator has compared it with the cleaned-up version. Then it&apos;s deleted.
-              If you don&apos;t submit it, it&apos;s deleted within a day.
+
+            {/* Required notice: submit sends keepOriginalNoticeShown. */}
+            <Text testID="original-notice" style={[styles.smallPrint, { color: colors.homeMuted }]}>
+              We keep your original privately, without location or camera details, until it&apos;s reviewed, then delete it. Not submitted? It&apos;s deleted within a day.
             </Text>
 
             <TouchableOpacity
@@ -348,54 +346,64 @@ export default function ContributeImageScreen() {
             >
               <Switch value={consentChecked} onValueChange={setConsentChecked} />
               <Text style={[styles.consentText, { color: colors.homeInk }]}>
-                I took this photo and I agree PinHunt can use it as this pin&apos;s public
-                catalogue photo.
+                I took this photo and PinHunt can use it as this pin&apos;s public photo.
               </Text>
             </TouchableOpacity>
 
             {error && (
               <Text style={[styles.errorText, { color: colors.destructive }]}>{error}</Text>
             )}
-            {scanPhoto ? (
-              <>
+            {scanPhoto && (
+              <TouchableOpacity
+                style={[styles.primaryBtn, { backgroundColor: canStart ? colors.homeCoral : colors.homeAqua }]}
+                onPress={handleUseScanPhoto}
+                disabled={!canStart}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+              >
+                <Feather name="check" size={18} color={canStart ? colors.homeSurface : colors.homeMuted} />
+                <Text style={[styles.primaryBtnLabel, { color: canStart ? colors.homeSurface : colors.homeMuted }]}>
+                  Use this photo
+                </Text>
+              </TouchableOpacity>
+            )}
+            {/* Take a photo (primary unless the scan photo is offered) or upload one from the library. */}
+            <View style={styles.pickRow}>
+              {Platform.OS !== 'web' && (
                 <TouchableOpacity
-                  style={[styles.primaryBtn, { backgroundColor: canStart ? colors.homeCoral : colors.homeAqua }]}
-                  onPress={handleUseScanPhoto}
-                  disabled={!canStart}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                >
-                  <Feather name="check" size={18} color={canStart ? colors.homeSurface : colors.homeMuted} />
-                  <Text style={[styles.primaryBtnLabel, { color: canStart ? colors.homeSurface : colors.homeMuted }]}>
-                    Use this photo
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.newPhotoBtn, { borderColor: colors.homeLine }]}
+                  testID="take-photo"
+                  style={[
+                    scanPhoto ? styles.newPhotoBtn : styles.primaryBtn,
+                    styles.pickBtn,
+                    scanPhoto
+                      ? { borderColor: colors.homeLine }
+                      : { backgroundColor: canStart ? colors.homeCoral : colors.homeAqua },
+                  ]}
                   onPress={handleTakePhoto}
                   disabled={!canStart}
                   activeOpacity={0.85}
                   accessibilityRole="button"
                 >
-                  <Feather name="camera" size={16} color={canStart ? colors.homeInk : colors.homeMuted} />
-                  <Text style={[styles.secondaryBtnLabel, { color: canStart ? colors.homeInk : colors.homeMuted }]}>
-                    Take a new photo
+                  <Feather name="camera" size={17} color={scanPhoto ? (canStart ? colors.homeInk : colors.homeMuted) : (canStart ? colors.homeSurface : colors.homeMuted)} />
+                  <Text style={[scanPhoto ? styles.secondaryBtnLabel : styles.primaryBtnLabel, { color: scanPhoto ? (canStart ? colors.homeInk : colors.homeMuted) : (canStart ? colors.homeSurface : colors.homeMuted) }]}>
+                    {scanPhoto ? 'New photo' : 'Take photo'}
                   </Text>
                 </TouchableOpacity>
-              </>
-            ) : (
+              )}
               <TouchableOpacity
-                style={[styles.primaryBtn, { backgroundColor: canStart ? colors.homeCoral : colors.homeAqua }]}
-                onPress={handleTakePhoto}
+                testID="choose-photo"
+                style={[styles.newPhotoBtn, styles.pickBtn, { borderColor: colors.homeLine, backgroundColor: colors.homeSurface }]}
+                onPress={handleChooseFromLibrary}
                 disabled={!canStart}
                 activeOpacity={0.85}
+                accessibilityRole="button"
               >
-                <Feather name="camera" size={18} color={canStart ? colors.homeSurface : colors.homeMuted} />
-                <Text style={[styles.primaryBtnLabel, { color: canStart ? colors.homeSurface : colors.homeMuted }]}>
-                  Take Photo
+                <Feather name="image" size={17} color={canStart ? colors.homeInk : colors.homeMuted} />
+                <Text style={[styles.secondaryBtnLabel, { color: canStart ? colors.homeInk : colors.homeMuted }]}>
+                  {Platform.OS === 'web' ? 'Upload a photo' : 'Upload'}
                 </Text>
               </TouchableOpacity>
-            )}
+            </View>
 
             <TouchableOpacity style={styles.skipBtn} onPress={leave} activeOpacity={0.7}>
               <Text style={[styles.skipLabel, { color: colors.homeMuted }]}>
@@ -539,6 +547,9 @@ const styles = StyleSheet.create({
   reasonRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderWidth: 1, borderRadius: 14, padding: spacing.md },
   reasonText: { flex: 1, fontSize: 14, fontFamily: 'Inter_400Regular' },
   scanPhotoWrap: { alignItems: 'center', gap: 4 },
+  smallPrint: { fontSize: 13, lineHeight: 18, textAlign: 'center', fontFamily: 'Inter_400Regular' },
+  pickRow: { flexDirection: 'row', gap: spacing.sm, alignSelf: 'stretch' },
+  pickBtn: { flex: 1, marginTop: 0 },
   scanPhoto: { width: 160, height: 160, borderRadius: radius.lg, borderWidth: 1 },
   newPhotoBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, width: '100%', borderWidth: 1, borderRadius: 18, paddingVertical: 13 },
   submitBtn: { flex: 2, alignItems: 'center', justifyContent: 'center', borderRadius: 18, paddingVertical: 14 },

@@ -451,3 +451,19 @@ No code changes needed:
 ## Later: daily incremental sync
 
 Designed, not built: `docs/research/authorised-seller-images/INCREMENTAL-SYNC.md`. Migration 090 and this script already record what it needs (`listed_at`, `images_signature`, per-seller sync checkpoint and switch), so the first import doesn't have to be redone.
+
+## Drop folder (maintainer's phone or Mac)
+
+`scripts/drop-folder.mjs` watches `iCloud Drive/PinHunt Drop/` and runs the archive route for you (staging only):
+
+- `PinHunt photos/`: the maintainer's own photos, registered as the direct source `pinhunt` (basis `other`, credited "PinHunt").
+- `Sellers/<name>/`: one folder per active seller allowed to display and modify their photos.
+- `…/Boards/`: whole-board photos, sent to board scanning (needs the staging API with `BOARD_SCAN_ENABLED` and `BOARD_BENCH_EMAIL` / `_PASSWORD`; otherwise they wait).
+
+Each new photo: HEIC → JPEG, `import-files` (unique name per content), `precheck`, `queue --include-non-pins` (dropped photos are pins, so the eBay title filter is skipped), then `bulk-images-process.mjs` for suggested matches. Originals move to `Done/<date>/` or `Problems/` with a note; `Activity log.txt` says what happened. Nothing is confirmed or published.
+
+```
+node --env-file=.env.staging scripts/drop-folder.mjs setup --apply      # folders (+ PinHunt source); re-run after registering a seller
+node --env-file=.env.staging scripts/drop-folder.mjs run [--apply]      # one pass
+node --env-file=.env.staging scripts/drop-folder.mjs install-agent --apply   # watch at login (LaunchAgent uk.pinhunt.drop-folder)
+```

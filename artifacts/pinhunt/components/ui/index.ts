@@ -25,3 +25,5 @@ export { Skeleton, SkeletonBlock, SkeletonTile, SkeletonGrid, SkeletonRow, Skele
 export { PinImage } from './PinImage';
 export type { PinImageProps } from './PinImage';
 export { ErrorState } from './ErrorState';
+export { PopoverMenu, measureAnchor } from './PopoverMenu';
+export type { PopoverMenuProps, PopoverMenuItem, PopoverAnchor } from './PopoverMenu';

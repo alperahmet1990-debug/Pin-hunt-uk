@@ -48,7 +48,7 @@ beforeEach(() => {
   sellerItems = [seller('1', 'Stitch Hidden Disney 2026'), seller('3', 'Kuzco')];
   mockPush.mockClear();
   delete mockParams.lane;
-  (global as any).fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+  (globalThis as any).fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
     const path = url.replace('https://api.test/api', '');
     const method = init.method ?? 'GET';
     const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });

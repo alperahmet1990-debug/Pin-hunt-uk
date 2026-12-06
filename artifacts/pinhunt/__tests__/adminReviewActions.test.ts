@@ -10,7 +10,7 @@ let reply: { status: number; body: unknown } = { status: 200, body: {} };
 beforeEach(() => {
   calls.length = 0;
   reply = { status: 200, body: {} };
-  (global as any).fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+  (globalThis as any).fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
     calls.push({ method: init.method ?? 'GET', url: url.replace('https://api.test/api', ''), body: init.body ? JSON.parse(String(init.body)) : undefined });
     return { ok: reply.status < 400, status: reply.status, json: async () => reply.body } as Response;
   });

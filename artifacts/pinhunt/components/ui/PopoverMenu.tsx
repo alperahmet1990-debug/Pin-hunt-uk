@@ -47,12 +47,23 @@ export interface PopoverMenuProps {
   width?: number;
 }
 
-/** Measure a trigger's position on screen, for `anchor`. */
+/** How long to wait for a measurement before opening the menu unanchored. */
+export const MEASURE_TIMEOUT_MS = 120;
+
+/**
+ * Measure a trigger's position on screen, for `anchor`. Resolves null (the
+ * menu then opens at the top right) when there is nothing to measure or the
+ * measurement doesn't come back in time, so a tap always opens the menu.
+ */
 export function measureAnchor(ref: React.RefObject<View | null>): Promise<PopoverAnchor | null> {
   return new Promise(resolve => {
     const node = ref.current;
-    if (!node) return resolve(null);
-    node.measureInWindow((x, y, width, height) => resolve({ x, y, width, height }));
+    if (!node || typeof node.measureInWindow !== 'function') return resolve(null);
+    const timer = setTimeout(() => resolve(null), MEASURE_TIMEOUT_MS);
+    node.measureInWindow((x, y, width, height) => {
+      clearTimeout(timer);
+      resolve(Number.isFinite(x) && Number.isFinite(y) ? { x, y, width, height } : null);
+    });
   });
 }
 

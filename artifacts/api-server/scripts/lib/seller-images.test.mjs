@@ -635,6 +635,14 @@ describe("catalogue precheck", () => {
     expect(st).toMatchObject({ selected: 1, skippedPinHasImage: 1 });
   });
 
+  it("queue --since and --source reach the database selection (drop folder: this pass's uploads only)", async () => {
+    const db = { photosToQueue: vi.fn(async () => []) };
+    await runQueue({ db, bulk: { existingHashes: async () => new Set() }, sharp, seller: SELLER, positions: [0], limit: 10, since: "2026-12-06T10:00:00.000Z", source: "seller_upload", apply: false });
+    expect(db.photosToQueue.mock.calls[0][4]).toMatchObject({ since: "2026-12-06T10:00:00.000Z", source: "seller_upload" });
+    expect(parseArgs(["queue", "--seller", "ace", "--limit", "5", "--since", "2026-12-06T10:00:00Z", "--source", "seller_upload"])).toMatchObject({ since: "2026-12-06T10:00:00.000Z", source: "seller_upload" });
+    expect(() => parseArgs(["queue", "--seller", "ace", "--limit", "5", "--since", "yesterday"])).toThrow(/--since/);
+  });
+
   it("--only reaches the database selection for details, store-photos and queue", async () => {
     const only = ["missing_image"];
     const db = { photosToQueue: vi.fn(async () => []), photosToStore: vi.fn(async () => []), itemsNeedingDetails: vi.fn(async () => []) };

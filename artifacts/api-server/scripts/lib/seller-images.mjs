@@ -87,6 +87,13 @@ export function parseArgs(argv) {
         i++;
         break;
       case "--set": o.set = take(i, a); i++; break;
+      case "--since": {
+        o.since = take(i, a); i++;
+        if (Number.isNaN(Date.parse(o.since))) throw new Error("--since takes a date and time, e.g. 2026-12-06T10:00:00Z");
+        o.since = new Date(o.since).toISOString();
+        break;
+      }
+      case "--source": o.source = take(i, a); i++; break;
       case "--only":
         o.only = take(i, a).split(",").map((v) => v.trim()).filter(Boolean);
         for (const v of o.only) if (!CATALOGUE_CHECKS.includes(v)) throw new Error(`--only takes precheck results: ${CATALOGUE_CHECKS.join(", ")}`);
@@ -1307,9 +1314,9 @@ export async function runImportFiles({ db, storage, sharp, seller, files, readFi
  * the listing's hint; matching starts when an App Creator opens the batch.
  * Nothing is matched, cleaned or published here.
  */
-export async function runQueue({ db, bulk, sharp, seller, positions, limit, set, includeLots, includeNonPins = false, includeImaged = false, only = null, apply }) {
+export async function runQueue({ db, bulk, sharp, seller, positions, limit, set, includeLots, includeNonPins = false, includeImaged = false, only = null, since = null, source = null, apply }) {
   assertEligible(seller, "queue");
-  const candidates = await db.photosToQueue(seller.id, positions, Math.min(limit * 3, QUEUE_MAX * 3), set, { includeImaged, includeNonPins, only });
+  const candidates = await db.photosToQueue(seller.id, positions, Math.min(limit * 3, QUEUE_MAX * 3), set, { includeImaged, includeNonPins, only, ...(since ? { since } : {}), ...(source ? { source } : {}) });
   const stats = { considered: candidates.length, queued: 0, skippedLots: 0, skippedNotPins: 0, skippedPinHasImage: 0, notPrechecked: 0, alreadyInMatcher: 0, batchId: null };
   const chosen = [];
   const notPins = [];

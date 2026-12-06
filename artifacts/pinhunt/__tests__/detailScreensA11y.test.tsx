@@ -82,7 +82,8 @@ jest.mock('@/context/ProfileContext', () => ({ useProfile: () => ({ profile: { i
 jest.mock('@/context/UnreadMessagesContext', () => ({ useUnreadMessages: () => ({ totalUnread: 0, markRead: jest.fn(), refresh: jest.fn() }) }));
 jest.mock('@/hooks/useCommunity', () => ({ useCommunity: () => ({ repo: mockRepo, userId: 'u1' }) }));
 jest.mock('@/hooks/useMarketplace', () => ({ useMarketplace: () => ({ repo: mockRepo, userId: 'u1' }) }));
-jest.mock('@/hooks/useFeature', () => ({ useFeature: () => ({ enabled: false, loading: false }) }));
+let mockFeatureEnabled = false;
+jest.mock('@/hooks/useFeature', () => ({ useFeature: () => ({ enabled: mockFeatureEnabled, loading: false }) }));
 jest.mock('@/hooks/useMyAccess', () => ({ useMyAccess: () => ({ isAdmin: false, isAppCreator: false, isContributor: false, loading: false }) }));
 jest.mock('@/hooks/useSetTraders', () => ({ useSetTraders: () => ({ available: [], loading: false }) }));
 jest.mock('@/context/CollectionContext', () => ({
@@ -140,6 +141,9 @@ describe('ScreenHeader on Find a Trade and Browse Catalogue (#278)', () => {
 
 // UX-066 (#308): a pin with no photo shows the drawn placeholder and invites one.
 describe('Pin detail with no photo (#308)', () => {
+  beforeEach(() => { mockFeatureEnabled = true; });
+  afterEach(() => { mockFeatureEnabled = false; });
+
   it('shows the placeholder and an Add a photo card that opens photo contribution', async () => {
     mockParams = { id: 'p2' };
     const Screen = require('../app/pin/[id]').default;
@@ -160,8 +164,33 @@ describe('Pin detail with no photo (#308)', () => {
   }, 30_000);
 });
 
+// #919: only people who can contribute photos are invited to.
+describe("Pin detail: photo links need photo contributions (#919)", () => {
+  it('hides Add a photo on a photo-less pin for someone who cannot contribute', async () => {
+    mockFeatureEnabled = false;
+    mockParams = { id: 'p2' };
+    const Screen = require('../app/pin/[id]').default;
+    await render(<Screen />);
+    for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+    expect(screen.getByLabelText('Dumbo Blue Sky. No photo yet')).toBeTruthy();
+    expect(screen.queryByTestId('add-photo-card')).toBeNull();
+  }, 30_000);
+
+  it('hides Suggest a better photo too', async () => {
+    mockFeatureEnabled = false;
+    mockParams = { id: 'p1' };
+    const Screen = require('../app/pin/[id]').default;
+    await render(<Screen />);
+    for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+    expect(screen.queryByTestId('suggest-photo-link')).toBeNull();
+  }, 30_000);
+});
+
 // #383: a pin with a photo offers "Suggest a better photo"; one without doesn't.
 describe('Pin detail: suggest a better photo (#383)', () => {
+  beforeEach(() => { mockFeatureEnabled = true; });
+  afterEach(() => { mockFeatureEnabled = false; });
+
   it('opens photo contribution in replace mode', async () => {
     mockParams = { id: 'p1' };
     const Screen = require('../app/pin/[id]').default;

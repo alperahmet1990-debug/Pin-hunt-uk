@@ -22,6 +22,7 @@ import { useBoards } from '@/context/BoardsContext';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import { FEATURES } from '@/constants/features';
 import { useMarketplace } from '@/hooks/useMarketplace';
+import { useFeature } from '@/hooks/useFeature';
 import { getPinImageSource } from '@/utils/pinImage';
 import { collectionStatusLine } from '@/utils/collectionStatusLine';
 import { QuickAddSheet } from '@/components/QuickAddSheet';
@@ -63,6 +64,10 @@ export default function PinDetailScreen() {
   const { pins, repository, ensureCollections } = usePinCatalogue();
 
   const { repo: marketplaceRepo, userId: myUserId } = useMarketplace();
+  // Photo contributions are open to whoever the 'catalogue_contributions'
+  // flag allows (#919): the Add / Suggest photo links are hidden for others,
+  // as on Profile, Home and Browse. Fails closed while loading.
+  const { enabled: canContribute } = useFeature('catalogue_contributions');
 
   const cachedPin = pins.find(p => p.id === id);
   const [fetchedPin, setFetchedPin] = useState<CataloguePin | null>(null);
@@ -312,7 +317,7 @@ export default function PinDetailScreen() {
             </Text>
           )}
           {/* #383: a pin with a photo can be offered a better one. */}
-          {!!pin.imageUrl && (
+          {!!pin.imageUrl && canContribute && (
             <TouchableOpacity
               testID="suggest-photo-link"
               onPress={() => router.push({ pathname: '/contribute-image/[pinId]', params: { pinId: pin.id, from: 'replace' } })}
@@ -341,8 +346,8 @@ export default function PinDetailScreen() {
             )}
           </View>
 
-          {/* UX-066 (#308): no catalogue photo yet; invite one. */}
-          {!pin.imageUrl && (
+          {/* UX-066 (#308), #919: no catalogue photo yet; invite one from people who can contribute. */}
+          {!pin.imageUrl && canContribute && (
             <View
               testID="add-photo-card"
               style={[styles.addPhotoCard, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}

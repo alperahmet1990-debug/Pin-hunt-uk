@@ -104,6 +104,17 @@
     }
   },
   {
+    "name": "scan-several-pins",
+    "path": "/scan",
+    "upload": "Choose Photo",
+    "identify": {
+      "matches": [],
+      "status": "several_pins",
+      "severalPins": true,
+      "pinCount": 6
+    }
+  },
+  {
     "name": "profile",
     "path": "/profile"
   },

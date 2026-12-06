@@ -464,8 +464,11 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
             .catch(() => [] as CataloguePin[])
         : Promise.resolve([] as CataloguePin[]),
     ]);
+    // The pins with photos take reserved places at the end, so the list the
+    // ranking reads never grows past SCAN_MAX_CANDIDATES.
     const foundIds = new Set(found.map((p) => p.id));
-    const catalogue = [...found, ...withPhotos.filter((p) => !foundIds.has(p.id))];
+    const photoExtras = withPhotos.filter((p) => !foundIds.has(p.id)).slice(0, SCAN_PHOTO_PEERS_SEARCHED);
+    const catalogue = [...found.slice(0, SCAN_MAX_CANDIDATES - photoExtras.length), ...photoExtras];
     timer.mark("candidates");
     if (catalogue.length === 0) {
       logTimings("empty-catalogue");

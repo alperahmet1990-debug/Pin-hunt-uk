@@ -41,6 +41,13 @@ export interface PinRepository {
   ): Promise<{ pins: CataloguePin[]; total: number }>;
 
   /**
+   * Verified, active pins whose title has a word spelled close to `term`
+   * ("Malificent" for "Maleficent"), closest first (migration 104). Returns []
+   * where the database has no such search. Optional: not every repository has it.
+   */
+  searchSimilarTitles?(term: string, limit?: number): Promise<CataloguePin[]>;
+
+  /**
    * Fetch a single pin by its stable pinhunt_id (e.g. "PHUK-00000001").
    * Returns null if not found or not accessible via RLS.
    */

@@ -18,7 +18,8 @@ const pin = (id: string, title: string, collection: string, imageUrl: string | n
 // 30 photo-less Maleficent pins, then the one with a photo (the real pin).
 const many = Array.from({ length: 30 }, (_, i) => pin(`PHUK-200000${String(i).padStart(2, "0")}`, `Maleficent ${i}`, `Villains ${i}`));
 const cutie = pin("PHUK-10128924", "Maleficent", "Animated Cuties Mystery Collection Series 2", "https://cdn.test/pin-catalogue/cutie.jpg");
-const state = vi.hoisted(() => ({ inCandidates: true, photoSearches: [] as unknown[] }));
+const state = vi.hoisted(() => ({ inCandidates: true, big: false, photoSearches: [] as unknown[] }));
+const lots = Array.from({ length: 200 }, (_, i) => pin(`PHUK-3${String(i).padStart(7, "0")}`, `Maleficent ${i}`, `Set ${i}`));
 vi.mock("@workspace/pin-repository", () => ({
   createSupabasePinRepository: () => ({
     // The direct "this character, with a photo" lookup finds the pin even
@@ -32,7 +33,7 @@ vi.mock("@workspace/pin-repository", () => ({
 }));
 vi.mock("../services/scanCandidates", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/scanCandidates")>()),
-  findCandidates: async () => (state.inCandidates ? [...many, cutie] : many),
+  findCandidates: async () => (state.big ? lots : state.inCandidates ? [...many, cutie] : many),
 }));
 vi.mock("../services/boardScan/references", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/boardScan/references")>()),
@@ -50,13 +51,14 @@ vi.mock("../services/usage-caps", async (importOriginal) => ({
 }));
 
 import app from "../app";
+import { SCAN_MAX_CANDIDATES } from "./scan";
 
 const reply = (content: string) => ({ choices: [{ message: { content } }] });
 const scan = () => request(app).post("/api/scan/identify").set("Authorization", "Bearer test-token").send({ imageBase64: "AAAA" });
 
 beforeEach(() => {
   create.mockReset();
-  Object.assign(state, { inCandidates: true, photoSearches: [] });
+  Object.assign(state, { inCandidates: true, big: false, photoSearches: [] });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.now() + Math.floor(Math.random() * 1e9) + 1e6);
 });
@@ -96,5 +98,18 @@ describe("same-character pins with a photo in the picture check (#944)", () => {
     await scan();
     const refs = JSON.stringify(create.mock.calls[2][0].messages).match(/Reference for PHUK-\d+/g) ?? [];
     expect(refs.slice(0, 3)).toEqual(["Reference for PHUK-20000001", "Reference for PHUK-20000002", "Reference for PHUK-10128924"]);
+  });
+
+  it("keeps the ranking's list within SCAN_MAX_CANDIDATES when the photo pins are added", async () => {
+    state.big = true;
+    create
+      .mockResolvedValueOnce(reply('{"characters":["Maleficent"],"keywords":[],"text":""}'))
+      .mockResolvedValueOnce(reply('[{"pinId":"PHUK-30000001","confidence":55,"reasoning":"a"}]'))
+      .mockResolvedValueOnce(reply('[{"pinId":"PHUK-30000001","confidence":70,"reasoning":"a","format_match":true}]'));
+    await scan();
+    const ranking = JSON.stringify(create.mock.calls[1][0].messages);
+    const ids = new Set(ranking.match(/PHUK-\d{8}/g) ?? []);
+    expect(ids.has("PHUK-10128924")).toBe(true);
+    expect(ids.size).toBeLessThanOrEqual(SCAN_MAX_CANDIDATES);
   });
 });

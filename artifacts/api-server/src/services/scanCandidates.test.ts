@@ -60,6 +60,56 @@ describe("findCandidates (#349)", () => {
   });
 });
 
+describe("findCandidates: big characters and misspelt titles (#944)", () => {
+  // Maleficent has 400 pins; the 120-pin character search sees an arbitrary
+  // slice, and "Cuties" alone matches 200 pins of every character.
+  const maleficent = Array.from({ length: 400 }, (_, i) => ({ id: `mal-${i}`, title: `Maleficent ${i}` }) as CataloguePin);
+  const cutiesMal = [
+    { id: "cuties-mal-1", title: "Maleficent", collection: "Animated Cuties Mystery Collection Series 2" },
+    { id: "cuties-mal-2", title: "Maleficent Dragon", collection: "Animated Cuties Mystery Collection Series 2" },
+  ] as CataloguePin[];
+  const cutiesOthers = Array.from({ length: 200 }, (_, i) => ({ id: `cuties-${i}`, title: `Cutie ${i}`, collection: "Animated Cuties" }) as CataloguePin);
+  const catalogue = (query: string, opts: { character?: string; limit?: number }) => {
+    const limit = opts.limit ?? 1000;
+    if (opts.character === "Maleficent" && !query) return maleficent.slice(0, limit);
+    if (opts.character === "Maleficent" && query.toLowerCase() === "cuties") return cutiesMal.slice(0, limit);
+    if (opts.character === "Maleficent") return [];
+    if (query.toLowerCase() === "cuties") return cutiesOthers.slice(0, limit);
+    if (query === "Maleficent") return maleficent.slice(0, limit);
+    return [];
+  };
+
+  it("a character with more than 120 pins plus a collection word puts that collection's pins first", async () => {
+    const { repo } = fakeRepo(catalogue, 1);
+    const out = await findCandidates(repo, { characters: ["Maleficent"], keywords: ["Cuties", "mystery"] });
+    const ids = out.map((p) => p.id);
+    expect(ids.slice(0, 2)).toEqual(["cuties-mal-1", "cuties-mal-2"]);
+    // Without the combined search they'd never appear: the character search
+    // returns an arbitrary 120 of Maleficent's 400 pins, and "Cuties" alone
+    // returns 80 of the 200 Cuties pins of other characters.
+    expect(ids.filter((id) => id.startsWith("cuties-mal"))).toHaveLength(2);
+  });
+
+  it("finds a title misspelt by one letter through the spelling-tolerant search", async () => {
+    const malificent = { id: "PHUK-10128924", title: "Malificent", collection: "Animated Cuties Mystery Collection Series 2" } as CataloguePin;
+    const { repo } = fakeRepo(catalogue, 1);
+    const similar: string[] = [];
+    const withSimilar = Object.assign(repo, {
+      searchSimilarTitles: async (term: string) => { similar.push(term); return term === "Maleficent" ? [malificent] : []; },
+    });
+    const ids = (await findCandidates(withSimilar, { characters: ["Maleficent"], keywords: ["chibi"] })).map((p) => p.id);
+    expect(similar).toEqual(["Maleficent"]);
+    expect(ids).toContain("PHUK-10128924");
+    expect(ids.indexOf("PHUK-10128924")).toBeLessThan(ids.indexOf("mal-0"));
+  });
+
+  it("works the same where the repository has no spelling-tolerant search", async () => {
+    const { repo } = fakeRepo(catalogue, 1);
+    const out = await findCandidates(repo, { characters: ["Maleficent"], keywords: [] });
+    expect(out[0].id).toBe("mal-0");
+  });
+});
+
 describe("styleSynonyms (#944)", () => {
   it("adds the catalogue's words for a style word, at most two", () => {
     expect(styleSynonyms(["chibi"])).toEqual(["cuties", "cutie"]);

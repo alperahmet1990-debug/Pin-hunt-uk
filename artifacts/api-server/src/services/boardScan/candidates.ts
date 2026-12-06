@@ -25,7 +25,7 @@
  * like the crop come before all of these.
  */
 import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
-import { findCandidates, styleSynonyms } from "../scanCandidates";
+import { findCandidates, SIMILAR_TITLE_LIMIT, styleSynonyms } from "../scanCandidates";
 
 const FOCUSED_CHARACTERS = 2;
 /** Other words for a style keyword searched with each character (#944). */
@@ -178,17 +178,22 @@ export async function findBoardCandidates(
       ? search("", { status: "active", collection: set.collection, limit: SET_LIMIT })
       : search(set.name, { status: "active", limit: LOOSE_SET_LIMIT }));
   }
+  // Titles spelled a letter or two differently from the character
+  // ("Malificent"), where the database has that search (migration 104, #944).
+  const similar: Array<Promise<CataloguePin[]>> = (opts.narrow ? [] : characters).map((character) =>
+    (repository.searchSimilarTitles?.(character, SIMILAR_TITLE_LIMIT) ?? Promise.resolve([])).catch(() => [] as CataloguePin[]));
   const text = textTerms
     .map((t) => t.trim())
     .filter((t) => t.length >= 3)
     .slice(0, 2)
     .map((t) => search(t, { status: "active", limit: TEXT_LIMIT }));
 
-  const [looksAlike, inSet, wholeSet, narrow, printed, broad] = await Promise.all([
+  const [looksAlike, inSet, wholeSet, narrow, spelledClose, printed, broad] = await Promise.all([
     Promise.resolve(lookalikes).catch(() => [] as CataloguePin[]),
     Promise.all(setSearches),
     Promise.all(wholeSets),
     Promise.all(focused),
+    Promise.all(similar),
     Promise.all(text),
     opts.narrow ? Promise.resolve([] as CataloguePin[]) : findCandidates(repository, description, textTerms).catch(() => [] as CataloguePin[]),
   ]);
@@ -208,6 +213,6 @@ export async function findBoardCandidates(
   for (const pins of inSet) add(pins);
   const setBudget = byId.size + Math.floor(cap * SET_SHARE);
   for (const pins of wholeSet) add(pins, setBudget);
-  for (const pins of [...narrow, ...printed, broad]) add(pins);
+  for (const pins of [...narrow, ...spelledClose, ...printed, broad]) add(pins);
   return [...byId.values()];
 }

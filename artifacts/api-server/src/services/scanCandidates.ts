@@ -2,6 +2,12 @@ import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
 
 /** Most catalogue candidates handed to the ranking stage. */
 export const MAX_CANDIDATES = 350;
+/** Character × specific-word searches run first (#944): this many of each, this many pins each. */
+const COMBINED_CHARACTERS = 2;
+const COMBINED_KEYWORDS = 3;
+export const COMBINED_LIMIT = 30;
+/** Pins per character from the spelling-tolerant title search (#944). */
+export const SIMILAR_TITLE_LIMIT = 20;
 
 /**
  * Find candidate pins for what the vision model saw in the photo.
@@ -22,6 +28,21 @@ export async function findCandidates(
 ): Promise<CataloguePin[]> {
   const safe = (p: Promise<CataloguePin[]>) => p.catch(() => [] as CataloguePin[]);
 
+  // First (#944): each of the top characters together with each specific
+  // word ("Maleficent" + "Cuties"), so a character with hundreds of pins
+  // still puts the ones from the described set first, ahead of its other pins.
+  const characters = [...new Set(description.characters.map((c) => c.trim()).filter((c) => c.length >= 2))].slice(0, COMBINED_CHARACTERS);
+  const charNames = new Set(characters.map((c) => c.toLowerCase()));
+  const words = [...new Set(description.keywords.map((k) => k.trim()))]
+    .filter((k) => k.length >= 3 && !charNames.has(k.toLowerCase()))
+    .slice(0, COMBINED_KEYWORDS);
+  const combinedSearches = characters.flatMap((character) =>
+    words.map((word) => safe(repository.searchPins(word, { status: "active", character, limit: COMBINED_LIMIT }))));
+  // Then titles spelled a letter or two differently ("Malificent"), where the
+  // database has that search (migration 104).
+  const similarTitleSearches = characters.map((character) =>
+    safe(repository.searchSimilarTitles?.(character, SIMILAR_TITLE_LIMIT) ?? Promise.resolve([])));
+
   // Character matches are the strongest signal.
   const characterSearches = description.characters
     .slice(0, 4)
@@ -35,7 +56,7 @@ export async function findCandidates(
     .filter((term) => term.length >= 3)
     .map((term) => safe(repository.searchPins(term, { status: "active", limit: 80 })));
 
-  const results = await Promise.all([...characterSearches, ...termSearches]);
+  const results = await Promise.all([...combinedSearches, ...similarTitleSearches, ...characterSearches, ...termSearches]);
   const byId = new Map<string, CataloguePin>();
   for (const pins of results) {
     for (const p of pins) if (!byId.has(p.id)) byId.set(p.id, p);

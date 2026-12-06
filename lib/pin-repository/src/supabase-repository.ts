@@ -251,6 +251,21 @@ class SupabasePinRepository implements PinRepository {
   private searchRpcAvailable = true;
   /** True until the database says search_catalogue_pins_bounded (migration 102) doesn't exist. */
   private boundedRpcAvailable = true;
+  /** True until the database says search_pins_similar_title (migration 104) doesn't exist. */
+  private similarTitleRpcAvailable = true;
+
+  async searchSimilarTitles(term: string, limit = 20): Promise<CataloguePin[]> {
+    const t = term.trim();
+    if (!this.similarTitleRpcAvailable || t.length < 4 || t.length > 60) return [];
+    const { data, error } = await this.client
+      .rpc('search_pins_similar_title' as never, { p_term: t, p_limit: Math.max(1, Math.min(limit, 50)) } as never)
+      .select(SELECT_PINS);
+    if (error) {
+      if (isMissingFunction(error)) { this.similarTitleRpcAvailable = false; return []; }
+      throw new PinRepositoryError('UPSTREAM_ERROR', error.message, error);
+    }
+    return ((data ?? []) as unknown as PinRow[]).map(rowToPin);
+  }
 
   /**
    * Text and character matching go through search_catalogue_pins (076) when

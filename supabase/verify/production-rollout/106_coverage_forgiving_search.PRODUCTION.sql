@@ -26,7 +26,10 @@
 --   3. it has 4+ letters and is spelled CLOSE TO a word in the title, set
 --      (collection / normalised_series) or main character: pg_trgm word
 --      similarity at its default threshold (0.6; "hiden" ~0.83 vs "hidden").
--- Words are now split on any punctuation, not just , ( ) and spaces.
+-- Words are now split on any punctuation, not just , ( ) and spaces (so % and
+-- _ in a word act as separators). A 1–2 character word is skipped unless it is
+-- a listed abbreviation, which then matches only its spelled-out name ("le" →
+-- "limited edition"). Only the first 100 characters and 8 words are used.
 -- A PHUK id prefix still matches as before. Filters, facets, counts, paging,
 -- ordering and who can see what are unchanged: the view (077) still limits
 -- rows to verified, searchable, active pins, and the callers' grants and
@@ -74,7 +77,8 @@ set search_path = public, pg_temp
 as $fn$
 declare
   w text := 'true';
-  q text := nullif(trim(coalesce(p_query, '')), '');
+  -- At most 100 characters and 8 words are used (bounds the WHERE text and the work per search).
+  q text := nullif(trim(left(coalesce(p_query, ''), 100)), '');
   -- Same nine fields as search_catalogue_pins (076).
   v_cols constant text[] := array['title', 'brand', 'collection', 'main_character', 'all_characters',
                                   'search_aliases', 'normalised_series', 'main_subject', 'release_scope'];
@@ -85,6 +89,7 @@ declare
   v_alts text[];
   v_alt text;
   v_or text;
+  v_count integer := 0;
 begin
   if p_ids is not null then w := w || format(' and v.pinhunt_id = any(%L::text[])', p_ids); end if;
   if p_year is not null then w := w || format(' and v.release_year = %L', p_year); end if;
@@ -100,7 +105,8 @@ begin
     for v_word in
       select x from unnest(regexp_split_to_array(lower(q), '[^[:alnum:]'']+')) as x where x <> ''
     loop
-      v_alts := array[v_word] || case v_word
+      exit when v_count >= 8;
+      v_alts := case when length(v_word) >= 3 then array[v_word] else array[]::text[] end || case v_word
         when 'wdw'  then array['walt disney world']
         when 'dlp'  then array['disneyland paris', 'disneyland resort paris']
         when 'dlrp' then array['disneyland resort paris', 'disneyland paris']
@@ -114,6 +120,10 @@ begin
         when 'lr'   then array['limited release']
         else array[]::text[]
       end;
+      -- A 1–2 character word (not an abbreviation) is skipped: it matches nearly
+      -- every pin and can't use the trigram indexes.
+      continue when cardinality(v_alts) = 0;
+      v_count := v_count + 1;
       v_or := '';
       foreach v_alt in array v_alts loop
         v_or := v_or || (select string_agg(format('p.%I ilike %L', c,
@@ -127,7 +137,7 @@ begin
       v_words := v_words || ' and (' || left(v_or, length(v_or) - 4) || ')';
     end loop;
 
-    -- A PHUK id prefix, or every word.
+    -- A PHUK id prefix, or every word (only the prefix when no word is left).
     if v_words = '' then
       w := w || format(' and v.pinhunt_id ilike %L',
         replace(replace(q, '%', '\%'), '_', '\_') || '%');

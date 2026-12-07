@@ -3964,5 +3964,8 @@
       "Scan 10 boards"
     ],
     "waitFor": "10 of 10 sent."
-  }
+  },
+  {"name": "home-end", "path": "/", "scroll": "end"},
+  {"name": "new-pins", "path": "/new-pins"},
+  {"name": "new-pins-contributor", "path": "/new-pins?demo_contributor=1"}
 ]

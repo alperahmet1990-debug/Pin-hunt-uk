@@ -178,7 +178,8 @@ router.get("/admin/pins/:pinhuntId/pin-and-pop", requireAdmin, async (req: Reque
  * poor_quality / other) replaces that photo, but only if it is still the
  * pin's current photo; if the pin's photo has changed since, 409 has_image
  * shows the admin the new one first. A "missing photo" contribution for a
- * pin that has gained a photo since also gets 409. replaceExisting: true
+ * pin that has gained a photo since also gets 409, unless seenImageUrl names
+ * that photo (the admin saw it and confirmed). replaceExisting: true
  * (the admin's "Replace and approve") replaces whatever is there.
  * Admin builds from before seenImageUrl existed don't send it; their
  * replacement proposals replace as they always did.
@@ -213,8 +214,11 @@ router.post("/admin/pin-images/:id/approve", requireAdmin, async (req: AdminRequ
     }, {
       // Older admin builds (no seenImageUrl): replacement proposals replace, as before.
       replaceExisting: body.replaceExisting === true || (isReplacementProposal && !sentSeen),
-      // Newer builds: replace only the photo the reviewer actually saw.
-      replaceIfCurrentIs: isReplacementProposal ? seen : undefined,
+      // Newer builds: replace only the photo the reviewer actually saw. This
+      // holds for "missing photo" contributions too: once the admin has seen
+      // the pin's new photo and confirmed in the card, the app sends that URL
+      // back as seenImageUrl. Ignoring it here left them in a 409 loop.
+      replaceIfCurrentIs: seen,
     });
     res.json({ image: published });
   } catch (err) {

@@ -24,7 +24,7 @@ Key: **C** = critical, stays with the maintainer · **A** = automatable with exi
 | `queue` a matcher batch (staging) | maintainer | A | nightly `--queue N`, sized to review capacity |
 | Start matching (open the batch in Admin) | maintainer opens the page | A | `bulk-images-process.mjs` (§2a), nightly with `--match`: batches are matched before you open them |
 | Confirm / skip matches | maintainer | **C** (approval) | unchanged; batches are ready when they open them |
-| `drafts` for new pins | maintainer | A | agent runs it; approving a draft is **C** |
+| `drafts` for new pins | maintainer | A | nightly with `--drafts N --drafts-by <profile id>` (§2); approving a draft is **C** |
 | Apply 090, 092, 096 to production | SQL editor, file by file | **C** (production write) | `apply-production-sql.mjs 090 092 096 --apply` (§3) |
 | Register sellers in production | hand-written SQL | **C** to apply, A to prepare | agent writes a guarded SQL file; applied with the same tool |
 | `promote … export` (staging, read) and `check` (production, read) | maintainer | A | agent runs both (dry-run rule, 4 Dec 2026) |
@@ -105,6 +105,8 @@ Reuse the values the staging API service (`Pin-hunt-uk`) already holds. **No pro
 **Watching it:** the last log line of each run is a JSON summary (counts only). `"failed": 0` means every step worked; a failed run exits 1, so Render marks it failed and emails you. Per-step logs go to `/tmp` on the job and disappear with it: re-run a step by hand to see one in full.
 
 **Queueing for review:** the command doesn't use `--queue`, so it makes no matcher batches. Once review keeps up, add `--queue 50` (50 photos per seller per night) to the command.
+
+**New pins overnight:** add `--drafts 20 --drafts-by <your staging profile id>` to the command. After each seller's photos are stored, up to 20 listings that match no catalogue pin (`possible_new_pin`, with enough detail; `SELLER-IMAGES.md` step 6) become pin submissions in your name, waiting in **Admin → Pin submissions**. The profile id must be an admin's (`profiles.is_admin`); otherwise the drafts step fails and the run reports it. Nothing enters the catalogue until you approve one. Each listing gets one draft at most, so re-runs never repeat one. It makes no eBay, AI or Pixian calls. Size `N` to what you can review. `--drafts` is at most 50 per seller, and the whole run drafts at most `--drafts-total` (default and maximum 100) across all sellers: sellers run in turn, and each gets what the earlier ones left.
 
 **Variation listings:** add `--variations` to the command (no new settings) to expand multi-variation listings into one listing per pin (§2).
 

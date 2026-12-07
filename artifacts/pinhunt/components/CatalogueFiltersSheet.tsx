@@ -334,10 +334,12 @@ export function CatalogueFiltersSheet({
                 value={draft.hideHave}
                 onValueChange={v => setDraft(d => ({ ...d, hideHave: v }))}
                 accessibilityLabel="Hide pins I have"
-                trackColor={{ true: colors.homeCoral, false: colors.homeLine }}
-                thumbColor={colors.homeSurface}
+                // Muted off track and a white thumb, so "off" stays visible on the
+                // dark sheet as well as the light one (homeLine/homeSurface vanish in dark).
+                trackColor={{ true: colors.homeCoral, false: colors.homeMuted }}
+                thumbColor="#FFFFFF"
                 // react-native-web colours the "on" thumb separately (default teal-green).
-                {...({ activeThumbColor: colors.homeSurface } as object)}
+                {...({ activeThumbColor: '#FFFFFF' } as object)}
               />
             </View>
           </View>

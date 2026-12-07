@@ -35,7 +35,9 @@
 --          are matched literally as in 076, so such searches behave as today.
 --      Score per word: 4 in the title, 3 in the set, 2 in the characters or
 --      park, 2 spelled close to the title, else 1; plus 3 when the words
---      appear together, in order, in the title.
+--      appear together, in order, in the title, and (words + 4) when they
+--      appear together, in order, in the set's name, so searching a set's
+--      name ("disney villains") puts that set first.
 --   2. public.catalogue_browse_search(p_tokens) returns the Browse Catalogue
 --      columns of the pins that match, with match_rank (the pin's score) and
 --      set_rank (the best score in its set). The app orders typed searches
@@ -188,8 +190,14 @@ begin
 
   -- The words together, in order, in the title.
   if v_count >= 2 then
-    rank_sql := rank_sql || format(' + (case when p.title ilike %L then 3 else 0 end)',
-      '%' || replace(replace(replace(array_to_string(v_terms[1:v_count], ' '), '\', '\\'), '%', '\%'), '_', '\_') || '%');
+    v_pat := '%' || replace(replace(replace(array_to_string(v_terms[1:v_count], ' '), '\', '\\'), '%', '\%'), '_', '\_') || '%';
+    rank_sql := rank_sql || format(' + (case when p.title ilike %L then 3 else 0 end)', v_pat);
+    -- ...or in the set's name: searching a set's name puts that set first.
+    -- The bonus (words + 4) beats any pin that has the words only in its own
+    -- title (at most 4 a word + 3), as each word scores at least 3 in the set.
+    rank_sql := rank_sql || format(
+      ' + (case when p.collection ilike %1$L or p.normalised_series ilike %1$L then %2$s else 0 end)',
+      v_pat, v_count + 4);
   end if;
 end
 $fn$;

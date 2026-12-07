@@ -35,6 +35,10 @@ const PINS = [
   [9, "Aladdin", "Walt Disney World Hidden Mickey 2023", "Aladdin", WDW, 2023],
   [10, "Goofy", "Animal Kingdom Hidden Mickey", "Goofy", WDW, 2019],
   [11, "Hidden Mickey Loose", "", "Mickey Mouse", WDW, 2018],
+  // A set searched by its name ("disney villains"), and a pin elsewhere with the words in its title.
+  [16, "Maleficent", "Disney Villains Framed Portrait Mystery Collection", "Maleficent", WDW, 2024],
+  [17, "Ursula", "Disney Villains Framed Portrait Mystery Collection", "Ursula", WDW, 2024],
+  [18, "Disney Villains Hades", "Brush of Magic", "Hades", "Disney Store", 2025],
   // Never shown by Browse Catalogue, whatever is typed:
   [12, "Hidden Mickey Unverified", "Hidden Mickey 2020", "Goofy", WDW, 2020, { verification_status: "needs_source_verification" }],
   [13, "Hidden Mickey Unsearchable", "Hidden Mickey 2020", "Goofy", WDW, 2020, { is_searchable: false }],
@@ -123,6 +127,17 @@ test("closest matches first; sets stay whole", async () => {
   // Untyped: everything browsable, all scores 0 (the app keeps its set order then).
   const all = await db.query("select distinct match_rank, set_rank from public.catalogue_browse_search('{}')");
   assert.deepEqual(all.rows, [{ match_rank: 0, set_rank: 0 }]);
+});
+
+test("searching a set's name puts that set first", async () => {
+  // Pin 18 has both words in its title, but the set named "Disney Villains ..." comes first.
+  assert.deepEqual(await browse(db, "disney villains"), [16, 17, 18]);
+  assert.deepEqual(await browse(db, "Disney Villains"), [16, 17, 18]);
+  // One word: no set bonus (a pin titled with the word still comes first), all found.
+  assert.deepEqual(sorted(await browse(db, "villains")), [16, 17, 18]);
+  assert.deepEqual(sorted(await browse(db, "disney vilains")), [16, 17, 18]); // close spelling
+  // Words out of order still match every pin, without the set bonus.
+  assert.deepEqual(sorted(await browse(db, "villains disney")), [16, 17, 18]);
 });
 
 test("pins Browse Catalogue never shows stay out", async () => {

@@ -1,0 +1,126 @@
+import request from "supertest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// GET /api/pins/:pinId/asking-prices (#912). Supabase is mocked; the route
+// must only read stored rows (no provider calls, no writes).
+
+const sb = vi.hoisted(() => ({
+  pin: { data: { id: "pin-uuid" } as unknown, error: null as unknown },
+  listings: [] as Array<Record<string, unknown>>,
+  listingsError: null as unknown,
+  reads: [] as Array<{ key: string; table: string; filters: string[] }>,
+  writes: 0,
+}));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: (_url: string, key: string) => ({
+    auth: {
+      getUser: async (token: string) => token === "good-token"
+        ? { data: { user: { id: "user-1" } }, error: null }
+        : { data: { user: null }, error: { message: "bad jwt" } },
+    },
+    from: (table: string) => {
+      const read = { key, table, filters: [] as string[] };
+      sb.reads.push(read);
+      const write = () => { sb.writes++; return Promise.resolve({ error: null }); };
+      const q: Record<string, unknown> = {
+        select: () => q,
+        eq: (c: string, v: unknown) => { read.filters.push(`${c}=${v}`); return q; },
+        in: (c: string, v: unknown[]) => { read.filters.push(`${c} in ${v.join(",")}`); return q; },
+        gt: (c: string) => { read.filters.push(`${c}>now`); return q; },
+        is: (c: string, v: unknown) => { read.filters.push(`${c} is ${v}`); return q; },
+        order: () => q,
+        limit: () => q,
+        maybeSingle: async () => sb.pin,
+        then: (ok: (r: unknown) => unknown) => Promise.resolve({ data: sb.listings, error: sb.listingsError }).then(ok),
+        insert: write, upsert: write, update: write, delete: write,
+      };
+      return q;
+    },
+  }),
+}));
+
+import app from "../app";
+import { resetAskingClientForTests } from "./market-valuations";
+
+const future = new Date(Date.now() + 7 * 864e5).toISOString();
+const listing = (price: number, source = "ebay_browse:ebay_gb_active", currency = "GBP") => ({
+  source_id: source, price, currency, price_kind: "active", accepted: true, expires_at: future,
+  last_seen_at: "2026-12-05T10:00:00Z", end_state: "active", ended_at: null,
+});
+
+beforeEach(() => {
+  vi.stubEnv("SUPABASE_URL", "https://supabase.test");
+  vi.stubEnv("SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-key");
+  vi.stubEnv("MARKET_VALUATION_V2_ENABLED", "false");
+  resetAskingClientForTests();
+  sb.pin = { data: { id: "pin-uuid" }, error: null };
+  sb.listings = [];
+  sb.listingsError = null;
+  sb.reads = [];
+  sb.writes = 0;
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const get = (pin = "PHUK-1", token = "good-token") => request(app).get(`/api/pins/${pin}/asking-prices`).set("Authorization", `Bearer ${token}`);
+
+describe("GET /api/pins/:pinId/asking-prices", () => {
+  it("needs a signed-in user", async () => {
+    expect((await request(app).get("/api/pins/PHUK-1/asking-prices")).status).toBe(401);
+    expect((await get("PHUK-1", "bad")).status).toBe(401);
+  });
+
+  it("returns per-market asking ranges, labelled as asking, even with the v2 sold values off", async () => {
+    sb.listings = [listing(8), listing(10), listing(12), listing(14), listing(20, "ebay_browse:ebay_us_active", "USD")];
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      pinId: "PHUK-1",
+      asking: [{ kind: "asking", market: "UK", currency: "GBP", sourceId: "ebay_browse:ebay_gb_active", low: 8, median: 11, high: 14, count: 4, latestSeenDate: "2026-12-05" }],
+    });
+    expect(JSON.stringify(res.body)).not.toMatch(/fair|sold|value/i);
+  });
+
+  it("returns an empty list with fewer than 4 listings", async () => {
+    sb.listings = [listing(8), listing(10), listing(12)];
+    expect((await get()).body.asking).toEqual([]);
+  });
+
+  it("finds the pin as the caller sees it, then reads only stored active eBay rows with the service role", async () => {
+    sb.listings = [listing(8)];
+    await get();
+    const pinRead = sb.reads.find((r) => r.table === "pins")!;
+    const listingRead = sb.reads.find((r) => r.table === "market_listings")!;
+    expect(pinRead.key).toBe("anon-key");
+    expect(listingRead.key).toBe("service-key");
+    expect(listingRead.filters).toEqual(expect.arrayContaining([
+      "pin_id=pin-uuid", "source_id in ebay_browse:ebay_gb_active,ebay_browse:ebay_us_active",
+      "price_kind=active", "accepted=true", "expires_at>now", "ended_at is null",
+    ]));
+    expect(sb.writes).toBe(0);
+  });
+
+  it("makes no provider calls", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    sb.listings = [listing(8), listing(9), listing(10), listing(11)];
+    await get();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("404s for a pin the caller can't see or a bad id; 500 on a read failure", async () => {
+    sb.pin = { data: null, error: null };
+    expect((await get()).status).toBe(404);
+    expect((await get("bad id!")).status).toBe(404);
+    sb.pin = { data: { id: "pin-uuid" }, error: null };
+    sb.listingsError = { message: "boom" };
+    expect((await get()).status).toBe(500);
+  });
+
+  it("503 without the service role", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    resetAskingClientForTests();
+    expect((await get()).status).toBe(503);
+  });
+});

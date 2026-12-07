@@ -33,7 +33,7 @@ export interface OutboxRow {
   id: number;
   recipient_id: string;
   actor_id: string | null;
-  kind: "message" | "trade";
+  kind: "message" | "trade" | "admin";
   title: string;
   body: string;
   data: Record<string, unknown> | null;

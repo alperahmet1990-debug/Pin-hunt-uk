@@ -3,6 +3,8 @@ import { logger } from "./lib/logger";
 import { recoverOrphanedImportBatches } from "./routes/catalogue-import";
 import { startDraftCleanup } from "./services/contributed-drafts-cleanup";
 import { startPushWorker, supabasePushStore } from "./services/push/outbox";
+import { startAdminAlerts, supabaseAdminAlertStore } from "./services/push/adminAlerts";
+import { onBoardFinished } from "./services/boardScan/pipeline";
 import { createClient } from "@supabase/supabase-js";
 import { startAutoResume } from "./services/pictureIndex/indexer";
 import { pictureIndexConfigured } from "./services/pictureIndex/vertex";
@@ -41,6 +43,9 @@ app.listen(port, (err) => {
   // PUSH_NOTIFICATIONS_ENABLED=true (and needs the service role).
   if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
     startPushWorker(logger, () => supabasePushStore(createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)));
+    // Admin pushes (#930): a dropped batch of boards matched; the review queue over 25.
+    const alerts = startAdminAlerts(logger, () => supabaseAdminAlertStore(createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)));
+    onBoardFinished(alerts.onBoardFinished);
   }
 
   // Picture index: carry on an unfinished build after a restart, and top up daily

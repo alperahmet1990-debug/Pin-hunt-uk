@@ -42,9 +42,35 @@ describe('New in the catalogue: See all', () => {
     expect(mockPage).toHaveBeenCalledTimes(2);
   });
 
-  it('says when the catalogue could not be read', async () => {
-    mockPage.mockRejectedValueOnce(new Error('Could not load the newest pins.'));
+  it('says when the catalogue could not be read, without showing the backend error', async () => {
+    mockPage.mockRejectedValueOnce(new Error('canceling statement due to statement timeout'));
     await render(<NewPinsScreen />);
-    expect(await screen.findByText('Could not load the newest pins.')).toBeTruthy();
+    expect(await screen.findByText('Could not load the newest pins. Pull down to try again.')).toBeTruthy();
+    expect(screen.queryByText(/statement timeout/)).toBeNull();
+  });
+
+  it('keeps Home and See all first pages apart: going back to Home asks for nothing again', async () => {
+    const { useNewestPins } = jest.requireActual('@/hooks/useNewestPins') as typeof import('@/hooks/useNewestPins');
+    const Home = () => { useNewestPins(12); return null; };
+    const home = await render(<Home />);
+    await act(async () => {});
+    await home.unmount();
+    const all = await render(<NewPinsScreen />);
+    expect(await screen.findByText('Pin 1')).toBeTruthy();
+    await all.unmount();
+    await render(<Home />);
+    await act(async () => {});
+    expect(mockPage.mock.calls.map(c => (c[0] as { limit: number }).limit)).toEqual([13, 31]);
+  });
+});
+
+describe('PinHunt ids sort newest first as text', () => {
+  it('eight zero-padded digits put text order and number order in step', () => {
+    // 078_pinhunt_id_sequence.sql: 'PHUK-' || lpad(n, 8, '0'); Pin & Pop pins are PHUK-(10,000,000 + P&P id).
+    const ids = [1, 42, 9999, 10000001, 10000010, 68048143].map(n => `PHUK-${String(n).padStart(8, '0')}`);
+    const asText = [...ids].sort().reverse();
+    const asNumber = [...ids].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    expect(asText).toEqual(asNumber);
+    expect(asText[0]).toBe('PHUK-68048143');
   });
 });

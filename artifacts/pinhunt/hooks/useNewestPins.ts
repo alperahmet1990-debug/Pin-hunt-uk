@@ -10,6 +10,11 @@
  * reference images live in a separate admin-only table and never come
  * through here.
  *
+ * Newest first is pinhunt_id descending. Every id is 'PHUK-' plus eight
+ * zero-padded digits (078_pinhunt_id_sequence.sql; Pin & Pop pins are
+ * PHUK-(10,000,000 + P&P id)), so text order is number order. Migration 088
+ * orders Catalogue Coverage's 'newest' the same way.
+ *
  * In mock mode (no Supabase) the context's pins are used, highest id first.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,12 +24,16 @@ import { usePinCatalogue } from '@/context/PinCatalogueContext';
 /** How long Home keeps the first page before asking again. */
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
-let firstPage: { limit: number; rows: CatalogueBrowsePin[]; more: boolean; at: number } | null = null;
+/** The first page, per page size, so Home and See all don't replace each other's. */
+const firstPages = new Map<number, { rows: CatalogueBrowsePin[]; more: boolean; at: number }>();
 
 /** Tests only. */
 export function resetNewestPinsCacheForTests() {
-  firstPage = null;
+  firstPages.clear();
 }
+
+const LOAD_ERROR = 'Could not load the newest pins. Pull down to try again.';
+const MORE_ERROR = 'Could not load more pins.';
 
 const toRow = (p: CataloguePin): CatalogueBrowsePin => ({
   id: p.id,
@@ -36,12 +45,14 @@ const toRow = (p: CataloguePin): CatalogueBrowsePin => ({
 
 export function useNewestPins(pageSize: number) {
   const { repository, pins } = usePinCatalogue();
+  const cachedFirst = firstPages.get(pageSize);
   // compiler-safe: only seeds state on mount, before anything is cached.
-  const fresh = repository && firstPage && firstPage.limit === pageSize && Date.now() - firstPage.at < CACHE_TTL_MS ? firstPage : null;
+  const fresh = repository && cachedFirst && Date.now() - cachedFirst.at < CACHE_TTL_MS ? cachedFirst : null;
   const [rows, setRows] = useState<CatalogueBrowsePin[]>(fresh?.rows ?? []);
   const [hasMore, setHasMore] = useState(fresh?.more ?? false);
   const [loading, setLoading] = useState(!fresh);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
   const rowsRef = useRef(rows);
@@ -63,8 +74,8 @@ export function useNewestPins(pageSize: number) {
       setLoading(false);
       return;
     }
-    const cached = firstPage;
-    if (!force && cached && cached.limit === pageSize && Date.now() - cached.at < CACHE_TTL_MS) {
+    const cached = firstPages.get(pageSize);
+    if (!force && cached && Date.now() - cached.at < CACHE_TTL_MS) {
       setRows(cached.rows);
       setHasMore(cached.more);
       setLoading(false);
@@ -77,11 +88,13 @@ export function useNewestPins(pageSize: number) {
       const page = await repository.getCatalogueBrowsePage({ sort: 'newest', offset: 0, limit: pageSize + 1 });
       const next = page.rows.slice(0, pageSize);
       const more = page.rows.length > pageSize;
-      firstPage = { limit: pageSize, rows: next, more, at: Date.now() };
+      firstPages.set(pageSize, { rows: next, more, at: Date.now() });
       setRows(next);
       setHasMore(more);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load the newest pins.');
+      // A fixed message: the backend's own text isn't for collectors.
+      if (__DEV__) console.warn('[useNewestPins] load failed', e);
+      setError(LOAD_ERROR);
     } finally {
       setLoading(false);
     }
@@ -106,14 +119,18 @@ export function useNewestPins(pageSize: number) {
       setRows(prev => [...prev, ...page.rows.slice(0, pageSize).filter(r => !seen.has(r.id))]);
       setHasMore(page.rows.length > pageSize);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load more pins.');
+      if (__DEV__) console.warn('[useNewestPins] load more failed', e);
+      setError(MORE_ERROR);
     } finally {
       busy.current = false;
       setLoadingMore(false);
     }
   }, [repository, pageSize, hasMore, mockRows]);
 
-  const refresh = useCallback(() => load(true), [load]);
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try { await load(true); } finally { setRefreshing(false); }
+  }, [load]);
 
-  return { rows, loading, loadingMore, hasMore, error, loadMore, refresh };
+  return { rows, loading, loadingMore, refreshing, hasMore, error, loadMore, refresh };
 }

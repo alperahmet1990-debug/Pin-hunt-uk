@@ -21,7 +21,7 @@ export default function NewPinsScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { enabled: canContribute } = useFeature('catalogue_contributions');
-  const { rows, loading, loadingMore, hasMore, error, loadMore, refresh } = useNewestPins(PAGE);
+  const { rows, loading, loadingMore, refreshing, hasMore, error, loadMore, refresh } = useNewestPins(PAGE);
   const open = useOpenNewPin(canContribute);
   const size = Math.floor((Math.min(width, 640) - SIDE * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
 
@@ -37,7 +37,7 @@ export default function NewPinsScreen() {
       renderItem={({ item }) => <NewPinTile pin={item} size={size} onPress={() => open(item)} />}
       onEndReached={() => { if (hasMore) void loadMore(); }}
       onEndReachedThreshold={0.5}
-      refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={colors.homeCoral} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.homeCoral} />}
       ListHeaderComponent={
         <Text style={[styles.intro, { color: colors.homeMuted }]}>
           {canContribute

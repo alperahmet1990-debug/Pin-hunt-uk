@@ -39,6 +39,7 @@ export function createReviewDb(tables: Record<string, Row[]>, opts: { failTables
       select(_cols?: string, o?: { count?: string; head?: boolean }) { count = !!o?.count; head = !!o?.head; return q; },
       eq(col: string, v: unknown) { filters.push((r) => get(r, col) === v); return q; },
       neq(col: string, v: unknown) { filters.push((r) => get(r, col) !== null && get(r, col) !== undefined && get(r, col) !== v); return q; },
+      gte(col: string, v: unknown) { filters.push((r) => get(r, col) !== null && get(r, col) !== undefined && String(get(r, col)) >= String(v)); return q; },
       in(col: string, vs: unknown[]) { filters.push((r) => vs.includes(get(r, col))); return q; },
       not(col: string, op: string, v: unknown) {
         if (op !== "is" || v !== null) throw new Error("fake: only not(col, 'is', null)");

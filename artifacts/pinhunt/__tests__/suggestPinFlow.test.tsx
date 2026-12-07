@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AddPinScreen, { CatalogueCheck } from '../app/add-pin';
 import { saveAiPhotoConsent } from '../utils/aiPhotoConsent';
+import { chooseLibraryInPinCamera, closePinCamera, layoutPinCamera, shootPinCamera } from './helpers/pinCamera';
 
 // Add a pin (#394; was UX-011, #121; three steps since #612): photo, then an
 // explicit "Is it one of these?" check, then details with a required name and
@@ -30,6 +31,11 @@ jest.mock('@/context/PinCatalogueContext', () => ({
 jest.mock('@/utils/submissionImage', () => ({
   pickSubmissionImage: jest.fn(() => Promise.resolve({ uri: 'file:///front.jpg', width: 800, height: 800, base64: 'front64' })),
   compressSubmissionImage: jest.fn(),
+}));
+// The pin camera crops its shot to the frame (#392, #989).
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: jest.fn(() => Promise.resolve({ uri: 'file:///cropped.jpg', width: 2000, height: 2000 })),
+  SaveFormat: { JPEG: 'jpeg' },
 }));
 jest.mock('@/utils/identifyPin', () => ({ identifyPin: (...args: unknown[]) => mockIdentify(...args), recordScanOutcome: jest.fn() }));
 jest.mock('@/components/KeyboardAwareScrollViewCompat', () => ({ KeyboardAwareScrollViewCompat: require('react-native').ScrollView }));
@@ -141,8 +147,33 @@ describe('Add a pin: photo, then name (#394, #612)', () => {
   it('Take Photo opens the full-screen camera on a phone (#392)', async () => {
     await render(<AddPinScreen />);
     await fireEvent.press(screen.getByText('Take Photo'));
-    expect(screen.getByTestId('full-screen-camera')).toBeTruthy();
+    expect(await screen.findByTestId('full-screen-camera')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Close camera' })).toBeTruthy();
+    await layoutPinCamera();
+    expect(screen.getByText('Front of the pin, fill the frame')).toBeTruthy();
+  });
+
+  it('a front shot from the camera is compressed and cleaned up (#989)', async () => {
+    const compress = jest.requireMock('@/utils/submissionImage').compressSubmissionImage as jest.Mock;
+    compress.mockResolvedValueOnce({ uri: 'file:///front.jpg', width: 800, height: 800, base64: 'front64' });
+    await render(<AddPinScreen />);
+    await fireEvent.press(screen.getByText('Take Photo'));
+    await shootPinCamera();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/pin-submissions/preview'), expect.anything()));
+    expect(compress).toHaveBeenCalledWith('file:///cropped.jpg', 2000, 2000);
+  });
+
+  it('the front camera\'s library button and close still work (#989)', async () => {
+    const pick = jest.requireMock('@/utils/submissionImage').pickSubmissionImage as jest.Mock;
+    await render(<AddPinScreen />);
+    await fireEvent.press(screen.getByText('Take Photo'));
+    await closePinCamera();
+    expect(pick).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Take Photo'));
+    await chooseLibraryInPinCamera();
+    await waitFor(() => expect(pick).toHaveBeenCalledWith('library'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/pin-submissions/preview'), expect.anything()));
   });
 });
 
@@ -439,6 +470,8 @@ describe('Photo clean-up notice (#300)', () => {
 // #257: an optional back photo, sent as taken for the admin.
 describe('Add a pin: back photo (#257)', () => {
   const pick = () => jest.requireMock('@/utils/submissionImage').pickSubmissionImage as jest.Mock;
+  const compress = () => jest.requireMock('@/utils/submissionImage').compressSubmissionImage as jest.Mock;
+  const BACK = { uri: 'file:///back.jpg', width: 800, height: 800, base64: 'back64' };
 
   it('is optional: submitting without it sends no back photo', async () => {
     await toDetails();
@@ -461,11 +494,43 @@ describe('Add a pin: back photo (#257)', () => {
     expect(submitted()).toMatchObject({ frontDraftPath: 'drafts/x.jpg', backImageBase64: 'back64' });
   });
 
+  it('"Add back photo" opens the PinHunt pin camera with a back coach line (#989)', async () => {
+    await toPhoto();
+    compress().mockResolvedValueOnce(BACK);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a back photo' }));
+    await layoutPinCamera();
+    expect(screen.getByText('Back of the pin, fill the frame')).toBeTruthy();
+    await shootPinCamera();
+    expect(await screen.findByLabelText('Back of the pin')).toBeTruthy();
+    // The photo arrives cropped to the frame and is compressed as before.
+    expect(compress()).toHaveBeenLastCalledWith('file:///cropped.jpg', 2000, 2000);
+    expect(pick()).not.toHaveBeenCalledWith('camera');
+    expect(screen.queryByTestId('full-screen-camera')).toBeNull();
+  });
+
+  it('the camera\'s library button picks the back photo from the library (#989)', async () => {
+    await toPhoto();
+    pick().mockResolvedValueOnce(BACK);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a back photo' }));
+    await chooseLibraryInPinCamera();
+    expect(await screen.findByLabelText('Back of the pin')).toBeTruthy();
+    expect(pick()).toHaveBeenLastCalledWith('library');
+  });
+
+  it('closing the camera adds no back photo (#989)', async () => {
+    await toPhoto();
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a back photo' }));
+    await closePinCamera();
+    expect(screen.queryByTestId('full-screen-camera')).toBeNull();
+    expect(screen.queryByLabelText('Back of the pin')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add a back photo' })).toBeTruthy();
+  });
+
   it('can be removed before submitting', async () => {
     await toPhoto();
-    pick().mockResolvedValueOnce({ uri: 'file:///back.jpg', width: 800, height: 800, base64: 'back64' });
+    compress().mockResolvedValueOnce(BACK);
     await fireEvent.press(screen.getByRole('button', { name: 'Add a back photo' }));
-    expect(pick()).toHaveBeenLastCalledWith('camera');
+    await shootPinCamera();
     await screen.findByLabelText('Back of the pin');
     await fireEvent.press(screen.getByRole('button', { name: 'Remove the back photo' }));
     expect(screen.queryByLabelText('Back of the pin')).toBeNull();
@@ -488,8 +553,9 @@ describe('Add a pin: back photo (#257)', () => {
 
   it('"Add Another Pin" starts fresh: no back photo, rights unticked', async () => {
     await toPhoto();
-    pick().mockResolvedValueOnce({ uri: 'file:///back.jpg', width: 800, height: 800, base64: 'back64' });
+    compress().mockResolvedValueOnce(BACK);
     await fireEvent.press(screen.getByRole('button', { name: 'Add a back photo' }));
+    await shootPinCamera();
     await screen.findByLabelText('Back of the pin');
     await toDetailsFromHere();
     await typeName('Lantern');

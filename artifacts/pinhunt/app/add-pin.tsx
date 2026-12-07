@@ -3,8 +3,9 @@
  *
  * Steps (#612):
  *  0 — Photo: the front photo, the image-rights tick and an optional back
- *      photo. "Take Photo" opens the full-screen pin camera (#392) on
- *      iOS/Android. The photo is cleaned up and the AI scan starts on it.
+ *      photo. "Take Photo" and the back photo's camera button open the
+ *      full-screen pin camera (#392, #989) on iOS/Android. The photo is
+ *      cleaned up and the AI scan starts on it.
  *  1 — Check: "Is it one of these?". The collector answers "Yes, it's this
  *      one" (opens that pin, no submission) or "No, it's new". Skipped when
  *      the photo came from the scan screen's "can't find it", which already
@@ -55,7 +56,7 @@ import { RightsCheck } from '@/components/RightsCheck';
 import { useAiPhotoConsent } from '@/hooks/useAiPhotoConsent';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useAuth } from '@/context/AuthContext';
-import { compressSubmissionImage, pickSubmissionImage, type PickedImage } from '@/utils/submissionImage';
+import { compressSubmissionImage, type PickedImage } from '@/utils/submissionImage';
 import { API_BASE } from '@/lib/apiBase';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import { PinImage } from '@/components/ui/PinImage';
@@ -63,8 +64,7 @@ import { getPinImageSource } from '@/utils/pinImage';
 import { localDuplicateCandidates, MIN_DUPLICATE_QUERY, OTHER_PARK, PARKS, parkChoice, scanHint, setSuggestions, submissionDisplayName } from '@/utils/suggestPin';
 import { identifyPin } from '@/utils/identifyPin';
 import { sharedCandidateSet } from '@/utils/scanRecovery';
-import { FullScreenCamera } from '@/components/scan/FullScreenCamera';
-import type { ScanCameraPhoto } from '@/components/scan/ScanCamera';
+import { BACK_COACH, FRONT_COACH, usePinCamera } from '@/hooks/usePinCamera';
 import type { CataloguePin, SubmissionCheckAnswer } from '@workspace/pin-repository';
 import { radius, spacing } from '@/constants/theme';
 import { validateSubmissionFields } from '@/utils/submissionValidation';
@@ -85,9 +85,6 @@ type EditionValue = (typeof EDITION_TYPES)[number]['value'];
 const STEPS = ['Photo', 'Check', 'Details'];
 const CHECK_STEP = 1;
 const DETAILS_STEP = 2;
-
-/** The live pin camera is native-only; web keeps the photo picker. */
-const LIVE_CAMERA = Platform.OS !== 'web';
 
 
 interface AiMatch { pin: CataloguePin; confidence: number }
@@ -464,7 +461,8 @@ export default function AddPinScreen() {
   const filledFromScan = Boolean(nameHint || brandHint || setHint || hints.characters);
 
   const [step, setStep] = useState(0);
-  const [cameraOpen, setCameraOpen] = useState(false);
+  // The pin camera for the front and back photos (#392, #989).
+  const pinCamera = usePinCamera();
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
 
   // "Is it one of these?": the AI scan of the front photo.
@@ -665,19 +663,12 @@ export default function AddPinScreen() {
     void consent.ensure().then(ok => { if (ok) void openFrontPicker(source); });
   };
   const openFrontPicker = async (source: 'camera' | 'library') => {
-    if (source === 'camera' && LIVE_CAMERA) { setCameraOpen(true); return; }
-    const img = await pickSubmissionImage(source);
+    // The camera's photo comes back already cropped to its frame.
+    const img = await pinCamera.pickImage(source, FRONT_COACH);
     if (img) acceptFront(img);
   };
-  /** From the full-screen camera: already cropped to its frame. */
-  const onCameraPhoto = (photo: ScanCameraPhoto) => {
-    setCameraOpen(false);
-    compressSubmissionImage(photo.uri, photo.width, photo.height)
-      .then(acceptFront)
-      .catch(() => Alert.alert('Could not read the photo', 'Please try again, or choose a photo.'));
-  };
   const pickBack = async (source: 'camera' | 'library') => {
-    const img = await pickSubmissionImage(source);
+    const img = await pinCamera.pickImage(source, BACK_COACH);
     if (img) setBack(img);
   };
 
@@ -1088,8 +1079,8 @@ export default function AddPinScreen() {
       {front && rights}
       <BackPhotoCard
         uri={back?.uri ?? null}
-        onCamera={() => pickBack('camera')}
-        onLibrary={() => pickBack('library')}
+        onCamera={() => { void pickBack('camera'); }}
+        onLibrary={() => { void pickBack('library'); }}
         onRemove={() => setBack(null)}
         colors={colors}
       />
@@ -1131,16 +1122,7 @@ export default function AddPinScreen() {
   return (
     <>
       <Stack.Screen options={{ title: 'Add a pin' }} />
-      {LIVE_CAMERA && (
-        <FullScreenCamera
-          visible={cameraOpen}
-          onClose={() => setCameraOpen(false)}
-          onCapture={onCameraPhoto}
-          onError={() => Alert.alert('Could not take the photo', 'Please try again, or choose a photo.')}
-          onLibrary={() => { void pickFront('library'); }}
-          coach="Front of the pin, fill the frame"
-        />
-      )}
+      {pinCamera.cameraElement}
       {/* Scrolls the focused field above the keyboard (UX-011). */}
       <KeyboardAwareScrollViewCompat
         style={{ flex: 1, backgroundColor: colors.homeBackground }}

@@ -1,6 +1,9 @@
 /**
  * My Submissions — list of the authenticated user's pin catalogue contributions.
  * Shows front-image thumbnail, proposed name, status, date, and reviewer notes.
+ * Below the pins, "Photos you sent" lists the contributor's photo
+ * contributions (#920): Pending review, Approved (with the pin it now
+ * illustrates) or Not used (with the admin's reason).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -22,8 +25,9 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { isDemoMode, DEMO_MY_PHOTOS } from '@/lib/demoMode';
 import { radius, spacing } from '@/constants/theme';
-import type { PinSubmission, PinSubmissionStatus } from '@workspace/pin-repository';
+import type { ContributedPinImage, PinSubmission, PinSubmissionStatus } from '@workspace/pin-repository';
 import { useSubmissionNotifications } from '@/context/SubmissionNotificationsContext';
 import { submissionDisplayName } from '@/utils/suggestPin';
 import { formatDate } from '@/utils/format';
@@ -52,6 +56,80 @@ function statusColor(status: PinSubmissionStatus, colors: ReturnType<typeof useC
     case 'rejected': return colors.destructive;
     case 'needs_changes': return colors.wanted;
   }
+}
+
+const PHOTO_LABEL: Record<ContributedPinImage['status'], string> = {
+  pending:  'Pending review',
+  approved: 'Approved',
+  rejected: 'Not used',
+};
+
+function photoColor(status: ContributedPinImage['status'], colors: ReturnType<typeof useColors>): string {
+  switch (status) {
+    case 'pending': return colors.homeSandInk;
+    case 'approved': return colors.owned;
+    case 'rejected': return colors.homeMuted;
+  }
+}
+
+function PhotoCard({
+  photo,
+  imageUrl,
+  colors,
+  onPress,
+}: {
+  photo: ContributedPinImage;
+  imageUrl?: string;
+  colors: ReturnType<typeof useColors>;
+  onPress?: () => void;
+}) {
+  const market = useFormatMarket();
+  const sColor = photoColor(photo.status, colors);
+  const pinName = photo.pinTitle ?? photo.pinhuntId ?? 'a pin';
+  const note = photo.reviewerNotes?.trim();
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      disabled={!onPress}
+      activeOpacity={0.85}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`Photo for ${pinName}, ${PHOTO_LABEL[photo.status]}`}
+      style={[
+        styles.card,
+        { backgroundColor: colors.homeSurface, borderColor: colors.homeLine, borderRadius: radius.lg, borderWidth: 1 },
+      ]}
+    >
+      <View style={[styles.thumb, { backgroundColor: colors.homeAqua, borderRadius: radius.sm - 2 }]}>
+        {imageUrl ? (
+          <Image source={{ uri: imageUrl }} style={styles.thumbImg} resizeMode="cover" />
+        ) : (
+          <Feather name="image" size={24} color={colors.homeMuted} />
+        )}
+      </View>
+      <View style={styles.cardInfo}>
+        <Text style={[styles.cardName, { color: colors.homeInk }]} numberOfLines={2}>{pinName}</Text>
+        <View style={styles.cardMeta}>
+          <View style={[styles.statusBadge, { backgroundColor: sColor + '18' }]}>
+            <Text style={[styles.statusLabel, { color: sColor }]}>{PHOTO_LABEL[photo.status]}</Text>
+          </View>
+          <Text style={[styles.cardDate, { color: colors.homeMuted }]}>
+            {formatDate(photo.createdAt, 'medium', { market })}
+          </Text>
+        </View>
+        {photo.status === 'approved' && (
+          <Text style={[styles.cardBrand, { color: colors.owned }]}>Now the photo for {pinName}.</Text>
+        )}
+        {photo.status === 'rejected' && (
+          <View style={[styles.reviewerNoteBox, { backgroundColor: colors.homeAqua }]}>
+            <Feather name="message-circle" size={11} color={colors.homeMuted} />
+            <Text style={[styles.reviewerNote, { color: colors.homeMuted }]}>
+              {note ? note : 'No reason was given.'}
+            </Text>
+          </View>
+        )}
+      </View>
+    </TouchableOpacity>
+  );
 }
 
 function SubmissionCard({
@@ -178,6 +256,8 @@ export default function MySubmissionsScreen() {
 
   const [submissions, setSubmissions] = useState<PinSubmission[]>([]);
   const [imageUrls, setImageUrls]     = useState<Record<string, string>>({});
+  const [photos, setPhotos]           = useState<ContributedPinImage[]>([]);
+  const [photoUrls, setPhotoUrls]     = useState<Record<string, string>>({});
   const [loading, setLoading]         = useState(true);
   const [refreshing, setRefreshing]   = useState(false);
   const [error, setError]             = useState<string | null>(null);
@@ -223,6 +303,12 @@ export default function MySubmissionsScreen() {
   }, []);
 
   const load = useCallback(async (isRefresh = false) => {
+    if (isDemoMode) {
+      // Screenshot harness only (no Supabase): show the photo states.
+      setPhotos(DEMO_MY_PHOTOS);
+      setLoading(false);
+      return;
+    }
     if (!repo || !userId) { setLoading(false); return; }
     try {
       if (isRefresh) setRefreshing(true); else setLoading(true);
@@ -239,6 +325,26 @@ export default function MySubmissionsScreen() {
         }),
       );
       setImageUrls(urls);
+
+      // Photo contributions. A failure here must not hide the pin list.
+      try {
+        const mine = await repo.getMyContributedImages(userId);
+        setPhotos(mine);
+        const pUrls: Record<string, string> = {};
+        await Promise.all(
+          mine.map(async p => {
+            try {
+              const { data: signed } = await supabase.storage
+                .from('pin-contributed-images')
+                .createSignedUrl(p.storagePath, SIGNED_URL_TTL_SECONDS);
+              if (signed?.signedUrl) pUrls[p.id] = signed.signedUrl;
+            } catch { /* thumbnail is optional */ }
+          }),
+        );
+        setPhotoUrls(pUrls);
+      } catch {
+        setPhotos([]);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load submissions.');
     } finally {
@@ -394,7 +500,7 @@ export default function MySubmissionsScreen() {
               <Text style={{ color: colors.homeCoral, fontFamily: 'Inter_500Medium' }}>Try Again</Text>
             </TouchableOpacity>
           </View>
-        ) : submissions.length === 0 ? (
+        ) : submissions.length === 0 && photos.length === 0 ? (
           <View style={styles.empty}>
             <Feather name="inbox" size={40} color={colors.homeMuted} />
             <Text style={[styles.emptyTitle, { color: colors.homeInk }]}>No submissions yet</Text>
@@ -404,9 +510,11 @@ export default function MySubmissionsScreen() {
           </View>
         ) : (
           <>
+            {submissions.length > 0 && (
             <Text style={[styles.countLabel, { color: colors.homeMuted }]}>
               {submissions.length} submission{submissions.length !== 1 ? 's' : ''}
             </Text>
+            )}
             {submissions.map(s => (
               <SubmissionCard
                 key={s.id}
@@ -424,6 +532,29 @@ export default function MySubmissionsScreen() {
                 onImageError={() => refreshImageUrl(s.id)}
               />
             ))}
+            {photos.length > 0 && (
+              <>
+                <Text
+                  accessibilityRole="header"
+                  style={[styles.sectionTitle, { color: colors.homeInk }]}
+                >
+                  Photos you sent
+                </Text>
+                {photos.map(p => (
+                  <PhotoCard
+                    key={p.id}
+                    photo={p}
+                    imageUrl={photoUrls[p.id]}
+                    colors={colors}
+                    onPress={
+                      p.status === 'approved' && p.pinhuntId
+                        ? () => router.push({ pathname: '/pin/[id]', params: { id: p.pinhuntId! } })
+                        : undefined
+                    }
+                  />
+                ))}
+              </>
+            )}
           </>
         )}
       </ScrollView>
@@ -440,6 +571,7 @@ const styles = StyleSheet.create({
   },
   addBtnLabel: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
   countLabel: { fontSize: 12, fontFamily: 'Inter_400Regular', marginBottom: spacing.sm + 2 },
+  sectionTitle: { fontSize: 16, fontFamily: 'Inter_600SemiBold', marginTop: spacing.md, marginBottom: spacing.sm + 2 },
   empty: { alignItems: 'center', paddingTop: 60, gap: spacing.md },
   emptyTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold' },
   emptySub: { fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center', lineHeight: 20, maxWidth: 280 },

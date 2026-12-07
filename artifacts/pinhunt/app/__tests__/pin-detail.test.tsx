@@ -32,7 +32,7 @@ jest.mock('@/components/YourPriceEditor', () => ({ YourPriceEditor: () => null }
 jest.mock('@/components/locations/WhereItLivesRow', () => ({ WhereItLivesRow: () => null }));
 jest.mock('@/lib/pinLocationService', () => ({ getPinLocationService: () => ({}) }));
 jest.mock('@/components/YourPriceRow', () => ({ YourPriceRow: () => null, useHasMyPrice: () => false }));
-jest.mock('@/components/SoldPriceCard', () => ({ SoldPriceCard: () => null }));
+jest.mock('@/components/PriceCard', () => ({ PriceCard: () => null }));
 jest.mock('@/hooks/useSoldPrices', () => ({ useSoldPrices: () => ({ status: 'off' }) }));
 jest.mock('@/components/ui/PinImage', () => ({ PinImage: () => null }));
 jest.mock('@/lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: false }));

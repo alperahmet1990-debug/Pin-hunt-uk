@@ -1175,6 +1175,8 @@ export interface CatalogueBrowsePageQuery {
   edition?: string;
   /** Any of these edition_type values (matches several stored spellings of one edition). */
   editions?: string[];
+  /** A CATALOGUE_MAKERS key (catalogue-makers.ts), e.g. "loungefly". */
+  maker?: string;
   /** true: only pins with no set; false: only pins with a set; omitted: both. */
   uncategorised?: boolean;
   offset: number;

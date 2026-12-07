@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { makerOrFilter } from './catalogue-makers';
 import { PinRepositoryError, type PinRepository } from './repository';
 import type {
   AiMatchAdapter,
@@ -137,6 +138,25 @@ export function searchTokens(query: string): string[] {
 
 /** Words sent to the Browse Catalogue search and filter counts: what 110's search reads, so both agree. */
 const BROWSE_SEARCH_MAX_WORDS = 50;
+
+/**
+ * A search that is an id rather than words: a Pin & Pop id ("102829",
+ * "#102829", "P&P 102829", "Pin & Pop #102829") or a PinHunt id
+ * ("PHUK-10102829"). Pin & Pop pins are imported as PHUK-(10000000 + their
+ * Pin & Pop id), so both resolve to an indexed pinhunt_id lookup. A bare
+ * number also still matches titles (FiGPiN numbers: "Stitch (#1783)").
+ * Null for anything else, which searches as words.
+ */
+export function idSearch(query: string): { pinhuntId: string; titleNumber?: string } | null {
+  const q = query.trim();
+  const phuk = /^phuk-(\d{8})$/i.exec(q);
+  if (phuk) return { pinhuntId: `PHUK-${phuk[1]}` };
+  const pnp = /^(?:(?:p\s*&\s*p|pin\s*(?:&|and)\s*pop)\s*)?#?\s*(\d{1,7})$/i.exec(q);
+  if (!pnp) return null;
+  const n = Number(pnp[1]);
+  if (!n) return null;
+  return { pinhuntId: `PHUK-${10000000 + n}`, titleNumber: String(n) };
+}
 
 /** Largest limit search_catalogue_pins_bounded (102) accepts. */
 const BOUNDED_MAX_LIMIT = 1000;
@@ -546,8 +566,10 @@ class SupabasePinRepository implements PinRepository {
 
   async getCatalogueBrowsePage(p: CatalogueBrowsePageQuery): Promise<{ rows: CatalogueBrowsePin[]; total: number | null }> {
     const cols = 'pinhunt_id, title, collection, normalised_series, brand, release_year, edition_type, image_url, main_character, all_characters';
+    // A Pin & Pop or PinHunt id is a lookup, not words.
+    const byId = idSearch(p.query ?? '');
     // At most the 50 words 110's search reads (it also stops at 100 characters).
-    const tokens = searchTokens(p.query ?? '').slice(0, BROWSE_SEARCH_MAX_WORDS);
+    const tokens = byId ? [] : searchTokens(p.query ?? '').slice(0, BROWSE_SEARCH_MAX_WORDS);
     // An exact count of the whole catalogue reads every row (~117k) and can
     // pass the statement timeout; 'estimated' lets PostgREST use the planner.
     const count = p.withCount ? { count: p.withCount === 'estimated' ? ('estimated' as const) : ('exact' as const) } : undefined;
@@ -581,12 +603,19 @@ class SupabasePinRepository implements PinRepository {
           );
         }
       }
+      if (byId) {
+        q = byId.titleNumber
+          ? q.or(`pinhunt_id.eq.${byId.pinhuntId},title.ilike.%${byId.titleNumber}%`)
+          : q.eq('pinhunt_id', byId.pinhuntId);
+      }
       if (p.setName !== undefined) q = q.eq('collection', p.setName);
       if (p.uncategorised === true) q = q.eq('collection', '');
       if (p.uncategorised === false) q = q.neq('collection', '');
       if (p.year) q = q.eq('release_year', p.year);
       if (p.edition) q = q.eq('edition_type', p.edition);
       if (p.editions?.length) q = q.in('edition_type', p.editions);
+      const maker = makerOrFilter(p.maker);
+      if (maker) q = q.or(maker);
       let ordered;
       if (p.sort === 'newest') {
         ordered = q.order('pinhunt_id', { ascending: false });

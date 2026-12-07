@@ -3984,7 +3984,7 @@
   {"name": "browse-no-results-filters", "path": "/browse-catalogue", "click": ["Filters", "Hide pins I have", "filters-apply", "catalogue-search-open"], "type": "Mickey Classic", "submit": true, "waitFor": "No pins with these filters"},
   {"name": "browse-no-results-search", "path": "/browse-catalogue", "click": ["catalogue-search-open"], "type": "Moana sunset rose", "submit": true},
   {"name": "browse-search-recents", "path": "/browse-catalogue?mode=add", "storage": {"recent_catalogue_searches:00000000-0000-4000-8000-00000000d3e0": "[\"hidden mickey\", \"storybook\", \"stitch\"]"}, "click": ["catalogue-search-open"]},
-  {"name": "browse-search-empty", "path": "/browse-catalogue?mode=add", "click": ["catalogue-search-open"]},
+  {"name": "browse-search-empty", "path": "/browse-catalogue?mode=add", "storage": {"recent_catalogue_searches:00000000-0000-4000-8000-00000000d3e0": "[]"}, "click": ["catalogue-search-open"]},
   {"name": "browse-search-sets", "path": "/browse-catalogue?mode=add", "storage": {"@pinhunt_collection_v1": "{\"lf-001\": {\"pinId\": \"lf-001\", \"status\": \"owned\", \"quantity\": 1, \"notes\": \"\", \"dateAdded\": \"2026-01-01T00:00:00.000Z\"}}"}, "click": ["catalogue-search-open"], "type": "storybook", "waitFor": "Sets"},
   {"name": "browse-search-characters", "path": "/browse-catalogue?mode=add", "click": ["catalogue-search-open"], "type": "mickey", "waitFor": "Characters"},
   {"name": "browse-search-none", "path": "/browse-catalogue?mode=add", "click": ["catalogue-search-open"], "type": "moana sunset rose", "waitFor": "Try fewer words, or check the spelling. A character, set or year works too."},

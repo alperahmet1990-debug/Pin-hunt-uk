@@ -28,16 +28,16 @@ export interface ScanPhoto {
  * SCAN_MAX_EDGE, keeping the aspect ratio. Null when it is already small
  * enough (or the size is unknown), so it is only re-encoded, never enlarged.
  */
-export function scanTargetSize(width: number | undefined, height: number | undefined): { width: number; height: number } | null {
+export function scanTargetSize(width: number | undefined, height: number | undefined, maxEdge = SCAN_MAX_EDGE): { width: number; height: number } | null {
   if (!width || !height) return null;
   const longest = Math.max(width, height);
-  if (longest <= SCAN_MAX_EDGE) return null;
-  const scale = SCAN_MAX_EDGE / longest;
+  if (longest <= maxEdge) return null;
+  const scale = maxEdge / longest;
   return { width: Math.round(width * scale), height: Math.round(height * scale) };
 }
 
-async function prepareNative(uri: string, width?: number, height?: number): Promise<ScanPhoto> {
-  const target = scanTargetSize(width, height);
+async function prepareNative(uri: string, width?: number, height?: number, maxEdge = SCAN_MAX_EDGE): Promise<ScanPhoto> {
+  const target = scanTargetSize(width, height, maxEdge);
   const result = await ImageManipulator.manipulateAsync(
     uri,
     // A single-dimension resize keeps the aspect ratio exactly.
@@ -48,7 +48,7 @@ async function prepareNative(uri: string, width?: number, height?: number): Prom
   return { base64: result.base64, mimeType: 'image/jpeg' };
 }
 
-async function prepareWeb(uri: string): Promise<ScanPhoto> {
+async function prepareWeb(uri: string, maxEdge = SCAN_MAX_EDGE): Promise<ScanPhoto> {
   const sourceBlob = await (await fetch(uri)).blob();
 
   let source: ImageBitmap | HTMLImageElement;
@@ -72,7 +72,7 @@ async function prepareWeb(uri: string): Promise<ScanPhoto> {
   }
 
   try {
-    const size = scanTargetSize(source.width, source.height) ?? { width: source.width, height: source.height };
+    const size = scanTargetSize(source.width, source.height, maxEdge) ?? { width: source.width, height: source.height };
     const canvas = document.createElement('canvas');
     canvas.width = size.width;
     canvas.height = size.height;
@@ -90,9 +90,9 @@ async function prepareWeb(uri: string): Promise<ScanPhoto> {
 
 /**
  * Shrink a picked or captured photo for identification: longest edge at most
- * SCAN_MAX_EDGE, JPEG at SCAN_JPEG_QUALITY. Width and height come from the
+ * maxEdge (SCAN_MAX_EDGE for one pin; board scans pass a larger edge), JPEG at SCAN_JPEG_QUALITY. Width and height come from the
  * picker asset on native; web reads them from the decoded image.
  */
-export function prepareScanPhoto(uri: string, width?: number, height?: number): Promise<ScanPhoto> {
-  return Platform.OS === 'web' ? prepareWeb(uri) : prepareNative(uri, width, height);
+export function prepareScanPhoto(uri: string, width?: number, height?: number, maxEdge = SCAN_MAX_EDGE): Promise<ScanPhoto> {
+  return Platform.OS === 'web' ? prepareWeb(uri, maxEdge) : prepareNative(uri, width, height, maxEdge);
 }

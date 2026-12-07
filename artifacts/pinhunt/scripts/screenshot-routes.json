@@ -3980,5 +3980,7 @@
   {"name": "browse-no-results-filters", "path": "/browse-catalogue", "click": "Hide pins I have", "type": "Mickey Classic", "waitFor": "No pins with these filters"},
   {"name": "browse-no-results-search", "path": "/browse-catalogue", "type": "Moana sunset rose"},
   {"name": "browse-set-sheet-le", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Set"]},
-  {"name": "browse-set-sheet-le-2024", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Year", "2024", "Set"]}
+  {"name": "browse-set-sheet-le-2024", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Year", "2024", "Set"]},
+  {"name": "browse-year-sheet-le", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Year"]},
+  {"name": "browse-edition-sheet-2024", "path": "/browse-catalogue", "click": ["Year", "2024", "Edition"]}
 ]

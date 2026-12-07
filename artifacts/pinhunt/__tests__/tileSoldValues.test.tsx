@@ -8,7 +8,8 @@ import { setFormatMarket } from '../utils/format';
 
 // #915: "UK sold ~£N" on pin tiles, one batched request per list.
 
-jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_token: 'tok' } }) }));
+let mockUserId = 'u1';
+jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_token: 'tok', user: { id: mockUserId } } }) }));
 
 let mockStatus = 200;
 let mockValues: Record<string, unknown> = {};
@@ -28,6 +29,7 @@ beforeEach(() => {
   resetPriceCurrencyForTests();
   mockStatus = 200;
   mockValues = {};
+  mockUserId = 'u1';
   fetchMock.mockClear();
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
@@ -98,6 +100,21 @@ describe('tile sold values (#915)', () => {
     await render(<List ids={['z']} />);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('t-z')).toHaveTextContent('-');
+  });
+});
+
+describe('tile sold values across accounts (#915)', () => {
+  it('another account starts afresh: switched-off is checked again', async () => {
+    mockStatus = 404;
+    const first = await render(<List ids={['a']} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await first.unmount();
+    mockUserId = 'u2';
+    mockStatus = 200;
+    mockValues = { a: { currency: 'GBP', fair: 5, soldCount: 1 } };
+    await render(<List ids={['a']} />);
+    await waitFor(() => expect(screen.getByTestId('t-a')).toHaveTextContent('UK sold ~£5'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

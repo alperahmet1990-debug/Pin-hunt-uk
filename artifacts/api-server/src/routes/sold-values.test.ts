@@ -37,6 +37,7 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 import app from "../app";
+import { resetSoldValuesLimitForTests, SOLD_VALUES_PER_MINUTE } from "./market-valuations";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
 const U2 = "22222222-2222-4222-8222-222222222222";
@@ -62,6 +63,7 @@ beforeEach(() => {
   sb.rowsError = null;
   sb.reads = [];
   sb.writes = 0;
+  resetSoldValuesLimitForTests();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -70,6 +72,13 @@ describe("POST /api/pins/sold-values", () => {
     expect((await post({ pinIds: ["PHUK-1"], market: "UK" }, null)).status).toBe(401);
     vi.stubEnv("MARKET_VALUATION_V2_ENABLED", "false");
     expect((await post({ pinIds: ["PHUK-1"], market: "UK" })).status).toBe(404);
+  });
+
+  it("limits each user to SOLD_VALUES_PER_MINUTE requests a minute", async () => {
+    for (let i = 0; i < SOLD_VALUES_PER_MINUTE; i++) expect((await post({ pinIds: ["PHUK-1"], market: "UK" })).status).toBe(200);
+    const res = await post({ pinIds: ["PHUK-1"], market: "UK" });
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: "too_many_requests" });
   });
 
   it("rejects a bad market, no ids, too many ids or a bad id", async () => {

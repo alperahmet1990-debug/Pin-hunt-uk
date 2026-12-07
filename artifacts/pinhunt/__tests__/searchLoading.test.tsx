@@ -1,7 +1,8 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import SearchScreen from '../app/search';
-jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
+const mockSoldLabels: Record<string, string> = {};
+jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => (id: string) => mockSoldLabels[id] }));
 
 // UX-045: a search in flight shows result-shaped rows, not a spinner.
 let resolveSearch: (page: unknown) => void = () => {};
@@ -65,4 +66,22 @@ it('a failed search explains and retries instead of saying "No pins found" (UX-0
   // is a separate empty-query call (#25).
   const queryCalls = (mockRepository.searchPinsPage.mock.calls as unknown as [string][]).filter(([q]) => q !== '');
   expect(queryCalls).toHaveLength(2);
+});
+
+it('a result with a published sold value shows it under the subtitle; others show nothing (#915)', async () => {
+  mockSearchFails = false;
+  mockSoldLabels.p1 = 'UK sold ~£12';
+  try {
+    await render(<SearchScreen />);
+    await act(async () => { jest.advanceTimersByTime(300); });
+    await act(async () => {
+      resolveSearch({ pins: [
+        { id: 'p1', title: 'Stitch Surfing', brand: 'Disney', collection: 'Lilo', characters: ['Stitch'] },
+        { id: 'p2', title: 'Stitch Luau', brand: 'Disney', collection: 'Lilo', characters: ['Stitch'] },
+      ], total: 2 });
+    });
+    expect(screen.getAllByTestId('search-result-sold').map(n => n.props.children)).toEqual(['UK sold ~£12']);
+  } finally {
+    delete mockSoldLabels.p1;
+  }
 });

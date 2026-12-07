@@ -7,7 +7,8 @@
  *
  * Results are cached per market and pin for the session, so scrolling back,
  * switching tabs or opening the same set again doesn't ask again. When the
- * server has sold values switched off (404) the hook stops asking.
+ * server has sold values switched off (404) the hook stops asking. Both reset
+ * when the signed-in account changes.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
@@ -31,6 +32,8 @@ const cache = new Map<string, TileSoldValue | null>();
 const inflight = new Set<string>();
 const listeners = new Set<() => void>();
 let off = false;
+/** Whose answers the cache holds: another account (or signing out) starts afresh. */
+let cacheUser: string | null = null;
 const keyOf = (market: TileMarket, id: string) => `${market}|${id}`;
 const notify = () => listeners.forEach(l => l());
 
@@ -39,6 +42,7 @@ export function resetTileSoldValuesForTests() {
   cache.clear();
   inflight.clear();
   off = false;
+  cacheUser = null;
 }
 
 async function fetchChunk(ids: string[], market: TileMarket, token: string) {
@@ -74,6 +78,7 @@ async function fetchChunk(ids: string[], market: TileMarket, token: string) {
 export function useTileSoldValues(pinIds: readonly string[]): (pinId: string) => string | undefined {
   const { session } = useAuth();
   const token = session?.access_token ?? null;
+  const userId = session?.user?.id ?? null;
   const [, , homeCurrency] = usePriceCurrency();
   const market: TileMarket = homeCurrency === 'USD' ? 'US' : 'UK';
   const [version, setVersion] = useState(0);
@@ -88,12 +93,17 @@ export function useTileSoldValues(pinIds: readonly string[]): (pinId: string) =>
   const idsKey = useMemo(() => [...new Set(pinIds)].join('\n'), [pinIds]);
 
   useEffect(() => {
+    if (userId !== cacheUser) {
+      cache.clear();
+      off = false;
+      cacheUser = userId;
+    }
     if (!token || off || !idsKey) return;
     const missing = idsKey.split('\n').filter(id => !cache.has(keyOf(market, id)) && !inflight.has(keyOf(market, id)));
     for (let i = 0; i < missing.length; i += SOLD_VALUES_CHUNK) {
       void fetchChunk(missing.slice(i, i + SOLD_VALUES_CHUNK), market, token);
     }
-  }, [idsKey, market, token]);
+  }, [idsKey, market, token, userId]);
 
   return useCallback((pinId: string) => {
     const v = cache.get(keyOf(market, pinId));

@@ -30,6 +30,7 @@ import type { PinRepository } from "@workspace/pin-repository";
 import { watermarkPinPhoto } from "../watermark";
 import { BUCKET, download } from "./pipeline";
 import { logRetry, withRetry, type RetryOptions } from "./retry";
+import { queuePublishedPhoto } from "../pictureIndex/queue";
 
 export const BULK_SOURCE = "pinhunt_bulk_upload";
 /** The credit on a matcher photo that isn't from an authorised seller ("Photo: PinHunt admin"). */
@@ -190,6 +191,8 @@ export async function publishItem(
   }
 
   await withRetry(() => deps.pinRepo.updatePin(item.matched_pinhunt_id!, { imageUrl: publicUrl, needsFrontImage: false }), retry);
+  // Look-alike search can find the pin by its new photo (#945). Background, best-effort.
+  queuePublishedPhoto({ pin_image_id: pinImageId, pin_id: pinRow.id, image_url: publicUrl });
 
   return {
     publicUrl,

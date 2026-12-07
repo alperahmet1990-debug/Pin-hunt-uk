@@ -135,6 +135,19 @@ describe("bulk image matcher routes", () => {
     expect((await again("nope")).status).toBe(404);
   });
 
+  it("Unpublish needs a next step and a published photo", async () => {
+    state.items = [{ id: "c1", batch_id: "B", status: "cleaned", matched_pinhunt_id: "PHUK-10000001" }];
+    const unpublish = (id: string, body: Record<string, unknown>) =>
+      request(app).post(`/api/admin/bulk-images/items/${id}/unpublish`).set("Authorization", "Bearer t").send(body);
+    expect((await unpublish("c1", {})).status).toBe(400);
+    expect((await unpublish("c1", { next: "delete" })).status).toBe(400);
+    const res = await unpublish("c1", { next: "publish" });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("not_published");
+    expect(state.items[0].status).toBe("cleaned");
+    expect((await unpublish("nope", { next: "publish" })).status).toBe(404);
+  });
+
   it("Use anyway waives the size check only for a size-check failure, and only on an unchanged row", async () => {
     state.items = [
       { id: "s1", batch_id: "B", status: "failed", failed_stage: "clean", error: "Photo too small: …", description: { box: [0, 0, 1, 1] }, updated_at: "t1" },

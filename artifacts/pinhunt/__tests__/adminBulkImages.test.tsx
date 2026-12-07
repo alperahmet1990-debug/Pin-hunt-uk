@@ -533,3 +533,73 @@ describe('no match: draft pins', () => {
     expect(JSON.parse(String(posted('/drafts/PHUK-55555555/use-existing')![1].body))).toEqual({ pinhuntId: 'PHUK-10000009' });
   });
 });
+
+describe('published: look back and amend', () => {
+  const pub = (id: string, title: string, extra: Record<string, unknown> = {}) => item(id, title, {
+    status: 'published', matched_pinhunt_id: `PHUK-${id}`, matchedTitle: title,
+    published_image_url: `https://cdn/pin-catalogue/u/bulk-${id}.jpg`, pinImageUrl: `https://cdn/pin-catalogue/u/bulk-${id}.jpg`,
+    published_at: '2026-12-06T10:00:00Z', replaced_image_url: null, ...extra,
+  });
+  const publishedBatch = {
+    ...batch,
+    summary: { ...batch.summary, awaitingReview: 0, published: 3, counts: { ...batch.summary.counts, suggested: 0, published: 3 } },
+    items: [
+      pub('a', 'Castle Mickey'),
+      pub('b', 'Minnie Macaron', { replaced_image_url: 'https://old/b.jpg' }),
+      pub('c', 'Stitch Croissant', { pinImageUrl: 'https://by-hand/c.jpg' }),
+    ],
+  };
+  const serveUnpublish = (pinPhoto = 'restored', status = 'suggested') => fetchMock.mockImplementation((url: string) => Promise.resolve({
+    ok: true, status: 200,
+    json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? publishedBatch : url.endsWith('/unpublish') ? { status, pinPhoto, restoredImageUrl: null } : {}),
+  }));
+
+  it('lists what went live, with what it replaced and what was changed since', async () => {
+    serveUnpublish();
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Published 3'));
+    expect(screen.getByText('Castle Mickey')).toBeTruthy();
+    expect(screen.getByText('Replaced a photo')).toBeTruthy();
+    expect(screen.getByText('Pin photo changed since')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Changed since 1'));
+    expect(screen.queryByText('Castle Mickey')).toBeNull();
+    expect(screen.getByText('Stitch Croissant')).toBeTruthy();
+    await fireEvent.press(screen.getByText('All 3'));
+    await fireEvent.changeText(screen.getByPlaceholderText(/Find by PinHunt ID/), 'PHUK-b');
+    expect(screen.queryByText('Castle Mickey')).toBeNull();
+    expect(screen.getByText('Minnie Macaron')).toBeTruthy();
+  });
+
+  it('changes a match only after confirming, saying the previous photo comes back', async () => {
+    serveUnpublish('restored', 'suggested');
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Published 3'));
+    await fireEvent.press(screen.getByText('Minnie Macaron'));
+    await fireEvent.press(screen.getByText('Change match'));
+    expect(screen.getByText(/PHUK-b gets back the photo it had before/)).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/unpublish'))).toBe(false);
+    await fireEvent.press(screen.getByText('Yes, change match'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/items/b/unpublish') && i?.method === 'POST');
+      expect(JSON.parse(call![1].body)).toEqual({ next: 'review' });
+    });
+    expect(await screen.findByText(/PHUK-b has its previous photo back/)).toBeTruthy();
+    expect(screen.getByText('Open Review')).toBeTruthy();
+  });
+
+  it('says the pin is left alone when its photo was changed by hand, and opens the pin', async () => {
+    serveUnpublish('unchanged', 'skipped');
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Published 3'));
+    await fireEvent.press(screen.getByText('Stitch Croissant'));
+    await fireEvent.press(screen.getByText('Open pin'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/admin/pin/[id]', params: { id: 'PHUK-c' } });
+    await fireEvent.press(screen.getByText('Unpublish'));
+    expect(screen.getByText(/changed since this was published, so the pin is left as it is/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Yes, unpublish'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/c/unpublish'));
+      expect(JSON.parse(call![1].body)).toEqual({ next: 'skip' });
+    });
+  });
+});

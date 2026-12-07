@@ -426,7 +426,7 @@ delete from seller_photos     where id in ('<photo id>', ...) and bulk_item_id i
 delete from seller_items      where id in ('<listing id>', ...);   -- also removes its photo rows
 delete from bulk_image_batches where id in ('<batch id>', ...);   -- also removes its items
 ```
-Storage objects are removed in the dashboard: Storage → `bulk-image-matcher` → the listed paths. To undo a whole successful import, delete its "promoted from staging" batch. Its items go with it, and their seller photo rows keep `bulk_item_id` null.
+Storage objects are removed in the dashboard: Storage → `bulk-image-matcher` → the listed paths. To undo a whole successful import, delete its "promoted from staging" batch. Its items go with it, and their seller photo rows keep `bulk_item_id` null. Deleting a batch doesn't take published photos off their pins: do that first from the batch's **Published** tab (**Unpublish**).
 - Then open **Admin → Bulk Image Matcher → the "promoted from staging" batch**. Cleaning starts when the batch is opened; publish from the Publish tab.
 - **Production without an API server:** clean and publish the promoted batches from the terminal instead (same clean and publish code as Admin; never replaces a pin's existing photo):
   ```

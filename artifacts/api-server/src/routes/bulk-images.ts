@@ -32,6 +32,7 @@
  *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only; { allowSmall: true } = "Use anyway" for a too-small photo
  *   POST /admin/bulk-images/items/:id/rematch       match an undecided photo again from the start
  *   POST /admin/bulk-images/items/:id/publish       { replaceExisting? }
+ *   POST /admin/bulk-images/items/:id/unpublish     { next: publish | review | skip } take it back off the pin (services/bulkImages/unpublish.ts)
  * Search
  *   GET  /admin/bulk-images/search?q=&set=&offset=  manual catalogue search; with set, browse it 30 at a time
  */
@@ -51,6 +52,7 @@ import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isRunning,
 import { parseBox } from "../services/bulkImages/match";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
+import { UNPUBLISH_NEXT, unpublishItem, UnpublishBlockedError, type UnpublishNext } from "../services/bulkImages/unpublish";
 import { createPipelineDeps } from "../services/bulkImages/deps";
 
 /** Pixian's free test mode returns watermarked results: fine for staging trials, never for production images. */
@@ -162,7 +164,8 @@ async function kick(batchId: string, stages: Array<"match" | "clean"> = ["match"
 
 const ITEM_LIST_COLUMNS =
   "id, status, failed_stage, error, original_filename, original_path, cleaned_path, top_confidence, match_band, " +
-  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, width, height, created_at, updated_at";
+  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, replaced_image_url, published_at, " +
+  "width, height, created_at, updated_at";
 
 export const COUNT_KEYS = [
   "uploaded", "matching", "suggested", "unmatched", "flagged", "skipped",
@@ -294,6 +297,9 @@ router.get("/admin/bulk-images/batches/:id", guard, async (req, res) => {
       const { data: rows } = await db.from("pins").select("pinhunt_id, title").in("pinhunt_id", missing);
       for (const r of (rows ?? []) as Array<{ pinhunt_id: string; title: string }>) titles.set(r.pinhunt_id, r.title);
     }
+    // The photo each published item's pin shows now (the Published tab flags ones changed since).
+    const pinPhotos = await currentPinPhotos(db, items.filter((i) => i.status === "published")
+      .map((i) => i.matched_pinhunt_id as string | null).filter((x): x is string => !!x));
     // Reference thumbnails for the confident suggestions, for the "Confirm all confident" grid (one lookup).
     const confidentTops = items.filter((i) => i.status === "suggested" && i.match_band === "confident")
       .map((i) => ((i.candidates as Array<{ pinhuntId: string; imageUrl?: string | null }> | null) ?? [])[0]?.pinhuntId).filter(Boolean) as string[];
@@ -319,11 +325,24 @@ router.get("/admin/bulk-images/batches/:id", guard, async (req, res) => {
             imageUrl: (top as { imageUrl?: string | null }).imageUrl ?? (topRefs as Record<string, { imageUrl?: string }>)[top.pinhuntId]?.imageUrl ?? null,
           } : null,
           matchedTitle: matched?.title ?? (rest.matched_pinhunt_id ? titles.get(rest.matched_pinhunt_id as string) ?? null : null),
+          ...(rest.status === "published" ? { pinImageUrl: pinPhotos.get(rest.matched_pinhunt_id as string) ?? null } : {}),
         };
       }),
     });
   } catch (err) { fail(res, err); }
 });
+
+/** pinhunt id → the pin's current front photo URL (null: none), 100 pins a query. */
+async function currentPinPhotos(db: SupabaseClient, pinhuntIds: string[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const ids = [...new Set(pinhuntIds)];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await db.from("pins").select("pinhunt_id, image_url").in("pinhunt_id", ids.slice(i, i + 100));
+    if (error) throw new Error(error.message);
+    for (const r of (data ?? []) as Array<{ pinhunt_id: string; image_url: string | null }>) out.set(r.pinhunt_id, r.image_url || null);
+  }
+  return out;
+}
 
 const MAX_IMAGE_BASE64_CHARS = 14_000_000; // ~10MB photo
 
@@ -1105,6 +1124,28 @@ router.post("/admin/bulk-images/items/:id/publish", guard, async (req: AdminRequ
         status: "failed", failed_stage: "publish", error: (err instanceof Error ? err.message : String(err)).slice(0, 500),
       }).eq("id", itemId).eq("status", "cleaned");
     }
+    fail(res, err);
+  }
+});
+
+router.post("/admin/bulk-images/items/:id/unpublish", guard, async (req: AdminRequest, res) => {
+  try {
+    const next = req.body?.next as UnpublishNext;
+    if (!UNPUBLISH_NEXT.includes(next)) {
+      res.status(400).json({ error: `next must be one of ${UNPUBLISH_NEXT.join(", ")}.` });
+      return;
+    }
+    const item = await loadItem(String(req.params.id));
+    if (!item) { res.status(404).json({ error: "Item not found" }); return; }
+    if (publishProgress(item.batch_id)?.running) {
+      res.status(409).json({ error: "This batch is publishing right now. Try again when it has finished.", code: "publishing" });
+      return;
+    }
+    const result = await unpublishItem(item as Parameters<typeof unpublishItem>[0], next, { db: getServiceClient(), pinRepo: getPinRepo() });
+    console.log(`[bulk-images] item ${item.id} unpublished from ${item.matched_pinhunt_id} by ${req.adminId} (${result.pinPhoto}, next ${next})`);
+    res.json(result);
+  } catch (err) {
+    if (err instanceof UnpublishBlockedError) { res.status(409).json({ error: err.message, code: err.code }); return; }
     fail(res, err);
   }
 });

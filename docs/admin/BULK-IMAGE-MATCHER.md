@@ -14,10 +14,13 @@ Upload a batch of individual pin photos → review suggested catalogue matches �
 | Review | Photo beside the best match. Enter confirms, 1–5 picks another candidate, S skips, F flags, / searches. Moves on by itself | `app/admin/bulk-images/[batchId].tsx` |
 | Clean (automatic) | Pixian runs only after a match is confirmed. The photo is first cropped to the main pin: the describe step returns its box at no extra cost, so neighbouring pins on a board are left out. The cleaned result is kept, so changing the match doesn't call Pixian again | `services/bulkImages/pipeline.ts` |
 | Publish | Preview grid. Publish, change match, or **Crop & clean**: drag a box around the pin and only that area is cleaned again. Pins that already have a photo need an explicit "Replace it" | `services/bulkImages/publish.ts` |
+| Published | Everything the batch put on a pin, newest first, searchable, with "Replaced a photo" and "Changed since" filters. Each one shows the upload, the published photo and the photo it replaced. **Change match** (back to Review), **Crop or clean again** (back to Publish) and **Unpublish** (to Problems as skipped) take it off the pin first, after a confirmation. **Open pin** opens the pin editor | `services/bulkImages/unpublish.ts` |
 
 **Confidence bands.** *Confident* only when a reference image confirmed the match (≥85 and ≥20 points ahead of the next candidate). *Possible* ≥50. *Uncertain* ≥25. Below 25 is *No match*. A pin with no reference image can never be *Confident*.
 
 **Provenance.** Each published image is a `pin_images` row with `source = 'pinhunt_bulk_upload'` and `source_record_id = bulk item id`. The bulk item links to its batch, which holds the supplier, permission basis and licence. The bulk item also keeps any replaced image URL. Watermarking and the `pin-catalogue` path follow the contributed-photo rules.
+
+**Undoing a publish.** Taking a photo off its pin puts back the photo it replaced, or leaves the pin with no photo. If the pin's photo has been changed by hand since, the pin is left as it is. A replaced photo that was itself a matcher photo is put back only while it's still published. The `pin_images` row (and its look-alike index entry) and the public watermarked copy are removed; the cleaned original is kept, so publishing again doesn't call Pixian. The item's review notes record what was done. Not while the batch is running "Publish all".
 
 **Pin & Pop.** Reference images are used only for internal matching and are shown only to the App Creator, labelled "admin only". They are never stored in these tables or this bucket, and never published.
 

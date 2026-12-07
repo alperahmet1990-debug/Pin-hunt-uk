@@ -16,6 +16,10 @@
  *              pin it duplicates, or Reject.
  *   Publish    Pixian results to approve, re-match, or crop to the pin and
  *              clean again (photos with neighbouring pins in frame).
+ *   Published  what went live: each photo beside its pin, with what it
+ *              replaced. Change match, Back to Publish (crop / clean again)
+ *              or Unpublish take it back off the pin first, putting back the
+ *              pin's previous photo (services/bulkImages/unpublish.ts).
  *   Problems   failed steps (retry only that step), skipped photos.
  *
  * Everything lives on the server, so closing the page loses nothing:
@@ -62,6 +66,11 @@ interface ListItem {
   match_verified?: boolean;
   pixian_calls: number;
   published_image_url: string | null;
+  /** The pin's photo before this one was published (null: it had none). */
+  replaced_image_url?: string | null;
+  published_at?: string | null;
+  /** Published items only: the photo the pin shows now. */
+  pinImageUrl?: string | null;
 }
 interface Summary {
   total: number;
@@ -221,7 +230,7 @@ function LinkText({ url, label }: { url: string; label: string }) {
 
 const REVIEW: Status[] = ['suggested', 'unmatched', 'flagged'];
 const WORKING: Status[] = ['uploaded', 'matching', 'confirmed', 'cleaning'];
-type Tab = 'review' | 'drafts' | 'publish' | 'problems';
+type Tab = 'review' | 'drafts' | 'publish' | 'published' | 'problems';
 
 // ── API helper ───────────────────────────────────────────────────────────────
 
@@ -337,6 +346,10 @@ export default function BulkImageBatchScreen() {
             canPublish={data.batch.permission_public_display} services={data.services} publishing={data.publishing ?? null}
             patchItem={patchItem} reload={load} />
         )}
+        {tab === 'published' && (
+          <PublishedPanel items={data.items.filter((i) => i.status === 'published')} busyBatch={!!data.publishing?.running}
+            patchItem={patchItem} reload={load} onTab={setTab} />
+        )}
         {tab === 'problems' && <ProblemsPanel batchId={data.batch.id} items={data.items} reload={load} />}
 
         <Pressable onPress={() => setToolsOpen(!showTools)} accessibilityRole="button">
@@ -385,7 +398,7 @@ function StageBar({ summary: s, running, publishing, tab, onTab }: {
     { key: 'nomatch', label: 'No match', n: s.counts.unmatched, color: colors.wanted, tab: 'drafts', inTrack: false },
     { key: 'clean', label: 'Cleaning', n: s.counts.confirmed + s.counts.cleaning, color: colors.homeCoral, tab: 'publish', busy: running.clean },
     { key: 'publish', label: 'Publish', n: s.awaitingPublish, color: colors.homeCoral, tab: 'publish', busy: !!publishing?.running },
-    { key: 'done', label: 'Published', n: s.published, color: colors.owned },
+    { key: 'done', label: 'Published', n: s.published, color: colors.owned, tab: 'published' },
     { key: 'problems', label: 'Problems', n: problems, color: colors.destructive, tab: 'problems' },
   ];
   const track = stages.filter((x) => x.inTrack !== false);
@@ -1786,6 +1799,203 @@ function IconBtn({ icon, label, onPress, disabled, primary }: {
   );
 }
 
+// ── Published ────────────────────────────────────────────────────────────────
+
+/** What taking a photo back off its pin then does with it (POST /items/:id/unpublish). */
+type UnpublishNext = 'review' | 'publish' | 'skip';
+const UNPUBLISH_ACTIONS: Record<UnpublishNext, { label: string; icon: React.ComponentProps<typeof Feather>['name']; then: string; tab: Tab; tabLabel: string }> = {
+  review: { label: 'Change match', icon: 'edit-2', then: 'It goes back to Review, where you can pick the right pin. It is cleaned already, so publishing it again costs nothing.', tab: 'review', tabLabel: 'Open Review' },
+  publish: { label: 'Crop or clean again', icon: 'crop', then: 'It goes back to Publish, same pin, where you can crop it to the pin or clean it again, then publish.', tab: 'publish', tabLabel: 'Open Publish' },
+  skip: { label: 'Unpublish', icon: 'eye-off', then: 'It moves to Problems as skipped. "Back to review" there brings it back.', tab: 'problems', tabLabel: 'Open Problems' },
+};
+
+type PublishedFilter = 'all' | 'replaced' | 'changed';
+
+/** The pin no longer shows this item's photo (someone changed it by hand since). */
+export function changedSince(item: Pick<ListItem, 'published_image_url' | 'pinImageUrl'>): boolean {
+  return item.pinImageUrl !== undefined && (item.pinImageUrl ?? null) !== (item.published_image_url ?? null);
+}
+
+/** What happens to the pin's photo when this item is taken off it. */
+export function unpublishEffect(item: Pick<ListItem, 'published_image_url' | 'pinImageUrl' | 'replaced_image_url' | 'matched_pinhunt_id'>): string {
+  const pin = item.matched_pinhunt_id ?? 'the pin';
+  if (changedSince(item)) return `${pin}'s photo has been changed since this was published, so the pin is left as it is.`;
+  return item.replaced_image_url
+    ? `${pin} gets back the photo it had before.`
+    : `${pin} goes back to having no photo.`;
+}
+
+function PublishedPanel({ items, busyBatch, patchItem, reload, onTab }: {
+  items: ListItem[]; busyBatch: boolean;
+  patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void; onTab: (t: Tab) => void;
+}) {
+  const colors = useColors();
+  const api = useApi();
+  const router = useRouter();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<PublishedFilter>('all');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<UnpublishNext | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ text: string; next: UnpublishNext } | null>(null);
+
+  const replacedCount = items.filter((i) => !!i.replaced_image_url).length;
+  const changedCount = items.filter(changedSince).length;
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items
+      .filter((i) => filter === 'all' || (filter === 'replaced' ? !!i.replaced_image_url : changedSince(i)))
+      .filter((i) => !q || [i.matched_pinhunt_id, i.matchedTitle, i.original_filename].some((x) => (x ?? '').toLowerCase().includes(q)))
+      .sort((a, b) => String(b.published_at ?? '').localeCompare(String(a.published_at ?? '')));
+  }, [items, query, filter]);
+
+  const toggle = (id: string) => {
+    setOpenId((cur) => (cur === id ? null : id));
+    setConfirming(null);
+    setError(null);
+  };
+
+  const unpublish = async (item: ListItem, next: UnpublishNext) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ status: Status; pinPhoto: 'restored' | 'cleared' | 'unchanged' }>(
+        `/admin/bulk-images/items/${item.id}/unpublish`, { method: 'POST', body: { next } });
+      const pin = item.matched_pinhunt_id ?? 'the pin';
+      const what = r.pinPhoto === 'restored' ? `${pin} has its previous photo back.`
+        : r.pinPhoto === 'cleared' ? `${pin} has no photo now.`
+          : `${pin}'s photo was left as it was.`;
+      patchItem(item.id, { status: r.status, published_image_url: null, replaced_image_url: null, pinImageUrl: undefined });
+      setDone({ text: `Taken off ${pin}. ${what}`, next });
+      setOpenId(null);
+      setConfirming(null);
+      reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not unpublish.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chip = (key: PublishedFilter, label: string) => (
+    <Pressable key={key} onPress={() => setFilter(key)} accessibilityRole="button" accessibilityState={{ selected: filter === key }}
+      style={[styles.stageChip, { borderColor: filter === key ? colors.homeCoral : colors.homeLine, backgroundColor: filter === key ? colors.homeAqua : 'transparent' }]}>
+      <Text style={[styles.meta, { color: colors.homeInk }]}>{label}</Text>
+    </Pressable>
+  );
+
+  return (
+    <View style={{ gap: 10 }}>
+      {done && (
+        <View style={[styles.notice, { borderColor: colors.owned }]}>
+          <Feather name="check-circle" size={14} color={colors.owned} />
+          <Text style={[styles.meta, { color: colors.homeInk, flex: 1 }]}>{done.text}</Text>
+          <Btn label={UNPUBLISH_ACTIONS[done.next].tabLabel} onPress={() => onTab(UNPUBLISH_ACTIONS[done.next].tab)} />
+          <Btn label="Dismiss" onPress={() => setDone(null)} />
+        </View>
+      )}
+      {busyBatch && <Notice text="This batch is publishing right now. Changes here wait until it has finished." />}
+      {items.length === 0 ? (
+        <Text style={[styles.meta, { color: colors.homeMuted }]}>Nothing published from this batch yet.</Text>
+      ) : (
+        <>
+          <Text style={[styles.meta, { color: colors.homeMuted }]}>
+            Everything this batch put on a pin, newest first. Tap one to change its match, crop it, or take it off the pin.
+          </Text>
+          <TextInput value={query} onChangeText={setQuery} placeholder="Find by PinHunt ID, pin name or file name"
+            placeholderTextColor={colors.homeMuted} autoCapitalize="none" autoCorrect={false}
+            style={[styles.input, { borderColor: colors.homeLine, color: colors.homeInk }]} />
+          <View style={styles.rowWrap}>
+            {chip('all', `All ${items.length}`)}
+            {chip('replaced', `Replaced a photo ${replacedCount}`)}
+            {chip('changed', `Changed since ${changedCount}`)}
+          </View>
+          {shown.length === 0 && <Text style={[styles.meta, { color: colors.homeMuted }]}>Nothing matches.</Text>}
+        </>
+      )}
+      {shown.map((item) => {
+        const open = openId === item.id;
+        const changed = changedSince(item);
+        return (
+          <View key={item.id} style={[styles.publishedRow, { backgroundColor: colors.homeSurface, borderColor: open ? colors.homeCoral : colors.homeLine }]}>
+            <Pressable onPress={() => toggle(item.id)} accessibilityRole="button" accessibilityState={{ expanded: open }}
+              accessibilityLabel={`${item.matchedTitle ?? item.matched_pinhunt_id ?? 'Photo'}, published`}
+              style={styles.publishedHead}>
+              <View style={[styles.altImg, { backgroundColor: colors.homeAqua }]}>
+                {item.published_image_url || item.cleanedUrl
+                  ? <Image source={{ uri: (item.published_image_url ?? item.cleanedUrl)! }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+                  : null}
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]} numberOfLines={2}>
+                  {item.matchedTitle ?? item.matched_pinhunt_id}
+                </Text>
+                <Text style={[styles.meta, { color: colors.homeMuted, fontSize: 11 }]} numberOfLines={1}>
+                  {item.matched_pinhunt_id}{item.published_at ? ` · ${item.published_at.slice(0, 10)}` : ''}
+                </Text>
+                {(item.replaced_image_url || changed) && (
+                  <Text style={[styles.meta, { color: colors.wanted, fontSize: 11 }]} numberOfLines={1}>
+                    {[item.replaced_image_url ? 'Replaced a photo' : null, changed ? 'Pin photo changed since' : null].filter(Boolean).join(' · ')}
+                  </Text>
+                )}
+              </View>
+              <Feather name={open ? 'chevron-up' : 'chevron-down'} size={16} color={colors.homeMuted} />
+            </Pressable>
+            {open && (
+              <View style={{ gap: 8 }}>
+                <View style={styles.compareRow}>
+                  <ComparePic label="Uploaded" uri={item.originalUrl} />
+                  <ComparePic label="Published" uri={item.published_image_url ?? item.cleanedUrl} />
+                  {item.replaced_image_url ? <ComparePic label="It replaced" uri={item.replaced_image_url} /> : null}
+                  {changed ? <ComparePic label="Pin shows now" uri={item.pinImageUrl ?? null} /> : null}
+                </View>
+                {item.original_filename ? (
+                  <Text style={[styles.meta, { color: colors.homeMuted, fontSize: 11 }]} numberOfLines={1}>{item.original_filename}</Text>
+                ) : null}
+                {confirming ? (
+                  <View style={[styles.notice, { borderColor: confirming === 'skip' ? colors.destructive : colors.wanted }]}>
+                    <Text style={[styles.meta, { color: colors.homeInk, flexBasis: '100%' }]}>
+                      {UNPUBLISH_ACTIONS[confirming].label}: this takes the photo off {item.matched_pinhunt_id}. {unpublishEffect(item)} {UNPUBLISH_ACTIONS[confirming].then}
+                    </Text>
+                    <Btn kind={confirming === 'skip' ? 'danger' : 'primary'} label={busy ? 'Working…' : `Yes, ${UNPUBLISH_ACTIONS[confirming].label.toLowerCase()}`}
+                      onPress={() => unpublish(item, confirming)} disabled={busy || busyBatch} />
+                    <Btn label="Cancel" onPress={() => setConfirming(null)} disabled={busy} />
+                  </View>
+                ) : (
+                  <View style={styles.rowWrap}>
+                    {(['review', 'publish', 'skip'] as UnpublishNext[]).map((n) => (
+                      <Btn key={n} icon={UNPUBLISH_ACTIONS[n].icon} label={UNPUBLISH_ACTIONS[n].label} kind={n === 'skip' ? 'danger' : 'secondary'}
+                        onPress={() => setConfirming(n)} disabled={busyBatch} />
+                    ))}
+                    {item.matched_pinhunt_id ? (
+                      <Btn icon="external-link" label="Open pin"
+                        onPress={() => router.push({ pathname: '/admin/pin/[id]' as never, params: { id: item.matched_pinhunt_id! } })} />
+                    ) : null}
+                  </View>
+                )}
+                {error ? <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text> : null}
+              </View>
+            )}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function ComparePic({ label, uri }: { label: string; uri: string | null | undefined }) {
+  const colors = useColors();
+  return (
+    <View style={styles.comparePic}>
+      <View style={[styles.pickImg, { backgroundColor: colors.homeAqua }]}>
+        {uri ? <Image source={{ uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}
+      </View>
+      <Text style={[styles.meta, { color: colors.homeMuted, fontSize: 11 }]}>{label}</Text>
+    </View>
+  );
+}
+
 // ── Crop ─────────────────────────────────────────────────────────────────────
 
 /**
@@ -2025,6 +2235,10 @@ const styles = StyleSheet.create({
   // Wraps: on a phone the buttons go under the text instead of squeezing it to nothing.
   problem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: radius.md, padding: 10 },
   problemText: { flex: 1, minWidth: 180, gap: 2 },
+  publishedRow: { borderWidth: 1, borderRadius: radius.md, padding: 10, gap: 8 },
+  publishedHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  compareRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  comparePic: { width: 110, gap: 2 },
   stageTrack: { flexDirection: 'row', height: 8, borderRadius: 999, overflow: 'hidden' },
   stageChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   stageDot: { width: 8, height: 8, borderRadius: 4 },

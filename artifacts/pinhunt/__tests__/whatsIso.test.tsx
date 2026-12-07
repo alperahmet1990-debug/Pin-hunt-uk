@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import CollectionScreen from '../app/(tabs)/collection';
+jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
 
 // #65: the ISO tab explains what ISO means, and the next step.
 const mockPush = jest.fn();

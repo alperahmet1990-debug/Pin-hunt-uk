@@ -7,6 +7,7 @@
  * Also where Collection → + → Add Pin lands; the idle state links to
  * /browse-catalogue for multi-select adding.
  */
+import { useTileSoldValues } from '@/hooks/useTileSoldValues';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -99,6 +100,9 @@ export default function SearchScreen() {
   }, [q]);
   const [quickAddPin, setQuickAddPin] = useState<CataloguePin | null>(null);
   const [results, setResults] = useState<CataloguePin[]>([]);
+  // One batched request for the results' home-market sold values (#915).
+  const resultIds = useMemo(() => results.map(p => p.id), [results]);
+  const soldLabelFor = useTileSoldValues(resultIds);
   const [searching, setSearching] = useState(false);
   // A failed search says why and offers Retry, instead of "No pins found" (UX-046).
   const [searchError, setSearchError] = useState<UserError | null>(null);
@@ -437,6 +441,11 @@ export default function SearchScreen() {
                       <Text style={[styles.resultMeta, { color: colors.homeMuted }]} numberOfLines={1}>
                         {searchResultSubtitle(pin)}
                       </Text>
+                      {soldLabelFor(pin.id) ? (
+                        <Text testID="search-result-sold" style={[styles.resultMeta, { color: colors.homeMuted }]} numberOfLines={1}>
+                          {soldLabelFor(pin.id)}
+                        </Text>
+                      ) : null}
                       {inCollection && (
                         <View style={styles.resultStatus}>
                           <StatusBadge status={status} />

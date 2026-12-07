@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import SetDetailScreen from '../app/set/[collection]';
+jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
 
 const mockPush = jest.fn();
 const mockSetStatuses = jest.fn();

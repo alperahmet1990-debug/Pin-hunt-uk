@@ -19,6 +19,8 @@ export type TileMarket = 'UK' | 'US';
 export interface TileSoldValue { currency: string; fair: number; soldCount: number }
 
 export const SOLD_VALUES_CHUNK = 100;
+/** A list request that hasn't answered by then is dropped: no labels, try again next visit. */
+export const SOLD_VALUES_TIMEOUT_MS = 10_000;
 
 /** "UK sold ~£12" */
 export function soldTileLabel(market: TileMarket, v: TileSoldValue): string {
@@ -41,11 +43,14 @@ export function resetTileSoldValuesForTests() {
 
 async function fetchChunk(ids: string[], market: TileMarket, token: string) {
   ids.forEach(id => inflight.add(keyOf(market, id)));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SOLD_VALUES_TIMEOUT_MS);
   try {
     const r = await fetch(`${API_BASE}/pins/sold-values`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ pinIds: ids, market }),
+      signal: controller.signal,
     });
     if (r.status === 404) { off = true; return; }
     if (!r.ok) return; // try again on the next visit
@@ -57,8 +62,9 @@ async function fetchChunk(ids: string[], market: TileMarket, token: string) {
         : null);
     }
   } catch {
-    // Network trouble: no labels, nothing else changes.
+    // Network trouble or a timeout: no labels, nothing else changes.
   } finally {
+    clearTimeout(timer);
     ids.forEach(id => inflight.delete(keyOf(market, id)));
     notify();
   }

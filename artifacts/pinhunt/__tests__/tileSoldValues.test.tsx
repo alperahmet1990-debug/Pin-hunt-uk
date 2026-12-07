@@ -1,8 +1,8 @@
 import React from 'react';
 import { Text } from 'react-native';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { PinTile, pinTileLabel } from '../components/ui/PinTile';
-import { resetTileSoldValuesForTests, soldTileLabel, SOLD_VALUES_CHUNK, useTileSoldValues } from '../hooks/useTileSoldValues';
+import { resetTileSoldValuesForTests, soldTileLabel, SOLD_VALUES_CHUNK, SOLD_VALUES_TIMEOUT_MS, useTileSoldValues } from '../hooks/useTileSoldValues';
 import { resetPriceCurrencyForTests } from '../hooks/usePriceCurrency';
 import { setFormatMarket } from '../utils/format';
 
@@ -68,6 +68,26 @@ describe('tile sold values (#915)', () => {
     await render(<List ids={['a', 'b']} />);
     expect(screen.getByTestId('t-a')).toHaveTextContent('UK sold ~£9');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a list request that never answers is dropped after the time limit, and asked again next visit', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementationOnce(((_url: string, init: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      })) as never);
+      const first = await render(<List ids={['a']} />);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await act(async () => { jest.advanceTimersByTime(SOLD_VALUES_TIMEOUT_MS); });
+      expect(screen.getByTestId('t-a')).toHaveTextContent('-');
+      await first.unmount();
+      mockValues = { a: { currency: 'GBP', fair: 7, soldCount: 2 } };
+      await render(<List ids={['a']} />);
+      await act(async () => { await Promise.resolve(); });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('stops asking when the server has sold values off', async () => {

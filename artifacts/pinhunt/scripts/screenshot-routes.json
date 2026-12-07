@@ -3133,6 +3133,408 @@
   },
   {"name": "pin-no-photo-contributor", "path": "/pin/dp-001?demo_contributor=1"},
   {"name": "pin-no-photo-not-contributor", "path": "/pin/dp-001"},
+  {"name": "admin-home", "path": "/admin?demo_admin=1"},
+  {
+    "name": "admin-review-hub",
+    "path": "/admin/review-hub?demo_admin=1",
+    "api": {
+      "/admin/review/summary": {
+        "status": 200,
+        "body": {
+          "lanes": [
+            {
+              "key": "reported_content",
+              "label": "Reported content",
+              "count": 3
+            },
+            {
+              "key": "trade_problems",
+              "label": "Trade problems",
+              "count": 1
+            },
+            {
+              "key": "seller_matches",
+              "label": "Seller photo matches",
+              "count": 17
+            },
+            {
+              "key": "contributed_photos",
+              "label": "Contributed photos",
+              "count": 9
+            },
+            {
+              "key": "board_photos",
+              "label": "Board photos",
+              "count": 6
+            },
+            {
+              "key": "pin_submissions",
+              "label": "Pin submissions",
+              "count": 2
+            },
+            {
+              "key": "catalogue_validation",
+              "label": "Catalogue suggestions",
+              "count": 0
+            }
+          ],
+          "total": 38
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-review-card-reported-content",
+    "path": "/admin/review-run?demo_admin=1&lane=reported_content",
+    "api": {
+      "/admin/review/summary": {
+        "status": 200,
+        "body": {
+          "lanes": [
+            {
+              "key": "reported_content",
+              "label": "Reported content",
+              "count": 4
+            }
+          ],
+          "total": 4
+        }
+      },
+      "/admin/review/reported_content": {
+        "status": 200,
+        "body": {
+          "lane": "reported_content",
+          "label": "Reported content",
+          "items": [
+            {
+              "lane": "reported_content",
+              "id": "post-1",
+              "createdAt": null,
+              "title": "Post by @pinswap_uk",
+              "theirImageUrl": null,
+              "pin": null,
+              "confidence": null,
+              "source": "Community post",
+              "context": {
+                "kind": "post",
+                "postId": "post-1",
+                "reportCount": 2,
+                "reasons": [
+                  "Scam",
+                  "Spam"
+                ],
+                "text": "DM me for cheap Hidden Disney, PayPal friends only"
+              }
+            }
+          ],
+          "total": 4,
+          "nextCursor": null
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-review-card-trade-problems",
+    "path": "/admin/review-run?demo_admin=1&lane=trade_problems",
+    "api": {
+      "/admin/review/summary": {
+        "status": 200,
+        "body": {
+          "lanes": [
+            {
+              "key": "trade_problems",
+              "label": "Trade problems",
+              "count": 4
+            }
+          ],
+          "total": 4
+        }
+      },
+      "/admin/review/trade_problems": {
+        "status": 200,
+        "body": {
+          "lane": "trade_problems",
+          "label": "Trade problems",
+          "items": [
+            {
+              "lane": "trade_problems",
+              "id": "t-1",
+              "createdAt": null,
+              "title": "Trade @sam ↔ @alicia",
+              "theirImageUrl": null,
+              "pin": null,
+              "confidence": null,
+              "source": "Trade",
+              "context": {
+                "tradeId": "t-1",
+                "reason": "Parcel never arrived",
+                "reportedBy": "sam"
+              }
+            }
+          ],
+          "total": 4,
+          "nextCursor": null
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-review-card-seller-matches",
+    "path": "/admin/review-run?demo_admin=1&lane=seller_matches",
+    "api": {
+      "/admin/review/summary": {
+        "status": 200,
+        "body": {
+          "lanes": [
+            {
+              "key": "seller_matches",
+              "label": "Seller photo matches",
+              "count": 4
+            }
+          ],
+          "total": 4
+        }
+      },
+      "/admin/review/seller_matches": {
+        "status": 200,
+        "body": {
+          "lane": "seller_matches",
+          "label": "Seller photo matches",
+          "items": [
+            {
+              "lane": "seller_matches",
+              "id": "b-1",
+              "createdAt": null,
+              "title": "Stitch Hidden Disney 2026",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012044",
+                "title": "Stitch Hidden Disney 2026",
+                "imageUrl": null
+              },
+              "confidence": 0.94,
+              "source": "Seller: authorised UK shop",
+              "context": {
+                "batchId": "demo",
+                "verified": true,
+                "suggestions": [
+                  {
+                    "pinhuntId": "PHUK-00012044",
+                    "title": "Stitch Hidden Disney 2026",
+                    "imageUrl": null,
+                    "confidence": 0.94
+                  },
+                  {
+                    "pinhuntId": "PHUK-00011980",
+                    "title": "Stitch Hidden Disney 2025",
+                    "imageUrl": null,
+                    "confidence": 0.61
+                  }
+                ]
+              }
+            }
+          ],
+          "total": 4,
+          "nextCursor": null
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-review-card-contributed-photos",
+    "path": "/admin/review-run?demo_admin=1&lane=contributed_photos",
+    "api": {
+      "/admin/review/summary": {
+        "status": 200,
+        "body": {
+          "lanes": [
+            {
+              "key": "contributed_photos",
+              "label": "Contributed photos",
+              "count": 4
+            }
+          ],
+          "total": 4
+        }
+      },
+      "/admin/review/contributed_photos": {
+        "status": 200,
+        "body": {
+          "lane": "contributed_photos",
+          "label": "Contributed photos",
+          "items": [
+            {
+              "lane": "contributed_photos",
+              "id": "img-1",
+              "createdAt": null,
+              "title": "Maleficent",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-10128924",
+                "title": "Maleficent",
+                "imageUrl": null
+              },
+              "confidence": null,
+              "source": "Collector @alicia",
+              "context": {
+                "pinHasPhoto": false
+              }
+            }
+          ],
+          "total": 4,
+          "nextCursor": null
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-review-card-board-photos",
+    "path": "/admin/review-run?demo_admin=1&lane=board_photos",
+    "api": {
+      "/admin/review/summary": {
+        "status": 200,
+        "body": {
+          "lanes": [
+            {
+              "key": "board_photos",
+              "label": "Board photos",
+              "count": 4
+            }
+          ],
+          "total": 4
+        }
+      },
+      "/admin/review/board_photos": {
+        "status": 200,
+        "body": {
+          "lane": "board_photos",
+          "label": "Board photos",
+          "items": [
+            {
+              "lane": "board_photos",
+              "id": "bi-1",
+              "createdAt": null,
+              "title": "Cinderella",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-10024286",
+                "title": "Cinderella",
+                "imageUrl": null
+              },
+              "confidence": 0.78,
+              "source": "Board: Alicia",
+              "context": {
+                "boardScanId": "bs-1",
+                "cleaned": false,
+                "publicDisplayAllowed": true,
+                "suggestions": [
+                  {
+                    "pinhuntId": "PHUK-10024287",
+                    "title": "Cinderella Castle",
+                    "imageUrl": null,
+                    "confidence": 0.52
+                  }
+                ]
+              }
+            }
+          ],
+          "total": 4,
+          "nextCursor": null
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-review-card-pin-submissions",
+    "path": "/admin/review-run?demo_admin=1&lane=pin_submissions",
+    "api": {
+      "/admin/review/summary": {
+        "status": 200,
+        "body": {
+          "lanes": [
+            {
+              "key": "pin_submissions",
+              "label": "Pin submissions",
+              "count": 4
+            }
+          ],
+          "total": 4
+        }
+      },
+      "/admin/review/pin_submissions": {
+        "status": 200,
+        "body": {
+          "lane": "pin_submissions",
+          "label": "Pin submissions",
+          "items": [
+            {
+              "lane": "pin_submissions",
+              "id": "s-1",
+              "createdAt": null,
+              "title": "WALL-E Loungefly",
+              "theirImageUrl": null,
+              "pin": null,
+              "confidence": null,
+              "source": "Collector @sam",
+              "context": {
+                "status": "submitted",
+                "brand": "Loungefly"
+              }
+            }
+          ],
+          "total": 4,
+          "nextCursor": null
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-review-card-catalogue-validation",
+    "path": "/admin/review-run?demo_admin=1&lane=catalogue_validation",
+    "api": {
+      "/admin/review/summary": {
+        "status": 200,
+        "body": {
+          "lanes": [
+            {
+              "key": "catalogue_validation",
+              "label": "Catalogue suggestions",
+              "count": 4
+            }
+          ],
+          "total": 4
+        }
+      },
+      "/admin/review/catalogue_validation": {
+        "status": 200,
+        "body": {
+          "lane": "catalogue_validation",
+          "label": "Catalogue suggestions",
+          "items": [
+            {
+              "lane": "catalogue_validation",
+              "id": "v-1",
+              "createdAt": null,
+              "title": "Kuzco aDorbs",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-10128664",
+                "title": "Kuzco aDorbs",
+                "imageUrl": null
+              },
+              "confidence": 0.64,
+              "source": "eBay check",
+              "context": {
+                "validationStatus": "needs_review"
+              }
+            }
+          ],
+          "total": 4,
+          "nextCursor": null
+        }
+      }
+    }
+  },
   {"name": "tiles-sold-for-trade", "path": "/collection", "scroll": "end", "click": "For Trade", "api": {"POST /sold-values": {"status": 200, "body": {"market": "UK", "values": {"dp-001": {"currency": "GBP", "fair": 24.6, "soldCount": 4}, "dp-003": {"currency": "GBP", "fair": 11, "soldCount": 4}, "dp-005": {"currency": "GBP", "fair": 32, "soldCount": 4}, "dp-006": {"currency": "GBP", "fair": 8.5, "soldCount": 4}, "dp-008": {"currency": "GBP", "fair": 15, "soldCount": 4}, "dp-010": {"currency": "GBP", "fair": 7, "soldCount": 4}, "dp-012": {"currency": "GBP", "fair": 19, "soldCount": 4}, "dp-014": {"currency": "GBP", "fair": 42, "soldCount": 4}, "dp-016": {"currency": "GBP", "fair": 9, "soldCount": 4}, "dp-018": {"currency": "GBP", "fair": 13, "soldCount": 4}, "dp-020": {"currency": "GBP", "fair": 27, "soldCount": 4}}}}}},
   {"name": "tiles-sold-set", "path": "/set/Classics%202024", "api": {"POST /sold-values": {"status": 200, "body": {"market": "UK", "values": {"dp-001": {"currency": "GBP", "fair": 24.6, "soldCount": 4}, "dp-003": {"currency": "GBP", "fair": 11, "soldCount": 4}, "dp-005": {"currency": "GBP", "fair": 32, "soldCount": 4}, "dp-006": {"currency": "GBP", "fair": 8.5, "soldCount": 4}, "dp-008": {"currency": "GBP", "fair": 15, "soldCount": 4}, "dp-010": {"currency": "GBP", "fair": 7, "soldCount": 4}, "dp-012": {"currency": "GBP", "fair": 19, "soldCount": 4}, "dp-014": {"currency": "GBP", "fair": 42, "soldCount": 4}, "dp-016": {"currency": "GBP", "fair": 9, "soldCount": 4}, "dp-018": {"currency": "GBP", "fair": 13, "soldCount": 4}, "dp-020": {"currency": "GBP", "fair": 27, "soldCount": 4}}}}}},
   {"name": "tiles-sold-search", "path": "/search", "type": "Disney", "api": {"POST /sold-values": {"status": 200, "body": {"market": "UK", "values": {"dp-001": {"currency": "GBP", "fair": 24.6, "soldCount": 4}, "dp-003": {"currency": "GBP", "fair": 11, "soldCount": 4}, "dp-005": {"currency": "GBP", "fair": 32, "soldCount": 4}, "dp-006": {"currency": "GBP", "fair": 8.5, "soldCount": 4}, "dp-008": {"currency": "GBP", "fair": 15, "soldCount": 4}, "dp-010": {"currency": "GBP", "fair": 7, "soldCount": 4}, "dp-012": {"currency": "GBP", "fair": 19, "soldCount": 4}, "dp-014": {"currency": "GBP", "fair": 42, "soldCount": 4}, "dp-016": {"currency": "GBP", "fair": 9, "soldCount": 4}, "dp-018": {"currency": "GBP", "fair": 13, "soldCount": 4}, "dp-020": {"currency": "GBP", "fair": 27, "soldCount": 4}}}}}},

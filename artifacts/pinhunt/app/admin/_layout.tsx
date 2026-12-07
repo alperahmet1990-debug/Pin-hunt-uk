@@ -72,6 +72,8 @@ export default function AdminLayout() {
       <Stack.Screen name="catalogue-validation" options={{ title: 'Catalogue Validation' }} />
       <Stack.Screen name="board-scans"  options={{ title: 'Board Scans' }} />
       <Stack.Screen name="board-scan/[id]" options={{ title: 'Board' }} />
+      <Stack.Screen name="review-hub"   options={{ title: 'Review' }} />
+      <Stack.Screen name="review-run"   options={{ title: 'Review' }} />
     </Stack>
   );
 }

@@ -59,6 +59,9 @@ export const FALLBACK_YEARS = Array.from(
 const sameServerFilters = (a: CatalogueFilterChoice, b: CatalogueFilterChoice) =>
   a.setName === b.setName && a.year === b.year && a.edition === b.edition;
 
+/** Wait after the last draft change before reloading the facets. */
+const FACET_SETTLE_MS = 250;
+
 export function CatalogueFiltersSheet({
   visible, applied, query, appliedTotal, loadFacets, countPins, loadSetNames, hiddenCount, onApply, onClose,
 }: {
@@ -100,10 +103,14 @@ export function CatalogueFiltersSheet({
   useEffect(() => {
     if (!visible || !loadFacets || facetState?.key === key || facetState?.facets === null) return;
     let cancelled = false;
-    loadFacets(serverFilters)
-      .then(facets => { if (!cancelled) setFacetState({ key, facets }); })
-      .catch(() => { if (!cancelled) setFacetState({ key, facets: null }); });
-    return () => { cancelled = true; };
+    // Quick taps on the draft settle before asking the server (the first load
+    // goes at once); the count query waits for these facets, so it settles too.
+    const timer = setTimeout(() => {
+      loadFacets(serverFilters)
+        .then(facets => { if (!cancelled) setFacetState({ key, facets }); })
+        .catch(() => { if (!cancelled) setFacetState({ key, facets: null }); });
+    }, facetState ? FACET_SETTLE_MS : 0);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [visible, loadFacets, key, serverFilters, facetState]);
   const facets = facetState?.facets;
   const facetsCurrent = facetState !== null && (facetState.key === key || facets === null);

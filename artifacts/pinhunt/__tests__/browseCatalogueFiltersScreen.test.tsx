@@ -81,6 +81,21 @@ beforeEach(() => {
 });
 
 describe('Browse catalogue Filters screen (#986)', () => {
+  it('quick taps on the draft ask the server for facets once, after they settle', async () => {
+    await render(<BrowseCatalogueScreen />);
+    await openFilters();
+    await screen.findByLabelText('Limited Edition, 24 pins');
+    expect(mockLoadFacets).toHaveBeenCalledTimes(1);
+
+    // Limited Edition on, off, on again in quick succession.
+    await fireEvent.press(screen.getByLabelText('Limited Edition, 24 pins'));
+    await fireEvent.press(screen.getByLabelText('Limited Edition, 24 pins'));
+    await fireEvent.press(screen.getByLabelText('Limited Edition, 24 pins'));
+    expect(await screen.findByText('Show 24 pins')).toBeTruthy();
+    expect(mockLoadFacets).toHaveBeenCalledTimes(2);
+    expect(mockLoadFacets).toHaveBeenLastCalledWith({ query: '', setName: null, year: null, edition: 'limited_edition' });
+  });
+
   it('holds every filter, and changing one updates the others and the count', async () => {
     await render(<BrowseCatalogueScreen />);
     await openFilters();

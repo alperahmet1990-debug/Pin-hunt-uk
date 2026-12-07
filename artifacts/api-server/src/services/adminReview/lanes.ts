@@ -13,6 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bulkApproveMinConfidence } from "../boardScan/rules";
+import { COLLECTOR_CROP_LIKE } from "../boardScan/collectorLimits";
 
 export type LaneKey =
   | "reported_content"
@@ -376,26 +377,30 @@ const sellerMatches: Lane = {
 
 // ─── 4. Contributed photos ──────────────────────────────────────────────────
 // Board-scan approvals write their own pending row while publishing; those
-// belong to the board lane, so they're left out here.
+// belong to the board lane, so they're left out here. So are the crops
+// collectors send from a board scan (#929), while the board lane is on.
 
 const CONTRIBUTED_BUCKET = "pin-contributed-images";
 const notBoardScan = "source.is.null,source.neq.pinhunt_board_scan";
+
+/** Pending photos from collectors, without the ones the board lane shows. */
+function contributedQuery(db: SupabaseClient, columns: string, opts: { count: "exact"; head?: boolean }) {
+  const base = db.from("pin_images").select(columns, opts).eq("status", "pending").not("uploaded_by", "is", null).or(notBoardScan);
+  return boardLaneOn() ? base.not("image_url", "like", COLLECTOR_CROP_LIKE) : base;
+}
 
 const contributedPhotos: Lane = {
   key: "contributed_photos",
   label: "Contributed photos",
   creatorOnly: false,
   enabled: () => true,
-  count: (db) => headCount(db.from("pin_images").select("id", { count: "exact", head: true })
-    .eq("status", "pending").not("uploaded_by", "is", null).or(notBoardScan)),
+  count: (db) => headCount(contributedQuery(db, "id", { count: "exact", head: true })),
   list: async (db, offset, limit) => {
-    const res = await db.from("pin_images")
-      .select("id, pin_id, image_url, uploaded_by, proposal_reason, created_at", { count: "exact" })
-      .eq("status", "pending").not("uploaded_by", "is", null).or(notBoardScan)
+    const res = await contributedQuery(db, "id, pin_id, image_url, uploaded_by, proposal_reason, created_at", { count: "exact" })
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(offset, offset + limit - 1);
-    const rows = check<Row[]>(res) ?? [];
+    const rows = check<Row[]>(res as never) ?? [];
     const [pins, urls, names] = await Promise.all([
       pinsById(db, rows.map((r) => str(r.pin_id))),
       sign(db, CONTRIBUTED_BUCKET, rows.map((r) => str(r.image_url))),
@@ -419,8 +424,14 @@ const contributedPhotos: Lane = {
 };
 
 // ─── 5. Board photos ────────────────────────────────────────────────────────
-// Crops from finished board scans whose photo hasn't been approved or
-// rejected and that weren't excluded.
+// Two kinds of card, oldest first:
+//  - crops from finished catalogue board scans whose photo hasn't been
+//    approved or rejected and that weren't excluded (admins' boards);
+//  - crops collectors sent from their own board scans (#923, #929): pending
+//    contributed photos, shown with the board they came from. Their card's
+//    id is the pin_images row, so they're approved or rejected like any
+//    contribution (context.kind "collector_crop").
+// Collectors' boards themselves never appear: they can't be published.
 
 const BOARD_BUCKET = "board-scans";
 const FINISHED_BOARDS = ["ready", "partial"];
@@ -430,10 +441,75 @@ function boardItemsQuery(db: SupabaseClient, columns: string, count?: "exact") {
     .select(columns, count ? { count } : undefined)
     .eq("image_review", "none")
     .neq("decision", "excluded")
+    .eq("board_scans.mode", "catalogue_capture")
     .in("board_scans.status", FINISHED_BOARDS);
 }
 
-const BOARD_COLUMNS = "id, board_scan_id, crop_path, cleaned_path, candidates, suggested_pin_id, decided_pin_id, match_confidence, decision, cleanup_status, image_review, quality, pin_has_image, created_at, board_scans!inner(status, title, contributor_name, permission_public_display)";
+const BOARD_COLUMNS = "id, board_scan_id, crop_path, cleaned_path, candidates, suggested_pin_id, decided_pin_id, match_confidence, decision, cleanup_status, image_review, quality, pin_has_image, created_at, board_scans!inner(status, mode, title, contributor_name, permission_public_display)";
+
+/** On while either kind of board scanning is switched on. */
+export function boardLaneOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.BOARD_SCAN_ENABLED === "true" || env.BOARD_SCAN_COLLECTOR_ENABLED === "true";
+}
+
+/** Pending crops collectors sent from a board scan. */
+function collectorCropsQuery(db: SupabaseClient, columns: string, count?: "exact") {
+  return db.from("pin_images")
+    .select(columns, count ? { count } : undefined)
+    .eq("status", "pending").not("uploaded_by", "is", null).or(notBoardScan)
+    .like("image_url", COLLECTOR_CROP_LIKE);
+}
+
+const COLLECTOR_CROP_COLUMNS = "id, pin_id, image_url, uploaded_by, created_at";
+
+/**
+ * Cards for collectors' crops, with the board they came from when it's still
+ * there (boards are deleted after 30 days; the photo isn't).
+ */
+async function collectorCropCards(db: SupabaseClient, rows: Row[]): Promise<ReviewItem[]> {
+  if (!rows.length) return [];
+  const itemRes = await db.from("board_scan_items")
+    .select("id, pin_image_id, box, candidates, board_scan_id, board_scans!inner(id, image_path, mode)")
+    .in("pin_image_id", rows.map((r) => String(r.id)))
+    .eq("board_scans.mode", "collector");
+  const items = new Map((check<Row[]>(itemRes as never) ?? []).map((i) => [String(i.pin_image_id), i]));
+  const boardPaths = [...items.values()].map((i) => str(((i.board_scans ?? {}) as Row).image_path));
+  const [pins, crops, boards, names] = await Promise.all([
+    pinsById(db, rows.map((r) => str(r.pin_id))),
+    sign(db, CONTRIBUTED_BUCKET, rows.map((r) => str(r.image_url))),
+    sign(db, BOARD_BUCKET, boardPaths),
+    usernames(db, rows.map((r) => str(r.uploaded_by))),
+  ]);
+  return rows.map((r) => {
+    const pin = pins.get(String(r.pin_id)) ?? null;
+    const item = items.get(String(r.id));
+    const board = (item?.board_scans ?? null) as Row | null;
+    // The match score for the pin the collector chose, if the scan suggested it.
+    const chosen = Array.isArray(item?.candidates)
+      ? (item!.candidates as Row[]).find((c) => pin && c.pinId === pin.pinhuntId) ?? null
+      : null;
+    return {
+      lane: "board_photos" as const, id: String(r.id), createdAt: str(r.created_at),
+      title: pin?.title ?? "Photo for a pin",
+      theirImageUrl: crops.get(String(r.image_url)) ?? null,
+      pin,
+      confidence: chosen ? toUnit(chosen.confidence) : null,
+      source: `Collector @${names.get(String(r.uploaded_by)) ?? "unknown"} · board scan`,
+      context: {
+        kind: "collector_crop",
+        boardScanId: item ? String(item.board_scan_id) : null,
+        boardImageUrl: board ? boards.get(String(board.image_path)) ?? null : null,
+        box: item?.box ?? null,
+        pinHasPhoto: !!pin?.imageUrl,
+        verified: chosen?.verified === true,
+        suggestions: suggestions(item?.candidates, "pinId"),
+      },
+    };
+  });
+}
+
+const byAge = (a: ReviewItem, b: ReviewItem) =>
+  String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) || a.id.localeCompare(b.id);
 
 async function boardCards(db: SupabaseClient, rows: Row[]): Promise<ReviewItem[]> {
   const target = (r: Row) => str(r.decided_pin_id) ?? str(r.suggested_pin_id);
@@ -484,19 +560,44 @@ const boardPhotos: Lane = {
   key: "board_photos",
   label: "Board photos",
   creatorOnly: true,
-  enabled: (env) => env.BOARD_SCAN_ENABLED === "true",
+  enabled: (env) => boardLaneOn(env),
   count: async (db) => {
-    const res = await boardItemsQuery(db, "id, board_scans!inner(status)", "exact").limit(1);
-    if (res.error) throw new Error(res.error.message);
-    return res.count ?? 0;
+    const [boards, crops] = await Promise.all([
+      boardItemsQuery(db, "id, board_scans!inner(status, mode)", "exact").limit(1),
+      collectorCropsQuery(db, "id", "exact").limit(1),
+    ]);
+    if (boards.error) throw new Error(boards.error.message);
+    if (crops.error) throw new Error(crops.error.message);
+    return (boards.count ?? 0) + (crops.count ?? 0);
   },
   list: async (db, offset, limit) => {
-    const res = await boardItemsQuery(db, BOARD_COLUMNS, "exact")
-      .order("created_at", { ascending: true })
-      .order("id", { ascending: true })
-      .range(offset, offset + limit - 1);
-    const rows = (check<Row[]>(res as never) ?? []) as Row[];
-    return { total: res.count ?? rows.length, items: await boardCards(db, rows) };
+    // Both kinds, merged by age: read enough of each to fill this page.
+    const upTo = offset + limit - 1;
+    const [boardRes, cropRes] = await Promise.all([
+      boardItemsQuery(db, BOARD_COLUMNS, "exact")
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(0, upTo),
+      collectorCropsQuery(db, COLLECTOR_CROP_COLUMNS, "exact")
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(0, upTo),
+    ]);
+    const boardRows = (check<Row[]>(boardRes as never) ?? []) as Row[];
+    const cropRows = (check<Row[]>(cropRes as never) ?? []) as Row[];
+    const page = [
+      ...boardRows.map((r) => ({ kind: "board" as const, r, createdAt: str(r.created_at), id: String(r.id) })),
+      ...cropRows.map((r) => ({ kind: "crop" as const, r, createdAt: str(r.created_at), id: String(r.id) })),
+    ].sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) || a.id.localeCompare(b.id))
+      .slice(offset, offset + limit);
+    const [boardItems, cropItems] = await Promise.all([
+      boardCards(db, page.filter((p) => p.kind === "board").map((p) => p.r)),
+      collectorCropCards(db, page.filter((p) => p.kind === "crop").map((p) => p.r)),
+    ]);
+    return {
+      total: (boardRes.count ?? boardRows.length) + (cropRes.count ?? cropRows.length),
+      items: [...boardItems, ...cropItems].sort(byAge),
+    };
   },
   confident: async (db, limit) => {
     const res = await boardItemsQuery(db, BOARD_COLUMNS)

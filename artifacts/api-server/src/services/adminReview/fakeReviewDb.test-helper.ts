@@ -42,10 +42,12 @@ export function createReviewDb(tables: Record<string, Row[]>, opts: { failTables
       gte(col: string, v: unknown) { filters.push((r) => get(r, col) !== null && get(r, col) !== undefined && String(get(r, col)) >= String(v)); return q; },
       in(col: string, vs: unknown[]) { filters.push((r) => vs.includes(get(r, col))); return q; },
       not(col: string, op: string, v: unknown) {
-        if (op !== "is" || v !== null) throw new Error("fake: only not(col, 'is', null)");
+        if (op === "like") { filters.push((r) => !likeMatch(get(r, col), String(v))); return q; }
+        if (op !== "is" || v !== null) throw new Error("fake: only not(col, 'is', null) and not(col, 'like', p)");
         filters.push((r) => get(r, col) !== null && get(r, col) !== undefined);
         return q;
       },
+      like(col: string, p: string) { filters.push((r) => likeMatch(get(r, col), p)); return q; },
       or(expr: string) {
         const parts = expr.split(",").map((p) => {
           const [col, op, ...rest] = p.split(".");
@@ -81,4 +83,11 @@ export function createReviewDb(tables: Record<string, Row[]>, opts: { failTables
       }),
     },
   };
+}
+
+/** Postgres LIKE: % is any run of characters, _ one character. */
+function likeMatch(value: unknown, pattern: string): boolean {
+  if (typeof value !== "string") return false;
+  const re = new RegExp(`^${pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".")}$`, "s");
+  return re.test(value);
 }

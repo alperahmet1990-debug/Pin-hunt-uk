@@ -65,9 +65,9 @@ function world() {
       { id: "img-4", pin_id: "pin-1", image_url: "https://pinandpop.test/1.jpg", uploaded_by: null, status: "pending", source: "pinandpop", created_at: at(6) },
     ],
     board_scan_items: [
-      { id: "bi-1", board_scan_id: "bs-1", crop_path: "bs-1/1.jpg", cleaned_path: null, suggested_pin_id: "PHUK-1", decided_pin_id: null, match_confidence: 72, decision: "undecided", image_review: "none", created_at: at(1), board_scans: { status: "ready", contributor_name: "Alicia", permission_public_display: true } },
-      { id: "bi-2", board_scan_id: "bs-1", crop_path: "bs-1/2.jpg", decision: "excluded", image_review: "none", created_at: at(2), board_scans: { status: "ready" } },
-      { id: "bi-3", board_scan_id: "bs-2", crop_path: "bs-2/1.jpg", decision: "undecided", image_review: "none", created_at: at(3), board_scans: { status: "matching" } },
+      { id: "bi-1", board_scan_id: "bs-1", crop_path: "bs-1/1.jpg", cleaned_path: null, suggested_pin_id: "PHUK-1", decided_pin_id: null, match_confidence: 72, decision: "undecided", image_review: "none", created_at: at(1), board_scans: { mode: "catalogue_capture", status: "ready", contributor_name: "Alicia", permission_public_display: true } },
+      { id: "bi-2", board_scan_id: "bs-1", crop_path: "bs-1/2.jpg", decision: "excluded", image_review: "none", created_at: at(2), board_scans: { mode: "catalogue_capture", status: "ready" } },
+      { id: "bi-3", board_scan_id: "bs-2", crop_path: "bs-2/1.jpg", decision: "undecided", image_review: "none", created_at: at(3), board_scans: { mode: "catalogue_capture", status: "matching" } },
     ],
     pin_submissions: Array.from({ length: 25 }, (_, i) => ({
       id: `s-${String(i).padStart(2, "0")}`, submitted_by: USER, status: i === 24 ? "approved" : i % 2 ? "under_review" : "submitted",
@@ -287,7 +287,7 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
   const crop = (id: string, over: Record<string, unknown> = {}) => ({
     id, board_scan_id: "bs-1", crop_path: `bs-1/${id}.jpg`, cleaned_path: `clean/${id}.jpg`, cleanup_status: "done", suggested_pin_id: `PIN-${id}`,
     decided_pin_id: null, match_confidence: 90, decision: "undecided", image_review: "none", pin_has_image: false, quality: { suitable: true }, created_at: at(30),
-    board_scans: { status: "ready", contributor_name: "Alicia", permission_public_display: true }, ...over,
+    board_scans: { mode: "catalogue_capture", status: "ready", contributor_name: "Alicia", permission_public_display: true }, ...over,
   });
 
   it("offers only picture-checked confident seller matches of one pin, at most 12", async () => {
@@ -316,7 +316,7 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
       crop("confirmed-low", { match_confidence: 40, decision: "confirmed" }),
       crop("low", { match_confidence: 60 }),
       crop("not-cleaned", { cleanup_status: "skipped", cleaned_path: null }),
-      crop("no-permission", { board_scans: { status: "ready", permission_public_display: false } }),
+      crop("no-permission", { board_scans: { mode: "catalogue_capture", status: "ready", permission_public_display: false } }),
       crop("bad-crop", { quality: { suitable: false } }),
       crop("has-photo", { pin_has_image: true }),
       crop("excluded", { decision: "excluded" }),
@@ -332,5 +332,92 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
     expect((await get("/api/admin/review/contributed_photos/confident")).status).toBe(404);
     expect((await get("/api/admin/review/seller_matches/confident")).status).toBe(404);
     expect((await get("/api/admin/review/seller_matches/confident", "user-token")).status).toBe(403);
+  });
+});
+
+describe("board photos: crops collectors send from a board scan (#929)", () => {
+  const CROP = `${USER}/PHUK-1/board-ci-1.jpg`;
+  beforeEach(() => {
+    const w = world();
+    // Sent from a collector's board: a pending contribution linked to the board's item.
+    w.pin_images.push({ id: "img-c1", pin_id: "pin-1", image_url: CROP, uploaded_by: USER, status: "pending", source: null, created_at: at(2) });
+    // Already reviewed: not waiting any more.
+    w.pin_images.push({ id: "img-c2", pin_id: "pin-2", image_url: `${USER}/PHUK-2/board-ci-2.jpg`, uploaded_by: USER, status: "rejected", source: null, created_at: at(3) });
+    w.board_scan_items.push(
+      {
+        id: "ci-1", board_scan_id: "cb-1", pin_image_id: "img-c1", crop_path: "cb-1/crops/001.jpg", box: { x: 0.1, y: 0.2, w: 0.3, h: 0.3 },
+        candidates: [{ pinId: "PHUK-1", title: "Kuzco", confidence: 88, verified: true }, { pinId: "PHUK-2", title: "Maleficent", confidence: 30 }],
+        decision: "undecided", image_review: "none", created_at: at(0),
+        board_scans: { id: "cb-1", mode: "collector", status: "ready", image_path: "cb-1/board.jpg" },
+      },
+      // A collector's board item that wasn't sent: never a card (it can't be published).
+      {
+        id: "ci-3", board_scan_id: "cb-1", pin_image_id: null, crop_path: "cb-1/crops/003.jpg", suggested_pin_id: "PHUK-2",
+        decision: "undecided", image_review: "none", created_at: at(0),
+        board_scans: { id: "cb-1", mode: "collector", status: "ready", image_path: "cb-1/board.jpg" },
+      },
+    );
+    state.db = createReviewDb(w);
+  });
+
+  it("are counted and listed in Board photos, oldest first, not in Contributed photos", async () => {
+    const summary = await get("/api/admin/review/summary", "creator-token");
+    const counts = Object.fromEntries(summary.body.lanes.map((l: { key: string; count: number }) => [l.key, l.count]));
+    expect(counts.board_photos).toBe(2); // bi-1 from an admin's board + the collector's crop
+    expect(counts.contributed_photos).toBe(1);
+
+    const board = await get("/api/admin/review/board_photos", "creator-token");
+    expect(board.body.items.map((i: { id: string }) => i.id)).toEqual(["bi-1", "img-c1"]);
+    expect(board.body.items.map((i: { id: string }) => i.id)).not.toContain("ci-3");
+    const contributed = await get("/api/admin/review/contributed_photos", "creator-token");
+    expect(contributed.body.items.map((i: { id: string }) => i.id)).toEqual(["img-1"]);
+  });
+
+  it("carry the board for context and act like a contribution", async () => {
+    const res = await get("/api/admin/review/board_photos", "creator-token");
+    const card = res.body.items.find((i: { id: string }) => i.id === "img-c1");
+    expect(card).toEqual(expect.objectContaining({
+      lane: "board_photos", title: "Kuzco",
+      theirImageUrl: `https://signed.test/pin-contributed-images/${CROP}`,
+      pin: { pinhuntId: "PHUK-1", title: "Kuzco", imageUrl: null },
+      confidence: 0.88,
+      source: "Collector @sam · board scan",
+    }));
+    expect(card.context).toEqual(expect.objectContaining({
+      kind: "collector_crop", boardScanId: "cb-1",
+      boardImageUrl: "https://signed.test/board-scans/cb-1/board.jpg",
+      box: { x: 0.1, y: 0.2, w: 0.3, h: 0.3 }, verified: true, pinHasPhoto: false,
+    }));
+  });
+
+  it("still show once their board is gone (boards are deleted after 30 days)", async () => {
+    const w = world();
+    w.pin_images.push({ id: "img-c1", pin_id: "pin-1", image_url: CROP, uploaded_by: USER, status: "pending", source: null, created_at: at(2) });
+    state.db = createReviewDb(w);
+    const res = await get("/api/admin/review/board_photos", "creator-token");
+    const card = res.body.items.find((i: { id: string }) => i.id === "img-c1");
+    expect(card.context).toEqual(expect.objectContaining({ kind: "collector_crop", boardScanId: null, boardImageUrl: null }));
+    expect(card.confidence).toBeNull();
+  });
+
+  it("are never offered in a batch", async () => {
+    const res = await get("/api/admin/review/board_photos/confident", "creator-token");
+    expect(res.body.items.map((i: { id: string }) => i.id)).not.toContain("img-c1");
+  });
+
+  it("with only collector board scanning on, the lane still shows them", async () => {
+    vi.stubEnv("BOARD_SCAN_ENABLED", "");
+    vi.stubEnv("BOARD_SCAN_COLLECTOR_ENABLED", "true");
+    const res = await get("/api/admin/review/board_photos", "creator-token");
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toContain("img-c1");
+  });
+
+  it("with board scanning off, they stay in Contributed photos so nothing is lost", async () => {
+    vi.stubEnv("BOARD_SCAN_ENABLED", "");
+    const summary = await get("/api/admin/review/summary", "creator-token");
+    expect(summary.body.lanes.map((l: { key: string }) => l.key)).not.toContain("board_photos");
+    const contributed = await get("/api/admin/review/contributed_photos", "creator-token");
+    expect(contributed.body.items.map((i: { id: string }) => i.id)).toEqual(["img-c1", "img-1"]);
   });
 });

@@ -336,8 +336,22 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
   },
 };
 
+/**
+ * A crop a collector sent from their own board scan (#929). It's a pending
+ * contributed photo (its id is the pin_images row), shown in Board photos
+ * with the board for context, so its buttons are a contribution's.
+ */
+export const isCollectorCrop = (item: ReviewItem): boolean =>
+  item.lane === 'board_photos' && item.context.kind === 'collector_crop';
+
+/** Approve, Reject or Open/Different pin, as this card needs them. */
+export function middleFor(item: ReviewItem): LaneSpec['middle'] {
+  return isCollectorCrop(item) ? LANE_SPECS.contributed_photos.middle : LANE_SPECS[item.lane].middle;
+}
+
 /** Whether Approve works for this card (comment reports and submissions don't). */
 export function approveFor(item: ReviewItem): ButtonSpec {
+  if (isCollectorCrop(item)) return LANE_SPECS.contributed_photos.approve;
   const spec = LANE_SPECS[item.lane].approve;
   if (item.lane === 'reported_content' && !kindOf(item)) {
     return { label: spec.label, hint: 'Open it in Community to deal with this report.' };
@@ -353,6 +367,7 @@ export function approveFor(item: ReviewItem): ButtonSpec {
 
 /** Whether Reject works for this card (collector reports go to Community). */
 export function rejectFor(item: ReviewItem): LaneSpec['reject'] {
+  if (isCollectorCrop(item)) return LANE_SPECS.contributed_photos.reject;
   const spec = LANE_SPECS[item.lane].reject;
   if (item.lane === 'reported_content' && !kindOf(item)) {
     return { ...spec, run: undefined, hint: 'Open it in Community to deal with this report.' };
@@ -423,7 +438,8 @@ export async function approveBatch(token: string, items: ReviewItem[]): Promise<
       out.problems.push(problemNote(e, 'A batch could not be confirmed.'));
     }
   }
-  for (const i of items.filter((x) => x.lane === 'board_photos')) {
+  // A collector's crop is never part of a batch (the server doesn't offer one).
+  for (const i of items.filter((x) => x.lane === 'board_photos' && !isCollectorCrop(x))) {
     const scan = typeof i.context.boardScanId === 'string' ? i.context.boardScanId : '';
     if (!scan || !i.pin?.pinhuntId) { out.left++; continue; }
     try {

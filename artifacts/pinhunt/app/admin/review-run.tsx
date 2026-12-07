@@ -23,7 +23,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { radius, spacing } from '@/constants/theme';
 import {
-  approveFor, BATCH_LANES, cardFacts, failureNote, fetchLane, fetchSummary, LANE_SPECS, PICK_SEARCH_DELAY_MS, rejectFor, ReviewActionError, searchCatalogue, UNDO_MS,
+  approveFor, BATCH_LANES, cardFacts, failureNote, fetchLane, fetchSummary, isCollectorCrop, LANE_SPECS, middleFor, PICK_SEARCH_DELAY_MS, rejectFor, ReviewActionError, searchCatalogue, UNDO_MS,
   type ActionContext, type LaneKey, type LaneSummary, type PinPick, type ReviewItem, type Suggestion,
 } from '@/lib/adminReview';
 
@@ -277,7 +277,8 @@ export default function ReviewRunScreen() {
                     else decide(r.label, item, (c) => r.run!(item, c));
                   }}
                   onMiddle={() => {
-                    if (spec.middle.kind === 'open') { flush(); router.push(spec.middle.href(item)); return; }
+                    const middle = middleFor(item);
+                    if (middle.kind === 'open') { flush(); router.push(middle.href(item)); return; }
                     setPicking(true);
                   }}
                   onApprove={() => {
@@ -303,14 +304,14 @@ export default function ReviewRunScreen() {
         ) : null}
       </View>
 
-      {item && spec?.middle.kind === 'different_pin' ? (
+      {item && middleFor(item).kind === 'different_pin' ? (
         <DifferentPin
           visible={picking}
           token={token}
           item={item}
           onClose={() => setPicking(false)}
           onUse={(pin) => {
-            const middle = spec.middle;
+            const middle = middleFor(item);
             if (middle.kind !== 'different_pin') return;
             decide(`Moved to ${pin.title ?? pin.pinhuntId}`, item, (c) => middle.run(item, c), { pinhuntId: pin.pinhuntId }, true);
           }}
@@ -360,7 +361,14 @@ function Card({ item }: { item: ReviewItem }) {
         </View>
       ) : null}
 
-      {item.lane === 'board_photos' && item.context.cleaned !== true ? (
+      {isCollectorCrop(item) ? (
+        <>
+          <Text testID="collector-crop-note" style={[styles.facts, { color: colors.homeMuted }]}>
+            Sent by a collector from their board scan, as cut from the board (not cleaned). Approve publishes it as this pin's photo.
+          </Text>
+          <BoardContext uri={typeof item.context.boardImageUrl === 'string' ? item.context.boardImageUrl : null} />
+        </>
+      ) : item.lane === 'board_photos' && item.context.cleaned !== true ? (
         <Text style={[styles.facts, { color: colors.homeMuted }]}>The photo isn't cleaned yet: Approve confirms the match, and the photo waits for clean-up.</Text>
       ) : null}
 
@@ -378,14 +386,31 @@ function Card({ item }: { item: ReviewItem }) {
   );
 }
 
+/** The whole board a collector's crop came from (#929); gone once the board is deleted after 30 days. */
+function BoardContext({ uri }: { uri: string | null }) {
+  const colors = useColors();
+  return (
+    <View testID="board-context" style={[styles.box, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+      <Text style={[styles.boxTitle, { color: colors.homeInk }]}>The board it came from</Text>
+      {uri ? (
+        <View style={[styles.boardImg, { backgroundColor: colors.homeAqua }]}>
+          <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="The collector's whole board" />
+        </View>
+      ) : (
+        <Text style={[styles.boxText, { color: colors.homeMuted }]}>The board photo has been deleted (boards are kept for 30 days).</Text>
+      )}
+    </View>
+  );
+}
+
 // ─── Buttons ──────────────────────────────────────────────────────────────────
 
 function Buttons({ item, onReject, onMiddle, onApprove }: { item: ReviewItem; onReject: () => void; onMiddle: () => void; onApprove: () => void }) {
   const colors = useColors();
-  const spec = LANE_SPECS[item.lane];
+  const middle = middleFor(item);
   const approve = approveFor(item);
   const reject = rejectFor(item);
-  const middleLabel = spec.middle.kind === 'open' ? spec.middle.label : 'Different pin';
+  const middleLabel = middle.kind === 'open' ? middle.label : 'Different pin';
   return (
     <View style={styles.buttons}>
       <TouchableOpacity testID="reject" onPress={onReject} accessibilityRole="button" accessibilityLabel={reject.label}
@@ -527,6 +552,7 @@ const styles = StyleSheet.create({
   pair:       { flexDirection: 'row', gap: spacing.sm },
   tile:       { flex: 1, borderWidth: 1, borderRadius: radius.lg, padding: 6, gap: 4 },
   tileImg:    { aspectRatio: 1, borderRadius: radius.md, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  boardImg:   { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.md, overflow: 'hidden' },
   tileLabel:  { fontSize: 11, fontFamily: 'Inter_600SemiBold', paddingHorizontal: 4 },
   cardTitle:  { fontSize: 20, fontFamily: 'Inter_700Bold' },
   facts:      { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 19 },

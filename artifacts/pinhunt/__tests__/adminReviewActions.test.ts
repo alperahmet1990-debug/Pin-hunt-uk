@@ -1,4 +1,4 @@
-import { approveFor, CALL_TIMEOUT_MS, cardFacts, failureNote, LANE_SPECS, rejectFor, ReviewActionError, type ReviewItem } from '@/lib/adminReview';
+import { approveBatch, approveFor, CALL_TIMEOUT_MS, cardFacts, failureNote, LANE_SPECS, middleFor, rejectFor, ReviewActionError, type ReviewItem } from '@/lib/adminReview';
 
 // #927: each lane's card buttons call the route or repository method that
 // lane's own admin screen already uses. No new server actions.
@@ -190,5 +190,37 @@ describe('robustness', () => {
     expect(() => cardFacts(item)).not.toThrow();
     const mixed = card('reported_content', { pin: null, context: { kind: 'post', reportCount: 2, reasons: ['Spam', 3, null] } });
     expect(cardFacts(mixed)).toContain('Spam');
+  });
+});
+
+describe("collectors' board crops in Board photos (#929)", () => {
+  const crop = card('board_photos', { id: 'img-c1', context: { kind: 'collector_crop', boardScanId: 'cb-1', boardImageUrl: 'https://x/board.jpg' } });
+  const adminCrop = card('board_photos', { id: 'bi-1', context: { boardScanId: 'bs-1', cleaned: true, publicDisplayAllowed: true } });
+
+  it('are approved and rejected like any contribution, never through the board routes', async () => {
+    await approveFor(crop).run!(crop, ctx());
+    expect(rejectFor(crop).reasons).toEqual(LANE_SPECS.contributed_photos.reject.reasons);
+    await rejectFor(crop).run!(crop, ctx({ reason: 'Blurry' }));
+    expect(calls).toEqual([
+      { method: 'POST', url: '/admin/pin-images/img-c1/approve', body: { seenImageUrl: 'https://cdn.test/1.jpg' } },
+      { method: 'POST', url: '/admin/pin-images/img-c1/reject', body: { reviewerNotes: 'Blurry' } },
+    ]);
+  });
+
+  it('open Contributed Photos from the middle button; an admin board crop keeps Different pin', () => {
+    const m = middleFor(crop);
+    expect(m.kind === 'open' && m.href(crop)).toBe('/admin/contributed-images');
+    expect(middleFor(adminCrop).kind).toBe('different_pin');
+  });
+
+  it('an admin board crop still publishes through its board', async () => {
+    await approveFor(adminCrop).run!(adminCrop, ctx());
+    expect(calls[0].url).toBe('/admin/board-scans/bs-1/items/bi-1/approve');
+  });
+
+  it('are never sent in a batch', async () => {
+    const r = await approveBatch('t', [crop]);
+    expect(calls).toEqual([]);
+    expect(r).toEqual({ approved: 0, left: 0, problems: [] });
   });
 });

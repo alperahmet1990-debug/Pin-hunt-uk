@@ -29,6 +29,7 @@ import {
   COLLECTOR_RETENTION_DAYS,
   collectorGlobalDailyBoards,
   collectorMaxPins,
+  collectorCropPath,
   collectorUserDailyBoards,
 } from "./collectorLimits";
 
@@ -186,7 +187,7 @@ export async function sendCrop(
 
   // Copied, not moved: the board keeps its crop until the board is deleted,
   // and the contribution keeps its own copy after that.
-  const storagePath = `${userId}/${pinId}/board-${item.id}.jpg`;
+  const storagePath = collectorCropPath(userId, pinId, item.id);
   const crop = await store.downloadObject(store.BOARD_BUCKET, item.crop_path);
   await store.uploadObject(store.CLEANED_BUCKET, storagePath, crop);
   let image;

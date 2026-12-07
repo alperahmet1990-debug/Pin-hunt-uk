@@ -42,3 +42,13 @@ export function usageUsd(usage: Pick<TokenUsage, "inputTokens" | "outputTokens">
   const outPerM = positive(env.BOARD_SCAN_USD_PER_M_OUTPUT, 1.2);
   return ((usage.inputTokens ?? 0) * inPerM + (usage.outputTokens ?? 0) * outPerM) / 1e6;
 }
+
+/**
+ * A crop a collector sent from a board (#923) is stored as
+ * `{userId}/{pinId}/board-{itemId}.jpg` in pin-contributed-images. The
+ * review queue (#929) tells these apart from other contributions by that
+ * file name, and finds the board through board_scan_items.pin_image_id.
+ */
+export const collectorCropPath = (userId: string, pinId: string, itemId: string) => `${userId}/${pinId}/board-${itemId}.jpg`;
+/** Postgres LIKE pattern matching collectorCropPath (and nothing a normal contribution is named). */
+export const COLLECTOR_CROP_LIKE = "%/board-%";

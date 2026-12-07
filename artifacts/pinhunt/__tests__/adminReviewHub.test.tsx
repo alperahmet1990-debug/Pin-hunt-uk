@@ -214,3 +214,53 @@ describe('Review card', () => {
     expect(mockPush).toHaveBeenCalledWith('/admin/contributed-images');
   });
 });
+
+describe("Review card: a collector's board crop (#929)", () => {
+  afterEach(() => jest.useRealTimers());
+  const crop = (boardImageUrl: string | null) => ({
+    lane: 'board_photos', id: 'img-c1', createdAt: null, title: 'Kuzco', theirImageUrl: 'https://x/crop.jpg',
+    pin: { pinhuntId: 'PHUK-1', title: 'Kuzco', imageUrl: null }, confidence: 0.88, source: 'Collector @sam · board scan',
+    context: { kind: 'collector_crop', boardScanId: 'cb-1', boardImageUrl, verified: true, pinHasPhoto: false },
+  });
+  function withBoardLane(items: unknown[]) {
+    const base = (globalThis as any).fetch;
+    (globalThis as any).fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/admin/review/summary')) {
+        return { ok: true, status: 200, json: async () => ({ lanes: [{ key: 'board_photos', label: 'Board photos', count: items.length }], total: items.length }) };
+      }
+      if (url.includes('/admin/review/board_photos')) {
+        return { ok: true, status: 200, json: async () => ({ lane: 'board_photos', label: 'Board photos', items, total: items.length, nextCursor: null }) };
+      }
+      return base(url, init);
+    });
+    mockParams.lane = 'board_photos';
+  }
+
+  it('shows the crop, the board it came from and a note that it is not cleaned', async () => {
+    withBoardLane([crop('https://x/board.jpg')]);
+    await render(<ReviewRunScreen />);
+    expect(await screen.findByText('Board photo 1 of 1')).toBeTruthy();
+    expect(screen.getByText('Matched 88% · picture-checked · no photo yet · Collector @sam · board scan')).toBeTruthy();
+    expect(screen.getByTestId('collector-crop-note')).toBeTruthy();
+    expect(screen.getByTestId('board-context')).toBeTruthy();
+    expect(screen.getByLabelText("The collector's whole board")).toBeTruthy();
+    expect(screen.queryByText(/waits for clean-up/)).toBeNull();
+    expect(screen.getByLabelText('Open')).toBeTruthy();
+  });
+
+  it('says so when the board has been deleted', async () => {
+    withBoardLane([crop(null)]);
+    await render(<ReviewRunScreen />);
+    expect(await screen.findByText(/The board photo has been deleted/)).toBeTruthy();
+  });
+
+  it('Approve publishes it as a contribution after the Undo window', async () => {
+    jest.useFakeTimers();
+    withBoardLane([crop('https://x/board.jpg')]);
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Board photo 1 of 1');
+    await fireEvent.press(screen.getByTestId('approve'));
+    await act(async () => { jest.advanceTimersByTime(5000); });
+    expect(sent).toEqual([{ method: 'POST', path: '/admin/pin-images/img-c1/approve', body: { seenImageUrl: null } }]);
+  });
+});

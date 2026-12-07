@@ -8,7 +8,7 @@
  * is set by mistake.
  */
 import type { Session } from '@supabase/supabase-js';
-import type { Profile } from '@workspace/pin-repository';
+import type { ContributedPinImage, Profile } from '@workspace/pin-repository';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
 export const isDemoMode =
@@ -53,6 +53,18 @@ export const DEMO_SESSION = {
     created_at: EPOCH,
   },
 } as Session;
+
+/** Screenshot harness only: My Submissions "Photos you sent" in all three states (#920). */
+const DEMO_PHOTO_BASE = {
+  uploadedBy: DEMO_USER_ID,
+  storagePath: 'demo/photo.jpg',
+  contributorConsentAt: EPOCH,
+};
+export const DEMO_MY_PHOTOS: ContributedPinImage[] = [
+  { ...DEMO_PHOTO_BASE, id: 'demo-photo-1', pinId: 'dp-001', pinhuntId: 'PHUK-00000001', pinTitle: 'Mickey Mouse Classic', status: 'pending', createdAt: '2026-12-03T10:00:00.000Z' },
+  { ...DEMO_PHOTO_BASE, id: 'demo-photo-2', pinId: 'dp-002', pinhuntId: 'PHUK-00000002', pinTitle: 'Stitch Surprise', status: 'approved', createdAt: '2026-12-02T10:00:00.000Z' },
+  { ...DEMO_PHOTO_BASE, id: 'demo-photo-3', pinId: 'dp-003', pinhuntId: 'PHUK-00000003', pinTitle: 'Elsa Frozen Fever', status: 'rejected', reviewerNotes: 'The photo is blurry, so we kept the current one. Please try again in better light.', createdAt: '2026-12-01T10:00:00.000Z' },
+];
 
 /** Screenshot harness only: the public list page settings (#147). */
 export const DEMO_LIST_SHARING = { iso: false, trade: true };

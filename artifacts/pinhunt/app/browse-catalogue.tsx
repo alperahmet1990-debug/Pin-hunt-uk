@@ -561,8 +561,8 @@ export default function BrowseCatalogueScreen() {
           borderTopColor: colors.homeLine,
           paddingBottom: botPad + spacing.md,
         }]}>
-          <Text style={[styles.boardHint, { color: colors.homeMuted }]} numberOfLines={2}>
-            Tap pins to add them to {targetBoard.name}. They go in your collection as owned.
+          <Text style={[styles.boardHint, { color: colors.homeMuted }]}>
+            Tap pins to add them to {targetBoard.name}. They'll be marked owned.
           </Text>
         </View>
       )}

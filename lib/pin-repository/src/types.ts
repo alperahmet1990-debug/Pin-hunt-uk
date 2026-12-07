@@ -1178,6 +1178,12 @@ export interface CatalogueBrowsePageQuery {
    * total is large, which costs almost nothing (the unfiltered catalogue).
    */
   withCount?: boolean | 'estimated';
+  /**
+   * 'set' (default): set, then title, then id. 'newest': newest first, by
+   * pinhunt_id descending (Pin & Pop pins are PHUK-(10,000,000 + their id), so
+   * the latest additions come first, as in the coverage 'newest' sort).
+   */
+  sort?: 'set' | 'newest';
 }
 
 /** One row of get_catalogue_image_coverage() — a pin and its photo status. */

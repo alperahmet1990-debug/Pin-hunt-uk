@@ -4,9 +4,9 @@
  * Top to bottom: app icon + "PinHunt", Messages and avatar; three stat tiles
  * (Total pins, ISO, For trade) that open the matching Collection view; Find a
  * pin and Submit a new pin side by side; one slim "needs you" line when
- * something is waiting; two compact upcoming events; and, for photo
- * contributors, "New to the catalogue" (NewPinsStrip): the newest Pin & Pop
- * pins that still need a photo.
+ * something is waiting; two compact upcoming events; and "New in the
+ * catalogue" (NewPinsStrip): the newest catalogue pins, for everyone, with
+ * "Add photo" on those without one (#917).
  *
  * Removed from Home with the maintainer's approval (#604): Recently added,
  * the Find Trades tile, Continue Collecting, the large Events

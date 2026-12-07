@@ -6,6 +6,8 @@ import BrowseCatalogueScreen from '../app/browse-catalogue';
 // with `board=<id>` adds the selection straight onto that board.
 
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockCanGoBack = true;
 const mockToast = jest.fn();
 const mockAddPinsToBoard = jest.fn();
 let mockCollection: Record<string, { pinId: string; status: string; quantity: number }> = {};
@@ -26,7 +28,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), back: mockBack, canGoBack: () => true, replace: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), back: mockBack, canGoBack: () => mockCanGoBack, replace: mockReplace }),
   useLocalSearchParams: () => mockParams,
   Stack: { Screen: () => null },
 }));
@@ -45,6 +47,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockCollection = {};
   mockParams = {};
+  mockCanGoBack = true;
 });
 
 describe('Browse Catalogue for a board (#973)', () => {
@@ -73,5 +76,16 @@ describe('Browse Catalogue for a board (#973)', () => {
     expect(screen.getByRole('header', { name: 'Catalogue' })).toBeTruthy();
     await fireEvent.press(screen.getByLabelText('Dumbo'));
     expect(screen.getByRole('button', { name: /Add to Collection/ })).toBeTruthy();
+  });
+
+  it('with no screen to go back to, opens the board instead', async () => {
+    mockParams = { board: 'b1' };
+    mockCanGoBack = false;
+    const view = await render(<BrowseCatalogueScreen />);
+    await fireEvent.press(screen.getByLabelText('Dumbo'));
+    await fireEvent.press(screen.getByRole('button', { name: /Add to Hidden Disney/ }));
+    await act(async () => { view.rerender(<BrowseCatalogueScreen />); });
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: '/board/[id]', params: { id: 'b1' } });
   });
 });

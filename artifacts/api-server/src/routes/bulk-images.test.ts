@@ -48,7 +48,8 @@ function itemsTable() {
     update: (p: Record<string, unknown>) => { patch = p; return q; },
     eq: (k: string, v: unknown) => { filters.push([k, v]); return q; },
     in: (k: string, vs: unknown[]) => { inFilters.push([k, vs]); return q; },
-    maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
+    // A copy, as a real database returns: later writes to the row don't reach what was read.
+    maybeSingle: async () => ({ data: rows()[0] ? { ...rows()[0] } : null, error: null }),
     then: (resolve: (v: unknown) => void) => {
       const hit = rows();
       if (patch) for (const r of hit) Object.assign(r, patch);
@@ -158,11 +159,20 @@ describe("bulk image matcher routes", () => {
   it("Use anyway refuses (409) when the photo changed after it was read", async () => {
     const row = { id: "s2", batch_id: "B", status: "failed", failed_stage: "clean", error: "Photo too small: …", description: null, updated_at: "t1" };
     state.items = [row];
-    // Changed between the read and the conditional write (e.g. an admin crop elsewhere).
+    // Changed between the read and the conditional write (e.g. an admin crop elsewhere):
+    // the route's copy holds t1 (first read), the stored row is t2 from then on.
     let reads = 0;
-    Object.defineProperty(row, "updated_at", { get: () => (reads++ === 0 ? "t1" : "t2"), configurable: true });
+    Object.defineProperty(row, "updated_at", { get: () => (reads++ === 0 ? "t1" : "t2"), enumerable: true, configurable: true });
     const res = await request(app).post("/api/admin/bulk-images/items/s2/retry").set("Authorization", "Bearer t").send({ allowSmall: true });
     expect(res.status).toBe(409);
+    expect(state.items[0]).toMatchObject({ status: "failed", description: null });
+  });
+
+  it("Use anyway refuses (409) with a clear message when the row has no updated_at", async () => {
+    state.items = [{ id: "s3", batch_id: "B", status: "failed", failed_stage: "clean", error: "Photo too small: …", description: null }];
+    const res = await request(app).post("/api/admin/bulk-images/items/s3/retry").set("Authorization", "Bearer t").send({ allowSmall: true });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/no change time/);
     expect(state.items[0]).toMatchObject({ status: "failed", description: null });
   });
 

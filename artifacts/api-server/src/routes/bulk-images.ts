@@ -978,13 +978,19 @@ router.post("/admin/bulk-images/items/:id/retry", guard, async (req: AdminReques
     // as usual and the size check stays on for it.
     const allowSmall = req.body?.allowSmall === true && item.failed_stage === "clean"
       && typeof item.error === "string" && item.error.startsWith(SMALL_PHOTO_ERROR);
+    // The write below is conditional on updated_at: without one it can't be done safely.
+    const seenAt = typeof item.updated_at === "string" && item.updated_at ? item.updated_at : null;
+    if (allowSmall && !seenAt) {
+      res.status(409).json({ error: "This photo's record has no change time, so \"Use anyway\" can't be saved safely. Reload and try again." });
+      return;
+    }
     const description = allowSmall
       ? { ...((item.description as Record<string, unknown> | null) ?? {}), allowSmallPhoto: true, allowSmallBy: req.adminId ?? null, allowSmallAt: new Date().toISOString() }
       : undefined;
     let update = getServiceClient().from("bulk_image_items")
       .update({ status: to, failed_stage: null, error: null, ...(description ? { description } : {}) }).eq("id", item.id).eq("status", "failed");
     // The description is merged from what was read: write it only if the row hasn't changed since.
-    if (description) update = update.eq("updated_at", item.updated_at as string);
+    if (description) update = update.eq("updated_at", seenAt!);
     const { data: updated, error } = await update.select("id");
     if (error) throw new Error(error.message);
     if (!updated?.length) { res.status(409).json({ error: "This photo changed while you were looking at it. Reload and try again." }); return; }

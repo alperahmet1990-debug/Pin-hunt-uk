@@ -225,10 +225,7 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
     for (const route of routes) {
       for (const [width, height] of viewports) {
         for (const scheme of schemes) {
-          // A fresh browser context per capture: nothing one route saves
-          // (localStorage, e.g. recent searches) leaks into the next.
-          const context = await browser.createBrowserContext();
-          const page = await context.newPage();
+          const page = await browser.newPage();
           // Block everything that is not the local server: no external calls, ever.
           await page.setRequestInterception(true);
           // An "identify" route answers the scan API locally; that is still not an external call.
@@ -318,7 +315,7 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
           const name = `${route.name}__${width}x${height}__${scheme}.png`;
           await page.screenshot({ path: path.join(outDir, name) });
           files.push(name);
-          await context.close();
+          await page.close();
         }
       }
       console.log(`  ✓ ${route.name}`);

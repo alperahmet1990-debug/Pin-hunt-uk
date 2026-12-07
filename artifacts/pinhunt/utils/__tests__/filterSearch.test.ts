@@ -49,10 +49,12 @@ describe('filterByLabel', () => {
   });
 
   it('a short form matches whole words only (#984 review)', () => {
-    const list = items('Limited Release Castle', 'Jungle Cruise', 'Limited Edition 2024', 'LE 2025', 'Shoe Box');
+    const list = items('Limited Release Castle', 'Jungle Cruise', 'Limited Edition 2024', 'LE 2025', 'Shoe Box', 'Le Château de la Belle');
     expect(labels(filterByLabel(list, 'limited edition')).sort()).toEqual(['LE 2025', 'Limited Edition 2024']);
-    expect(labels(filterByLabel(list, 'le')).sort()).toEqual(['LE 2025', 'Limited Edition 2024']);
+    expect(labels(filterByLabel(list, 'le')).sort()).toEqual(['LE 2025', 'Le Château de la Belle', 'Limited Edition 2024']);
     expect(labels(filterByLabel(list, 'open edition'))).toEqual([]);
+    // French "Le" is a word, not Limited Edition (#984 second review).
+    expect(labels(filterByLabel(list, 'le chateau'))).toEqual(['Le Château de la Belle']);
   });
 
   it('ignores case, accents and punctuation', () => {

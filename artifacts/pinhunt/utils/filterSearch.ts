@@ -23,10 +23,18 @@ const PARKS: Array<[string, string]> = [
   ['tdr', 'tokyo disney resort'],
   ['sdr', 'shanghai disney resort'],
   ['wdi', 'walt disney imagineering'],
+];
+
+// Edition short forms. "le" is also a French word ("Le Château…"), so these
+// only stand for the edition when written in capitals in a label ("LE 2025"),
+// and typing "limited edition" is never shortened to "le" (so it can't match
+// "Le Château"). Typing "le" itself matches the edition or the word.
+const EDITIONS: Array<[string, string]> = [
   ['le', 'limited edition'],
   ['lr', 'limited release'],
   ['oe', 'open edition'],
 ];
+const EDITION_FULL = new Map(EDITIONS);
 
 // A short form matches whole words only: "le" must not match "castle" or "release".
 const SHORT_FORMS = new Set(PARKS.map(([short]) => short));
@@ -50,6 +58,9 @@ function haystack(label: string): string {
   for (const [short, full] of PARKS) {
     if (padded.includes(` ${short} `)) extra.push(full);
     if (padded.includes(` ${full} `)) extra.push(short);
+  }
+  for (const [short, full] of EDITIONS) {
+    if (new RegExp(`(^|[^A-Za-z])${short.toUpperCase()}([^A-Za-z]|$)`).test(label)) extra.push(full);
   }
   return extra.length ? `${base} ${extra.join(' ')}` : base;
 }
@@ -98,6 +109,8 @@ function withinOne(a: string, b: string): boolean {
 }
 
 function wordMatches(word: string, hay: string, hayWords: string[]): 0 | 1 | 2 {
+  const edition = EDITION_FULL.get(word);
+  if (edition) return ` ${hay} `.includes(` ${edition} `) || hayWords.includes(word) ? 2 : 0;
   if (SHORT_FORMS.has(word)) return hayWords.includes(word) ? 2 : 0;
   if (hayWords.some(w => w.startsWith(word))) return 2;
   if (hay.includes(word)) return 1;

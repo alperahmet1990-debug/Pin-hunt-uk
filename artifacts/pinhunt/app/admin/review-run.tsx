@@ -21,11 +21,10 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
 import { useMarketplace } from '@/hooks/useMarketplace';
-import { usePinSearch } from '@/hooks/usePinSearch';
 import { radius, spacing } from '@/constants/theme';
 import {
-  approveFor, cardFacts, fetchLane, fetchSummary, LANE_SPECS, rejectFor, UNDO_MS,
-  type ActionContext, type LaneKey, type LaneSummary, type ReviewItem, type Suggestion,
+  approveFor, cardFacts, failureNote, fetchLane, fetchSummary, LANE_SPECS, PICK_SEARCH_DELAY_MS, rejectFor, ReviewActionError, searchCatalogue, UNDO_MS,
+  type ActionContext, type LaneKey, type LaneSummary, type PinPick, type ReviewItem, type Suggestion,
 } from '@/lib/adminReview';
 
 interface LaneState { index: number; items: ReviewItem[]; total: number; position: number }
@@ -109,8 +108,7 @@ export default function ReviewRunScreen() {
       await h.run();
     } catch (e) {
       done.current.delete(`${h.item.lane}:${h.item.id}`);
-      const why = e instanceof Error ? e.message : 'Something went wrong.';
-      setNotice(`Couldn't ${h.label.toLowerCase()}: ${why} It's back in the queue.`);
+      setNotice(failureNote(h.label, e, "It's back in the queue."));
       setState((s) => (s && s.index === h.snapshot.index
         ? { ...s, items: [h.item, ...s.items.filter((i) => i.id !== h.item.id)], position: Math.max(0, s.position - 1) }
         : s));
@@ -132,8 +130,8 @@ export default function ReviewRunScreen() {
     const h = heldRef.current;
     if (h) {
       void h.run().catch((e) => {
-        const why = e instanceof Error ? e.message : 'Something went wrong.';
-        Alert.alert('Not sent', `Couldn't ${h.label.toLowerCase()} "${h.item.title}": ${why} It's still in the review queue.`);
+        const timedOut = e instanceof ReviewActionError && e.code === 'timeout';
+        Alert.alert(timedOut ? 'No answer' : 'Not sent', `"${h.item.title}": ${failureNote(h.label, e, "It's still in the review queue.")}`);
       });
     }
   }, []);
@@ -296,6 +294,7 @@ export default function ReviewRunScreen() {
       {item && spec?.middle.kind === 'different_pin' ? (
         <DifferentPin
           visible={picking}
+          token={token}
           item={item}
           onClose={() => setPicking(false)}
           onUse={(pin) => {
@@ -418,16 +417,36 @@ function RejectReasons({ reasons, onPick, onCancel }: { reasons: string[]; onPic
 
 // ─── Different pin ────────────────────────────────────────────────────────────
 
-function DifferentPin({ visible, item, onClose, onUse }: { visible: boolean; item: ReviewItem; onClose: () => void; onUse: (pin: Suggestion) => void }) {
+/**
+ * Other suggestions first, then the Bulk Image Matcher's own catalogue search
+ * (GET /admin/bulk-images/search), so a PHUK id or a pasted Pin & Pop link
+ * works here as it does there.
+ */
+function DifferentPin({ visible, item, token, onClose, onUse }: { visible: boolean; item: ReviewItem; token: string | null; onClose: () => void; onUse: (pin: Suggestion) => void }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
-  const { results, searching } = usePinSearch(query, 12);
+  const [pick, setPick] = useState<PinPick | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const suggestions = (item.context.suggestions ?? []).filter((s) => s.pinhuntId !== item.pin?.pinhuntId);
-  const found: Suggestion[] = results.map((p) => ({ pinhuntId: p.id, title: p.title, imageUrl: p.imageUrl ?? null, confidence: null }));
-  const rows = query.trim() ? found : suggestions;
+  const q = query.trim();
+  const rows = q ? (pick?.pins ?? []) : suggestions;
 
-  useEffect(() => { if (!visible) setQuery(''); }, [visible]);
+  useEffect(() => { if (!visible) { setQuery(''); setPick(null); setSearchError(null); } }, [visible]);
+
+  useEffect(() => {
+    if (!token || q.length < 2) { setPick(null); setSearching(false); return; }
+    let live = true;
+    setSearching(true);
+    const t = setTimeout(() => {
+      searchCatalogue(token, q)
+        .then((r) => { if (live) { setPick(r); setSearchError(null); } })
+        .catch((e) => { if (live) { setPick(null); setSearchError(e instanceof Error ? e.message : 'Search failed.'); } })
+        .finally(() => { if (live) setSearching(false); });
+    }, PICK_SEARCH_DELAY_MS);
+    return () => { live = false; clearTimeout(t); };
+  }, [token, q]);
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -443,7 +462,7 @@ function DifferentPin({ visible, item, onClose, onUse }: { visible: boolean; ite
             testID="pin-search"
             value={query}
             onChangeText={setQuery}
-            placeholder="Search the catalogue"
+            placeholder="Name, set, PHUK id or Pin & Pop link"
             placeholderTextColor={colors.homeMuted}
             autoCorrect={false}
             style={[styles.search, { color: colors.homeInk, backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}
@@ -452,6 +471,14 @@ function DifferentPin({ visible, item, onClose, onUse }: { visible: boolean; ite
         <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm, paddingBottom: spacing.lg }} keyboardShouldPersistTaps="handled">
           {!query.trim() ? <Text style={[styles.boxTitle, { color: colors.homeMuted }]}>{suggestions.length ? 'Other suggestions' : 'Search for the right pin.'}</Text> : null}
           {searching ? <ActivityIndicator color={colors.homeCoral} /> : null}
+          {q && searchError ? <Text testID="pick-error" style={[styles.facts, { color: colors.destructive }]}>{searchError}</Text> : null}
+          {q && pick?.pinAndPopLink ? (
+            <Text testID="pick-pinandpop" style={[styles.facts, { color: colors.homeInk }]}>
+              {pick.pinAndPopLink.found
+                ? `Pin & Pop #${pick.pinAndPopLink.id} is this catalogue pin. Check it, then use it.`
+                : `Pin & Pop #${pick.pinAndPopLink.id} isn't linked to any catalogue pin yet, so this pin is probably missing from the catalogue. Reject or skip it for now.`}
+            </Text>
+          ) : null}
           {rows.map((p) => (
             <Pressable key={p.pinhuntId} testID={`use-${p.pinhuntId}`} onPress={() => onUse(p)} accessibilityRole="button"
               accessibilityLabel={`Use ${p.title ?? p.pinhuntId}`}
@@ -461,12 +488,12 @@ function DifferentPin({ visible, item, onClose, onUse }: { visible: boolean; ite
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.pickTitle, { color: colors.homeInk }]} numberOfLines={2}>{p.title ?? p.pinhuntId}</Text>
-                <Text style={[styles.facts, { color: colors.homeMuted }]}>{p.pinhuntId}{p.confidence !== null ? ` · ${Math.round(p.confidence * 100)}%` : ''}</Text>
+                <Text style={[styles.facts, { color: colors.homeMuted }]}>{p.pinhuntId}{p.collection ? ` · ${p.collection}` : ''}{p.confidence !== null ? ` · ${Math.round(p.confidence * 100)}%` : ''}</Text>
               </View>
               <Feather name="chevron-right" size={16} color={colors.homeMuted} />
             </Pressable>
           ))}
-          {query.trim() && !searching && !rows.length ? <Text style={[styles.facts, { color: colors.homeMuted }]}>No pins found.</Text> : null}
+          {q && !searching && !searchError && !pick?.pinAndPopLink && !rows.length ? <Text style={[styles.facts, { color: colors.homeMuted }]}>No pins found.</Text> : null}
         </ScrollView>
       </View>
     </Modal>

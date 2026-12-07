@@ -22,7 +22,7 @@ export type LaneKey =
 
 export interface ReviewPin { pinhuntId: string; title: string | null; imageUrl: string | null }
 
-export interface Suggestion { pinhuntId: string; title: string | null; imageUrl: string | null; confidence: number | null }
+export interface Suggestion { pinhuntId: string; title: string | null; imageUrl: string | null; confidence: number | null; collection?: string | null }
 
 export interface ReviewItem {
   lane: LaneKey;
@@ -100,6 +100,43 @@ async function call(token: string, method: 'GET' | 'POST' | 'PATCH', path: strin
   try { data = await res.json(); } catch { /* empty body */ }
   if (!res.ok) throw new ReviewActionError(data?.error ?? `Request failed (${res.status}).`, data?.code);
   return data;
+}
+
+/** Debounce before the Different pin search runs while typing. */
+export const PICK_SEARCH_DELAY_MS = 350;
+
+/** What the Bulk Image Matcher's search found (#927: Different pin reuses its picker search). */
+export interface PinPick {
+  pins: Suggestion[];
+  /** Set when the search was a pasted Pin & Pop link. */
+  pinAndPopLink?: { id: string; found: boolean; pageUrl: string };
+}
+
+/** The Bulk Image Matcher's catalogue search: names, sets, characters, an exact PHUK id or a pasted Pin & Pop link. */
+export async function searchCatalogue(token: string, q: string): Promise<PinPick> {
+  const data = await call(token, 'GET', `/admin/bulk-images/search?q=${encodeURIComponent(q.trim())}`);
+  const refs: Record<string, { imageUrl?: string }> = data?.pinAndPop && typeof data.pinAndPop === 'object' ? data.pinAndPop : {};
+  const rows: any[] = Array.isArray(data?.results) ? data.results : [];
+  const link = data?.pinAndPopLink;
+  return {
+    pins: rows.filter((r) => typeof r?.pinhuntId === 'string').map((r) => ({
+      pinhuntId: r.pinhuntId,
+      title: typeof r.title === 'string' ? r.title : null,
+      imageUrl: r.imageUrl ?? refs[r.pinhuntId]?.imageUrl ?? null,
+      confidence: null,
+      collection: typeof r.collection === 'string' ? r.collection : null,
+    })),
+    ...(link && typeof link.id === 'string' ? { pinAndPopLink: { id: link.id, found: !!link.found, pageUrl: String(link.pageUrl ?? '') } } : {}),
+  };
+}
+
+/** A timeout means the server may still have done it, so the copy must not say it didn't. */
+export function failureNote(label: string, e: unknown, after: string): string {
+  if (e instanceof ReviewActionError && e.code === 'timeout') {
+    return `No answer from the server for "${label.toLowerCase()}". It may have gone through, so check before trying again.`;
+  }
+  const why = e instanceof Error ? e.message : 'Something went wrong.';
+  return `Couldn't ${label.toLowerCase()}: ${why} ${after}`;
 }
 
 export const fetchSummary = (token: string): Promise<Summary> => call(token, 'GET', '/admin/review/summary');

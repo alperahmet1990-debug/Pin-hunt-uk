@@ -17,12 +17,12 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_token: 'token' } }) }));
 jest.mock('@/hooks/useMarketplace', () => ({ useMarketplace: () => ({ repo: null, userId: 'u', isConfigured: true }) }));
-jest.mock('@/hooks/usePinSearch', () => ({ usePinSearch: (q: string) => ({ results: q ? [{ id: 'PHUK-9', title: 'Kuzco Llama', imageUrl: null }] : [], searching: false }) }));
 jest.mock('expo-haptics', () => ({ impactAsync: jest.fn(async () => {}), notificationAsync: jest.fn(async () => {}), ImpactFeedbackStyle: { Light: 'light' }, NotificationFeedbackType: { Success: 'success' } }));
 jest.mock('@/lib/apiBase', () => ({ API_BASE: 'https://api.test/api' }));
 
 import ReviewHubScreen from '../app/admin/review-hub';
 import ReviewRunScreen from '../app/admin/review-run';
+import { PICK_SEARCH_DELAY_MS } from '../lib/adminReview';
 
 const summary = {
   lanes: [
@@ -41,9 +41,11 @@ const photo = { lane: 'contributed_photos', id: 'img-1', createdAt: null, title:
 
 let sent: Array<{ method: string; path: string; body?: unknown }>;
 let failPath: string | null;
+let searches: string[];
 let sellerItems: unknown[];
 beforeEach(() => {
   sent = [];
+  searches = [];
   failPath = null;
   sellerItems = [seller('1', 'Stitch Hidden Disney 2026'), seller('3', 'Kuzco')];
   mockPush.mockClear();
@@ -54,6 +56,11 @@ beforeEach(() => {
     const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
     if (path === '/admin/review/summary') return json(200, summary);
     if (path.startsWith('/admin/review/seller_matches')) return json(200, { lane: 'seller_matches', label: 'Seller photo matches', items: sellerItems, total: sellerItems.length, nextCursor: null });
+    if (path.startsWith('/admin/bulk-images/search')) {
+      searches.push(path);
+      if (path.includes('pinandpop')) return json(200, { results: [], pinAndPop: {}, pinAndPopLink: { id: '123', found: false, pageUrl: 'https://pinandpop.com/pins/123' } });
+      return json(200, { results: [{ pinhuntId: 'PHUK-9', title: 'Kuzco Llama', collection: 'Emperor', imageUrl: null }], pinAndPop: {} });
+    }
     if (path.startsWith('/admin/review/contributed_photos')) return json(200, { lane: 'contributed_photos', label: 'Contributed photos', items: [photo], total: 1, nextCursor: null });
     sent.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
     if (path === failPath) return json(409, { error: 'Already reviewed.' });
@@ -150,9 +157,24 @@ describe('Review card', () => {
     await screen.findByText('Seller photo 1 of 2');
     await fireEvent.press(screen.getByTestId('middle'));
     await fireEvent.changeText(screen.getByTestId('pin-search'), 'kuzco');
+    await act(async () => { jest.advanceTimersByTime(PICK_SEARCH_DELAY_MS); });
+    expect(searches).toEqual(['/admin/bulk-images/search?q=kuzco']);
+    expect(await screen.findByText('PHUK-9 · Emperor')).toBeTruthy();
     await fireEvent.press(await screen.findByTestId('use-PHUK-9'));
     await act(async () => { jest.advanceTimersByTime(5000); });
     expect(sent).toEqual([{ method: 'POST', path: '/admin/bulk-images/items/1/confirm', body: { pinhuntId: 'PHUK-9', method: 'manual_search' } }]);
+  });
+
+  it('Different pin uses the bulk matcher search, so a Pin & Pop link is explained', async () => {
+    jest.useFakeTimers();
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 2');
+    await fireEvent.press(screen.getByTestId('middle'));
+    await fireEvent.changeText(screen.getByTestId('pin-search'), 'https://pinandpop.com/pins/123');
+    await act(async () => { jest.advanceTimersByTime(PICK_SEARCH_DELAY_MS); });
+    expect(searches).toEqual([`/admin/bulk-images/search?q=${encodeURIComponent('https://pinandpop.com/pins/123')}`]);
+    expect(await screen.findByTestId('pick-pinandpop')).toHaveTextContent(/isn't linked to any catalogue pin yet/);
+    expect(sent).toEqual([]);
   });
 
   it('a failed send brings the card back with the reason', async () => {

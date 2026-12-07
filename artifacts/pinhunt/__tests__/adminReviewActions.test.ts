@@ -1,4 +1,4 @@
-import { approveFor, CALL_TIMEOUT_MS, cardFacts, LANE_SPECS, rejectFor, type ReviewItem } from '@/lib/adminReview';
+import { approveFor, CALL_TIMEOUT_MS, cardFacts, failureNote, LANE_SPECS, rejectFor, ReviewActionError, type ReviewItem } from '@/lib/adminReview';
 
 // #927: each lane's card buttons call the route or repository method that
 // lane's own admin screen already uses. No new server actions.
@@ -167,6 +167,13 @@ describe('robustness', () => {
     jest.advanceTimersByTime(CALL_TIMEOUT_MS);
     await outcome;
     jest.useRealTimers();
+  });
+
+  it('a timeout never says the action failed, because it may have gone through', () => {
+    const note = failureNote('Approve', new ReviewActionError('The server took too long to answer.', 'timeout'), "It's back in the queue.");
+    expect(note).toMatch(/may have gone through/);
+    expect(note).not.toMatch(/back in the queue/);
+    expect(failureNote('Approve', new ReviewActionError('Already reviewed.'), "It's back in the queue.")).toBe("Couldn't approve: Already reviewed. It's back in the queue.");
   });
 
   it('an unknown report kind is sent to Community, never guessed', async () => {

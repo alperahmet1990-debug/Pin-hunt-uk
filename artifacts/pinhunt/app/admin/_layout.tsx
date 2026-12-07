@@ -74,6 +74,7 @@ export default function AdminLayout() {
       <Stack.Screen name="board-scan/[id]" options={{ title: 'Board' }} />
       <Stack.Screen name="review-hub"   options={{ title: 'Review' }} />
       <Stack.Screen name="review-run"   options={{ title: 'Review' }} />
+      <Stack.Screen name="review-batch" options={{ title: 'Approve as a batch' }} />
     </Stack>
   );
 }

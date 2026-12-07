@@ -23,7 +23,10 @@ vi.mock("@supabase/supabase-js", () => ({
     auth: { getUser: async () => ({ data: { user: { id: "creator-1" } }, error: null }) },
     from: (table: string) => table === "bulk_image_items" ? itemsTable() : ({
       select: () => ({
-        eq: () => ({ single: async () => ({ data: { is_app_creator: state.isAppCreator }, error: null }) }),
+        eq: () => ({
+          single: async () => ({ data: { is_app_creator: state.isAppCreator }, error: null }),
+          maybeSingle: async () => ({ data: table === "bulk_image_batches" ? { id: "B", status: "open" } : null, error: null }),
+        }),
         in: async () => ({ data: [], error: null }),
       }),
       insert: (row: unknown) => {
@@ -37,18 +40,19 @@ vi.mock("@supabase/supabase-js", () => ({
 /** Just enough of bulk_image_items for "Match again": load one, conditional update. */
 function itemsTable() {
   const filters: Array<[string, unknown]> = [];
+  const inFilters: Array<[string, unknown[]]> = [];
   let patch: Record<string, unknown> | null = null;
-  const rows = () => state.items.filter((r) => filters.every(([k, v]) => r[k] === v));
+  const rows = () => state.items.filter((r) => filters.every(([k, v]) => r[k] === v) && inFilters.every(([k, vs]) => vs.includes(r[k])));
   const q = {
     select: () => q,
     update: (p: Record<string, unknown>) => { patch = p; return q; },
     eq: (k: string, v: unknown) => { filters.push([k, v]); return q; },
-    in: () => q,
+    in: (k: string, vs: unknown[]) => { inFilters.push([k, vs]); return q; },
     maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
     then: (resolve: (v: unknown) => void) => {
       const hit = rows();
       if (patch) for (const r of hit) Object.assign(r, patch);
-      resolve({ data: hit.map((r) => ({ id: r.id })), error: null });
+      resolve({ data: patch ? hit.map((r) => ({ id: r.id })) : hit, error: null });
     },
   };
   return q;
@@ -128,6 +132,22 @@ describe("bulk image matcher routes", () => {
     expect(state.items[1].status).toBe("confirmed");
     expect((await again("m1")).body.error).toMatch(/already being matched/);
     expect((await again("nope")).status).toBe(404);
+  });
+
+  it("Confirm confident confirms only the photos sent, never the batch's other confident ones", async () => {
+    const confident = { batch_id: "B", status: "suggested", match_band: "confident", match_verified: true, cleaned_path: null, description: null, candidates: [{ pinhuntId: "PHUK-10000001" }] };
+    state.items = [
+      { id: "a", ...confident },
+      { id: "b", ...confident },
+      { id: "g", ...confident, description: { pinCount: 3 } },
+      { id: "x", ...confident, batch_id: "OTHER" },
+    ];
+    const res = await request(app).post("/api/admin/bulk-images/batches/B/confirm-confident")
+      .set("Authorization", "Bearer t").send({ itemIds: ["a", "g", "x"] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ confirmed: 1, left: 1 });
+    expect(state.items.map((r) => [r.id, r.status])).toEqual([["a", "confirmed"], ["b", "suggested"], ["g", "suggested"], ["x", "suggested"]]);
+    expect(state.items[0]).toMatchObject({ matched_pinhunt_id: "PHUK-10000001", confirmed_by: "creator-1" });
   });
 
   it("public display defaults to not permitted", async () => {

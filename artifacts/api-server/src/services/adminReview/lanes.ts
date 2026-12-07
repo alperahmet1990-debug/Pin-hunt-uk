@@ -12,6 +12,7 @@
  * catalogue validation). Flag-gated tools are hidden while their flag is off.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { bulkApproveMinConfidence } from "../boardScan/rules";
 
 export type LaneKey =
   | "reported_content"
@@ -61,7 +62,16 @@ export interface Lane {
   enabled: (env: NodeJS.ProcessEnv) => boolean;
   count: (db: SupabaseClient) => Promise<number>;
   list: (db: SupabaseClient, offset: number, limit: number) => Promise<LanePage>;
+  /**
+   * #928: up to `limit` cards safe to approve together after a look at a
+   * grid. Only seller and board photos have one; the server re-checks each
+   * item when it's approved.
+   */
+  confident?: (db: SupabaseClient, limit: number) => Promise<ReviewItem[]>;
 }
+
+/** Most cards in a batch grid. */
+export const CONFIDENT_MAX = 12;
 
 /** Rows per request while reading a report table (reports are grouped in memory). */
 export const REPORT_READ_PAGE = 1000;
@@ -294,6 +304,48 @@ const tradeProblems: Lane = {
 const AWAITING_MATCH_REVIEW = ["suggested", "unmatched", "flagged"];
 const BULK_BUCKET = "bulk-image-matcher";
 
+const SELLER_COLUMNS = "id, batch_id, status, original_path, cleaned_path, candidates, top_confidence, match_band, match_verified, matched_pinhunt_id, description, created_at";
+
+async function sellerCards(db: SupabaseClient, rows: Row[]): Promise<ReviewItem[]> {
+  const batchIds = [...new Set(rows.map((r) => String(r.batch_id)))];
+  const [batches, urls] = await Promise.all([
+    batchIds.length
+      ? db.from("bulk_image_batches").select("id, title, supplier_name").in("id", batchIds).then((r) => check<Row[]>(r) ?? [])
+      : Promise.resolve([] as Row[]),
+    sign(db, BULK_BUCKET, rows.map((r) => str(r.original_path))),
+  ]);
+  const batchById = new Map(batches.map((b) => [String(b.id), b]));
+  const topId = (r: Row) => str(r.matched_pinhunt_id) ?? (Array.isArray(r.candidates) ? str((r.candidates[0] as Row)?.pinhuntId) : null);
+  const pins = await pinsByPinhuntId(db, rows.map(topId));
+  return rows.map((r) => {
+    const b = batchById.get(String(r.batch_id));
+    const pinId = topId(r);
+    return {
+      lane: "seller_matches", id: String(r.id), createdAt: str(r.created_at),
+      title: pinId ? (pins.get(pinId)?.title ?? pinId) : "No match found",
+      theirImageUrl: urls.get(String(r.original_path)) ?? null,
+      pin: pinId ? (pins.get(pinId) ?? { pinhuntId: pinId, title: null, imageUrl: null }) : null,
+      confidence: toUnit(r.top_confidence),
+      source: str(b?.supplier_name) ? `Seller: ${b!.supplier_name}` : (str(b?.title) ?? "Bulk Image Matcher"),
+      context: {
+        batchId: String(r.batch_id), status: str(r.status), band: str(r.match_band), verified: r.match_verified === true,
+        suggestions: suggestions(r.candidates, "pinhuntId"),
+      },
+    };
+  });
+}
+
+/**
+ * The same test as the matcher's "Confirm all confident" (confirm-confident):
+ * still suggested, a picture-checked confident match, a top suggestion, and
+ * not a group shot.
+ */
+export function sellerConfident(r: Row): boolean {
+  const top = Array.isArray(r.candidates) ? str((r.candidates[0] as Row)?.pinhuntId) : null;
+  const pinCount = num(((r.description ?? null) as Row | null)?.pinCount) ?? 1;
+  return r.status === "suggested" && r.match_band === "confident" && r.match_verified === true && !!top && pinCount <= 1;
+}
+
 const sellerMatches: Lane = {
   key: "seller_matches",
   label: "Seller photo matches",
@@ -302,41 +354,23 @@ const sellerMatches: Lane = {
   count: (db) => headCount(db.from("bulk_image_items").select("id", { count: "exact", head: true }).in("status", AWAITING_MATCH_REVIEW)),
   list: async (db, offset, limit) => {
     const res = await db.from("bulk_image_items")
-      .select("id, batch_id, status, original_path, cleaned_path, candidates, top_confidence, match_band, match_verified, matched_pinhunt_id, created_at", { count: "exact" })
+      .select(SELLER_COLUMNS, { count: "exact" })
       .in("status", AWAITING_MATCH_REVIEW)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(offset, offset + limit - 1);
     const rows = check<Row[]>(res) ?? [];
-    const batchIds = [...new Set(rows.map((r) => String(r.batch_id)))];
-    const [batches, urls] = await Promise.all([
-      batchIds.length
-        ? db.from("bulk_image_batches").select("id, title, supplier_name").in("id", batchIds).then((r) => check<Row[]>(r) ?? [])
-        : Promise.resolve([] as Row[]),
-      sign(db, BULK_BUCKET, rows.map((r) => str(r.original_path))),
-    ]);
-    const batchById = new Map(batches.map((b) => [String(b.id), b]));
-    const topId = (r: Row) => str(r.matched_pinhunt_id) ?? (Array.isArray(r.candidates) ? str((r.candidates[0] as Row)?.pinhuntId) : null);
-    const pins = await pinsByPinhuntId(db, rows.map(topId));
-    return {
-      total: res.count ?? rows.length,
-      items: rows.map((r) => {
-        const b = batchById.get(String(r.batch_id));
-        const pinId = topId(r);
-        return {
-          lane: "seller_matches", id: String(r.id), createdAt: str(r.created_at),
-          title: pinId ? (pins.get(pinId)?.title ?? pinId) : "No match found",
-          theirImageUrl: urls.get(String(r.original_path)) ?? null,
-          pin: pinId ? (pins.get(pinId) ?? { pinhuntId: pinId, title: null, imageUrl: null }) : null,
-          confidence: toUnit(r.top_confidence),
-          source: str(b?.supplier_name) ? `Seller: ${b!.supplier_name}` : (str(b?.title) ?? "Bulk Image Matcher"),
-          context: {
-            batchId: String(r.batch_id), status: str(r.status), band: str(r.match_band), verified: r.match_verified === true,
-            suggestions: suggestions(r.candidates, "pinhuntId"),
-          },
-        };
-      }),
-    };
+    return { total: res.count ?? rows.length, items: await sellerCards(db, rows) };
+  },
+  confident: async (db, limit) => {
+    const res = await db.from("bulk_image_items")
+      .select(SELLER_COLUMNS)
+      .eq("status", "suggested").eq("match_band", "confident").eq("match_verified", true)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(limit * 4);
+    const rows = (check<Row[]>(res) ?? []).filter(sellerConfident).slice(0, limit);
+    return sellerCards(db, rows);
   },
 };
 
@@ -399,6 +433,53 @@ function boardItemsQuery(db: SupabaseClient, columns: string, count?: "exact") {
     .in("board_scans.status", FINISHED_BOARDS);
 }
 
+const BOARD_COLUMNS = "id, board_scan_id, crop_path, cleaned_path, candidates, suggested_pin_id, decided_pin_id, match_confidence, decision, cleanup_status, image_review, quality, pin_has_image, created_at, board_scans!inner(status, title, contributor_name, permission_public_display)";
+
+async function boardCards(db: SupabaseClient, rows: Row[]): Promise<ReviewItem[]> {
+  const target = (r: Row) => str(r.decided_pin_id) ?? str(r.suggested_pin_id);
+  const [pins, crops, cleaned] = await Promise.all([
+    pinsByPinhuntId(db, rows.map(target)),
+    sign(db, BOARD_BUCKET, rows.map((r) => str(r.crop_path))),
+    sign(db, CONTRIBUTED_BUCKET, rows.map((r) => str(r.cleaned_path))),
+  ]);
+  return rows.map((r) => {
+    const scan = (r.board_scans ?? {}) as Row;
+    const pinId = target(r);
+    return {
+      lane: "board_photos", id: String(r.id), createdAt: str(r.created_at),
+      title: pinId ? (pins.get(pinId)?.title ?? pinId) : "No match found",
+      theirImageUrl: cleaned.get(String(r.cleaned_path)) ?? crops.get(String(r.crop_path)) ?? null,
+      pin: pinId ? (pins.get(pinId) ?? { pinhuntId: pinId, title: null, imageUrl: null }) : null,
+      confidence: toUnit(r.match_confidence),
+      source: str(scan.contributor_name) ? `Board: ${scan.contributor_name}` : (str(scan.title) ?? "Board scan"),
+      context: {
+        boardScanId: String(r.board_scan_id), decision: str(r.decision), cleanupStatus: str(r.cleanup_status),
+        cleaned: !!str(r.cleaned_path), publicDisplayAllowed: scan.permission_public_display === true,
+        pinHasPhoto: r.pin_has_image === true,
+        suggestions: suggestions(r.candidates, "pinId"),
+      },
+    };
+  });
+}
+
+/**
+ * Ready to publish from a grid look: the same gates as "approve all ready"
+ * (public display, cleaned, a good crop, a pin with no photo), and either a
+ * match a reviewer already confirmed or a score at the board's bulk-approve
+ * threshold (BOARD_BULK_APPROVE_MIN_CONFIDENCE, default 80). The grid look
+ * is the confirmation for the second kind.
+ */
+export function boardConfident(r: Row, minConfidence = bulkApproveMinConfidence()): boolean {
+  const scan = (r.board_scans ?? {}) as Row;
+  const target = str(r.decided_pin_id) ?? str(r.suggested_pin_id);
+  const quality = (r.quality ?? null) as Row | null;
+  const reviewed = r.decision === "confirmed" || r.decision === "corrected";
+  const score = num(r.match_confidence) ?? 0;
+  return scan.permission_public_display === true && r.decision !== "excluded" && r.image_review === "none" &&
+    r.cleanup_status === "done" && !!str(r.cleaned_path) && r.pin_has_image !== true && quality?.suitable === true &&
+    !!target && (reviewed || (r.decision === "undecided" && score >= minConfidence));
+}
+
 const boardPhotos: Lane = {
   key: "board_photos",
   label: "Board photos",
@@ -410,40 +491,32 @@ const boardPhotos: Lane = {
     return res.count ?? 0;
   },
   list: async (db, offset, limit) => {
-    const res = await boardItemsQuery(db,
-      "id, board_scan_id, crop_path, cleaned_path, candidates, suggested_pin_id, decided_pin_id, match_confidence, decision, cleanup_status, pin_has_image, created_at, board_scans!inner(status, title, contributor_name, permission_public_display)",
-      "exact")
+    const res = await boardItemsQuery(db, BOARD_COLUMNS, "exact")
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(offset, offset + limit - 1);
     const rows = (check<Row[]>(res as never) ?? []) as Row[];
-    const target = (r: Row) => str(r.decided_pin_id) ?? str(r.suggested_pin_id);
-    const [pins, crops, cleaned] = await Promise.all([
-      pinsByPinhuntId(db, rows.map(target)),
-      sign(db, BOARD_BUCKET, rows.map((r) => str(r.crop_path))),
-      sign(db, CONTRIBUTED_BUCKET, rows.map((r) => str(r.cleaned_path))),
-    ]);
-    return {
-      total: res.count ?? rows.length,
-      items: rows.map((r) => {
-        const scan = (r.board_scans ?? {}) as Row;
-        const pinId = target(r);
-        return {
-          lane: "board_photos", id: String(r.id), createdAt: str(r.created_at),
-          title: pinId ? (pins.get(pinId)?.title ?? pinId) : "No match found",
-          theirImageUrl: cleaned.get(String(r.cleaned_path)) ?? crops.get(String(r.crop_path)) ?? null,
-          pin: pinId ? (pins.get(pinId) ?? { pinhuntId: pinId, title: null, imageUrl: null }) : null,
-          confidence: toUnit(r.match_confidence),
-          source: str(scan.contributor_name) ? `Board: ${scan.contributor_name}` : (str(scan.title) ?? "Board scan"),
-          context: {
-            boardScanId: String(r.board_scan_id), decision: str(r.decision), cleanupStatus: str(r.cleanup_status),
-            cleaned: !!str(r.cleaned_path), publicDisplayAllowed: scan.permission_public_display === true,
-            pinHasPhoto: r.pin_has_image === true,
-            suggestions: suggestions(r.candidates, "pinId"),
-          },
-        };
-      }),
-    };
+    return { total: res.count ?? rows.length, items: await boardCards(db, rows) };
+  },
+  confident: async (db, limit) => {
+    const res = await boardItemsQuery(db, BOARD_COLUMNS)
+      .eq("cleanup_status", "done")
+      .not("cleaned_path", "is", null)
+      .eq("pin_has_image", false)
+      .eq("board_scans.permission_public_display", true)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(limit * 4);
+    const rows = ((check<Row[]>(res as never) ?? []) as Row[]).filter((r) => boardConfident(r));
+    // One photo per pin in a batch: the first crop wins.
+    const seen = new Set<string>();
+    const picked = rows.filter((r) => {
+      const t = str(r.decided_pin_id) ?? str(r.suggested_pin_id);
+      if (!t || seen.has(t)) return false;
+      seen.add(t);
+      return true;
+    }).slice(0, limit);
+    return boardCards(db, picked);
   },
 };
 

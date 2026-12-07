@@ -3535,6 +3535,272 @@
       }
     }
   },
+  {
+    "name": "admin-review-batch-seller",
+    "path": "/admin/review-batch?demo_admin=1&lane=seller_matches",
+    "api": {
+      "/admin/review/seller_matches/confident": {
+        "status": 200,
+        "body": {
+          "lane": "seller_matches",
+          "items": [
+            {
+              "lane": "seller_matches",
+              "id": "b-0",
+              "createdAt": null,
+              "title": "Stitch Hidden Disney 2026",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012040",
+                "title": "Stitch Hidden Disney 2026",
+                "imageUrl": null
+              },
+              "confidence": 0.99,
+              "source": "Seller: Dream499",
+              "context": {
+                "batchId": "demo"
+              }
+            },
+            {
+              "lane": "seller_matches",
+              "id": "b-1",
+              "createdAt": null,
+              "title": "Kuzco aDorbs",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012041",
+                "title": "Kuzco aDorbs",
+                "imageUrl": null
+              },
+              "confidence": 0.98,
+              "source": "Seller: Dream499",
+              "context": {
+                "batchId": "demo"
+              }
+            },
+            {
+              "lane": "seller_matches",
+              "id": "b-2",
+              "createdAt": null,
+              "title": "Maleficent Cutie",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012042",
+                "title": "Maleficent Cutie",
+                "imageUrl": null
+              },
+              "confidence": 0.97,
+              "source": "Seller: Dream499",
+              "context": {
+                "batchId": "demo"
+              }
+            },
+            {
+              "lane": "seller_matches",
+              "id": "b-3",
+              "createdAt": null,
+              "title": "Figment Chaser",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012043",
+                "title": "Figment Chaser",
+                "imageUrl": null
+              },
+              "confidence": 0.96,
+              "source": "Seller: Dream499",
+              "context": {
+                "batchId": "demo"
+              }
+            },
+            {
+              "lane": "seller_matches",
+              "id": "b-4",
+              "createdAt": null,
+              "title": "Chip Cupcake",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012044",
+                "title": "Chip Cupcake",
+                "imageUrl": null
+              },
+              "confidence": 0.95,
+              "source": "Seller: Dream499",
+              "context": {
+                "batchId": "demo"
+              }
+            },
+            {
+              "lane": "seller_matches",
+              "id": "b-5",
+              "createdAt": null,
+              "title": "Daisy Hidden Disney",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012045",
+                "title": "Daisy Hidden Disney",
+                "imageUrl": null
+              },
+              "confidence": 0.94,
+              "source": "Seller: Dream499",
+              "context": {
+                "batchId": "demo"
+              }
+            },
+            {
+              "lane": "seller_matches",
+              "id": "b-6",
+              "createdAt": null,
+              "title": "Goofy 2026",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012046",
+                "title": "Goofy 2026",
+                "imageUrl": null
+              },
+              "confidence": 0.93,
+              "source": "Seller: Dream499",
+              "context": {
+                "batchId": "demo"
+              }
+            },
+            {
+              "lane": "seller_matches",
+              "id": "b-7",
+              "createdAt": null,
+              "title": "Mickey Mouse Wave A",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012047",
+                "title": "Mickey Mouse Wave A",
+                "imageUrl": null
+              },
+              "confidence": 0.92,
+              "source": "Seller: Dream499",
+              "context": {
+                "batchId": "demo"
+              }
+            },
+            {
+              "lane": "seller_matches",
+              "id": "b-8",
+              "createdAt": null,
+              "title": "Ariel & Eric",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012048",
+                "title": "Ariel & Eric",
+                "imageUrl": null
+              },
+              "confidence": 0.91,
+              "source": "Seller: Dream499",
+              "context": {
+                "batchId": "demo"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "admin-review-batch-board",
+    "path": "/admin/review-batch?demo_admin=1&lane=board_photos",
+    "api": {
+      "/admin/review/board_photos/confident": {
+        "status": 200,
+        "body": {
+          "lane": "board_photos",
+          "items": [
+            {
+              "lane": "board_photos",
+              "id": "bi-0",
+              "createdAt": null,
+              "title": "Stitch Hidden Disney 2026",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012040",
+                "title": "Stitch Hidden Disney 2026",
+                "imageUrl": null
+              },
+              "confidence": 0.99,
+              "source": "Board: Alicia",
+              "context": {
+                "boardScanId": "bs-1"
+              }
+            },
+            {
+              "lane": "board_photos",
+              "id": "bi-1",
+              "createdAt": null,
+              "title": "Kuzco aDorbs",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012041",
+                "title": "Kuzco aDorbs",
+                "imageUrl": null
+              },
+              "confidence": 0.98,
+              "source": "Board: Alicia",
+              "context": {
+                "boardScanId": "bs-1"
+              }
+            },
+            {
+              "lane": "board_photos",
+              "id": "bi-2",
+              "createdAt": null,
+              "title": "Maleficent Cutie",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012042",
+                "title": "Maleficent Cutie",
+                "imageUrl": null
+              },
+              "confidence": 0.97,
+              "source": "Board: Alicia",
+              "context": {
+                "boardScanId": "bs-1"
+              }
+            },
+            {
+              "lane": "board_photos",
+              "id": "bi-3",
+              "createdAt": null,
+              "title": "Figment Chaser",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012043",
+                "title": "Figment Chaser",
+                "imageUrl": null
+              },
+              "confidence": 0.96,
+              "source": "Board: Alicia",
+              "context": {
+                "boardScanId": "bs-1"
+              }
+            },
+            {
+              "lane": "board_photos",
+              "id": "bi-4",
+              "createdAt": null,
+              "title": "Chip Cupcake",
+              "theirImageUrl": null,
+              "pin": {
+                "pinhuntId": "PHUK-00012044",
+                "title": "Chip Cupcake",
+                "imageUrl": null
+              },
+              "confidence": 0.95,
+              "source": "Board: Alicia",
+              "context": {
+                "boardScanId": "bs-1"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
   {"name": "tiles-sold-for-trade", "path": "/collection", "scroll": "end", "click": "For Trade", "api": {"POST /sold-values": {"status": 200, "body": {"market": "UK", "values": {"dp-001": {"currency": "GBP", "fair": 24.6, "soldCount": 4}, "dp-003": {"currency": "GBP", "fair": 11, "soldCount": 4}, "dp-005": {"currency": "GBP", "fair": 32, "soldCount": 4}, "dp-006": {"currency": "GBP", "fair": 8.5, "soldCount": 4}, "dp-008": {"currency": "GBP", "fair": 15, "soldCount": 4}, "dp-010": {"currency": "GBP", "fair": 7, "soldCount": 4}, "dp-012": {"currency": "GBP", "fair": 19, "soldCount": 4}, "dp-014": {"currency": "GBP", "fair": 42, "soldCount": 4}, "dp-016": {"currency": "GBP", "fair": 9, "soldCount": 4}, "dp-018": {"currency": "GBP", "fair": 13, "soldCount": 4}, "dp-020": {"currency": "GBP", "fair": 27, "soldCount": 4}}}}}},
   {"name": "tiles-sold-set", "path": "/set/Classics%202024", "api": {"POST /sold-values": {"status": 200, "body": {"market": "UK", "values": {"dp-001": {"currency": "GBP", "fair": 24.6, "soldCount": 4}, "dp-003": {"currency": "GBP", "fair": 11, "soldCount": 4}, "dp-005": {"currency": "GBP", "fair": 32, "soldCount": 4}, "dp-006": {"currency": "GBP", "fair": 8.5, "soldCount": 4}, "dp-008": {"currency": "GBP", "fair": 15, "soldCount": 4}, "dp-010": {"currency": "GBP", "fair": 7, "soldCount": 4}, "dp-012": {"currency": "GBP", "fair": 19, "soldCount": 4}, "dp-014": {"currency": "GBP", "fair": 42, "soldCount": 4}, "dp-016": {"currency": "GBP", "fair": 9, "soldCount": 4}, "dp-018": {"currency": "GBP", "fair": 13, "soldCount": 4}, "dp-020": {"currency": "GBP", "fair": 27, "soldCount": 4}}}}}},
   {"name": "tiles-sold-search", "path": "/search", "type": "Disney", "api": {"POST /sold-values": {"status": 200, "body": {"market": "UK", "values": {"dp-001": {"currency": "GBP", "fair": 24.6, "soldCount": 4}, "dp-003": {"currency": "GBP", "fair": 11, "soldCount": 4}, "dp-005": {"currency": "GBP", "fair": 32, "soldCount": 4}, "dp-006": {"currency": "GBP", "fair": 8.5, "soldCount": 4}, "dp-008": {"currency": "GBP", "fair": 15, "soldCount": 4}, "dp-010": {"currency": "GBP", "fair": 7, "soldCount": 4}, "dp-012": {"currency": "GBP", "fair": 19, "soldCount": 4}, "dp-014": {"currency": "GBP", "fair": 42, "soldCount": 4}, "dp-016": {"currency": "GBP", "fair": 9, "soldCount": 4}, "dp-018": {"currency": "GBP", "fair": 13, "soldCount": 4}, "dp-020": {"currency": "GBP", "fair": 27, "soldCount": 4}}}}}},

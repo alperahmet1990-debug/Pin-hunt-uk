@@ -14,7 +14,8 @@
 //   --base <git-ref>    also capture "before" from that ref (built in a temp worktree)
 //   --routes a,b        route names from scripts/screenshot-routes.json (default: all).
 //                       A route may set "upload": "<label>" to tap a button that opens the
-//                       photo picker and give it a fixture image, "click": "<label>" to tap
+//                       photo picker and give it a fixture image ("uploadCount": n gives it n
+//                       copies, for a multi-photo picker), "click": "<label>" to tap
 //                       a tab/segment/button, "type": "<text>" to type into the first text
 //                       field, and "scroll": "end" to capture the bottom of a scrolling screen
 //                       (applied in that order). "click" may also be a list of labels, tapped
@@ -251,7 +252,7 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
               page.waitForFileChooser({ timeout: 5_000 }),
               page.evaluate(clickByText, route.upload),
             ]).catch(() => { throw new Error(`Route "${route.name}": "${route.upload}" did not open a file chooser`); });
-            await chooser.accept([UPLOAD_FIXTURE]);
+            await chooser.accept(Array.from({ length: Math.max(1, Number(route.uploadCount) || 1) }, () => UPLOAD_FIXTURE));
             await new Promise(r => setTimeout(r, 1200));
           }
           if (identify || route.consent) await new Promise(r => setTimeout(r, 1200)); // let the result render

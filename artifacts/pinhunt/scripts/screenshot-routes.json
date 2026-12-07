@@ -3808,5 +3808,157 @@
   {"name": "price-v3-sold", "path": "/pin/dp-001", "api": {"/market-valuations": {"status": 200, "body": {"valuations": [{"market": "UK", "currency": "GBP", "basis": "sold", "low": 18.4, "fair": 24.6, "high": 31.2, "soldCount": 7, "activeCount": 0, "calculatedAt": "2026-11-10T10:00:00Z"}, {"market": "US", "currency": "USD", "basis": "sold", "low": 28, "fair": 34, "high": 41, "soldCount": 3, "activeCount": 0, "calculatedAt": "2026-11-10T10:00:00Z"}]}}, "GET /price-request": {"status": 200, "body": {"state": "none", "checkedAt": null, "nextRequestAt": null, "requestsOpen": false, "markets": ["UK", "US"]}}, "GET /market-value": {"status": 200, "body": {"estimates": [], "comparables": [], "ebayConfigured": true, "refreshEnabled": false}}, "/asking-prices": {"status": 200, "body": {"pinId": "x", "asking": [{"kind": "asking", "market": "UK", "currency": "GBP", "sourceId": "ebay_browse:ebay_gb_active", "low": 8, "median": 11, "high": 14, "count": 9, "latestSeenDate": "2026-12-05"}, {"kind": "asking", "market": "US", "currency": "USD", "sourceId": "ebay_browse:ebay_us_active", "low": 15, "median": 19, "high": 26, "count": 5, "latestSeenDate": "2026-12-05"}]}}}, "scrollTo": "PRICES"},
   {"name": "price-v3-asking-only", "path": "/pin/dp-004", "api": {"/market-valuations": {"status": 200, "body": {"valuations": []}}, "GET /price-request": {"status": 200, "body": {"state": "none", "checkedAt": null, "nextRequestAt": null, "requestsOpen": false, "markets": ["UK", "US"]}}, "GET /market-value": {"status": 200, "body": {"estimates": [], "comparables": [], "ebayConfigured": true, "refreshEnabled": false}}, "/asking-prices": {"status": 200, "body": {"pinId": "x", "asking": [{"kind": "asking", "market": "UK", "currency": "GBP", "sourceId": "ebay_browse:ebay_gb_active", "low": 8, "median": 11, "high": 14, "count": 9, "latestSeenDate": "2026-12-05"}, {"kind": "asking", "market": "US", "currency": "USD", "sourceId": "ebay_browse:ebay_us_active", "low": 15, "median": 19, "high": 26, "count": 5, "latestSeenDate": "2026-12-05"}]}}}, "scrollTo": "PRICES"},
   {"name": "price-v3-community-only", "path": "/pin/dp-002", "api": {"/market-valuations": {"status": 200, "body": {"valuations": []}}, "GET /price-request": {"status": 200, "body": {"state": "none", "checkedAt": null, "nextRequestAt": null, "requestsOpen": false, "markets": ["UK", "US"]}}, "GET /market-value": {"status": 200, "body": {"estimates": [], "comparables": [], "ebayConfigured": true, "refreshEnabled": false}}, "/asking-prices": {"status": 200, "body": {"pinId": "x", "asking": []}}}, "scrollTo": "PRICES"},
-  {"name": "price-v3-nothing", "path": "/pin/dp-004", "api": {"/market-valuations": {"status": 200, "body": {"valuations": []}}, "GET /price-request": {"status": 200, "body": {"state": "none", "checkedAt": null, "nextRequestAt": null, "requestsOpen": false, "markets": ["UK", "US"]}}, "GET /market-value": {"status": 200, "body": {"estimates": [], "comparables": [], "ebayConfigured": true, "refreshEnabled": false}}, "/asking-prices": {"status": 200, "body": {"pinId": "x", "asking": []}}}, "scrollTo": "PRICES"}
+  {"name": "price-v3-nothing", "path": "/pin/dp-004", "api": {"/market-valuations": {"status": 200, "body": {"valuations": []}}, "GET /price-request": {"status": 200, "body": {"state": "none", "checkedAt": null, "nextRequestAt": null, "requestsOpen": false, "markets": ["UK", "US"]}}, "GET /market-value": {"status": 200, "body": {"estimates": [], "comparables": [], "ebayConfigured": true, "refreshEnabled": false}}, "/asking-prices": {"status": 200, "body": {"pinId": "x", "asking": []}}}, "scrollTo": "PRICES"},
+  {
+    "name": "admin-board-scans",
+    "path": "/admin/board-scans?demo_admin=1",
+    "api": {
+      "GET /admin/board-scans": {
+        "status": 200,
+        "body": {
+          "scans": [
+            {
+              "id": "s1",
+              "title": "Toy Story board",
+              "status": "ready",
+              "contributor_name": "A Collector",
+              "permission_basis": "contributor_permission",
+              "permission_public_display": true,
+              "error": null,
+              "created_at": "2026-12-06T10:00:00Z"
+            },
+            {
+              "id": "s2",
+              "title": "Paris trading board",
+              "status": "matching",
+              "contributor_name": null,
+              "permission_basis": "own_photo",
+              "permission_public_display": true,
+              "error": null,
+              "created_at": "2026-12-06T09:00:00Z"
+            }
+          ]
+        }
+      },
+      "POST /admin/board-scans": {
+        "status": 202,
+        "body": {
+          "scan": {
+            "id": "s3"
+          },
+          "duplicate": false
+        }
+      },
+      "/admin/board-scans-picture-index": {
+        "status": 404,
+        "body": {}
+      }
+    }
+  },
+  {
+    "name": "admin-board-scans-ten-photos",
+    "path": "/admin/board-scans?demo_admin=1",
+    "api": {
+      "GET /admin/board-scans": {
+        "status": 200,
+        "body": {
+          "scans": [
+            {
+              "id": "s1",
+              "title": "Toy Story board",
+              "status": "ready",
+              "contributor_name": "A Collector",
+              "permission_basis": "contributor_permission",
+              "permission_public_display": true,
+              "error": null,
+              "created_at": "2026-12-06T10:00:00Z"
+            },
+            {
+              "id": "s2",
+              "title": "Paris trading board",
+              "status": "matching",
+              "contributor_name": null,
+              "permission_basis": "own_photo",
+              "permission_public_display": true,
+              "error": null,
+              "created_at": "2026-12-06T09:00:00Z"
+            }
+          ]
+        }
+      },
+      "POST /admin/board-scans": {
+        "status": 202,
+        "body": {
+          "scan": {
+            "id": "s3"
+          },
+          "duplicate": false
+        }
+      },
+      "/admin/board-scans-picture-index": {
+        "status": 404,
+        "body": {}
+      }
+    },
+    "storage": {
+      "@pinhunt_board_permission_v1:00000000-0000-4000-8000-00000000d3e0": "{\"basis\": \"contributor_permission\", \"contributorName\": \"A Collector\", \"contributorHandle\": \"@pinswap\", \"evidence\": \"Facebook message 6 Dec 2026\", \"processing\": true, \"publicDisplay\": true, \"notThirdPartyCatalogue\": true}"
+    },
+    "upload": "Choose photos",
+    "uploadCount": 10
+  },
+  {
+    "name": "admin-board-scans-sent",
+    "path": "/admin/board-scans?demo_admin=1",
+    "api": {
+      "GET /admin/board-scans": {
+        "status": 200,
+        "body": {
+          "scans": [
+            {
+              "id": "s1",
+              "title": "Toy Story board",
+              "status": "ready",
+              "contributor_name": "A Collector",
+              "permission_basis": "contributor_permission",
+              "permission_public_display": true,
+              "error": null,
+              "created_at": "2026-12-06T10:00:00Z"
+            },
+            {
+              "id": "s2",
+              "title": "Paris trading board",
+              "status": "matching",
+              "contributor_name": null,
+              "permission_basis": "own_photo",
+              "permission_public_display": true,
+              "error": null,
+              "created_at": "2026-12-06T09:00:00Z"
+            }
+          ]
+        }
+      },
+      "POST /admin/board-scans": {
+        "status": 202,
+        "body": {
+          "scan": {
+            "id": "s3"
+          },
+          "duplicate": false
+        }
+      },
+      "/admin/board-scans-picture-index": {
+        "status": 404,
+        "body": {}
+      }
+    },
+    "storage": {
+      "@pinhunt_board_permission_v1:00000000-0000-4000-8000-00000000d3e0": "{\"basis\": \"contributor_permission\", \"contributorName\": \"A Collector\", \"contributorHandle\": \"@pinswap\", \"evidence\": \"Facebook message 6 Dec 2026\", \"processing\": true, \"publicDisplay\": true, \"notThirdPartyCatalogue\": true}"
+    },
+    "upload": "Choose photos",
+    "uploadCount": 10,
+    "click": [
+      "Use",
+      "Scan 10 boards"
+    ]
+  }
 ]

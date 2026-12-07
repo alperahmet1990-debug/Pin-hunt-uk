@@ -1,17 +1,21 @@
 /**
  * Admin — Board Scans (bulk catalogue image capture, Step A).
  *
- * Upload a photo of a pin trading board with its permission record; the
+ * Upload photos of pin trading boards with their permission record; the
  * API server finds each pin, matches it to the catalogue and cleans up the
  * crops worth publishing (routes/board-scans.ts). Review happens on
  * /admin/board-scan/[id]. Nothing is published from here.
+ *
+ * Up to 20 photos go in one drop (#926), sharing one permission record. They
+ * are sent one at a time by lib/boardUploadQueue, which keeps going when the
+ * admin leaves this screen. The last permission answers are remembered on
+ * this device and can be reused in one tap.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -32,6 +36,17 @@ import { API_BASE } from '@/lib/apiBase';
 import { formatDate } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 import PictureIndexCard from '@/components/PictureIndexCard';
+import { pickPhotos, type PendingUpload } from '@/utils/bulkImageUpload';
+import {
+  MAX_BOARD_PHOTOS,
+  clearFinishedBoards,
+  queueBoards,
+  retryBoard,
+  useBoardUploads,
+  type BoardPermission,
+  type BoardUpload,
+} from '@/lib/boardUploadQueue';
+import { describeBoardPermission, loadBoardPermission, saveBoardPermission } from '@/lib/boardPermissionMemory';
 
 interface BoardScanSummary {
   id: string;
@@ -56,6 +71,23 @@ const STATUS_LABEL: Record<string, string> = {
 
 type Basis = 'own_photo' | 'contributor_permission';
 
+type PickedBoard = PendingUpload & { preview: string };
+
+const UPLOAD_LABEL: Record<BoardUpload['state'], string> = {
+  waiting: 'Waiting',
+  sending: 'Sending…',
+  sent: 'Sent',
+  duplicate: 'Already scanned',
+  failed: 'Not sent',
+};
+
+function withPreview(u: PendingUpload): PickedBoard {
+  const preview = typeof u.source === 'string'
+    ? u.source
+    : typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(u.source) : '';
+  return { ...u, preview };
+}
+
 const OFF_MESSAGE = 'Board scanning is not switched on for this server (BOARD_SCAN_ENABLED).';
 
 export default function AdminBoardScansScreen() {
@@ -63,15 +95,17 @@ export default function AdminBoardScansScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { session } = useAuth();
+  const { session, user } = useAuth();
   const token = session?.access_token;
+  const userId = user?.id;
 
   const [scans, setScans] = useState<BoardScanSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [photo, setPhoto] = useState<{ uri: string; base64: string } | null>(null);
+  const [photos, setPhotos] = useState<PickedBoard[]>([]);
+  const [lastAnswers, setLastAnswers] = useState<BoardPermission | null>(null);
   const [title, setTitle] = useState('');
   const [setHint, setSetHint] = useState('');
   const [basis, setBasis] = useState<Basis>('contributor_permission');
@@ -81,7 +115,6 @@ export default function AdminBoardScansScreen() {
   const [processing, setProcessing] = useState(false);
   const [publicDisplay, setPublicDisplay] = useState(false);
   const [notCatalogue, setNotCatalogue] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const load = useCallback(async (isRefresh = false) => {
@@ -104,63 +137,87 @@ export default function AdminBoardScansScreen() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  useEffect(() => {
+    let live = true;
+    loadBoardPermission(userId).then((p) => { if (live) setLastAnswers(p); });
+    return () => { live = false; };
+  }, [userId]);
+
+  const uploads = useBoardUploads();
+  const inFlight = uploads.filter((u) => u.state === 'waiting' || u.state === 'sending').length;
+  const done = uploads.filter((u) => u.state === 'sent' || u.state === 'duplicate').length;
+
+  // Each board that lands appears in "Recent boards".
+  useEffect(() => { if (done > 0) load(); }, [done, load]);
+
+  // A single photo opens its board once sent, as before; a drop of several stays here.
+  const follow = useRef<string | null>(null);
+  useEffect(() => {
+    const u = follow.current ? uploads.find((x) => x.key === follow.current) : undefined;
+    if (!u || (u.state !== 'sent' && u.state !== 'duplicate') || !u.scanId) return;
+    follow.current = null;
+    router.push(`/admin/board-scan/${u.scanId}` as Href);
+  }, [uploads, router]);
+  useEffect(() => () => { follow.current = null; }, []);
+
+  const room = MAX_BOARD_PHOTOS - photos.length;
+
   const pick = useCallback(async (source: 'library' | 'camera') => {
     setFormError(null);
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: 'images', quality: 0.92, base64: true, exif: false };
+    if (room <= 0) { setFormError(`Up to ${MAX_BOARD_PHOTOS} photos at a time.`); return; }
     if (source === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) { setFormError('Camera permission is needed to take a photo.'); return; }
+      const shot = await ImagePicker.launchCameraAsync({ mediaTypes: 'images', quality: 0.92, exif: false });
+      const asset = shot.canceled ? null : shot.assets?.[0];
+      if (!asset) return;
+      setPhotos((prev) => [...prev, withPreview({ key: `${asset.uri}:${Date.now()}`, name: asset.fileName ?? 'Board photo', source: asset.uri })]);
+      return;
     }
-    const picked = source === 'camera'
-      ? await ImagePicker.launchCameraAsync(opts)
-      : await ImagePicker.launchImageLibraryAsync(opts);
-    const asset = picked.canceled ? null : picked.assets?.[0];
-    if (!asset) return;
-    if (!asset.base64) { setFormError('Could not read that photo — please try another.'); return; }
-    setPhoto({ uri: asset.uri, base64: asset.base64 });
+    const picked = await pickPhotos(room);
+    if (!picked.length) return;
+    setPhotos((prev) => [...prev, ...picked.map(withPreview)].slice(0, MAX_BOARD_PHOTOS));
+  }, [room]);
+
+  const removePhoto = useCallback((key: string) => {
+    setPhotos((prev) => prev.filter((p) => p.key !== key));
   }, []);
 
+  const applyLastAnswers = useCallback(() => {
+    if (!lastAnswers) return;
+    setBasis(lastAnswers.basis);
+    setContributorName(lastAnswers.contributorName ?? '');
+    setContributorHandle(lastAnswers.contributorHandle ?? '');
+    setEvidence(lastAnswers.evidence ?? '');
+    setProcessing(lastAnswers.processing);
+    setPublicDisplay(lastAnswers.publicDisplay);
+    setNotCatalogue(lastAnswers.notThirdPartyCatalogue);
+  }, [lastAnswers]);
+
   const contributor = basis === 'contributor_permission';
-  const canUpload = !!photo && processing && notCatalogue &&
+  const canUpload = photos.length > 0 && processing && notCatalogue &&
     (!contributor || (contributorName.trim().length > 0 && evidence.trim().length > 0));
 
-  const upload = useCallback(async () => {
-    if (!token || !photo) return;
-    setUploading(true);
+  const upload = useCallback(() => {
+    if (!token || !photos.length) return;
     setFormError(null);
-    try {
-      const res = await fetch(`${API_BASE}/admin/board-scans`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: photo.base64,
-          title: title.trim() || undefined,
-          setHint: setHint.trim() || undefined,
-          permission: {
-            basis,
-            contributorName: contributor ? contributorName.trim() : undefined,
-            contributorHandle: contributor ? contributorHandle.trim() || undefined : undefined,
-            evidence: evidence.trim() || undefined,
-            processing,
-            publicDisplay,
-            notThirdPartyCatalogue: notCatalogue,
-          },
-        }),
-      });
-      if (res.status === 404) throw new Error(OFF_MESSAGE);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Upload failed.');
-      setPhoto(null);
-      setTitle('');
-      setSetHint('');
-      setEvidence('');
-      router.push(`/admin/board-scan/${data.scan.id}` as Href);
-    } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'Upload failed.');
-    } finally {
-      setUploading(false);
-    }
-  }, [token, photo, title, setHint, basis, contributor, contributorName, contributorHandle, evidence, processing, publicDisplay, notCatalogue, router]);
+    const permission: BoardPermission = {
+      basis,
+      contributorName: contributor ? contributorName.trim() : undefined,
+      contributorHandle: contributor ? contributorHandle.trim() || undefined : undefined,
+      evidence: evidence.trim() || undefined,
+      processing,
+      publicDisplay,
+      notThirdPartyCatalogue: notCatalogue,
+    };
+    const keys = queueBoards(token, photos, { title: title.trim() || undefined, setHint: setHint.trim() || undefined, permission });
+    follow.current = keys.length === 1 ? keys[0] : null;
+    void saveBoardPermission(userId, permission);
+    setLastAnswers(permission);
+    setPhotos([]);
+    setTitle('');
+    setSetHint('');
+  }, [token, photos, title, setHint, basis, contributor, contributorName, contributorHandle, evidence, processing, publicDisplay, notCatalogue, userId]);
 
   const card = [styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine, borderRadius: radius.lg }];
   const input = [styles.input, { borderColor: colors.homeLine, color: colors.homeInk, backgroundColor: colors.homeBackground }];
@@ -170,7 +227,7 @@ export default function AdminBoardScansScreen() {
         <Text style={[styles.toggleLabel, { color: colors.homeInk }]}>{label}</Text>
         {hint ? <Text style={[styles.hint, { color: colors.homeMuted }]}>{hint}</Text> : null}
       </View>
-      <Switch value={value} onValueChange={set} />
+      <Switch value={value} onValueChange={set} accessibilityLabel={label} />
     </View>
   );
 
@@ -183,32 +240,90 @@ export default function AdminBoardScansScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.homeCoral} />}
       >
         <Text style={[styles.intro, { color: colors.homeMuted }]}>
-          Photograph a board of up to about 30 pins. Each pin is found, matched to the catalogue and, when the
-          crop is good enough, cleaned up as a catalogue photo for you to approve. Nothing is published until you approve it.
+          Photograph boards of up to about 30 pins each, up to {MAX_BOARD_PHOTOS} photos at a time. Each pin is found, matched to the
+          catalogue and, when the crop is good enough, cleaned up as a catalogue photo for you to approve. Nothing is published until you approve it.
         </Text>
 
+        {uploads.length > 0 && (
+          <View style={card}>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.sectionTitle, { color: colors.homeInk }]}>
+                {inFlight > 0 ? 'Sending boards' : 'Boards sent'}
+              </Text>
+              {inFlight === 0 && (
+                <TouchableOpacity onPress={clearFinishedBoards} accessibilityRole="button">
+                  <Text style={[styles.link, { color: colors.homeCoral }]}>Clear</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            <Text style={[styles.hint, { color: colors.homeMuted }]}>
+              {done} of {uploads.length} sent{inFlight > 0 ? '. You can leave this screen: sending carries on.' : '.'}
+            </Text>
+            <View style={[styles.progressTrack, { backgroundColor: colors.homeLine }]}>
+              <View style={[styles.progressFill, { backgroundColor: colors.homeCoral, width: `${Math.round((done / uploads.length) * 100)}%` }]} />
+            </View>
+            {uploads.map((u) => (
+              <View key={u.key} style={styles.uploadRow}>
+                <TouchableOpacity
+                  style={{ flex: 1 }}
+                  disabled={!u.scanId}
+                  onPress={() => u.scanId && router.push(`/admin/board-scan/${u.scanId}` as Href)}
+                >
+                  <Text style={[styles.uploadName, { color: colors.homeInk }]} numberOfLines={1}>{u.name}</Text>
+                  {u.error ? <Text style={[styles.hint, { color: colors.destructive }]} numberOfLines={2}>{u.error}</Text> : null}
+                </TouchableOpacity>
+                {u.state === 'sending' ? <ActivityIndicator size="small" color={colors.homeCoral} /> : null}
+                <Text style={[styles.status, { color: u.state === 'failed' ? colors.destructive : colors.homeMuted }]}>{UPLOAD_LABEL[u.state]}</Text>
+                {u.state === 'failed' && token ? (
+                  <TouchableOpacity onPress={() => retryBoard(u.key, token)} accessibilityRole="button">
+                    <Text style={[styles.link, { color: colors.homeCoral }]}>Try again</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        )}
+
         <View style={card}>
-          <Text style={[styles.sectionTitle, { color: colors.homeInk }]}>New board</Text>
-          {photo ? (
-            <Pressable onPress={() => pick('library')}>
-              <Image source={{ uri: photo.uri }} style={styles.preview} resizeMode="contain" />
-            </Pressable>
-          ) : (
+          <Text style={[styles.sectionTitle, { color: colors.homeInk }]}>New boards</Text>
+          {photos.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbRow}>
+              {photos.map((p, i) => (
+                <View key={p.key} style={styles.thumbWrap}>
+                  {p.preview ? <Image source={{ uri: p.preview }} style={[styles.thumb, { borderColor: colors.homeLine }]} resizeMode="cover" /> : null}
+                  <TouchableOpacity
+                    onPress={() => removePhoto(p.key)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove photo ${i + 1}`}
+                    style={[styles.thumbRemove, { backgroundColor: colors.homeInk }]}
+                  >
+                    <Feather name="x" size={12} color={colors.homeSurface} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </ScrollView>
+          )}
+          {photos.length > 0 && (
+            <Text style={[styles.hint, { color: colors.homeMuted }]}>
+              {photos.length} {photos.length === 1 ? 'photo' : 'photos'} chosen{room > 0 ? `, room for ${room} more` : ' (the most at a time)'}.
+            </Text>
+          )}
+          {room > 0 && (
             <View style={styles.pickRow}>
               {Platform.OS !== 'web' && (
-                <TouchableOpacity style={[styles.pickBtn, { borderColor: colors.homeLine }]} onPress={() => pick('camera')}>
+                <TouchableOpacity style={[styles.pickBtn, photos.length > 0 && styles.pickBtnSmall, { borderColor: colors.homeLine }]} onPress={() => pick('camera')}>
                   <Feather name="camera" size={20} color={colors.homeCoral} />
                   <Text style={[styles.pickText, { color: colors.homeInk }]}>Take photo</Text>
                 </TouchableOpacity>
               )}
-              <TouchableOpacity style={[styles.pickBtn, { borderColor: colors.homeLine }]} onPress={() => pick('library')}>
+              <TouchableOpacity style={[styles.pickBtn, photos.length > 0 && styles.pickBtnSmall, { borderColor: colors.homeLine }]} onPress={() => pick('library')}>
                 <Feather name="upload" size={20} color={colors.homeCoral} />
-                <Text style={[styles.pickText, { color: colors.homeInk }]}>Choose photo</Text>
+                <Text style={[styles.pickText, { color: colors.homeInk }]}>{photos.length > 0 ? 'Add photos' : 'Choose photos'}</Text>
               </TouchableOpacity>
             </View>
           )}
 
-          <TextInput style={input} placeholder="Label (e.g. Toy Story board)" placeholderTextColor={colors.homeMuted} value={title} onChangeText={setTitle} />
+          <TextInput style={input} placeholder={photos.length > 1 ? 'Label, numbered per photo (e.g. Toy Story board)' : 'Label (e.g. Toy Story board)'} placeholderTextColor={colors.homeMuted} value={title} onChangeText={setTitle} />
           <TextInput
             style={input}
             placeholder="Set on this board (optional)"
@@ -221,7 +336,22 @@ export default function AdminBoardScansScreen() {
             If most pins are from one set, e.g. "Tails of Friendship": matching looks there first. Confirming a pin also teaches the board its set.
           </Text>
 
-          <Text style={[styles.label, { color: colors.homeInk }]}>Whose photo is this?</Text>
+          {lastAnswers && (
+            <TouchableOpacity
+              onPress={applyLastAnswers}
+              accessibilityRole="button"
+              style={[styles.reuse, { borderColor: colors.homeLine, backgroundColor: colors.homeBackground }]}
+            >
+              <Feather name="rotate-ccw" size={16} color={colors.homeCoral} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.toggleLabel, { color: colors.homeInk }]}>Same permission as last time</Text>
+                <Text style={[styles.hint, { color: colors.homeMuted }]} numberOfLines={2}>{describeBoardPermission(lastAnswers)}</Text>
+              </View>
+              <Text style={[styles.link, { color: colors.homeCoral }]}>Use</Text>
+            </TouchableOpacity>
+          )}
+
+          <Text style={[styles.label, { color: colors.homeInk }]}>{photos.length > 1 ? 'Whose photos are these?' : 'Whose photo is this?'}</Text>
           <View style={styles.segment}>
             {([['contributor_permission', "A collector's"], ['own_photo', 'Taken by PinHunt']] as const).map(([value, label]) => (
               <TouchableOpacity
@@ -257,11 +387,13 @@ export default function AdminBoardScansScreen() {
 
           {formError ? <Text style={[styles.error, { color: colors.destructive }]}>{formError}</Text> : null}
           <TouchableOpacity
-            disabled={!canUpload || uploading}
+            disabled={!canUpload}
             onPress={upload}
-            style={[styles.primary, { backgroundColor: colors.homeCoral, opacity: !canUpload || uploading ? 0.5 : 1 }]}
+            style={[styles.primary, { backgroundColor: colors.homeCoral, opacity: !canUpload ? 0.5 : 1 }]}
           >
-            {uploading ? <ActivityIndicator color={colors.homeSurface} /> : <Text style={[styles.primaryText, { color: colors.homeSurface }]}>Scan board</Text>}
+            <Text style={[styles.primaryText, { color: colors.homeSurface }]}>
+              {photos.length > 1 ? `Scan ${photos.length} boards` : 'Scan board'}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -302,7 +434,17 @@ const styles = StyleSheet.create({
   intro: { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 19 },
   card: { borderWidth: 1, padding: 14, gap: 10 },
   sectionTitle: { fontSize: 16, fontFamily: 'Inter_600SemiBold' },
-  preview: { width: '100%', height: 220, borderRadius: 8 },
+  thumbRow: { gap: 8, paddingTop: 4, paddingRight: 4 },
+  thumbWrap: { position: 'relative' },
+  thumb: { width: 76, height: 76, borderRadius: 8, borderWidth: 1 },
+  thumbRemove: { position: 'absolute', top: -4, right: -4, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  pickBtnSmall: { paddingVertical: 12 },
+  reuse: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 10, padding: 10 },
+  link: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  progressTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  progressFill: { height: 6, borderRadius: 3 },
+  uploadRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 },
+  uploadName: { fontSize: 14, fontFamily: 'Inter_500Medium' },
   pickRow: { flexDirection: 'row', gap: 10 },
   pickBtn: { flex: 1, borderWidth: 1, borderStyle: 'dashed', borderRadius: 10, paddingVertical: 24, alignItems: 'center', gap: 6 },
   pickText: { fontSize: 14, fontFamily: 'Inter_500Medium' },

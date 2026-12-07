@@ -276,6 +276,11 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
             if (!input) throw new Error(`Route "${route.name}": no text field to type into`);
             await input.type(route.type);
             await new Promise(r => setTimeout(r, 1200));
+            // "submit": press the keyboard's Search / Enter key after typing.
+            if (route.submit) {
+              await input.press('Enter');
+              await new Promise(r => setTimeout(r, 1200));
+            }
           }
           if (route.waitFor) {
             await page.waitForFunction(text => [...document.querySelectorAll('body *')].some(e =>

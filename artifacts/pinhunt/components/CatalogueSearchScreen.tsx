@@ -38,7 +38,8 @@ import {
   suggestCharacters,
   suggestSets,
 } from '@/utils/catalogueSearchSuggestions';
-import { loadRecentSearches, saveRecentSearches, withRecent } from '@/utils/recentSearches';
+import { catalogueRecentsKey, loadRecentSearches, saveRecentSearches, withRecent } from '@/utils/recentSearches';
+import { useSignedInUserId } from '@/context/AuthContext';
 
 // The wording of #1002: Pin & Pop IDs are searchable too.
 export const CATALOGUE_SEARCH_PLACEHOLDER = 'Search pins, sets or Pin & Pop ID';
@@ -80,6 +81,8 @@ function SearchModal({
   const [text, setText] = useState(initialQuery);
   const opening = useRef(initialQuery);
   const [recents, setRecents] = useState<string[]>([]);
+  // Recents belong to the signed-in account, not the device.
+  const recentsKey = catalogueRecentsKey(useSignedInUserId());
   const [sets, setSets] = useState<ReadonlyArray<readonly [string, number | null]>>([]);
   // "You have X of Y": the collector's pins, by set (only while this is open).
   const { pins: ownedPins } = useOwnedPins();
@@ -87,7 +90,7 @@ function SearchModal({
 
   useEffect(() => {
     let live = true;
-    void loadRecentSearches().then(r => { if (live) setRecents(r); });
+    void loadRecentSearches(recentsKey).then(r => { if (live) setRecents(r); });
     void loadSets().then(s => { if (live) setSets(s); }).catch(() => { /* sets are a bonus: pins still show */ });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,7 +116,7 @@ function SearchModal({
   const remember = (term: string) => {
     const next = withRecent(recents, term);
     setRecents(next);
-    void saveRecentSearches(next);
+    void saveRecentSearches(next, recentsKey);
   };
   const seeAll = () => {
     if (typed) remember(typed);
@@ -121,7 +124,7 @@ function SearchModal({
   };
   const clearRecents = () => {
     setRecents([]);
-    void saveRecentSearches([]);
+    void saveRecentSearches([], recentsKey);
   };
 
   const heading = (label: string) => (
@@ -137,6 +140,7 @@ function SearchModal({
             <TextInput
               value={text}
               onChangeText={change}
+              // Shorter than the list's CATALOGUE_SEARCH_PLACEHOLDER so it fits beside Cancel at 320 pt.
               placeholder="Pins, sets or Pin & Pop ID"
               placeholderTextColor={colors.homeMuted}
               style={[styles.input, { color: colors.homeInk }]}

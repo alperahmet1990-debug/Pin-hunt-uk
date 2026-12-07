@@ -1,12 +1,21 @@
 /**
  * Recent searches kept on the device (AsyncStorage), newest first.
  * Used by the catalogue's full-screen search (#987); its own key, so the
- * Find tab's recent pin searches (app/search.tsx) stay separate.
+ * Find tab's recent pin searches (app/search.tsx) stay separate. Kept per
+ * account (catalogueRecentsKey).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const CATALOGUE_RECENTS_KEY = 'recent_catalogue_searches';
 export const MAX_RECENT_SEARCHES = 8;
+
+/**
+ * Where this account's recents are kept: one key per signed-in user, so on a
+ * shared device the next account never sees them (signed out: the plain key).
+ */
+export function catalogueRecentsKey(userId: string | undefined): string {
+  return userId ? `${CATALOGUE_RECENTS_KEY}:${userId}` : CATALOGUE_RECENTS_KEY;
+}
 
 /** The list with `term` added at the front (once, whatever its case), at most MAX_RECENT_SEARCHES. */
 export function withRecent(list: readonly string[], term: string): string[] {

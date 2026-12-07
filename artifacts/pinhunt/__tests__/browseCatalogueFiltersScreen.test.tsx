@@ -200,6 +200,24 @@ describe('Browse catalogue Filters screen (#986)', () => {
     expect(screen.getByText(/^42 pins/)).toBeTruthy();
   });
 
+  it('without facets, quick taps send one count query after they settle', async () => {
+    mockLoadFacets = jest.fn(async () => null);
+    await render(<BrowseCatalogueScreen />);
+    await openFilters();
+    await fireEvent.press(await screen.findByLabelText('Limited Edition'));
+    expect(await screen.findByText('Show 7 pins')).toBeTruthy();
+    expect(mockCountPins).toHaveBeenCalledTimes(1);
+
+    // Open Edition then Limited Release in quick succession: only the last is counted.
+    await fireEvent.press(screen.getByLabelText('Open Edition'));
+    await fireEvent.press(screen.getByLabelText('Limited Release'));
+    await waitFor(() => expect(mockCountPins).toHaveBeenCalledTimes(2));
+    await new Promise(r => setTimeout(r, 400));
+    expect(mockCountPins).toHaveBeenCalledTimes(2);
+    expect(mockCountPins.mock.calls[1][0].edition).not.toBe(mockCountPins.mock.calls[0][0].edition);
+    expect(mockCountPins.mock.calls[1][0].edition).toMatch(/release/i);
+  });
+
   it('falls back to the fixed lists without counts when the server has no facets', async () => {
     mockLoadFacets = jest.fn(async () => null);
     await render(<BrowseCatalogueScreen />);

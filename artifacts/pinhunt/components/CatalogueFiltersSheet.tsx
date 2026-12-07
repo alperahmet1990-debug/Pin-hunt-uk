@@ -59,7 +59,7 @@ export const FALLBACK_YEARS = Array.from(
 const sameServerFilters = (a: CatalogueFilterChoice, b: CatalogueFilterChoice) =>
   a.setName === b.setName && a.year === b.year && a.edition === b.edition;
 
-/** Wait after the last draft change before reloading the facets. */
+/** Wait after the last draft change before reloading the facets or the count. */
 const FACET_SETTLE_MS = 250;
 
 export function CatalogueFiltersSheet({
@@ -104,7 +104,7 @@ export function CatalogueFiltersSheet({
     if (!visible || !loadFacets || facetState?.key === key || facetState?.facets === null) return;
     let cancelled = false;
     // Quick taps on the draft settle before asking the server (the first load
-    // goes at once); the count query waits for these facets, so it settles too.
+    // goes at once). The count query below settles the same way.
     const timer = setTimeout(() => {
       loadFacets(serverFilters)
         .then(facets => { if (!cancelled) setFacetState({ key, facets }); })
@@ -134,10 +134,13 @@ export function CatalogueFiltersSheet({
   useEffect(() => {
     if (!visible || !needsQuery || countState?.key === key) return;
     let cancelled = false;
-    countPins!(serverFilters)
-      .then(n => { if (!cancelled) setCountState({ key, n }); })
-      .catch(() => { if (!cancelled) setCountState({ key, n: null }); });
-    return () => { cancelled = true; };
+    // Settles like the facets: without facets (109 missing) every tap would count.
+    const timer = setTimeout(() => {
+      countPins!(serverFilters)
+        .then(n => { if (!cancelled) setCountState({ key, n }); })
+        .catch(() => { if (!cancelled) setCountState({ key, n: null }); });
+    }, countState ? FACET_SETTLE_MS : 0);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [visible, needsQuery, countPins, key, serverFilters, countState]);
   const baseCount = fromFacets ?? fromList ?? (countState?.key === key ? countState.n : undefined);
   const counting = baseCount === undefined && (needsQuery || !facetsCurrent);

@@ -568,7 +568,10 @@ class SupabasePinRepository implements PinRepository {
       if (p.year) q = q.eq('release_year', p.year);
       if (p.edition) q = q.eq('edition_type', p.edition);
       if (p.editions?.length) q = q.in('edition_type', p.editions);
-      return q.order('collection').order('title').order('pinhunt_id').range(p.offset, p.offset + p.limit - 1);
+      const ordered = p.sort === 'newest'
+        ? q.order('pinhunt_id', { ascending: false })
+        : q.order('collection').order('title').order('pinhunt_id');
+      return ordered.range(p.offset, p.offset + p.limit - 1);
     };
 
     const useRpc = this.searchRpcAvailable && tokens.length > 0;

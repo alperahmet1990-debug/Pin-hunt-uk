@@ -81,6 +81,12 @@ vi.mock("@workspace/pin-repository", async (importOriginal) => ({
 }));
 
 vi.mock("../services/watermark", () => ({ watermarkPinPhoto: async (b: Buffer) => b }));
+// The daily photo cap (#916) fails closed, and this file's database mock can't
+// count; the cap has its own tests (usage-caps, contribute-pin-image).
+vi.mock("../services/usage-caps", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/usage-caps")>()),
+  withinPhotoCap: async () => true,
+}));
 
 import app from "../app";
 

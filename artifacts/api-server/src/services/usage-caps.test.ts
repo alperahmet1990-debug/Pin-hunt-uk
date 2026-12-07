@@ -19,7 +19,7 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
-import { dailyLimit, imageHash, withinDailyCap } from "./usage-caps";
+import { dailyLimit, imageHash, withinDailyCap, withinPhotoCap } from "./usage-caps";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -43,9 +43,10 @@ describe("usage caps", () => {
     expect(dailyLimit("scan")).toBe(60);
   });
 
-  it("allows everything when the service key isn't set", async () => {
+  it("refuses photos, and allows everything else, when the service key isn't set", async () => {
     vi.stubEnv("SUPABASE_URL", "");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    expect(await withinPhotoCap("user-1")).toBe(false);
     expect(await withinDailyCap("user-1", "scan")).toBe(true);
   });
 
@@ -74,6 +75,37 @@ describe("usage caps", () => {
       withDb();
       db.fail = true;
       expect(await withinDailyCap("user-1", "submission")).toBe(true);
+    });
+
+    describe("contributed photos (#916)", () => {
+      it("allows 20 a day by default and refuses the 21st", async () => {
+        withDb();
+        expect(dailyLimit("photo")).toBe(20);
+        db.count = 19;
+        expect(await withinPhotoCap("user-1")).toBe(true);
+        db.count = 20;
+        expect(await withinPhotoCap("user-1")).toBe(false);
+      });
+
+      it("takes its limit from CONTRIBUTOR_DAILY_PHOTOS", async () => {
+        withDb();
+        vi.stubEnv("CONTRIBUTOR_DAILY_PHOTOS", "3");
+        db.count = 3;
+        expect(await withinPhotoCap("user-1")).toBe(false);
+      });
+
+      it("never caps admins", async () => {
+        withDb();
+        db.isAdmin = true;
+        db.count = 500;
+        expect(await withinPhotoCap("user-1")).toBe(true);
+      });
+
+      it("fails closed when it can't count", async () => {
+        withDb();
+        db.fail = true;
+        expect(await withinPhotoCap("user-1")).toBe(false);
+      });
     });
   });
 });

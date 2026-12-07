@@ -51,6 +51,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { RightsCheck } from '@/components/RightsCheck';
 import { useAiPhotoConsent } from '@/hooks/useAiPhotoConsent';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useAuth } from '@/context/AuthContext';
@@ -88,7 +89,6 @@ const DETAILS_STEP = 2;
 /** The live pin camera is native-only; web keeps the photo picker. */
 const LIVE_CAMERA = Platform.OS !== 'web';
 
-const RIGHTS_TEXT = 'I took this photo and PinHunt may use it as this pin\u2019s catalogue image.';
 
 interface AiMatch { pin: CataloguePin; confidence: number }
 type AiStatus = 'off' | 'running' | 'done' | 'unavailable';
@@ -327,32 +327,7 @@ interface FrontPreview {
   cleanupSkipped?: 'off' | 'failed';
 }
 
-// ─── Image rights (#394) ──────────────────────────────────────────────────────
-
-function RightsCheck({ checked, onToggle, colors }: {
-  checked: boolean;
-  onToggle: () => void;
-  colors: ReturnType<typeof useColors>;
-}) {
-  return (
-    <TouchableOpacity
-      onPress={onToggle}
-      activeOpacity={0.85}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked }}
-      accessibilityLabel={RIGHTS_TEXT}
-      style={[styles.rights, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}
-    >
-      <View style={[
-        styles.rightsBox,
-        { borderColor: checked ? colors.homeCoral : colors.homeMuted, backgroundColor: checked ? colors.homeCoral : 'transparent' },
-      ]}>
-        {checked && <Feather name="check" size={14} color={colors.homeSurface} />}
-      </View>
-      <Text style={[styles.rightsText, { color: colors.homeInk }]}>{RIGHTS_TEXT}</Text>
-    </TouchableOpacity>
-  );
-}
+// Image rights (#394): RightsCheck and RIGHTS_TEXT live in components/RightsCheck.
 
 // ─── Check: "Is it one of these?" (#394, explicit since #612) ─────────────────
 
@@ -1292,9 +1267,6 @@ const styles = StyleSheet.create({
   editionBtnLabel: { fontSize: 12, fontFamily: 'Inter_500Medium' },
 
   // Image rights + AI suggestions (#394)
-  rights: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, borderWidth: 1, borderRadius: radius.md, padding: spacing.md, minHeight: 44 },
-  rightsBox: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  rightsText: { flex: 1, fontSize: 13.5, lineHeight: 19, fontFamily: 'Inter_500Medium' },
   aiHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   aiTag: { fontSize: 12, fontFamily: 'Inter_400Regular' },
   aiLoading: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },

@@ -21,6 +21,14 @@
  * new photo before confirming. A "missing photo" contribution for a pin that
  * has since gained a photo stops the same way until the admin confirms.
  *
+ * Single approval (#916): the pin's photo is written with a compare-and-set
+ * (setPinImageIfCurrent), so if another approval changed it after this one
+ * looked, this one stops with 'has_image' and removes its public copy. The
+ * row is then marked approved only while still pending. If another admin
+ * reviewed it meanwhile, the call fails with PinRepositoryError('CONFLICT');
+ * when that review was a rejection, this approval's photo is taken off the
+ * pin again first.
+ *
  * Safe to re-run after a partial failure: the public object path is fixed
  * per contribution (upsert), a pin already showing this contribution's photo
  * is not treated as "has another photo", and an already-approved row is not
@@ -31,10 +39,11 @@
  * SQL, and RLS blocks these writes otherwise.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type {
-  ContributedPinImage,
-  PinRepository,
-  IUserPinRepository,
+import {
+  PinRepositoryError,
+  type ContributedPinImage,
+  type PinRepository,
+  type IUserPinRepository,
 } from "@workspace/pin-repository";
 import { PublishBlockedError } from "./bulkImages/publish";
 import { watermarkPinPhoto } from "./watermark";
@@ -148,21 +157,58 @@ export async function publishContributedImage(
 
   const { data: publicUrlData } = storage.from("pin-catalogue").getPublicUrl(publicPath);
 
-  await deps.pinRepo.updatePin(image.pinhuntId, {
-    imageUrl: publicUrlData.publicUrl,
-    needsFrontImage: false,
-  });
+  const publicUrl = publicUrlData.publicUrl;
+  const isOurs = (url: string | null | undefined) => !!url && url.includes(`/pin-catalogue/${publicPath}`);
+  const removePublicCopy = async () => {
+    const { error } = await storage.from("pin-catalogue").remove([publicPath]);
+    if (error) console.error(`[contributed-images] public copy not removed (image ${image.id}):`, error.message);
+  };
 
-  const reviewed = image.status === "approved"
-    ? image
-    : await deps.userRepo.markContributedImageReviewed(image.id, reviewerId, { action: "approve" });
+  const setImage = deps.pinRepo.setPinImageIfCurrent?.bind(deps.pinRepo);
+  if (setImage) {
+    if (!(await setImage(image.pinhuntId, publicUrl, currentUrl))) {
+      // Someone else changed the pin's photo after this approval looked.
+      const now = (await deps.pinRepo.getPinByPinhuntId(image.pinhuntId))?.imageUrl || null;
+      if (!isOurs(now)) {
+        await removePublicCopy();
+        throw new PublishBlockedError(
+          "This pin's photo changed while you were approving. Look at the new photo, then confirm.",
+          "has_image",
+          now ?? undefined,
+        );
+      }
+      // Already showing this contribution (the same photo approved twice at once).
+    }
+  } else {
+    await deps.pinRepo.updatePin(image.pinhuntId, { imageUrl: publicUrl, needsFrontImage: false });
+  }
+
+  let reviewed: ContributedPinImage;
+  try {
+    reviewed = image.status === "approved"
+      ? image
+      : await deps.userRepo.markContributedImageReviewed(image.id, reviewerId, { action: "approve" });
+  } catch (err) {
+    if (err instanceof PinRepositoryError && err.code === "CONFLICT") {
+      // Reviewed by someone else meanwhile. If they rejected it, take this
+      // photo back off the pin (only if it's still the one showing).
+      const latest = await deps.userRepo.getContributedImage(image.id);
+      if (latest?.status !== "approved") {
+        const restored = setImage
+          ? await setImage(image.pinhuntId, currentIsOurs ? null : currentUrl, publicUrl)
+          : false;
+        if (restored) await removePublicCopy();
+      }
+    }
+    throw err;
+  }
   // Only after the row is approved, so a failed publish keeps it for the retry.
   await discardRawOriginal(image, deps.serviceClient);
   // Look-alike search can find the pin by its new photo (#945). Background, best-effort.
   queuePublishedPhoto({ pin_image_id: image.id, pin_id: image.pinId, image_url: publicUrlData.publicUrl });
   return {
     ...reviewed,
-    publicUrl: publicUrlData.publicUrl,
+    publicUrl,
     replacedImageUrl: currentUrl && !currentIsOurs ? currentUrl : null,
   };
 }

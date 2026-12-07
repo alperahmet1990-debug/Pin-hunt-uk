@@ -159,6 +159,8 @@ begin
     -- an apostrophe ("mickey's") keeps close spelling, so it still finds
     -- "Mickey" as it did in 110.
     v_known := false;
+    -- (No lookup for a word with an apostrophe, so it stays unknown and the
+    -- close-spelling test below, which allows apostrophes, still applies.)
     if length(v_word) >= 4 and v_word !~ '[[:digit:] '']' then
       execute format(
         'select count(*) >= 100 from (select 1 from public.pins p where p.verification_status = ''verified'''

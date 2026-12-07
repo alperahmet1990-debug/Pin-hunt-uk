@@ -58,7 +58,14 @@ test("a word 100+ pins hold skips close spelling; a typo or rare word keeps it",
   const s = await sqlFor(db, "hiden mickey");
   assert.match(s.match_sql, /'hiden' operator/);
   assert.doesNotMatch(s.match_sql, /'mickey' operator/);
-  // 120 verified pins hold "zebra", but none Browse Catalogue shows: still unknown.
+  // 120 verified pins hold "zebra", and none is one Browse Catalogue shows
+  // (odd rows: is_searchable false; even rows: catalogue_status 'archived'),
+  // so "zebra" is still unknown and keeps close spelling.
+  const zebra = await db.query(`select count(*) filter (where is_searchable and catalogue_status <> 'archived')::int as shown,
+                                       count(*)::int as all_pins
+                                  from public.pins where title like 'Zebra %'`);
+  assert.deepEqual(zebra.rows[0], { shown: 0, all_pins: 120 });
+  assert.deepEqual(await browse(db, "zebra"), []);
   assert.match((await sqlFor(db, "zebra")).match_sql, FUZZY);
   // A word with an apostrophe keeps close spelling, as 110 ("mickey's" finds Mickey).
   assert.match((await sqlFor(db, "mickey's")).match_sql, FUZZY);

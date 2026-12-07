@@ -40,7 +40,8 @@ import {
 } from '@/utils/catalogueSearchSuggestions';
 import { loadRecentSearches, saveRecentSearches, withRecent } from '@/utils/recentSearches';
 
-export const CATALOGUE_SEARCH_PLACEHOLDER = 'Search pins, characters or sets';
+// The wording of #1002: Pin & Pop IDs are searchable too.
+export const CATALOGUE_SEARCH_PLACEHOLDER = 'Search pins, sets or Pin & Pop ID';
 
 export interface CatalogueSearchScreenProps {
   visible: boolean;
@@ -136,7 +137,7 @@ function SearchModal({
             <TextInput
               value={text}
               onChangeText={change}
-              placeholder="Pins, characters or sets"
+              placeholder="Pins, sets or Pin & Pop ID"
               placeholderTextColor={colors.homeMuted}
               style={[styles.input, { color: colors.homeInk }]}
               autoFocus
@@ -194,7 +195,7 @@ function SearchModal({
               </View>
             ) : (
               <Text style={[styles.hint, { color: colors.homeMuted }]}>
-                Search by pin name, character, set, park or year. Your recent searches will show here.
+                Search by pin name, character, set, park, year or Pin & Pop ID. Your recent searches will show here.
               </Text>
             )
           ) : nothing ? (

@@ -153,7 +153,7 @@ describe('Catalogue full-screen search (#987)', () => {
     await fireEvent.press(screen.getByLabelText(`Set ${MOCK_VILLAINS}, You have 2 of 12`));
     expect(screen.queryByTestId('catalogue-search-input')).toBeNull();
     expect(screen.getByLabelText(`Remove filter Set: ${MOCK_VILLAINS}`)).toBeTruthy();
-    expect(screen.getByLabelText('Search pins, characters or sets')).toBeTruthy();
+    expect(screen.getByLabelText('Search pins, sets or Pin & Pop ID')).toBeTruthy();
     await waitFor(() => expect(mockFilters).toMatchObject({ query: '', setName: MOCK_VILLAINS }), { timeout: 2000 });
     expect(JSON.parse((await AsyncStorage.getItem('recent_catalogue_searches'))!)).toEqual([MOCK_VILLAINS]);
   });
@@ -202,6 +202,6 @@ describe('Catalogue full-screen search (#987)', () => {
     await openAndType('mickey');
     await fireEvent.press(screen.getByTestId('catalogue-search-see-all'));
     await fireEvent.press(screen.getByLabelText('Clear search'));
-    expect(screen.getByLabelText('Search pins, characters or sets')).toBeTruthy();
+    expect(screen.getByLabelText('Search pins, sets or Pin & Pop ID')).toBeTruthy();
   });
 });

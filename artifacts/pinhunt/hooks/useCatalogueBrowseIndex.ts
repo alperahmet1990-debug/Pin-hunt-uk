@@ -12,10 +12,10 @@
  * device, as before.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CatalogueBrowsePin } from '@workspace/pin-repository';
+import { computeCatalogueBrowseFacets, type CatalogueBrowseFacets, type CatalogueBrowsePin } from '@workspace/pin-repository';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import {
-  START, browseTotal, nextBrowsePage, splitYear,
+  START, browseTotal, facetsQuery, nextBrowsePage, splitYear,
   type BrowseCursor, type BrowseFilters,
 } from '@/utils/catalogueBrowsePager';
 
@@ -48,6 +48,25 @@ function matchesQuery(pin: CatalogueBrowsePin, tokens: string[]) {
   return tokens.every(t => haystack.includes(t));
 }
 
+const queryTokens = (query: string) => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+type CataloguePins = ReturnType<typeof usePinCatalogue>['pins'];
+
+/** Mock mode (no Supabase): the context's pins as browse rows. */
+function mockRows(pins: CataloguePins): CatalogueBrowsePin[] {
+  return pins.map(p => ({
+    id: p.id,
+    title: p.title,
+    setName: p.collection || 'Uncategorised',
+    brand: p.brand,
+    releaseYear: p.releaseYear,
+    edition: p.edition,
+    imageUrl: p.imageUrl,
+    mainCharacter: p.mainCharacter,
+    allCharacters: p.allCharacters ?? p.characters.join(';'),
+  }));
+}
+
 export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
   const { repository, pins } = usePinCatalogue();
   const unfiltered = isUnfiltered(filters);
@@ -78,22 +97,14 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
   const load = useCallback(async (reset: boolean) => {
     const f = effective();
     if (!repository) {
-      const tokens = f.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const all = pinsRef.current.map(p => ({
-        id: p.id,
-        title: p.title,
-        setName: p.collection || 'Uncategorised',
-        brand: p.brand,
-        releaseYear: p.releaseYear,
-        edition: p.edition,
-        imageUrl: p.imageUrl,
-        mainCharacter: p.mainCharacter,
-        allCharacters: p.allCharacters ?? p.characters.join(';'),
-      }));
+      const tokens = queryTokens(f.query);
+      const all = mockRows(pinsRef.current);
+      // An edition option matches each of its stored spellings, as on the server.
+      const editions = new Set(facetsQuery(f).editions ?? []);
       const out = all.filter(r =>
         (!f.setName || r.setName === f.setName)
         && (!f.year || r.releaseYear === f.year)
-        && (!f.edition || r.edition === f.edition)
+        && (!f.edition || (r.edition !== undefined && editions.has(r.edition)))
         && matchesQuery(r, tokens));
       setRows(out);
       setTotal(out.length);
@@ -185,5 +196,18 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
     return [...new Set(pinsRef.current.map(p => p.collection || 'Uncategorised'))];
   }, [repository]);
 
-  return { rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames };
+  /**
+   * The Set, Year and Edition choices that still have pins under the current
+   * search and filters, with counts (#976). null when the server can't answer
+   * yet (migration 109 not applied): the screen keeps its fixed lists.
+   */
+  const loadFacets = useCallback(async (): Promise<CatalogueBrowseFacets | null> => {
+    const f = effective();
+    const q = facetsQuery(f);
+    if (repository) return repository.getCatalogueBrowseFacets(q);
+    const tokens = queryTokens(f.query);
+    return computeCatalogueBrowseFacets(mockRows(pinsRef.current).filter(r => matchesQuery(r, tokens)), q);
+  }, [repository, effective]);
+
+  return { rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames, loadFacets };
 }

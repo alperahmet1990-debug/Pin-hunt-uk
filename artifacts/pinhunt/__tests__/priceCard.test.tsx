@@ -35,6 +35,7 @@ const community = (currency: PriceCurrency, median: number, n: number): Communit
 });
 
 beforeEach(() => {
+  setFormatMarket('UK');
   resetCommunityPriceCacheForTests();
   resetPriceCurrencyForTests();
   mockSold = { status: 'off' };
@@ -115,6 +116,18 @@ describe('Price card v3 (#913)', () => {
     await render(<PriceCard pinId="p1" />);
     const row = await screen.findByTestId('price-asking-UK');
     expect(row.props.accessibilityLabel).toBe('Asking on eBay UK: £9–£13 · 6 listings');
+  });
+
+  it('once the asking route answers, too few UK listings means no UK asking row (no v1 fallback)', async () => {
+    mockAsking.body = { asking: [asking('US', 20, 40, 5)] };
+    mockMarket = {
+      ebayConfigured: true,
+      estimates: [{ marketplace: 'EBAY_GB', currency: 'GBP', estimatedLow: 9, estimatedMid: 11, estimatedHigh: 13, comparableCount: 6, confidence: 'high', calculatedAt: '2026-12-05T00:00:00Z', expiresAt: '', stale: false }],
+      comparables: Array.from({ length: 6 }, (_, i) => ({ ebayItemId: `e${i}`, marketplace: 'EBAY_GB', title: 't', itemUrl: null, imageUrl: null, itemPrice: 11, deliveryPrice: 0, totalPrice: 11, currency: 'GBP', condition: null })),
+    };
+    await render(<PriceCard pinId="p1" />);
+    await screen.findByTestId('price-asking-US');
+    expect(screen.queryByTestId('price-asking-UK')).toBeNull();
   });
 
   it('community only', async () => {

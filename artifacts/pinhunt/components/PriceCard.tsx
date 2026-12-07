@@ -82,9 +82,11 @@ export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, y
     : [];
   const soldPending = sold.status === 'ready' && sold.request.state === 'pending';
 
-  // 2. Asking. The v1 UK estimate fills in for UK until the #912 route is live.
+  // 2. Asking. The v1 UK estimate fills in only while the #912 route is off
+  // (missing, signed out or failing). Once it answers, its 4-listing minimum
+  // stands: no UK range means no UK asking row.
   const ranges: AskingRange[] = asking.status === 'ready' ? asking.ranges : [];
-  const v1 = asking.status !== 'loading' && !ranges.some(r => r.market === 'UK') ? ukEstimateOf(market) : null;
+  const v1 = asking.status === 'off' ? ukEstimateOf(market) : null;
   const allAsking: AskingRange[] = v1
     ? [...ranges, { market: 'UK', currency: v1.currency, low: v1.estimatedLow, high: v1.estimatedHigh, median: v1.estimatedMid ?? (v1.estimatedLow + v1.estimatedHigh) / 2, count: v1.comparableCount, latestSeenDate: null }]
     : ranges;

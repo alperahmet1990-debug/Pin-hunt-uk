@@ -47,7 +47,7 @@ import {
   type PinRepository,
 } from "@workspace/pin-repository";
 import { pixianConfigured } from "../services/pixian";
-import { BUCKET, cropToBox, download, forMatching, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
+import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
 import { parseBox } from "../services/bulkImages/match";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
@@ -967,18 +967,27 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
-router.post("/admin/bulk-images/items/:id/retry", guard, async (req, res) => {
+router.post("/admin/bulk-images/items/:id/retry", guard, async (req: AdminRequest, res) => {
   try {
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
     if (item.status !== "failed" || !item.failed_stage) { res.status(409).json({ error: "Only a failed photo can be retried." }); return; }
     const to = RETRY_TO[item.failed_stage];
-    // "Use anyway": the admin accepts a photo the size check stopped (pipeline.ts smallPhotoMessage).
-    const allowSmall = req.body?.allowSmall === true && item.failed_stage === "clean";
-    const description = allowSmall ? { ...((item.description as Record<string, unknown> | null) ?? {}), allowSmallPhoto: true } : undefined;
-    const { error } = await getServiceClient().from("bulk_image_items")
+    // "Use anyway": the admin accepts a photo the size check stopped (pipeline.ts
+    // smallPhotoMessage). Only that failure: any other clean failure is retried
+    // as usual and the size check stays on for it.
+    const allowSmall = req.body?.allowSmall === true && item.failed_stage === "clean"
+      && typeof item.error === "string" && item.error.startsWith(SMALL_PHOTO_ERROR);
+    const description = allowSmall
+      ? { ...((item.description as Record<string, unknown> | null) ?? {}), allowSmallPhoto: true, allowSmallBy: req.adminId ?? null, allowSmallAt: new Date().toISOString() }
+      : undefined;
+    let update = getServiceClient().from("bulk_image_items")
       .update({ status: to, failed_stage: null, error: null, ...(description ? { description } : {}) }).eq("id", item.id).eq("status", "failed");
+    // The description is merged from what was read: write it only if the row hasn't changed since.
+    if (description) update = update.eq("updated_at", item.updated_at as string);
+    const { data: updated, error } = await update.select("id");
     if (error) throw new Error(error.message);
+    if (!updated?.length) { res.status(409).json({ error: "This photo changed while you were looking at it. Reload and try again." }); return; }
     if (to !== "cleaned") void kick(item.batch_id, [to === "uploaded" ? "match" : "clean"]).catch(() => {});
     res.json({ status: to });
   } catch (err) { fail(res, err); }

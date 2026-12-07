@@ -134,20 +134,36 @@ describe("bulk image matcher routes", () => {
     expect((await again("nope")).status).toBe(404);
   });
 
-  it("Use anyway retries a too-small photo with the size check waived, and only a clean failure", async () => {
+  it("Use anyway waives the size check only for a size-check failure, and only on an unchanged row", async () => {
     state.items = [
-      { id: "s1", batch_id: "B", status: "failed", failed_stage: "clean", error: "Photo too small: …", description: { box: [0, 0, 1, 1] } },
-      { id: "m1", batch_id: "B", status: "failed", failed_stage: "match", error: "x", description: null },
-      { id: "r1", batch_id: "B", status: "failed", failed_stage: "clean", error: "timeout", description: null },
+      { id: "s1", batch_id: "B", status: "failed", failed_stage: "clean", error: "Photo too small: …", description: { box: [0, 0, 1, 1] }, updated_at: "t1" },
+      { id: "m1", batch_id: "B", status: "failed", failed_stage: "match", error: "x", description: null, updated_at: "t1" },
+      { id: "r1", batch_id: "B", status: "failed", failed_stage: "clean", error: "timeout", description: null, updated_at: "t1" },
     ];
     const retry = (id: string, body: Record<string, unknown> = {}) =>
       request(app).post(`/api/admin/bulk-images/items/${id}/retry`).set("Authorization", "Bearer t").send(body);
     expect((await retry("s1", { allowSmall: true })).body.status).toBe("confirmed");
-    expect(state.items[0]).toMatchObject({ status: "confirmed", error: null, description: { box: [0, 0, 1, 1], allowSmallPhoto: true } });
+    expect(state.items[0]).toMatchObject({
+      status: "confirmed", error: null,
+      description: { box: [0, 0, 1, 1], allowSmallPhoto: true, allowSmallBy: "creator-1" },
+    });
+    expect(typeof (state.items[0].description as { allowSmallAt?: unknown }).allowSmallAt).toBe("string");
+    // Another failure: retried as usual, the size check stays on.
     await retry("m1", { allowSmall: true });
     expect(state.items[1]).toMatchObject({ status: "uploaded", description: null });
-    await retry("r1");
+    await retry("r1", { allowSmall: true });
     expect(state.items[2]).toMatchObject({ status: "confirmed", description: null });
+  });
+
+  it("Use anyway refuses (409) when the photo changed after it was read", async () => {
+    const row = { id: "s2", batch_id: "B", status: "failed", failed_stage: "clean", error: "Photo too small: …", description: null, updated_at: "t1" };
+    state.items = [row];
+    // Changed between the read and the conditional write (e.g. an admin crop elsewhere).
+    let reads = 0;
+    Object.defineProperty(row, "updated_at", { get: () => (reads++ === 0 ? "t1" : "t2"), configurable: true });
+    const res = await request(app).post("/api/admin/bulk-images/items/s2/retry").set("Authorization", "Bearer t").send({ allowSmall: true });
+    expect(res.status).toBe(409);
+    expect(state.items[0]).toMatchObject({ status: "failed", description: null });
   });
 
   it("Confirm confident confirms only the photos sent, never the batch's other confident ones", async () => {

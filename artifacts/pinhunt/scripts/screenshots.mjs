@@ -267,7 +267,8 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
             // Type into the screen's first text field (e.g. a search query),
             // or the one whose placeholder is route.typeInto (e.g. a sheet's search).
             const input = route.typeInto
-              ? await page.$(`input[placeholder="${route.typeInto}"], textarea[placeholder="${route.typeInto}"]`)
+              ? await page.evaluateHandle(ph => [...document.querySelectorAll('input, textarea')]
+                  .find(e => e.placeholder === ph) ?? null, route.typeInto).then(h => h.asElement())
               : await page.$('input, textarea');
             if (!input) throw new Error(`Route "${route.name}": no text field to type into`);
             await input.type(route.type);

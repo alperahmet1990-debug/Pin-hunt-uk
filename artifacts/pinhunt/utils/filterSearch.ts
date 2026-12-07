@@ -28,6 +28,9 @@ const PARKS: Array<[string, string]> = [
   ['oe', 'open edition'],
 ];
 
+// A short form matches whole words only: "le" must not match "castle" or "release".
+const SHORT_FORMS = new Set(PARKS.map(([short]) => short));
+
 const FILLER = new Set(['series', 'set', 'sets', 'collection', 'pin', 'pins', 'the', 'of', 'and', 'a']);
 
 export function normaliseForSearch(s: string): string {
@@ -95,6 +98,7 @@ function withinOne(a: string, b: string): boolean {
 }
 
 function wordMatches(word: string, hay: string, hayWords: string[]): 0 | 1 | 2 {
+  if (SHORT_FORMS.has(word)) return hayWords.includes(word) ? 2 : 0;
   if (hayWords.some(w => w.startsWith(word))) return 2;
   if (hay.includes(word)) return 1;
   if (word.length >= 5 && !/^\d+$/.test(word)
@@ -118,7 +122,7 @@ export function filterByLabel<T extends { label: string }>(items: T[], query: st
       if (m === 1) allPrefix = false;
     }
     if (!ok) continue;
-    if (phrase && hay.includes(phrase)) groups[0].push(item);
+    if (phrase && ` ${hay}`.includes(` ${phrase}`)) groups[0].push(item); // the phrase, from a word start
     else if (allPrefix) groups[1].push(item);
     else groups[2].push(item);
   }

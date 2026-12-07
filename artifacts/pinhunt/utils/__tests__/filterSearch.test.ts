@@ -36,6 +36,25 @@ describe('filterByLabel', () => {
     ]);
   });
 
+  it('every listed short form matches its full name, both ways', () => {
+    const pairs: Array<[string, string]> = [
+      ['WDW', 'Walt Disney World'], ['DLR', 'Disneyland Resort'], ['DLP', 'Disneyland Paris'],
+      ['DCA', 'Disney California Adventure'], ['HKDL', 'Hong Kong Disneyland'], ['TDR', 'Tokyo Disney Resort'],
+      ['SDR', 'Shanghai Disney Resort'], ['LE', 'Limited Edition'], ['OE', 'Open Edition'],
+    ];
+    for (const [short, full] of pairs) {
+      expect(labels(filterByLabel(items(`${full} Icons`), short.toLowerCase()))).toEqual([`${full} Icons`]);
+      expect(labels(filterByLabel(items(`${short} Icons`), full))).toEqual([`${short} Icons`]);
+    }
+  });
+
+  it('a short form matches whole words only (#984 review)', () => {
+    const list = items('Limited Release Castle', 'Jungle Cruise', 'Limited Edition 2024', 'LE 2025', 'Shoe Box');
+    expect(labels(filterByLabel(list, 'limited edition')).sort()).toEqual(['LE 2025', 'Limited Edition 2024']);
+    expect(labels(filterByLabel(list, 'le')).sort()).toEqual(['LE 2025', 'Limited Edition 2024']);
+    expect(labels(filterByLabel(list, 'open edition'))).toEqual([]);
+  });
+
   it('ignores case, accents and punctuation', () => {
     expect(labels(filterByLabel(SETS, 'mickeys very merry'))).toEqual(["Mickey's Very Merry Christmas Party 2024"]);
     expect(labels(filterByLabel(items('Café Orléans'), 'cafe orleans'))).toEqual(['Café Orléans']);
@@ -43,11 +62,20 @@ describe('filterByLabel', () => {
 
   it('filler words like "series" and "set" may be missing from the label', () => {
     expect(labels(filterByLabel(SETS, 'hidden disney set 2025'))).toEqual(['Hidden Disney 2025']);
+    for (const filler of ['series', 'collection', 'pins']) {
+      expect(labels(filterByLabel(SETS, `hidden disney ${filler} 2025`))).toEqual(['Hidden Disney 2025']);
+    }
   });
 
   it('a longer word may be one letter off; numbers must be exact', () => {
     expect(labels(filterByLabel(SETS, 'hiden disnye 2025'))).toEqual(['Hidden Disney 2025']);
     expect(labels(filterByLabel(SETS, 'hidden disney 2027'))).toEqual([]);
+  });
+
+  it('word starts rank above matches inside words and typos', () => {
+    const list = items('Superstar Parade', 'Star Wars Galaxy', 'Stra Tours');
+    expect(labels(filterByLabel(list, 'star'))).toEqual(['Star Wars Galaxy', 'Superstar Parade']);
+    expect(labels(filterByLabel(items('Parade of Stars', 'Paarade Classics'), 'parade'))).toEqual(['Parade of Stars', 'Paarade Classics']);
   });
 
   it('puts the exact phrase first', () => {

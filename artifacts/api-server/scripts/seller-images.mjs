@@ -406,6 +406,11 @@ function repo(db) {
       return data ?? [];
     },
     /** Possible-new-pin listings with their photos, minus those already drafted (pin_submissions.seller_item_id, 092). */
+    async isAdminProfile(profileId) {
+      const { data, error } = await db.from("profiles").select("is_admin").eq("id", profileId).maybeSingle();
+      if (error) throw new Error(`profiles: ${error.message}`);
+      return data?.is_admin === true;
+    },
     async itemsForDrafts(sellerId, limit) {
       const items = must(await db.from("seller_items")
         .select("id, external_id, title, category, pin_name, characters, franchise, release_year, edition_type, edition_size, manufacturer, release_location, series, set_name, catalogue_check, photos:seller_photos(id, storage_path, position, status)")

@@ -106,7 +106,7 @@ Reuse the values the staging API service (`Pin-hunt-uk`) already holds. **No pro
 
 **Queueing for review:** the command doesn't use `--queue`, so it makes no matcher batches. Once review keeps up, add `--queue 50` (50 photos per seller per night) to the command.
 
-**New pins overnight:** add `--drafts 20 --drafts-by <your staging profile id>` to the command. After each seller's photos are stored, up to 20 listings that match no catalogue pin (`possible_new_pin`, with enough detail; `SELLER-IMAGES.md` step 6) become pin submissions in your name, waiting in **Admin → Pin submissions**. Nothing enters the catalogue until you approve one. Each listing gets one draft at most, so re-runs never repeat one. It makes no eBay, AI or Pixian calls. Size `N` to what you can review.
+**New pins overnight:** add `--drafts 20 --drafts-by <your staging profile id>` to the command. After each seller's photos are stored, up to 20 listings that match no catalogue pin (`possible_new_pin`, with enough detail; `SELLER-IMAGES.md` step 6) become pin submissions in your name, waiting in **Admin → Pin submissions**. The profile id must be an admin's (`profiles.is_admin`); otherwise the drafts step fails and the run reports it. Nothing enters the catalogue until you approve one. Each listing gets one draft at most, so re-runs never repeat one. It makes no eBay, AI or Pixian calls. Size `N` to what you can review.
 
 **Variation listings:** add `--variations` to the command (no new settings) to expand multi-variation listings into one listing per pin (§2).
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoConfirmTarget, autoConfirmVerdict, listingBestPin, type AutoConfirmItem, type AutoConfirmListing } from "./autoConfirm";
+import { AUTO_CONFIRM_AMBIGUOUS_TOP_N, autoConfirmTarget, autoConfirmVerdict, listingBestPin, listingRankedPins, type AutoConfirmItem, type AutoConfirmListing } from "./autoConfirm";
 
 const item = (over: Partial<AutoConfirmItem> = {}): AutoConfirmItem => ({
   status: "suggested", match_band: "confident", top_confidence: 99, match_verified: true,
@@ -51,5 +51,31 @@ describe("auto-confirm", () => {
     expect(autoConfirmVerdict(item(), listing({ release_year: null, edition_size: null }), pin).ok).toBe(true);
     expect(autoConfirmVerdict(item(), listing(), { releaseYear: null, limitedEditionSize: null }).ok).toBe(true);
     expect(autoConfirmVerdict(item(), listing(), null)).toEqual({ ok: false, reason: "pin_missing" });
+  });
+
+  it("for a vague title, accepts the photo's pin anywhere in the listing's top few", () => {
+    const ranked = (n: number) => Array.from({ length: n }, (_, i) => ({ pinhuntId: `PHUK-0000010${i}`, score: 1 - i / 10 }));
+    const vague = (n: number) => listing({ catalogue_check: "ambiguous", catalogue_candidates: [...ranked(n), { pinhuntId: "PHUK-00000001", score: 0.05 }] });
+    // The photo's pin ranked 2nd–5th by a vague title: confirmed.
+    expect(autoConfirmVerdict(item(), vague(1), pin)).toEqual({ ok: true, pinhuntId: "PHUK-00000001" });
+    expect(autoConfirmVerdict(item(), vague(AUTO_CONFIRM_AMBIGUOUS_TOP_N - 1), pin).ok).toBe(true);
+    // Ranked below the top few, or not ranked at all: held.
+    expect(autoConfirmVerdict(item(), vague(AUTO_CONFIRM_AMBIGUOUS_TOP_N), pin)).toEqual({ ok: false, reason: "listing_disagrees" });
+    expect(autoConfirmVerdict(item(), listing({ catalogue_check: "ambiguous", catalogue_candidates: ranked(3) }), pin)).toEqual({ ok: false, reason: "listing_disagrees" });
+  });
+
+  it("a vague title still holds back a contradicting year or LE size", () => {
+    const vague = listing({ catalogue_check: "ambiguous", catalogue_candidates: [{ pinhuntId: "PHUK-00000002", score: 0.9 }, { pinhuntId: "PHUK-00000001", score: 0.8 }] });
+    expect(autoConfirmVerdict(item(), vague, pin).ok).toBe(true);
+    expect(autoConfirmVerdict(item(), { ...vague, release_year: 2024 }, pin)).toEqual({ ok: false, reason: "year_differs" });
+    expect(autoConfirmVerdict(item(), { ...vague, edition_size: 300 }, pin)).toEqual({ ok: false, reason: "edition_size_differs" });
+  });
+
+  it("a clear title that points to another pin still holds the photo back", () => {
+    for (const check of ["missing_image", "has_image", null]) {
+      const clear = listing({ catalogue_check: check, catalogue_candidates: [{ pinhuntId: "PHUK-00000002", score: 0.9 }, { pinhuntId: "PHUK-00000001", score: 0.8 }] });
+      expect(autoConfirmVerdict(item(), clear, pin)).toEqual({ ok: false, reason: "listing_disagrees" });
+    }
+    expect(listingRankedPins(null, ["PHUK-00000003", "PHUK-00000004"])).toEqual(["PHUK-00000003", "PHUK-00000004"]);
   });
 });

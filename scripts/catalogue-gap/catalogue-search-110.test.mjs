@@ -206,6 +206,8 @@ test("odd input is quoted safely and bounded", async () => {
   assert.equal(groups(await sqlFor(words("alpha bravo charlie delta echo foxtrot golf hotel india juliet"))), 8);
   assert.ok(!(await sqlFor(["stitch", "x".repeat(300)])).includes("x".repeat(101)));
   assert.equal(groups(await sqlFor(Array(500).fill("ab"))), 8); // literal fallback is bounded too
+  // A huge array sent straight to the RPC: only its first items are read.
+  assert.equal(groups(await sqlFor(Array(100000).fill("a"))), 8);
 });
 
 test("the search uses the trigram indexes", async () => {

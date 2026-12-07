@@ -146,7 +146,8 @@ begin
   -- No word left (e.g. just "a" or "-"): match the typed words literally, as 076.
   if cardinality(v_terms) = 0 then
     for v_tok in
-      select left(trim(w), 64) from unnest(coalesce(p_tokens, '{}'::text[])) with ordinality as t(w, n)
+      -- Only the first 8 array items are read, however many are sent.
+      select left(trim(w), 64) from unnest((coalesce(p_tokens, '{}'::text[]))[1:8]) with ordinality as t(w, n)
       where length(trim(w)) > 0 and n <= 8
     loop
       v_pat := '%' || replace(replace(replace(v_tok, '\', '\\'), '%', '\%'), '_', '\_') || '%';

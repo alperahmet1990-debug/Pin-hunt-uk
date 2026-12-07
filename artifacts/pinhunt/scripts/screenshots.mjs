@@ -264,8 +264,12 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
             await new Promise(r => setTimeout(r, 800));
           }
           if (route.type) {
-            // Type into the screen's first text field (e.g. a search query).
-            const input = await page.$('input, textarea');
+            // Type into the screen's first text field (e.g. a search query),
+            // or the one whose placeholder is route.typeInto (e.g. a sheet's search).
+            const input = route.typeInto
+              ? await page.evaluateHandle(ph => [...document.querySelectorAll('input, textarea')]
+                  .find(e => e.placeholder === ph) ?? null, route.typeInto).then(h => h.asElement())
+              : await page.$('input, textarea');
             if (!input) throw new Error(`Route "${route.name}": no text field to type into`);
             await input.type(route.type);
             await new Promise(r => setTimeout(r, 1200));

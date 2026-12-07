@@ -3982,5 +3982,7 @@
   {"name": "browse-set-sheet-le", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Set"]},
   {"name": "browse-set-sheet-le-2024", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Year", "2024", "Set"]},
   {"name": "browse-year-sheet-le", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Year"]},
-  {"name": "browse-edition-sheet-2024", "path": "/browse-catalogue", "click": ["Year", "2024", "Edition"]}
+  {"name": "browse-edition-sheet-2024", "path": "/browse-catalogue", "click": ["Year", "2024", "Edition"]},
+  {"name": "browse-set-sheet-search-words", "path": "/browse-catalogue", "click": ["Set"], "type": "storybook vol 1", "typeInto": "Search sets"},
+  {"name": "browse-set-sheet-search-none", "path": "/browse-catalogue", "click": ["Set"], "type": "zzzz", "typeInto": "Search sets"}
 ]

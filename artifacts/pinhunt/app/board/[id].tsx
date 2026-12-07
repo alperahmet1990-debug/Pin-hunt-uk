@@ -658,8 +658,8 @@ export default function BoardDetailScreen() {
               </View>
               <View style={styles.addRowInfo}>
                 <Text style={[styles.addRowTitle, { color: colors.homeInk }]}>Search the catalogue</Text>
-                <Text style={[styles.addRowMeta, { color: colors.homeMuted }]} numberOfLines={2}>
-                  Find pins you haven't added yet. They go in your collection as owned.
+                <Text style={[styles.addRowMeta, { color: colors.homeMuted }]}>
+                  Find pins you haven't added yet.
                 </Text>
               </View>
               <Feather name="chevron-right" size={18} color={colors.homeMuted} />

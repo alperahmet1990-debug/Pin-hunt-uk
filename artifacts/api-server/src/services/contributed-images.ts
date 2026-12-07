@@ -47,6 +47,7 @@ import {
 } from "@workspace/pin-repository";
 import { PublishBlockedError } from "./bulkImages/publish";
 import { watermarkPinPhoto } from "./watermark";
+import { queuePublishedPhoto } from "./pictureIndex/queue";
 
 export { PublishBlockedError };
 
@@ -203,6 +204,8 @@ export async function publishContributedImage(
   }
   // Only after the row is approved, so a failed publish keeps it for the retry.
   await discardRawOriginal(image, deps.serviceClient);
+  // Look-alike search can find the pin by its new photo (#945). Background, best-effort.
+  queuePublishedPhoto({ pin_image_id: image.id, pin_id: image.pinId, image_url: publicUrlData.publicUrl });
   return {
     ...reviewed,
     publicUrl,

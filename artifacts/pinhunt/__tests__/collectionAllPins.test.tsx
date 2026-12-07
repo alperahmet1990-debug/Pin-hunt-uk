@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import CollectionScreen from '../app/(tabs)/collection';
+jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
 
 const mockPush = jest.fn();
 const mockCreateBoard = jest.fn(() => ({ id: 'b-new' }));

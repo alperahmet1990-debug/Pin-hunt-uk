@@ -177,6 +177,19 @@ export default function AdminIndexScreen() {
         </View>
 
         {/* Needs Attention */}
+        {/* #927: every lane in one thumb-friendly queue. */}
+        <TouchableOpacity
+          testID="open-review-hub"
+          onPress={() => router.push('/admin/review-hub' as Href)}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Review: everything waiting, one card at a time"
+          style={[styles.primaryBtn, { backgroundColor: colors.homeCoral, shadowColor: colors.homeShadow }]}
+        >
+          <Feather name="layers" size={16} color={colors.homeSurface} />
+          <Text style={[styles.primaryBtnLabel, { color: colors.homeSurface }]}>Review</Text>
+        </TouchableOpacity>
+
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: colors.homeMuted }]}>NEEDS ATTENTION</Text>
           {loading ? (

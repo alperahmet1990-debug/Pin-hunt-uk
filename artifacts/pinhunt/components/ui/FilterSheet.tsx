@@ -2,7 +2,7 @@
  * A single-choice filter list in a bottom sheet (set, year, edition…), with
  * an "All …" row and optional search. Shared by Browse Catalogue and the
  * contributor screen (#396). An item may carry a pin count, shown muted after
- * its label; search matches the label only.
+ * its label; search matches the label only, forgivingly (utils/filterSearch).
  */
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -12,6 +12,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { radius, spacing } from '@/constants/theme';
 import { localeFor, type HomeMarket } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
+import { filterByLabel } from '@/utils/filterSearch';
 
 export function FilterSheet({ visible, title, searchable, items, value, onSelect, onClose, loading = false }: {
   visible: boolean;
@@ -28,8 +29,7 @@ export function FilterSheet({ visible, title, searchable, items, value, onSelect
   const market = useFormatMarket();
   const [q, setQ] = useState('');
   const shown = useMemo(() => {
-    const lower = q.trim().toLowerCase();
-    return lower ? items.filter(i => i.label.toLowerCase().includes(lower)) : items;
+    return filterByLabel(items, q);
   }, [items, q]);
 
   const close = () => { setQ(''); onClose(); };
@@ -55,6 +55,11 @@ export function FilterSheet({ visible, title, searchable, items, value, onSelect
           data={[{ value: '', label: `All ${title.toLowerCase()}s` }, ...shown] as Array<{ value: string; label: string; count?: number }>}
           keyExtractor={item => item.value || '__all'}
           keyboardShouldPersistTaps="handled"
+          ListFooterComponent={q.trim() && shown.length === 0 ? (
+            <Text style={[styles.noMatch, { color: colors.homeMuted }]}>
+              No {title.toLowerCase()}s match “{q.trim()}”. Try fewer words.
+            </Text>
+          ) : null}
           renderItem={({ item }) => {
             const active = item.value ? item.value === value : value === null;
             return (
@@ -84,6 +89,7 @@ const pinCount = (n: number, market: HomeMarket) => `${n.toLocaleString(localeFo
 
 const styles = StyleSheet.create({
   loading: { paddingVertical: spacing.xl },
+  noMatch: { paddingVertical: spacing.lg, fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center' },
   sheetBody: { flexShrink: 1, gap: spacing.md },
   sheetSearch: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, height: 40, fontSize: 15, fontFamily: 'Inter_400Regular' },
   sheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },

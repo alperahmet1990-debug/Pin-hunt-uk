@@ -113,9 +113,11 @@ describe('useCatalogueBrowseIndex', () => {
     expect(result.current.error).toBe('The catalogue took too long to load. Pull down to try again.');
   });
 
-  it('browseErrorMessage keeps other messages', () => {
-    expect(browseErrorMessage(new Error('Network request failed'))).toBe('Network request failed');
-    expect(browseErrorMessage('x')).toBe('Could not load the catalogue.');
+  it('browseErrorMessage shows a plain message for other errors (#642)', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(browseErrorMessage(new Error('Network request failed'))).toBe('Could not load the catalogue. Pull down to try again.');
+    expect(browseErrorMessage('x')).toBe('Could not load the catalogue. Pull down to try again.');
+    warn.mockRestore();
   });
 
   it('Supabase mode: shows the pins even when the total times out', async () => {

@@ -135,6 +135,9 @@ export function searchTokens(query: string): string[] {
   return query.trim().replace(/[,().]/g, ' ').split(/\s+/).filter(Boolean);
 }
 
+/** Words sent to the Browse Catalogue search and filter counts: what 110's search reads, so both agree. */
+const BROWSE_SEARCH_MAX_WORDS = 50;
+
 /** Largest limit search_catalogue_pins_bounded (102) accepts. */
 const BOUNDED_MAX_LIMIT = 1000;
 
@@ -543,7 +546,8 @@ class SupabasePinRepository implements PinRepository {
 
   async getCatalogueBrowsePage(p: CatalogueBrowsePageQuery): Promise<{ rows: CatalogueBrowsePin[]; total: number | null }> {
     const cols = 'pinhunt_id, title, collection, normalised_series, brand, release_year, edition_type, image_url, main_character, all_characters';
-    const tokens = searchTokens(p.query ?? '');
+    // At most the 50 words 110's search reads (it also stops at 100 characters).
+    const tokens = searchTokens(p.query ?? '').slice(0, BROWSE_SEARCH_MAX_WORDS);
     // An exact count of the whole catalogue reads every row (~117k) and can
     // pass the statement timeout; 'estimated' lets PostgREST use the planner.
     const count = p.withCount ? { count: p.withCount === 'estimated' ? ('estimated' as const) : ('exact' as const) } : undefined;
@@ -647,7 +651,7 @@ class SupabasePinRepository implements PinRepository {
       // The same words as the page (getCatalogueBrowsePage), so the counts
       // agree with the list: the function bounds them itself (110: the first
       // 100 characters and 8 words; 109: the first 8 words). At most 20 editions.
-      p_tokens: searchTokens(q.query ?? ''),
+      p_tokens: searchTokens(q.query ?? '').slice(0, BROWSE_SEARCH_MAX_WORDS),
       p_set: q.setName ?? null,
       p_year: q.year ?? null,
       p_editions: editions.length ? editions.slice(0, 20) : null,

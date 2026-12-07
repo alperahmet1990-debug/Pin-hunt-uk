@@ -106,4 +106,22 @@ describe('Browse page, typed search', () => {
     expect((facetCalls[0] as { p_tokens: string[] }).p_tokens).toEqual((log[0].args as { p_tokens: string[] }).p_tokens);
     expect((facetCalls[0] as { p_tokens: string[] }).p_tokens).toHaveLength(10); // more than 109's 8: not cut short in the app
   });
+
+  it('caps the words sent at 50, the same for the page and the filter counts', async () => {
+    const query = Array.from({ length: 70 }, (_, i) => `w${i}`).join(' ');
+    const { client, log } = fakeClient();
+    const facetCalls: unknown[] = [];
+    const repo = createSupabasePinRepository({
+      ...client,
+      rpc: (fn: string, args: unknown) => {
+        if (fn === 'catalogue_browse_facets') { facetCalls.push(args); return Promise.resolve({ data: {}, error: null, status: 200 }); }
+        return client.rpc(fn, args);
+      },
+    } as any);
+    await repo.getCatalogueBrowsePage({ query, offset: 0, limit: 240 });
+    await repo.getCatalogueBrowseFacets({ query });
+    const page = (log[0].args as { p_tokens: string[] }).p_tokens;
+    expect(page).toHaveLength(50);
+    expect((facetCalls[0] as { p_tokens: string[] }).p_tokens).toEqual(page);
+  });
 });

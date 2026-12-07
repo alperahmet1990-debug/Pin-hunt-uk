@@ -12,7 +12,7 @@
  * device, as before.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { computeCatalogueBrowseFacets, type CatalogueBrowseFacets, type CatalogueBrowsePin } from '@workspace/pin-repository';
+import { computeCatalogueBrowseFacets, matchesMaker, type CatalogueBrowseFacets, type CatalogueBrowsePin } from '@workspace/pin-repository';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
@@ -61,7 +61,7 @@ export function browseErrorMessage(e: unknown): string {
   return 'Could not load the catalogue. Pull down to try again.';
 }
 
-const isUnfiltered = (f: BrowseFilters) => !f.query.trim() && f.setName === null && f.year === null && f.edition === null;
+const isUnfiltered = (f: BrowseFilters) => !f.query.trim() && f.setName === null && f.year === null && f.edition === null && !f.maker;
 
 function matchesQuery(pin: CatalogueBrowsePin, tokens: string[]) {
   if (tokens.length === 0) return true;
@@ -79,17 +79,18 @@ function rowMatcher(f: BrowseFilters) {
   const tokens = queryTokens(f.query);
   // An edition option matches each of its stored spellings, as on the server.
   const editions = new Set(facetsQuery(f).editions ?? []);
-  return (r: CatalogueBrowsePin) =>
+  return (r: CatalogueBrowsePin & { origin?: string }) =>
     (!f.setName || r.setName === f.setName)
     && (!f.year || r.releaseYear === f.year)
     && (!f.edition || (r.edition !== undefined && editions.has(r.edition)))
+    && matchesMaker(f.maker, r)
     && matchesQuery(r, tokens);
 }
 
 type CataloguePins = ReturnType<typeof usePinCatalogue>['pins'];
 
-/** Mock mode (no Supabase): the context's pins as browse rows. */
-function mockRows(pins: CataloguePins): CatalogueBrowsePin[] {
+/** Mock mode (no Supabase): the context's pins as browse rows (with origin, for the Maker filter). */
+function mockRows(pins: CataloguePins): Array<CatalogueBrowsePin & { origin?: string }> {
   return pins.map(p => ({
     id: p.id,
     title: p.title,
@@ -100,6 +101,7 @@ function mockRows(pins: CataloguePins): CatalogueBrowsePin[] {
     imageUrl: p.imageUrl,
     mainCharacter: p.mainCharacter,
     allCharacters: p.allCharacters ?? p.characters.join(';'),
+    origin: p.origin,
   }));
 }
 

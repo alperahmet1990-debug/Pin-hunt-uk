@@ -18,6 +18,9 @@
  *     ones already applied (also no request);
  *  3. a count query (the same one as the list's total) for the rest: no
  *     set, year or edition chosen, or facets unavailable.
+ * Maker (Loungefly, BoxLunch, …) and a Pin & Pop / PinHunt id search aren't
+ * known to the facets (109), so while either is on the choices show without
+ * counts and "Show N pins" comes from the count query.
  * "Hide pins I have" is judged on the device (the collection is local), so
  * those pins are taken off that number here, as the list does.
  */
@@ -27,7 +30,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import type { CatalogueBrowseFacets } from '@workspace/pin-repository';
+import { CATALOGUE_MAKERS, idSearch, type CatalogueBrowseFacets } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { Sheet } from '@/components/ui/Sheet';
@@ -44,10 +47,12 @@ export interface CatalogueFilterChoice {
   year: number | null;
   /** An edition option key (utils/editionLabel). */
   edition: string | null;
+  /** A CATALOGUE_MAKERS key (Loungefly, BoxLunch, …). */
+  maker: string | null;
   hideHave: boolean;
 }
 
-export const NO_FILTER_CHOICE: CatalogueFilterChoice = { setName: null, year: null, edition: null, hideHave: false };
+export const NO_FILTER_CHOICE: CatalogueFilterChoice = { setName: null, year: null, edition: null, maker: null, hideHave: false };
 
 const FIRST_YEAR = 1960;
 /** Without facets: every year since 1960, newest first. */
@@ -57,7 +62,7 @@ export const FALLBACK_YEARS = Array.from(
 );
 
 const sameServerFilters = (a: CatalogueFilterChoice, b: CatalogueFilterChoice) =>
-  a.setName === b.setName && a.year === b.year && a.edition === b.edition;
+  a.setName === b.setName && a.year === b.year && a.edition === b.edition && a.maker === b.maker;
 
 /** Wait after the last draft change before reloading the facets or the count. */
 const FACET_SETTLE_MS = 250;
@@ -89,10 +94,13 @@ export function CatalogueFiltersSheet({
   const [setQuery, setSetQuery] = useState('');
 
   const serverFilters: BrowseFilters = useMemo(
-    () => ({ query, setName: draft.setName, year: draft.year, edition: draft.edition }),
-    [query, draft.setName, draft.year, draft.edition],
+    () => ({ query, setName: draft.setName, year: draft.year, edition: draft.edition, ...(draft.maker ? { maker: draft.maker } : {}) }),
+    [query, draft.setName, draft.year, draft.edition, draft.maker],
   );
   const key = JSON.stringify(serverFilters);
+  // The facets can't apply a maker or an id search: go without them (fixed
+  // lists, count query) rather than show counts that ignore it.
+  const facetsUsable = !draft.maker && !idSearch(query);
 
   // Facets for the draft. The last ones loaded stay on screen while the next
   // load, so the choices don't flash away on every tap.
@@ -101,7 +109,7 @@ export function CatalogueFiltersSheet({
     loadFacets ? null : { key: '', facets: null },
   );
   useEffect(() => {
-    if (!visible || !loadFacets || facetState?.key === key || facetState?.facets === null) return;
+    if (!visible || !facetsUsable || !loadFacets || facetState?.key === key || facetState?.facets === null) return;
     let cancelled = false;
     // Quick taps on the draft settle before asking the server (the first load
     // goes at once). The count query below settles the same way.
@@ -111,9 +119,9 @@ export function CatalogueFiltersSheet({
         .catch(() => { if (!cancelled) setFacetState({ key, facets: null }); });
     }, facetState ? FACET_SETTLE_MS : 0);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [visible, loadFacets, key, serverFilters, facetState]);
-  const facets = facetState?.facets;
-  const facetsCurrent = facetState !== null && (facetState.key === key || facets === null);
+  }, [visible, facetsUsable, loadFacets, key, serverFilters, facetState]);
+  const facets = facetsUsable ? facetState?.facets : null;
+  const facetsCurrent = !facetsUsable || (facetState !== null && (facetState.key === key || facets === null));
 
   // Without facets, every set name loads when the set list first opens.
   const [setNames, setSetNames] = useState<string[] | null>(null);
@@ -169,10 +177,10 @@ export function CatalogueFiltersSheet({
   }, [facets, setNames, draft.setName, draft.year, draft.edition]);
 
   const setCount = draft.setName && facets ? options.set.find(o => o.value === draft.setName)?.count : undefined;
-  const anyDraft = !!(draft.setName || draft.year || draft.edition || draft.hideHave);
+  const anyDraft = !!(draft.setName || draft.year || draft.edition || draft.maker || draft.hideHave);
   const pins = (n: number) => `${n.toLocaleString(locale)} ${n === 1 ? 'pin' : 'pins'}`;
 
-  const filtersLoading = facetState === null;
+  const filtersLoading = facetsUsable && facetState === null;
 
   const chip = (item: FilterItem, active: boolean, onPress: () => void) => {
     const disabled = !active && item.count === 0;
@@ -274,6 +282,14 @@ export function CatalogueFiltersSheet({
       ) : (
         <View style={styles.body}>
           <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: colors.homeInk }]}>Maker</Text>
+            <View style={styles.chipWrap} testID="filters-makers">
+              {CATALOGUE_MAKERS.map(m => chip({ value: m.key, label: m.label }, draft.maker === m.key,
+                () => setDraft(d => ({ ...d, maker: d.maker === m.key ? null : m.key }))))}
+            </View>
+          </View>
+
+          <View style={[styles.section, styles.sectionLine, { borderTopColor: colors.homeLine }]}>
             <Text style={[styles.sectionTitle, { color: colors.homeInk }]}>Edition</Text>
             <View style={styles.chipWrap} testID="filters-editions">
               {options.edition.map(o => chip(o, draft.edition === o.value,

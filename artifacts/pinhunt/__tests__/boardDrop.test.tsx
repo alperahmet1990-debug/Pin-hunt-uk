@@ -2,7 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import AdminBoardScansScreen from '../app/admin/board-scans';
-import { getBoardUploads, queueBoards, resetBoardUploadsForTests, type BoardPermission } from '@/lib/boardUploadQueue';
+import { BOARD_UPLOAD_TIMEOUT_MS, bindBoardUploadsToUser, getBoardUploads, queueBoards, resetBoardUploadsForTests, type BoardPermission } from '@/lib/boardUploadQueue';
 import { describeBoardPermission, parseBoardPermission } from '@/lib/boardPermissionMemory';
 
 // Admin "Drop boards" (#926): up to 20 photos in one go, the last permission
@@ -70,7 +70,7 @@ const settle = () => waitFor(() => expect(getBoardUploads().every((u) => u.state
 
 describe('the board upload queue', () => {
   it('sends ten photos one at a time with the same permission record, labels numbered', async () => {
-    queueBoards('token', photos(10), { title: 'Toy Story', setHint: 'Tails of Friendship', permission: own });
+    queueBoards('admin-1', 'token', photos(10), { title: 'Toy Story', setHint: 'Tails of Friendship', permission: own });
     await settle();
     expect(posts).toHaveLength(10);
     expect(maxInFlight).toBe(1);
@@ -82,14 +82,14 @@ describe('the board upload queue', () => {
   });
 
   it('a single photo keeps its label as typed', async () => {
-    queueBoards('token', photos(1), { title: 'Toy Story', permission: own });
+    queueBoards('admin-1', 'token', photos(1), { title: 'Toy Story', permission: own });
     await settle();
     expect(posts[0].body.title).toBe('Toy Story');
   });
 
   it('stops at the daily limit, marking the rest not sent with the reason; Try again sends one again', async () => {
     replyFor = (n) => (n >= 3 ? { status: 429, body: { error: 'Daily limit of 40 boards reached.' } } : { body: { scan: { id: `scan-${n}` } } });
-    queueBoards('token', photos(5), { permission: own });
+    queueBoards('admin-1', 'token', photos(5), { permission: own });
     await settle();
     expect(posts).toHaveLength(3);
     expect(getBoardUploads().map((u) => u.state)).toEqual(['sent', 'sent', 'failed', 'failed', 'failed']);
@@ -105,14 +105,56 @@ describe('the board upload queue', () => {
 
   it('one bad photo does not stop the rest', async () => {
     replyFor = (n) => (n === 2 ? { status: 400, body: { error: "That file couldn't be read as a photo." } } : { body: { scan: { id: `scan-${n}` } } });
-    queueBoards('token', photos(3), { permission: own });
+    queueBoards('admin-1', 'token', photos(3), { permission: own });
     await settle();
     expect(getBoardUploads().map((u) => u.state)).toEqual(['sent', 'failed', 'sent']);
   });
 
+  it('stops, with the reason, when board scanning is off on the server', async () => {
+    replyFor = () => ({ status: 404, body: { error: 'Not found' } });
+    queueBoards('admin-1', 'token', photos(3), { permission: own });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(getBoardUploads().map((u) => u.state)).toEqual(['failed', 'failed', 'failed']);
+    expect(getBoardUploads()[2].error).toMatch(/not switched on/);
+  });
+
+  it('a request with no answer fails after the timeout, says it may have arrived, and the queue moves on', async () => {
+    jest.useFakeTimers();
+    try {
+      let n = 0;
+      globalThis.fetch = jest.fn((_url: string, init: { signal: AbortSignal; body: string }) => {
+        n++;
+        posts.push({ body: JSON.parse(init.body) });
+        if (n > 1) return Promise.resolve({ ok: true, status: 202, json: async () => ({ scan: { id: 'scan-2' } }) });
+        return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+      }) as unknown as typeof fetch;
+      queueBoards('admin-1', 'token', photos(2), { permission: own });
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      expect(getBoardUploads()[0].state).toBe('sending');
+      await act(async () => { jest.advanceTimersByTime(BOARD_UPLOAD_TIMEOUT_MS); });
+      for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve(); });
+      expect(getBoardUploads()[0]).toMatchObject({ state: 'failed', error: expect.stringMatching(/may have arrived/) });
+      expect(getBoardUploads()[1].state).toBe('sent');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("another account doesn't see or keep sending the last one's photos", async () => {
+    gate = new Promise(() => {}); // the first upload never answers
+    queueBoards('admin-1', 'token', photos(3), { permission: own });
+    await waitFor(() => expect(posts).toHaveLength(1));
+    bindBoardUploadsToUser('admin-2');
+    expect(getBoardUploads()).toEqual([]);
+    bindBoardUploadsToUser('admin-2');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(posts).toHaveLength(1);
+  });
+
   it('a photo the server already has is shown as already scanned, with its board', async () => {
     replyFor = () => ({ body: { scan: { id: 'old-board' }, duplicate: true } });
-    queueBoards('token', photos(1), { permission: own });
+    queueBoards('admin-1', 'token', photos(1), { permission: own });
     await settle();
     expect(getBoardUploads()[0]).toMatchObject({ state: 'duplicate', scanId: 'old-board' });
   });

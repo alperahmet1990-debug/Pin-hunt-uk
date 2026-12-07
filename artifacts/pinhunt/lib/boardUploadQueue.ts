@@ -15,6 +15,8 @@ import { preparePhoto, type PendingUpload } from '@/utils/bulkImageUpload';
 export const MAX_BOARD_PHOTOS = 20;
 /** The server keeps boards at up to 6000 px (routes/board-scans.ts); web photos are sent no bigger. */
 const BOARD_MAX_SIDE = 6000;
+/** One photo's upload; a stalled request fails and the queue moves on. */
+export const BOARD_UPLOAD_TIMEOUT_MS = 120_000;
 
 export type BoardBasis = 'own_photo' | 'contributor_permission';
 
@@ -52,6 +54,9 @@ const OFF_MESSAGE = 'Board scanning is not switched on for this server (BOARD_SC
 let jobs: Job[] = [];
 let snapshot: BoardUpload[] = [];
 let token: string | null = null;
+/** The account the queued photos belong to. */
+let owner: string | null = null;
+let inFlight: AbortController | null = null;
 let running = false;
 let seq = 0;
 const listeners = new Set<() => void>();
@@ -68,11 +73,27 @@ function update(key: string, patch: Partial<Job>) {
 
 async function sendOne(job: Job): Promise<{ scanId: string; duplicate: boolean }> {
   const { base64 } = await preparePhoto(job.source, BOARD_MAX_SIDE);
-  const res = await fetch(`${API_BASE}/admin/board-scans`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ imageBase64: base64, title: job.title, setHint: job.setHint, permission: job.permission }),
-  });
+  const ctrl = new AbortController();
+  inFlight = ctrl;
+  const timer = setTimeout(() => ctrl.abort(), BOARD_UPLOAD_TIMEOUT_MS);
+  ctrl.signal.addEventListener('abort', () => clearTimeout(timer));
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/admin/board-scans`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64: base64, title: job.title, setHint: job.setHint, permission: job.permission }),
+      signal: ctrl.signal,
+    });
+  } catch (e) {
+    if (ctrl.signal.aborted) {
+      throw new Error('No answer from the server. It may have arrived: check Recent boards before trying again.');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    if (inFlight === ctrl) inFlight = null;
+  }
   if (res.status === 404) throw Object.assign(new Error(OFF_MESSAGE), { stopAll: true });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -88,10 +109,12 @@ async function run() {
   try {
     for (let job = jobs.find((j) => j.state === 'waiting'); job; job = jobs.find((j) => j.state === 'waiting')) {
       update(job.key, { state: 'sending', error: undefined });
+      const key = job.key;
       try {
         const { scanId, duplicate } = await sendOne(job);
-        update(job.key, { state: duplicate ? 'duplicate' : 'sent', scanId });
+        update(key, { state: duplicate ? 'duplicate' : 'sent', scanId });
       } catch (e) {
+        if (!jobs.some((j) => j.key === key)) continue; // the queue was cleared meanwhile
         const error = e instanceof Error ? e.message : 'Upload failed.';
         update(job.key, { state: 'failed', error });
         if ((e as { stopAll?: boolean }).stopAll) {
@@ -111,10 +134,12 @@ async function run() {
  * more than one photo. Returns the queued photos' keys.
  */
 export function queueBoards(
+  userId: string | undefined,
   accessToken: string,
   photos: PendingUpload[],
   details: { title?: string; setHint?: string; permission: BoardPermission },
 ): string[] {
+  bindBoardUploadsToUser(userId);
   token = accessToken;
   const many = photos.length > 1;
   const added: Job[] = photos.map((p, i) => ({
@@ -140,6 +165,21 @@ export function retryBoard(key: string, accessToken: string): void {
   void run();
 }
 
+/**
+ * Tie the queue to the signed-in account: a different account (or none)
+ * drops the previous account's photos and stops sending them.
+ */
+export function bindBoardUploadsToUser(userId: string | undefined): void {
+  const who = userId ?? null;
+  if (who === owner) return;
+  owner = who;
+  inFlight?.abort();
+  inFlight = null;
+  jobs = [];
+  token = null;
+  publish();
+}
+
 /** Clear the photos that are done with (sent, already scanned or failed). */
 export function clearFinishedBoards(): void {
   jobs = jobs.filter((j) => j.state === 'waiting' || j.state === 'sending');
@@ -161,8 +201,11 @@ export function useBoardUploads(): BoardUpload[] {
 
 /** Tests only. */
 export function resetBoardUploadsForTests(): void {
+  inFlight?.abort();
+  inFlight = null;
   jobs = [];
   token = null;
+  owner = null;
   running = false;
   publish();
 }

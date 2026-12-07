@@ -39,6 +39,7 @@ import PictureIndexCard from '@/components/PictureIndexCard';
 import { pickPhotos, type PendingUpload } from '@/utils/bulkImageUpload';
 import {
   MAX_BOARD_PHOTOS,
+  bindBoardUploadsToUser,
   clearFinishedBoards,
   queueBoards,
   retryBoard,
@@ -148,6 +149,8 @@ export default function AdminBoardScansScreen() {
     return () => { live = false; };
   }, [userId]);
 
+  // Another account on this device doesn't see (or keep sending) the last one's photos.
+  useEffect(() => { bindBoardUploadsToUser(userId); }, [userId]);
   const uploads = useBoardUploads();
   const inFlight = uploads.filter((u) => u.state === 'waiting' || u.state === 'sending').length;
   const done = uploads.filter((u) => u.state === 'sent' || u.state === 'duplicate').length;
@@ -221,7 +224,7 @@ export default function AdminBoardScansScreen() {
       publicDisplay,
       notThirdPartyCatalogue: notCatalogue,
     };
-    const keys = queueBoards(token, photos, { title: title.trim() || undefined, setHint: setHint.trim() || undefined, permission });
+    const keys = queueBoards(userId, token, photos, { title: title.trim() || undefined, setHint: setHint.trim() || undefined, permission });
     follow.current = keys.length === 1 ? keys[0] : null;
     void saveBoardPermission(userId, permission);
     setLastAnswers(permission);

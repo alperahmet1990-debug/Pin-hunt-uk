@@ -12,7 +12,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -125,10 +125,17 @@ export default function ReviewRunScreen() {
     if (h) void send(h);
   }, [send]);
 
-  // Leaving the screen sends what's held.
+  // Leaving the screen sends what's held. A failure can't bring the card back
+  // any more, so it is said out loud instead of dropped.
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
-    if (heldRef.current) void heldRef.current.run().catch(() => {});
+    const h = heldRef.current;
+    if (h) {
+      void h.run().catch((e) => {
+        const why = e instanceof Error ? e.message : 'Something went wrong.';
+        Alert.alert('Not sent', `Couldn't ${h.label.toLowerCase()} "${h.item.title}": ${why} It's still in the review queue.`);
+      });
+    }
   }, []);
 
   const decide = useCallback((label: string, item: ReviewItem, run: (ctx: ActionContext) => Promise<void>, extra: Partial<ActionContext> = {}, success = false) => {

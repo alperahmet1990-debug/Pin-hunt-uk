@@ -110,6 +110,30 @@ describe('Review card', () => {
     expect(sent).toEqual([]);
   });
 
+  it('leaving with a held decision sends it, and a failure is said, not dropped', async () => {
+    const { Alert } = require('react-native');
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    failPath = '/admin/bulk-images/items/1/confirm';
+    const { unmount } = await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 2');
+    await fireEvent.press(screen.getByTestId('approve'));
+    await screen.findByText('Seller photo 2 of 2');
+    unmount();
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Not sent', expect.stringContaining('Already reviewed.')));
+    expect(sent.map((x) => x.path)).toEqual(['/admin/bulk-images/items/1/confirm']);
+    alert.mockRestore();
+  });
+
+  it('an odd id stays inside its path segment', async () => {
+    sellerItems = [seller('../../x', 'Odd'), seller('3', 'Kuzco')];
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 2');
+    await fireEvent.press(screen.getByTestId('approve'));
+    await screen.findByText('Seller photo 2 of 2');
+    await fireEvent.press(screen.getByTestId('reject'));
+    await waitFor(() => expect(sent.map((x) => x.path)).toEqual(['/admin/bulk-images/items/..%2F..%2Fx/confirm']));
+  });
+
   it('a second decision sends the first straight away', async () => {
     jest.useFakeTimers();
     await render(<ReviewRunScreen />);

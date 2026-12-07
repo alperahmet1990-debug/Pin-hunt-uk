@@ -73,6 +73,9 @@ export class ReviewActionError extends Error {
   constructor(message: string, readonly code?: string) { super(message); }
 }
 
+/** One URL path segment from a server-supplied id, so an odd id can't change the path. */
+export const seg = (v: unknown): string => encodeURIComponent(String(v ?? ''));
+
 async function call(token: string, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<any> {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
@@ -126,7 +129,7 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
         if (kind === 'post') return needRepo(repo).deleteCommunityPost(ctxStr(item, 'postId'));
         if (kind === 'comment') return needRepo(repo).deletePostComment(ctxStr(item, 'commentId'));
         if (kind === 'message') {
-          await call(token, 'POST', `/admin/messages/${ctxStr(item, 'messageId')}/remove`, { reason: reason ?? 'Removed after a report' });
+          await call(token, 'POST', `/admin/messages/${seg(ctxStr(item, 'messageId'))}/remove`, { reason: reason ?? 'Removed after a report' });
           return;
         }
         throw new ReviewActionError('Collector reports are handled in Community.');
@@ -159,20 +162,20 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
       label: 'Approve',
       run: async (item, { token }) => {
         if (!item.pin) throw new ReviewActionError('No match yet: use Different pin.');
-        await call(token, 'POST', `/admin/bulk-images/items/${item.id}/confirm`, { pinhuntId: item.pin.pinhuntId });
+        await call(token, 'POST', `/admin/bulk-images/items/${seg(item.id)}/confirm`, { pinhuntId: item.pin.pinhuntId });
       },
     },
     reject: {
       label: 'Reject',
       reasons: [],
-      run: async (item, { token }) => { await call(token, 'POST', `/admin/bulk-images/items/${item.id}/skip`); },
+      run: async (item, { token }) => { await call(token, 'POST', `/admin/bulk-images/items/${seg(item.id)}/skip`); },
     },
     middle: {
       kind: 'different_pin',
       run: async (item, { token, pinhuntId }) => {
         if (!pinhuntId) throw new ReviewActionError('Choose a pin first.');
         const suggested = (item.context.suggestions ?? []).some((s) => s.pinhuntId === pinhuntId);
-        await call(token, 'POST', `/admin/bulk-images/items/${item.id}/confirm`, { pinhuntId, ...(suggested ? {} : { method: 'manual_search' }) });
+        await call(token, 'POST', `/admin/bulk-images/items/${seg(item.id)}/confirm`, { pinhuntId, ...(suggested ? {} : { method: 'manual_search' }) });
       },
     },
   },
@@ -186,14 +189,14 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
       // seenImageUrl: only replace the photo this card showed; a newer one
       // comes back as 409 has_image and is confirmed in Contributed Photos.
       run: async (item, { token }) => {
-        await call(token, 'POST', `/admin/pin-images/${item.id}/approve`, { seenImageUrl: item.pin?.imageUrl ?? null });
+        await call(token, 'POST', `/admin/pin-images/${seg(item.id)}/approve`, { seenImageUrl: item.pin?.imageUrl ?? null });
       },
     },
     reject: {
       label: 'Reject',
       reasons: ['Blurry', 'Wrong pin', 'Not their photo', 'Background too busy'],
       run: async (item, { token, reason }) => {
-        await call(token, 'POST', `/admin/pin-images/${item.id}/reject`, reason ? { reviewerNotes: reason } : {});
+        await call(token, 'POST', `/admin/pin-images/${seg(item.id)}/reject`, reason ? { reviewerNotes: reason } : {});
       },
     },
     middle: { kind: 'open', label: 'Open', href: () => '/admin/contributed-images' as Href },
@@ -211,9 +214,9 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
         if (!item.pin) throw new ReviewActionError('No match yet: use Different pin.');
         const scan = ctxStr(item, 'boardScanId');
         if (item.context.cleaned === true && item.context.publicDisplayAllowed === true) {
-          await call(token, 'POST', `/admin/board-scans/${scan}/items/${item.id}/approve`, { pinId: item.pin.pinhuntId });
+          await call(token, 'POST', `/admin/board-scans/${seg(scan)}/items/${seg(item.id)}/approve`, { pinId: item.pin.pinhuntId });
         } else {
-          await call(token, 'PATCH', `/admin/board-scans/${scan}/items/${item.id}`, { action: 'set_pin', pinId: item.pin.pinhuntId });
+          await call(token, 'PATCH', `/admin/board-scans/${seg(scan)}/items/${seg(item.id)}`, { action: 'set_pin', pinId: item.pin.pinhuntId });
         }
       },
     },
@@ -221,14 +224,14 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
       label: 'Reject',
       reasons: [],
       run: async (item, { token }) => {
-        await call(token, 'PATCH', `/admin/board-scans/${ctxStr(item, 'boardScanId')}/items/${item.id}`, { action: 'exclude' });
+        await call(token, 'PATCH', `/admin/board-scans/${seg(ctxStr(item, 'boardScanId'))}/items/${seg(item.id)}`, { action: 'exclude' });
       },
     },
     middle: {
       kind: 'different_pin',
       run: async (item, { token, pinhuntId }) => {
         if (!pinhuntId) throw new ReviewActionError('Choose a pin first.');
-        await call(token, 'PATCH', `/admin/board-scans/${ctxStr(item, 'boardScanId')}/items/${item.id}`, { action: 'set_pin', pinId: pinhuntId });
+        await call(token, 'PATCH', `/admin/board-scans/${seg(ctxStr(item, 'boardScanId'))}/items/${seg(item.id)}`, { action: 'set_pin', pinId: pinhuntId });
       },
     },
   },
@@ -257,13 +260,13 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
     urgent: false,
     approve: {
       label: 'Approve',
-      run: async (item, { token }) => { await call(token, 'POST', `/catalogue/validation/results/${item.id}/decision`, { action: 'approve' }); },
+      run: async (item, { token }) => { await call(token, 'POST', `/catalogue/validation/results/${seg(item.id)}/decision`, { action: 'approve' }); },
     },
     reject: {
       label: 'Reject',
       reasons: ['Wrong listing', 'Details already right'],
       run: async (item, { token, reason }) => {
-        await call(token, 'POST', `/catalogue/validation/results/${item.id}/decision`, { action: 'reject', ...(reason ? { reason } : {}) });
+        await call(token, 'POST', `/catalogue/validation/results/${seg(item.id)}/decision`, { action: 'reject', ...(reason ? { reason } : {}) });
       },
     },
     middle: { kind: 'open', label: 'Open', href: () => '/admin/catalogue-validation' as Href },

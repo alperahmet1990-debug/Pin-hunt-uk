@@ -87,6 +87,21 @@ test("the issue's searches find the same pins as 110", async () => {
   for (const n of [5, 7, 9, 10, 11]) assert.ok(found.includes(n), `hiden mickey → ${n}`);
 });
 
+test("the agreed trade-off: a common word no longer finds a catalogue misspelling of it", async () => {
+  // A pin whose title misspells "Mickey" as "Mickee" (accepted by the maintainer on #982/#996).
+  const MICKY = `insert into public.pins (pinhunt_id, title, collection, main_character, origin, release_year,
+                   edition_type, verification_status)
+                 values ('PHUK-60000001', 'Mickee Ears', 'Ears Set', 'Goofy', 'Disney Store', 2020, 'Open Edition', 'verified')`;
+  const d110 = await setUp(R077, M106, M107, M109, M110, FILLER, MICKY);
+  const d111 = await setUp(R077, M106, M107, M109, M110, FILLER, MICKY, M111);
+  const mickee = 60000001;
+  assert.ok((await browse(d110, "mickey")).includes(mickee)); // 110: close spelling
+  assert.ok(!(await browse(d111, "mickey")).includes(mickee)); // 111: "mickey" is common (120+ pins)
+  assert.ok((await browse(d111, "mickee")).includes(mickee)); // typing the catalogue's spelling still finds it
+  await d110.close();
+  await d111.close();
+});
+
 test("pins Browse Catalogue never shows stay out", async () => {
   for (const q of ["hidden mickey", "hiden mickey", "mickey", "unverified", "a"]) {
     const found = await browse(db, q);

@@ -1,0 +1,63 @@
+# Collector board scan: apply runbook (#923)
+
+Collectors scan a whole board of pins. The server side ships switched off
+(`BOARD_SCAN_COLLECTOR_ENABLED` unset), so merging and deploying changes
+nothing until the steps below are done. The app screens are a separate issue.
+
+## What it does
+
+| Route | What |
+|---|---|
+| `POST /api/scan/board` | Upload a board photo (`imageBase64`, `permission: { ownPhoto, processing, notThirdPartyCatalogue }`, all `true`). Matching runs in the background. |
+| `GET /api/scan/board/:id` | The collector's own board and its pins. Another collector's board is a 404. |
+| `POST /api/scan/board/:id/pins/:itemId/send` | "Send this photo": `{ pinId, consentGranted: true }`. Becomes a pending contributed photo in the existing review queue. |
+
+- **No Pixian and no publishing.** Collector boards are never cleaned or
+  approved. The pipeline refuses them, and migration 112 stops a collector
+  board from ever having public display permission.
+- **Sent photos are the crop as cut from the board** (not cleaned). Admins
+  review them in Contributed Photos like any other.
+- **Retention:** boards, board photos and crops are deleted 30 days after
+  upload (an in-process sweep at start-up and every 6 hours). A crop that
+  was sent in keeps its own copy with its contribution.
+
+## Limits (from #921, 7 Dec 2026)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BOARD_SCAN_COLLECTOR_MAX_PINS` | 60 | Pins kept per board. |
+| `BOARD_SCAN_COLLECTOR_MAX_USD` | 0.15 | AI spend per board. Matching stops at it; the remaining pins show "Not matched". |
+| `BOARD_SCAN_COLLECTOR_USER_DAILY` | 3 | Boards per collector in 24 hours. |
+| `BOARD_SCAN_COLLECTOR_DAILY_USD` | 10 | All collectors together in 24 hours. Boards allowed = this ÷ the per-board ceiling (66 by default). |
+| `BOARD_SCAN_USD_PER_M_INPUT` / `_OUTPUT` | 0.20 / 1.20 | Token prices used for the ceiling. |
+
+Both daily caps **fail closed**: if the boards can't be counted, no board is
+started (503). The daily photo cap (`CONTRIBUTOR_DAILY_PHOTOS`) applies to
+"Send this photo" as it does to any contribution.
+
+## Staging
+
+1. Run `supabase/migrations/112_collector_board_scans.sql` in the staging
+   SQL editor. Its guard stops on any other project. The two checks at the
+   end should each return 1 row.
+2. On the staging API (Render), set `BOARD_SCAN_COLLECTOR_ENABLED=true`.
+   Leave the limits at their defaults unless you've decided otherwise.
+   `BOARD_SCAN_ENABLED` is not needed for collectors.
+3. Try it: upload a board as a non-admin test account, read it back, send
+   one crop, and check it appears in Admin → Contributed Photos as pending.
+   A 4th board in a day should be refused.
+
+## Production
+
+Only after staging has been checked, and when the app screens are ready:
+
+1. Run `supabase/verify/production-rollout/112_collector_board_scans.PRODUCTION.sql`
+   in the production SQL editor (its guard refuses anything but production).
+2. Set `BOARD_SCAN_COLLECTOR_ENABLED=true` on `pinhunt-api-production`.
+
+## Rollback
+
+- Switch off: unset `BOARD_SCAN_COLLECTOR_ENABLED` (every route returns
+  404). The 30-day sweep keeps running, so existing boards still go on time.
+- Database: the rollback SQL is in the header of migration 112 (drops the
+  check and the index). Nothing else depends on them.

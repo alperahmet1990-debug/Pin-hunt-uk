@@ -1,0 +1,305 @@
+import request from "supertest";
+import sharp from "sharp";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Collector board scans (#923): the flag, the photo permission, the daily
+// caps (which fail closed), only your own board, a collector-safe view, and
+// "Send this photo" → a pending contribution, never a published one.
+
+const SUPABASE = "https://proj.supabase.test";
+
+const state = vi.hoisted(() => ({
+  userId: "collector-1",
+  mine: 0,
+  everyone: 0,
+  countFails: false,
+  existing: null as null | Record<string, unknown>,
+  inserted: [] as Array<Record<string, unknown>>,
+  uploads: [] as string[],
+  enqueued: [] as string[],
+  scans: new Map<string, Record<string, unknown>>(),
+  items: new Map<string, Record<string, unknown>>(),
+  itemUpdates: [] as Array<[string, Record<string, unknown>]>,
+  photoCapOk: true,
+  pending: false,
+  contributions: [] as Array<{ userId: string; pinId: string; storagePath: string; consentGranted: boolean }>,
+  published: 0,
+  removed: [] as string[],
+}));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    auth: { getUser: async () => ({ data: { user: { id: state.userId } }, error: null }) },
+  }),
+}));
+vi.mock("@workspace/integrations-openai-ai-server", () => ({
+  isAiConfigured: () => true,
+  getOpenAIClient: () => ({}),
+}));
+vi.mock("../services/usage-caps", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/usage-caps")>()),
+  withinPhotoCap: async () => state.photoCapOk,
+}));
+vi.mock("../services/contributed-images", () => ({
+  publishContributedImage: async () => { state.published += 1; },
+}));
+vi.mock("@workspace/pin-repository", () => ({
+  createSupabasePinRepository: () => ({
+    getPinByPinhuntId: async (id: string) => (id === "PHUK-GONE" ? null : { id, title: id }),
+  }),
+  createSupabaseUserRepository: () => ({
+    hasPendingContributedImage: async () => state.pending,
+    createContributedImage: async (userId: string, pinId: string, o: { storagePath: string; consentGranted: boolean }) => {
+      state.contributions.push({ userId, pinId, ...o });
+      return { id: `img-${state.contributions.length}`, status: "pending" };
+    },
+  }),
+}));
+vi.mock("../services/boardScan/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/boardScan/store")>()),
+  countCollectorScansSince: async (_since: string, createdBy?: string) => {
+    if (state.countFails) throw new Error("database down");
+    return createdBy ? state.mine : state.everyone;
+  },
+  findScanByHash: async () => state.existing,
+  insertScan: async (row: Record<string, unknown>) => {
+    state.inserted.push(row);
+    return { id: "scan-new", created_at: new Date().toISOString(), stats: {}, ...row };
+  },
+  updateScan: async () => {},
+  uploadObject: async (bucket: string, path: string) => { state.uploads.push(`${bucket}/${path}`); },
+  downloadObject: async () => Buffer.from("crop"),
+  removeObjects: async (bucket: string, paths: string[]) => { state.removed.push(...paths.map((p) => `${bucket}/${p}`)); },
+  getScan: async (id: string) => state.scans.get(id) ?? null,
+  listItems: async (scanId: string) => [...state.items.values()].filter((i) => i.board_scan_id === scanId),
+  getItem: async (scanId: string, id: string) => {
+    const i = state.items.get(id);
+    return i && i.board_scan_id === scanId ? i : null;
+  },
+  updateItem: async (id: string, patch: Record<string, unknown>) => {
+    state.itemUpdates.push([id, patch]);
+    return Object.assign(state.items.get(id)!, patch);
+  },
+  signedUrls: async (_b: string, paths: string[]) => Object.fromEntries(paths.filter(Boolean).map((p) => [p, `https://signed.test/${p}`])),
+}));
+vi.mock("../services/boardScan/pipeline", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/boardScan/pipeline")>()),
+  enqueue: (id: string) => { state.enqueued.push(id); },
+  reconcileStale: async (s: unknown) => s,
+  isRunning: () => false,
+}));
+
+import app from "../app";
+
+let photo = "";
+beforeAll(async () => {
+  const board = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"><rect width="64" height="48" fill="#346"/><circle cx="18" cy="24" r="10" fill="#e8a33c"/><rect x="36" y="12" width="18" height="24" fill="#c33"/></svg>`;
+  photo = (await sharp(Buffer.from(board)).jpeg().toBuffer()).toString("base64");
+});
+
+const permission = { ownPhoto: true, processing: true, notThirdPartyCatalogue: true };
+const upload = (body: Record<string, unknown> = {}) =>
+  request(app).post("/api/scan/board").set("Authorization", "Bearer t").send({ imageBase64: photo, permission, ...body });
+
+function board(id: string, extra: Record<string, unknown> = {}) {
+  state.scans.set(id, {
+    id, mode: "collector", created_by: "collector-1", status: "ready", image_path: `${id}/board.jpg`,
+    created_at: "2026-12-07T10:00:00Z", stats: {}, permission_basis: "own_photo", ...extra,
+  });
+}
+
+beforeEach(() => {
+  vi.unstubAllEnvs();
+  vi.stubEnv("BOARD_SCAN_COLLECTOR_ENABLED", "true");
+  vi.stubEnv("SUPABASE_URL", SUPABASE);
+  Object.assign(state, {
+    userId: "collector-1", mine: 0, everyone: 0, countFails: false, existing: null, inserted: [], uploads: [], enqueued: [],
+    itemUpdates: [], photoCapOk: true, pending: false, contributions: [], published: 0, removed: [],
+  });
+  state.scans.clear();
+  state.items.clear();
+  board("b1", { stats: { inputTokens: 5000, outputTokens: 900, costLimitStopped: 2 }, detection_truncated: true });
+  board("admin-board", { mode: "catalogue_capture", created_by: "collector-1" });
+  board("other", { created_by: "collector-2" });
+  state.items.set("i1", {
+    id: "i1", board_scan_id: "b1", position: 1, box: { x: 0, y: 0, w: 0.5, h: 0.5 }, crop_path: "b1/crops/001.jpg",
+    decision: "undecided", match_status: "suggested", pin_image_id: null, error: null,
+    candidates: [
+      { pinId: "PHUK-1", title: "Grogu", collection: "Mandalorian", confidence: 92, verified: true, imageUrl: `${SUPABASE}/storage/v1/object/public/pin-catalogue/PHUK-1.jpg` },
+      { pinId: "PHUK-2", title: "Remy", collection: "Ratatouille", confidence: 40, verified: false, imageUrl: "https://pinandpop.example/2.jpg" },
+      { pinId: "PHUK-3", title: "Woody", collection: "Toy Story", confidence: 30, verified: false, imageUrl: `${SUPABASE}/storage/v1/object/sign/pin-catalogue/PHUK-3.jpg?token=x` },
+    ],
+  });
+  state.items.set("i2", { id: "i2", board_scan_id: "b1", position: 2, box: {}, crop_path: "b1/crops/002.jpg", decision: "excluded", candidates: [] });
+});
+
+describe("collector board scans (#923)", () => {
+  it("is off unless BOARD_SCAN_COLLECTOR_ENABLED=true", async () => {
+    for (const value of [undefined, "false", "1"]) {
+      vi.stubEnv("BOARD_SCAN_COLLECTOR_ENABLED", value as string);
+      expect((await upload()).status).toBe(404);
+      expect((await request(app).get("/api/scan/board/b1").set("Authorization", "Bearer t")).status).toBe(404);
+    }
+    expect(state.inserted).toEqual([]);
+  });
+
+  it("needs a signed-in collector", async () => {
+    expect((await request(app).post("/api/scan/board").send({ imageBase64: photo, permission })).status).toBe(401);
+  });
+
+  it("needs the photo permission before anything is stored", async () => {
+    for (const p of [{}, { ...permission, ownPhoto: false }, { ...permission, processing: undefined }, { ...permission, notThirdPartyCatalogue: false }]) {
+      const res = await upload({ permission: p });
+      expect(res.status).toBe(400);
+    }
+    expect(state.inserted).toEqual([]);
+    expect(state.uploads).toEqual([]);
+  });
+
+  it("stores a collector board that can never be published, and starts matching", async () => {
+    const res = await upload({ permission: { ...permission, publicDisplay: true } });
+    expect(res.status).toBe(202);
+    expect(state.inserted[0]).toMatchObject({
+      created_by: "collector-1", mode: "collector", permission_basis: "own_photo",
+      permission_processing: true, permission_public_display: false, not_third_party_catalogue: true,
+    });
+    expect(state.uploads).toEqual(["board-scans/scan-new/board.jpg"]);
+    expect(state.enqueued).toEqual(["scan-new"]);
+    expect(res.body.board).toMatchObject({ id: "scan-new", maxPins: 60 });
+  });
+
+  describe("daily caps", () => {
+    it("refuses a collector's 4th board in 24 hours", async () => {
+      state.mine = 3;
+      const res = await upload();
+      expect(res.status).toBe(429);
+      expect(res.body.code).toBe("daily_board_cap");
+      expect(state.inserted).toEqual([]);
+    });
+
+    it("refuses once everyone's boards together reach the daily budget ($10 ÷ $0.15 = 66 boards)", async () => {
+      state.everyone = 65;
+      expect((await upload()).status).toBe(202);
+      state.everyone = 66;
+      const res = await upload();
+      expect(res.status).toBe(429);
+      expect(res.body.code).toBe("global_board_cap");
+    });
+
+    it("fails closed when the boards can't be counted", async () => {
+      state.countFails = true;
+      const res = await upload();
+      expect(res.status).toBe(503);
+      expect(res.body.code).toBe("cap_unavailable");
+      expect(state.inserted).toEqual([]);
+      expect(state.enqueued).toEqual([]);
+    });
+
+    it("the same photo again returns the earlier board without using a scan", async () => {
+      state.mine = 3;
+      state.existing = state.scans.get("b1")!;
+      const res = await upload();
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ duplicate: true, board: { id: "b1" } });
+      expect(state.inserted).toEqual([]);
+    });
+  });
+
+  describe("reading a board", () => {
+    const get = (id: string) => request(app).get(`/api/scan/board/${id}`).set("Authorization", "Bearer t");
+
+    it("another collector's board, or an admin's catalogue board, is not found", async () => {
+      expect((await get("other")).status).toBe(404);
+      expect((await get("admin-board")).status).toBe(404);
+      expect((await get("missing")).status).toBe(404);
+      state.userId = "collector-2";
+      expect((await get("b1")).status).toBe(404);
+    });
+
+    it("shows only what a collector needs: no costs, permission record or Pin & Pop pictures", async () => {
+      const res = await get("b1");
+      expect(res.status).toBe(200);
+      expect(res.body.board).toMatchObject({ id: "b1", pinCount: 1, pinLimitReached: true, costLimitReached: true, maxPins: 60, deleteAfter: "2027-01-06T10:00:00.000Z" });
+      const text = JSON.stringify(res.body);
+      for (const hidden of ["inputTokens", "permission_basis", "created_by", "pinandpop", "stats", "image_sha256"]) expect(text).not.toContain(hidden);
+      expect(res.body.pins).toHaveLength(1); // the excluded box isn't shown
+      expect(res.body.pins[0].cropUrl).toBe("https://signed.test/b1/crops/001.jpg");
+      expect(res.body.pins[0].candidates.map((c: { imageUrl: string | null }) => c.imageUrl)).toEqual([
+        `${SUPABASE}/storage/v1/object/public/pin-catalogue/PHUK-1.jpg`, null, null,
+      ]);
+      expect(res.body.pins[0].candidates[0]).toMatchObject({ pinId: "PHUK-1", checkedAgainstPhoto: true });
+    });
+  });
+
+  describe("Send this photo", () => {
+    const send = (body: Record<string, unknown>, item = "i1", scan = "b1") =>
+      request(app).post(`/api/scan/board/${scan}/pins/${item}/send`).set("Authorization", "Bearer t").send(body);
+
+    it("turns the crop into a pending contribution with the rights tick, and never publishes it", async () => {
+      const res = await send({ pinId: "PHUK-1", consentGranted: true });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ sent: true, imageId: "img-1" });
+      expect(state.uploads).toEqual(["pin-contributed-images/collector-1/PHUK-1/board-i1.jpg"]);
+      expect(state.contributions).toEqual([{ userId: "collector-1", pinId: "PHUK-1", storagePath: "collector-1/PHUK-1/board-i1.jpg", consentGranted: true }]);
+      expect(state.itemUpdates).toEqual([["i1", { pin_image_id: "img-1" }]]);
+      expect(state.published).toBe(0);
+
+      // Sending the same crop again is refused.
+      const again = await send({ pinId: "PHUK-1", consentGranted: true });
+      expect(again.status).toBe(409);
+      expect(again.body.code).toBe("already_sent");
+    });
+
+    it("needs the rights tick", async () => {
+      const res = await send({ pinId: "PHUK-1" });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("consent_required");
+      expect(state.contributions).toEqual([]);
+    });
+
+    it("keeps the daily photo cap (which fails closed)", async () => {
+      state.photoCapOk = false;
+      const res = await send({ pinId: "PHUK-1", consentGranted: true });
+      expect(res.status).toBe(429);
+      expect(res.body.code).toBe("daily_photo_cap");
+      expect(state.uploads).toEqual([]);
+    });
+
+    it("refuses a pin that doesn't exist, or one already waiting for review", async () => {
+      expect((await send({ pinId: "PHUK-GONE", consentGranted: true })).status).toBe(404);
+      state.pending = true;
+      expect((await send({ pinId: "PHUK-1", consentGranted: true })).status).toBe(409);
+      expect(state.contributions).toEqual([]);
+    });
+
+    it("only from your own board, and only a pin that's on it", async () => {
+      expect((await send({ pinId: "PHUK-1", consentGranted: true }, "i1", "other")).status).toBe(404);
+      expect((await send({ pinId: "PHUK-1", consentGranted: true }, "i2")).status).toBe(404); // excluded box
+      expect((await send({ pinId: "PHUK-1", consentGranted: true }, "nope")).status).toBe(404);
+      state.userId = "collector-2";
+      expect((await send({ pinId: "PHUK-1", consentGranted: true })).status).toBe(404);
+      expect(state.contributions).toEqual([]);
+    });
+
+    it("removes the copied photo if the contribution can't be recorded", async () => {
+      const repo = await import("@workspace/pin-repository");
+      const spy = vi.spyOn(repo, "createSupabaseUserRepository").mockReturnValueOnce({
+        hasPendingContributedImage: async () => false,
+        createContributedImage: async () => { throw new Error("insert failed"); },
+      } as never);
+      const res = await send({ pinId: "PHUK-1", consentGranted: true });
+      expect(res.status).toBe(500);
+      expect(state.removed).toEqual(["pin-contributed-images/collector-1/PHUK-1/board-i1.jpg"]);
+      expect(state.itemUpdates).toEqual([]);
+      spy.mockRestore();
+    });
+  });
+
+  it("offers no clean-up, approve or publish route to collectors", async () => {
+    for (const path of ["approve", "approve-ready", "pins/i1/approve", "pins/i1/clean", "items/i1/approve", "rescan", "resume"]) {
+      const res = await request(app).post(`/api/scan/board/b1/${path}`).set("Authorization", "Bearer t").send({});
+      expect(res.status).toBe(404);
+    }
+    expect(state.published).toBe(0);
+  });
+});

@@ -76,6 +76,24 @@ describe("--variations", () => {
   });
 });
 
+describe("--drafts", () => {
+  const ME = "4f1c2a9e-1111-4222-8333-944455556666";
+  it("is off by default, needs the maintainer's profile id, and caps the count", () => {
+    expect(parseNightlyArgs([])).toMatchObject({ draftsLimit: 0, draftsBy: null });
+    expect(planNightly(parseNightlyArgs(["--sellers", "aa"]), { aa: 0 }).some((s) => s.step === "drafts")).toBe(false);
+    expect(() => parseNightlyArgs(["--drafts", "20"])).toThrow(/--drafts-by/);
+    expect(() => parseNightlyArgs(["--drafts", "20", "--drafts-by", "me"])).toThrow(/UUID/);
+    expect(() => parseNightlyArgs(["--drafts", "201", "--drafts-by", ME])).toThrow(/0 to 200/);
+  });
+  it("drafts after the photos are stored and before queueing, per seller", () => {
+    const plan = planNightly(parseNightlyArgs(["--drafts", "20", "--drafts-by", ME, "--queue", "50", "--apply", "--sellers", "aa"]), { aa: 10 });
+    expect(plan.map((s) => s.step)).toEqual(["precheck", "details", "store-photos", "drafts", "queue"]);
+    expect(plan[3]).toMatchObject({ ebay: false, args: ["drafts", "--seller", "aa", "--limit", "20", "--submitted-by", ME, "--apply"] });
+    const dry = planNightly(parseNightlyArgs(["--drafts", "20", "--drafts-by", ME, "--sellers", "aa"]), { aa: 0 });
+    expect(dry.find((s) => s.step === "drafts").args.includes("--apply")).toBe(false);
+  });
+});
+
 describe("lastJson", () => {
   it("finds the last printed JSON object", () => {
     expect(lastJson('precheck: 200 checked\nprecheck:\n{\n  "checked": 2,\n  "x": { "y": 1 }\n}\nDry run.')).toEqual({ checked: 2, x: { y: 1 } });

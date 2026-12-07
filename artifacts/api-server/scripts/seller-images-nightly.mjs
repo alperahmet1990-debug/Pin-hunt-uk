@@ -9,12 +9,15 @@
  *   node --env-file=.env.staging scripts/seller-images-nightly.mjs                       # dry run of every step
  *   node --env-file=.env.staging scripts/seller-images-nightly.mjs --apply               # the nightly run
  *   ... --details-calls 2000 --reserve 2500 --store-limit 500 --queue 100 --sellers a,b   # budgets
+ *   ... --drafts 20 --drafts-by <maintainer profile id>                                    # new-pin drafts
  *
  * eBay budget: --details-calls (default 2000) is cut so that at least
  * --reserve (default 2500) of today's 5,000 Browse calls stay unused, read
  * from eBay's free rate-limit report first. If that report can't be read, no
  * details calls are made. --queue N (default 0: off) adds up to N photos per
- * seller to a matcher batch for review. --match then matches every batch
+ * seller to a matcher batch for review. --drafts N (default 0: off) turns up
+ * to N listings per seller that match no catalogue pin into pin submissions,
+ * submitted as --drafts-by, for the maintainer to approve. --match then matches every batch
  * with photos waiting (bulk-images-process.mjs: OpenAI, under the daily match
  * cap; never confirms or publishes). It runs only with --apply and is skipped,
  * not failed, without OPENAI_API_KEY. --variations first expands each

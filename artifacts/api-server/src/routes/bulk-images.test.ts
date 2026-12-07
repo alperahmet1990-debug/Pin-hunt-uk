@@ -134,6 +134,22 @@ describe("bulk image matcher routes", () => {
     expect((await again("nope")).status).toBe(404);
   });
 
+  it("Use anyway retries a too-small photo with the size check waived, and only a clean failure", async () => {
+    state.items = [
+      { id: "s1", batch_id: "B", status: "failed", failed_stage: "clean", error: "Photo too small: …", description: { box: [0, 0, 1, 1] } },
+      { id: "m1", batch_id: "B", status: "failed", failed_stage: "match", error: "x", description: null },
+      { id: "r1", batch_id: "B", status: "failed", failed_stage: "clean", error: "timeout", description: null },
+    ];
+    const retry = (id: string, body: Record<string, unknown> = {}) =>
+      request(app).post(`/api/admin/bulk-images/items/${id}/retry`).set("Authorization", "Bearer t").send(body);
+    expect((await retry("s1", { allowSmall: true })).body.status).toBe("confirmed");
+    expect(state.items[0]).toMatchObject({ status: "confirmed", error: null, description: { box: [0, 0, 1, 1], allowSmallPhoto: true } });
+    await retry("m1", { allowSmall: true });
+    expect(state.items[1]).toMatchObject({ status: "uploaded", description: null });
+    await retry("r1");
+    expect(state.items[2]).toMatchObject({ status: "confirmed", description: null });
+  });
+
   it("Confirm confident confirms only the photos sent, never the batch's other confident ones", async () => {
     const confident = { batch_id: "B", status: "suggested", match_band: "confident", match_verified: true, cleaned_path: null, description: null, candidates: [{ pinhuntId: "PHUK-10000001" }] };
     state.items = [

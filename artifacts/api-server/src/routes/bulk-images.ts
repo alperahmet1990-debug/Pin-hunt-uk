@@ -29,7 +29,7 @@
  *   POST /admin/bulk-images/items/:id/skip | flag | reopen   { notes? }
  *   POST /admin/bulk-images/items/:id/reclean       reject the Pixian result, clean again
  *   POST /admin/bulk-images/items/:id/crop          { box } crop to the pin, then clean again
- *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only
+ *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only; { allowSmall: true } = "Use anyway" for a too-small photo
  *   POST /admin/bulk-images/items/:id/rematch       match an undecided photo again from the start
  *   POST /admin/bulk-images/items/:id/publish       { replaceExisting? }
  * Search
@@ -973,8 +973,11 @@ router.post("/admin/bulk-images/items/:id/retry", guard, async (req, res) => {
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
     if (item.status !== "failed" || !item.failed_stage) { res.status(409).json({ error: "Only a failed photo can be retried." }); return; }
     const to = RETRY_TO[item.failed_stage];
+    // "Use anyway": the admin accepts a photo the size check stopped (pipeline.ts smallPhotoMessage).
+    const allowSmall = req.body?.allowSmall === true && item.failed_stage === "clean";
+    const description = allowSmall ? { ...((item.description as Record<string, unknown> | null) ?? {}), allowSmallPhoto: true } : undefined;
     const { error } = await getServiceClient().from("bulk_image_items")
-      .update({ status: to, failed_stage: null, error: null }).eq("id", item.id).eq("status", "failed");
+      .update({ status: to, failed_stage: null, error: null, ...(description ? { description } : {}) }).eq("id", item.id).eq("status", "failed");
     if (error) throw new Error(error.message);
     if (to !== "cleaned") void kick(item.batch_id, [to === "uploaded" ? "match" : "clean"]).catch(() => {});
     res.json({ status: to });

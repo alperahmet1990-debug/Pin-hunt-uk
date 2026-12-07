@@ -1,5 +1,9 @@
 [
   {
+    "name": "my-submissions",
+    "path": "/my-submissions"
+  },
+  {
     "name": "home",
     "path": "/"
   },

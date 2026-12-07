@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { computeCatalogueBrowseFacets, type CatalogueBrowseFacets, type CatalogueBrowsePin } from '@workspace/pin-repository';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
   START, browseTotal, facetsQuery, nextBrowsePage, splitYear,
   type BrowseCursor, type BrowseFilters,
@@ -28,13 +29,32 @@ let cachedUnfiltered: { rows: CatalogueBrowsePin[]; cursor: BrowseCursor } | nul
 // The whole catalogue's count, once known (it loads separately from the rows).
 let cachedCatalogueTotal: number | null = null;
 
-/** A database timeout reads as gibberish to collectors ("canceling statement due to statement timeout"). */
+/** Forget the cached pages and count, so the next open loads them again. */
+export function resetCatalogueBrowseCache() {
+  cachedUnfiltered = null;
+  cachedCatalogueTotal = null;
+}
+
+// Forget the cache when the account signs out or switches (#642), as
+// useCatalogueCoverage does, so the next collector never sees the last one's pages.
+let cacheUserId: string | null = null;
+if (isSupabaseConfigured && typeof supabase?.auth?.onAuthStateChange === 'function') {
+  supabase.auth.onAuthStateChange((event, session) => {
+    const userId = session?.user?.id ?? null;
+    if (event === 'SIGNED_OUT' || (cacheUserId !== null && userId !== null && userId !== cacheUserId)) resetCatalogueBrowseCache();
+    cacheUserId = event === 'SIGNED_OUT' ? null : userId ?? cacheUserId;
+  });
+}
+
+/** Collector-facing error text. A database timeout reads as gibberish to collectors ("canceling statement due to statement timeout"). */
 export function browseErrorMessage(e: unknown): string {
   const msg = e instanceof Error ? e.message : '';
   if (/statement timeout|canceling statement|timed? ?out/i.test(msg)) {
     return 'The catalogue took too long to load. Pull down to try again.';
   }
-  return msg || 'Could not load the catalogue.';
+  // Other errors (network, server) are not worded for collectors either (#642).
+  if (__DEV__ && msg) console.warn('Catalogue browse failed:', msg);
+  return 'Could not load the catalogue. Pull down to try again.';
 }
 
 const isUnfiltered = (f: BrowseFilters) => !f.query.trim() && f.setName === null && f.year === null && f.edition === null;

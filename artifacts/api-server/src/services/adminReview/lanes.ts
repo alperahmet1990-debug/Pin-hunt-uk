@@ -63,8 +63,8 @@ export interface Lane {
   list: (db: SupabaseClient, offset: number, limit: number) => Promise<LanePage>;
 }
 
-/** Most rows read to build a grouped lane (reports are grouped in memory). */
-const GROUP_READ_CAP = 1000;
+/** Rows per request while reading a report table (reports are grouped in memory). */
+export const REPORT_READ_PAGE = 1000;
 const SIGNED_URL_SECONDS = 3600;
 
 type Row = Record<string, unknown>;
@@ -152,11 +152,33 @@ function suggestions(candidates: unknown, idKey: string): Array<Record<string, u
 
 interface ReportGroup { kind: "post" | "comment" | "message" | "user"; id: string; reasons: string[]; reportCount: number; firstAt: string; latestAt: string; row: Row }
 
+/**
+ * Every row of a report table, oldest first, read a page at a time so no
+ * report is left out however many there are.
+ *
+ * Every row is an open report: there is no resolved state. Dismissing deletes
+ * the report rows (dismissPostReports / dismissUserReport in the repository),
+ * and removing a post, comment or message deletes its reports by cascade
+ * (migrations 013, 015, 050; "an open report is a user_reports row", 072).
+ * Community moderation reads the same tables the same way.
+ */
+async function readAllReports(db: SupabaseClient, table: string, cols: string): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let from = 0; ; from += REPORT_READ_PAGE) {
+    const res = await db.from(table).select(cols)
+      .order("created_at", { ascending: true }).order("id", { ascending: true })
+      .range(from, from + REPORT_READ_PAGE - 1);
+    const page = check<Row[]>(res as unknown as { data: Row[] | null; error: { message: string } | null }) ?? [];
+    rows.push(...page);
+    if (page.length < REPORT_READ_PAGE) return rows;
+  }
+}
+
 async function reportGroups(db: SupabaseClient): Promise<ReportGroup[]> {
   const [posts, comments, users] = await Promise.all([
-    db.from("post_reports").select("post_id, reason, created_at").order("created_at", { ascending: true }).limit(GROUP_READ_CAP),
-    db.from("comment_reports").select("comment_id, reason, created_at").order("created_at", { ascending: true }).limit(GROUP_READ_CAP),
-    db.from("user_reports").select("id, reporter_id, reported_user_id, message_id, reason, created_at").order("created_at", { ascending: true }).limit(GROUP_READ_CAP),
+    readAllReports(db, "post_reports", "id, post_id, reason, created_at"),
+    readAllReports(db, "comment_reports", "id, comment_id, reason, created_at"),
+    readAllReports(db, "user_reports", "id, reporter_id, reported_user_id, message_id, reason, created_at"),
   ]);
   const groups = new Map<string, ReportGroup>();
   const add = (kind: ReportGroup["kind"], id: string, r: Row) => {
@@ -170,9 +192,9 @@ async function reportGroups(db: SupabaseClient): Promise<ReportGroup[]> {
     if (at > g.latestAt) g.latestAt = at;
     groups.set(key, g);
   };
-  for (const r of check<Row[]>(posts) ?? []) add("post", String(r.post_id), r);
-  for (const r of check<Row[]>(comments) ?? []) add("comment", String(r.comment_id), r);
-  for (const r of check<Row[]>(users) ?? []) add(r.message_id ? "message" : "user", String(r.id), r);
+  for (const r of posts) add("post", String(r.post_id), r);
+  for (const r of comments) add("comment", String(r.comment_id), r);
+  for (const r of users) add(r.message_id ? "message" : "user", String(r.id), r);
   return [...groups.values()].sort((a, b) => a.firstAt.localeCompare(b.firstAt));
 }
 

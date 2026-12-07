@@ -25,7 +25,8 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 import app from "../app";
-import { encodeCursor } from "./admin-review";
+import { encodeCursor, MAX_PAGE } from "./admin-review";
+import { REPORT_READ_PAGE } from "../services/adminReview/lanes";
 
 const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
 
@@ -147,6 +148,30 @@ describe("admin review queue: counts", () => {
     expect(res.body.total).toBe(32);
   });
 
+  it("a dismissed report or removed post leaves the reported content lane", async () => {
+    // Dismissing deletes the report rows, and removing a post deletes its
+    // reports by cascade: whatever rows remain are the open reports.
+    const w = world();
+    w.post_reports = [];
+    state.db = createReviewDb(w);
+    const res = await get("/api/admin/review/summary");
+    expect(res.body.lanes.find((l: { key: string }) => l.key === "reported_content").count).toBe(2);
+  });
+
+  it("counts every open report, however many, and keeps the newest", async () => {
+    const w = world();
+    const extra = REPORT_READ_PAGE * 2 + 5;
+    w.post_reports = [
+      ...w.post_reports,
+      ...Array.from({ length: extra }, (_, i) => ({ post_id: `post-x${i}`, reason: "spam", created_at: at(100 + i) })),
+    ];
+    state.db = createReviewDb(w);
+    const res = await get("/api/admin/review/summary");
+    expect(res.body.lanes.find((l: { key: string }) => l.key === "reported_content").count).toBe(3 + extra);
+    const last = await get(`/api/admin/review/reported_content?limit=1&cursor=${encodeCursor(3 + extra - 1)}`);
+    expect(last.body.items[0].id).toBe(`post-x${extra - 1}`);
+  });
+
   it("one lane failing shows as null and doesn't hide the others", async () => {
     state.db = createReviewDb(world(), { failTables: ["trades"] });
     const res = await get("/api/admin/review/summary");
@@ -173,7 +198,18 @@ describe("admin review queue: paging", () => {
   it("honours a smaller limit and caps a large one", async () => {
     const small = await get("/api/admin/review/pin_submissions?limit=5");
     expect(small.body.items).toHaveLength(5);
-    expect((await get("/api/admin/review/pin_submissions?limit=500")).body.items).toHaveLength(24);
+    const w = world();
+    w.pin_submissions = Array.from({ length: MAX_PAGE + 10 }, (_, i) => ({
+      ...w.pin_submissions[0], id: `s-${String(i).padStart(3, "0")}`, status: "submitted", created_at: at(10 + i),
+    }));
+    state.db = createReviewDb(w);
+    const big = await get("/api/admin/review/pin_submissions?limit=500");
+    expect(big.body.items).toHaveLength(MAX_PAGE);
+    expect(big.body.total).toBe(MAX_PAGE + 10);
+    expect(big.body.nextCursor).toEqual(expect.any(String));
+    const rest = await get(`/api/admin/review/pin_submissions?limit=500&cursor=${big.body.nextCursor}`);
+    expect(rest.body.items).toHaveLength(10);
+    expect(rest.body.nextCursor).toBeNull();
   });
 
   it("rejects a bad cursor or limit", async () => {

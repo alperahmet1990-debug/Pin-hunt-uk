@@ -3978,5 +3978,7 @@
   {"name": "board-add-pins-none", "path": "/board/demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]", "@pinhunt_collection_v1": "{}", "@pinhunt_collection_owner_v1": "00000000-0000-4000-8000-00000000d3e0"}, "click": "Add Pins"},
   {"name": "browse-catalogue-board-selected", "path": "/browse-catalogue?board=demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}, "click": "Select all"},
   {"name": "browse-no-results-filters", "path": "/browse-catalogue", "click": ["Hide pins I have", "Edition", "Limited Edition"]},
-  {"name": "browse-no-results-search", "path": "/browse-catalogue", "type": "Moana sunset rose"}
+  {"name": "browse-no-results-search", "path": "/browse-catalogue", "type": "Moana sunset rose"},
+  {"name": "browse-set-sheet-le", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Set"]},
+  {"name": "browse-set-sheet-le-2024", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Year", "2024", "Set"]}
 ]

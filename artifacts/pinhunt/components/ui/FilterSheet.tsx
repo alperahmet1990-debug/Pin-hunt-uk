@@ -1,8 +1,8 @@
 /**
  * A single-choice filter list in a bottom sheet (set, year, edition…), with
  * an "All …" row and optional search. Shared by Browse Catalogue and the
- * contributor screen (#396). An item may carry a pin count, shown after its
- * label ("Hidden Disney 2026 · 24"); search matches the label only.
+ * contributor screen (#396). An item may carry a pin count, shown muted after
+ * its label; search matches the label only.
  */
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -65,9 +65,10 @@ export function FilterSheet({ visible, title, searchable, items, value, onSelect
                 accessibilityLabel={item.count !== undefined ? `${item.label}, ${pinCount(item.count, market)}` : item.label}
                 style={[styles.sheetRow, { borderBottomColor: colors.homeLine }]}
               >
-                <Text style={[styles.sheetRowLabel, { color: colors.homeInk }]} numberOfLines={2}>
-                  {item.count !== undefined ? `${item.label} · ${item.count.toLocaleString(localeFor(market))}` : item.label}
-                </Text>
+                <Text style={[styles.sheetRowLabel, { color: colors.homeInk }]} numberOfLines={2}>{item.label}</Text>
+                {item.count !== undefined && (
+                  <Text style={[styles.sheetRowCount, { color: colors.homeMuted }]}>{item.count.toLocaleString(localeFor(market))}</Text>
+                )}
                 {active && <Feather name="check" size={16} color={colors.homeCoral} />}
               </TouchableOpacity>
             );
@@ -87,4 +88,5 @@ const styles = StyleSheet.create({
   sheetSearch: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, height: 40, fontSize: 15, fontFamily: 'Inter_400Regular' },
   sheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },
   sheetRowLabel: { flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular' },
+  sheetRowCount: { fontSize: 13, fontFamily: 'Inter_400Regular', fontVariant: ['tabular-nums'] },
 });

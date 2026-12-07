@@ -15,7 +15,8 @@
  *   drafts        only when --drafts N is given (with --drafts-by): listings
  *                 that match no catalogue pin become pin submissions for the
  *                 maintainer to approve in Admin (nothing enters the catalogue
- *                 until they do); one per listing, so re-runs never repeat one
+ *                 until they do); one per listing, so re-runs never repeat one.
+ *                 At most --drafts-total (default 100) across all sellers
  *   queue         only when --queue N is given: makes a matcher batch that
  *                 waits for the maintainer's review (nothing is published)
  * Then, once, after every seller:
@@ -28,6 +29,11 @@
 export const DEFAULT_SELLERS = ["qualitypins4u", "dream499pins", "mydpins", "disneypinlocators23"];
 /** Pin submissions drafted per seller per night, at most: each one waits for the maintainer's review. */
 export const MAX_DRAFTS = 50;
+/**
+ * Pin submissions drafted in one run across every seller, at most (--drafts-total).
+ * Sellers run in turn, so each seller's drafts step gets what the earlier ones left.
+ */
+export const MAX_DRAFTS_TOTAL = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** seller-images.mjs refuses --max-calls above this per command. */
 export const HARD_MAX_CALLS = 1000;
@@ -43,7 +49,7 @@ export const PRECHECK_LIMIT = 1000;
 export const PRECHECK_RETRY_DAYS = 7;
 
 export function parseNightlyArgs(argv) {
-  const o = { sellers: DEFAULT_SELLERS, detailsCalls: 2000, reserve: DEFAULT_RESERVE, storeLimit: 500, queueLimit: 0, draftsLimit: 0, draftsBy: null, match: false, variations: false, apply: false, logDir: null };
+  const o = { sellers: DEFAULT_SELLERS, detailsCalls: 2000, reserve: DEFAULT_RESERVE, storeLimit: 500, queueLimit: 0, draftsLimit: 0, draftsTotal: MAX_DRAFTS_TOTAL, draftsBy: null, match: false, variations: false, apply: false, logDir: null };
   const num = (v, name, min, max) => {
     const n = Number(v);
     if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be a whole number from ${min} to ${max}.`);
@@ -64,6 +70,7 @@ export function parseNightlyArgs(argv) {
     else if (a === "--queue") o.queueLimit = num(value(), a, 0, 500);
     else if (a === "--drafts") o.draftsLimit = num(value(), a, 0, MAX_DRAFTS);
     else if (a === "--drafts-by") o.draftsBy = value();
+    else if (a === "--drafts-total") o.draftsTotal = num(value(), a, 1, MAX_DRAFTS_TOTAL);
     else if (a === "--match") o.match = true;
     else if (a === "--variations") o.variations = true;
     else if (a === "--log-dir") o.logDir = value();
@@ -127,6 +134,30 @@ export function detailsAfterVariations(step, usedByVariations) {
   const args = [...step.args];
   args[i + 1] = String(left);
   return args;
+}
+
+/**
+ * The drafts step's arguments once earlier sellers' drafts have used some of
+ * the run's total: --limit is cut to what's left, or null (skip) when nothing is.
+ */
+export function draftsAfterEarlier(step, draftedSoFar, total) {
+  if (step.step !== "drafts") return step.args;
+  const i = step.args.indexOf("--limit");
+  const left = total - draftedSoFar;
+  if (left <= 0) return null;
+  if (Number(step.args[i + 1]) <= left) return step.args;
+  const args = [...step.args];
+  args[i + 1] = String(left);
+  return args;
+}
+
+/**
+ * How many drafts a finished drafts step used: its reported count, or, when
+ * its output can't be read, its whole --limit, so the total is never overrun.
+ */
+export function draftsUsed(args, summary) {
+  const n = Number(summary?.drafted);
+  return Number.isInteger(n) && n >= 0 ? n : Number(args[args.indexOf("--limit") + 1]) || 0;
 }
 
 /** Why a step is skipped this run, or null to run it. */

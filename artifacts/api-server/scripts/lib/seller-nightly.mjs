@@ -27,7 +27,7 @@
 
 export const DEFAULT_SELLERS = ["qualitypins4u", "dream499pins", "mydpins", "disneypinlocators23"];
 /** Pin submissions drafted per seller per night, at most: each one waits for the maintainer's review. */
-export const MAX_DRAFTS = 200;
+export const MAX_DRAFTS = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** seller-images.mjs refuses --max-calls above this per command. */
 export const HARD_MAX_CALLS = 1000;

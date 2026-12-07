@@ -83,7 +83,7 @@ describe("--drafts", () => {
     expect(planNightly(parseNightlyArgs(["--sellers", "aa"]), { aa: 0 }).some((s) => s.step === "drafts")).toBe(false);
     expect(() => parseNightlyArgs(["--drafts", "20"])).toThrow(/--drafts-by/);
     expect(() => parseNightlyArgs(["--drafts", "20", "--drafts-by", "me"])).toThrow(/UUID/);
-    expect(() => parseNightlyArgs(["--drafts", "201", "--drafts-by", ME])).toThrow(/0 to 200/);
+    expect(() => parseNightlyArgs(["--drafts", "51", "--drafts-by", ME])).toThrow(/0 to 50/);
   });
   it("drafts after the photos are stored and before queueing, per seller", () => {
     const plan = planNightly(parseNightlyArgs(["--drafts", "20", "--drafts-by", ME, "--queue", "50", "--apply", "--sellers", "aa"]), { aa: 10 });

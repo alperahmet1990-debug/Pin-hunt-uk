@@ -1,5 +1,5 @@
 -- Speed check for migration 110 (PR #990, #982). Run in the STAGING SQL editor after applying 110.
--- Read-only: times the first page and the filter counts for six searches on the
+-- Changes no data (it only writes a temporary table for this session): times the first page and the filter counts for six searches on the
 -- full catalogue. Each line shows milliseconds; under ~3000 ms is fine for the app.
 create temp table if not exists speed110 (search text, part text, ms integer, pins integer);
 truncate speed110;

@@ -234,6 +234,9 @@ declare
   v_rank text;
 begin
   select s.match_sql, s.rank_sql into v_match, v_rank from pinhunt_private.catalogue_search_sql(p_tokens) s;
+  -- Nothing typed: no rows. The app browses untyped from the table; this
+  -- keeps an anonymous call from scoring the whole catalogue.
+  if v_match = '' then return; end if;
   return query execute
     'select m.*, (max(m.match_rank) over (partition by m.collection))::integer as set_rank from ('
     || 'select p.pinhunt_id, p.title, p.collection, p.normalised_series, p.brand, p.release_year,'

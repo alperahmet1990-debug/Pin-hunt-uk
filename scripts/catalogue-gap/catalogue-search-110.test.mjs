@@ -124,9 +124,12 @@ test("closest matches first; sets stay whole", async () => {
   assert.ok(rank[7].match_rank > rank[9].match_rank);
   assert.equal(rank[9].set_rank, rank[7].match_rank); // the set's best pin
   assert.ok(rank[5].set_rank > rank[10].set_rank);
-  // Untyped: everything browsable, all scores 0 (the app keeps its set order then).
-  const all = await db.query("select distinct match_rank, set_rank from public.catalogue_browse_search('{}')");
-  assert.deepEqual(all.rows, [{ match_rank: 0, set_rank: 0 }]);
+  // Untyped: no rows (the app browses untyped from the table), so an anonymous
+  // call can't make it score the whole catalogue.
+  for (const t of [[], [""], ["   "], null]) {
+    const none = await db.query("select count(*)::int as n from public.catalogue_browse_search($1)", [t]);
+    assert.equal(none.rows[0].n, 0, JSON.stringify(t));
+  }
 });
 
 test("searching a set's name puts that set first", async () => {
@@ -145,7 +148,7 @@ test("pins Browse Catalogue never shows stay out", async () => {
     const found = await browse(db, q);
     for (const n of HIDDEN_PINS) assert.ok(!found.includes(n), `${q} → ${n}`);
   }
-  assert.equal((await browse(db, "")).length, PINS.length - HIDDEN_PINS.length);
+  assert.equal((await browse(db, "")).length, 0); // untyped: the app uses the table
 });
 
 test("matching is the same as Contribute pictures (107)", async () => {
@@ -161,7 +164,8 @@ test("matching is the same as Contribute pictures (107)", async () => {
 });
 
 test("filter counts agree with the list", async () => {
-  for (const q of ["hiden mickey", "wdw hidden wave a", "dlp hidden mickey", "mickey", "", "a", "zzzz"]) {
+  // Typed searches (untyped, the app lists from the table and the counts cover everything).
+  for (const q of ["hiden mickey", "wdw hidden wave a", "dlp hidden mickey", "mickey", "a", "zzzz"]) {
     const t = words(q);
     const { rows: [{ f }] } = await db.query("select public.catalogue_browse_facets($1) as f", [t]);
     const total = async (where) => (await db.query(

@@ -26,9 +26,10 @@ beforeEach(() => jest.clearAllMocks());
 describe('Browse Catalogue: no results (#977)', () => {
   it('with filters on, names each one with a remove button and does not offer to add a pin', async () => {
     await render(<BrowseCatalogueScreen />);
-    await fireEvent.press(screen.getByText('Edition'));
+    await fireEvent.press(screen.getByText('Filters'));
     await fireEvent.press(await screen.findByText('Limited Edition'));
-    await fireEvent.press(screen.getByRole('checkbox', { name: /Hide pins I have/ }));
+    await fireEvent(screen.getByRole('switch', { name: 'Hide pins I have' }), 'valueChange', true);
+    await fireEvent.press(screen.getByTestId('filters-apply'));
 
     expect(screen.getByText('No pins with these filters')).toBeTruthy();
     expect(screen.queryByText(/Can.t find it\?/)).toBeNull();
@@ -36,7 +37,7 @@ describe('Browse Catalogue: no results (#977)', () => {
 
     await fireEvent.press(screen.getByText('Remove Limited Edition'));
     expect(screen.queryByText('Remove Limited Edition')).toBeNull();
-    expect(screen.getByText('Edition')).toBeTruthy();
+    expect(screen.queryByLabelText('Remove filter Limited Edition')).toBeNull();
   }, 20_000);
 
   it('a search with no filters offers to add the pin', async () => {
@@ -47,11 +48,14 @@ describe('Browse Catalogue: no results (#977)', () => {
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/add-pin', params: { name: 'Moana sunset' } });
   });
 
-  it('"Hide pins I have" is an on/off box, not a list', async () => {
+  it('"Hide pins I have" is an on/off switch on the Filters sheet, shown as a chip once on', async () => {
     await render(<BrowseCatalogueScreen />);
-    const box = screen.getByRole('checkbox', { name: /Hide pins I have/ });
-    expect(box.props.accessibilityState).toEqual({ checked: false });
-    await fireEvent.press(box);
-    expect(screen.getByRole('checkbox', { name: /Hide pins I have/ }).props.accessibilityState).toEqual({ checked: true });
+    await fireEvent.press(screen.getByText('Filters'));
+    const toggle = await screen.findByRole('switch', { name: 'Hide pins I have' });
+    expect(toggle.props.value).toBe(false);
+    await fireEvent(toggle, 'valueChange', true);
+    expect(screen.getByRole('switch', { name: 'Hide pins I have' }).props.value).toBe(true);
+    await fireEvent.press(screen.getByTestId('filters-apply'));
+    expect(screen.getByLabelText('Remove filter Hide pins I have')).toBeTruthy();
   });
 });

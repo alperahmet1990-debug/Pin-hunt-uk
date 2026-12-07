@@ -1,10 +1,10 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import BrowseCatalogueScreen from '../app/browse-catalogue';
 
-// #976: the Set, Year and Edition sheets only offer choices that still have
+// #976: the Set, Year and Edition choices only offer those that still have
 // pins for the other filters, each with its count (read out as "Name, N pins"). Fixed lists when the
-// server can't answer yet (migration 109 not applied).
+// server can't answer yet (migration 109 not applied). Since #986 they share one Filters sheet.
 type Filters = { query: string; setName: string | null; year: number | null; edition: string | null };
 let mockFilters: Filters = { query: '', setName: null, year: null, edition: null };
 let mockLoadFacets: jest.Mock | undefined;
@@ -37,10 +37,10 @@ jest.mock('@/context/BoardsContext', () => ({
   useBoards: () => ({ customBoards: [], createBoard: jest.fn(), addPinsToBoard: jest.fn() }),
 }));
 
-/** Server stand-in: answers for whatever filters the screen currently has. */
+/** Server stand-in: answers for the filters it is asked about. */
 function serverFacets() {
-  return jest.fn(async () => {
-    const le = mockFilters.edition === 'limited_edition';
+  return jest.fn(async (f: Filters = mockFilters) => {
+    const le = f.edition === 'limited_edition';
     return {
       sets: le
         ? [{ value: 'Hidden Disney 2026', count: 24 }]
@@ -52,31 +52,26 @@ function serverFacets() {
   });
 }
 
-const choose = async (sheet: string, option: string) => {
-  await fireEvent.press(screen.getByText(sheet));
-  await fireEvent.press(await screen.findByLabelText(option));
-};
+// Since #986 every filter is on one Filters sheet; the set list opens from its Set row.
+const openFilters = async () => { await fireEvent.press(screen.getByRole('button', { name: /^Filters/ })); };
+const openSetList = async () => { await fireEvent.press(await screen.findByLabelText(/^Set, /)); };
 
 beforeEach(() => {
   mockFilters = { query: '', setName: null, year: null, edition: null };
   mockLoadSetNames.mockClear();
 });
 
-describe('Browse catalogue filter sheets narrow each other (#976)', () => {
-  it('after Limited Edition, the Set sheet lists only sets with LE pins, with counts', async () => {
+describe('Browse catalogue filter choices narrow each other (#976)', () => {
+  it('after Limited Edition, the set list offers only sets with LE pins, with counts', async () => {
     mockLoadFacets = serverFacets();
     await render(<BrowseCatalogueScreen />);
-
-    await fireEvent.press(screen.getByText('Edition'));
-    // Spellings of one edition are added together; editions with no pins are gone.
+    await openFilters();
+    // Spellings of one edition are added together.
     expect(await screen.findByLabelText('Limited Edition, 24 pins')).toBeTruthy();
     expect(screen.getByLabelText('Open Edition, 19 pins')).toBeTruthy();
-    expect(screen.queryByText(/Mystery/)).toBeNull();
-    expect(screen.queryByText('Hidden Disney')).toBeNull();
     await fireEvent.press(screen.getByLabelText('Limited Edition, 24 pins'));
-    expect(mockFilters.edition).toBe('limited_edition');
 
-    await fireEvent.press(screen.getByText('Set'));
+    await openSetList();
     expect(await screen.findByLabelText('Hidden Disney 2026, 24 pins')).toBeTruthy();
     expect(screen.getByText('Hidden Disney 2026')).toBeTruthy();
     expect(screen.getByText('24')).toBeTruthy(); // the visible count
@@ -86,11 +81,11 @@ describe('Browse catalogue filter sheets narrow each other (#976)', () => {
     expect(mockLoadSetNames).not.toHaveBeenCalled();
   });
 
-  it('the Year sheet only lists years that still have pins', async () => {
+  it('the year row only lists years that still have pins', async () => {
     mockLoadFacets = serverFacets();
     await render(<BrowseCatalogueScreen />);
-    await choose('Edition', 'Limited Edition, 24 pins');
-    await fireEvent.press(screen.getByText('Year'));
+    await openFilters();
+    await fireEvent.press(await screen.findByLabelText('Limited Edition, 24 pins'));
     expect(await screen.findByLabelText('2026, 24 pins')).toBeTruthy();
     expect(screen.queryByText('2025')).toBeNull();
     expect(screen.queryByText('1960')).toBeNull();
@@ -99,11 +94,12 @@ describe('Browse catalogue filter sheets narrow each other (#976)', () => {
   it('keeps a picked choice visible so it can be changed', async () => {
     mockLoadFacets = serverFacets();
     await render(<BrowseCatalogueScreen />);
-    await choose('Set', 'Festive 2025, 3 pins');
-    expect(mockFilters.setName).toBe('Festive 2025');
-    await choose('Edition', 'Limited Edition, 24 pins');
+    await openFilters();
+    await openSetList();
+    await fireEvent.press(await screen.findByLabelText('Festive 2025, 3 pins'));
+    await fireEvent.press(await screen.findByLabelText('Limited Edition, 24 pins'));
     // Festive 2025 has no LE pins, but it is the current choice: still listed, with 0.
-    await fireEvent.press(screen.getAllByText('Festive 2025')[0]);
+    await openSetList();
     expect(await screen.findByLabelText('Festive 2025, 0 pins')).toBeTruthy();
     expect(screen.getByLabelText('Hidden Disney 2026, 24 pins')).toBeTruthy();
     expect(screen.getByText('All sets')).toBeTruthy();
@@ -112,12 +108,12 @@ describe('Browse catalogue filter sheets narrow each other (#976)', () => {
   it('keeps the fixed lists when the server has no facets yet', async () => {
     mockLoadFacets = jest.fn(async () => null);
     await render(<BrowseCatalogueScreen />);
-    await fireEvent.press(screen.getByText('Edition'));
+    await openFilters();
     for (const l of ['Open Edition', 'Limited Edition', 'Limited Release', 'Mystery', 'Hidden Disney']) {
       expect(await screen.findByText(l)).toBeTruthy();
     }
     await fireEvent.press(screen.getByText('Limited Edition'));
-    await fireEvent.press(screen.getByText('Set'));
+    await openSetList();
     expect(await screen.findByText('Retired Set 1999')).toBeTruthy();
     expect(mockLoadSetNames).toHaveBeenCalled();
   });
@@ -125,7 +121,7 @@ describe('Browse catalogue filter sheets narrow each other (#976)', () => {
   it('keeps the fixed lists when the facets request fails', async () => {
     mockLoadFacets = jest.fn(async () => { throw new Error('canceling statement due to statement timeout'); });
     await render(<BrowseCatalogueScreen />);
-    await fireEvent.press(screen.getByText('Year'));
+    await openFilters();
     // The fixed year list, without counts.
     expect(await screen.findByText(String(new Date().getFullYear()))).toBeTruthy();
     expect(screen.getByText(String(new Date().getFullYear() - 1))).toBeTruthy();

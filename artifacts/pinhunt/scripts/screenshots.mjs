@@ -155,14 +155,17 @@ function findChrome() {
 }
 
 // Innermost element whose visible text is exactly `text` (a tab, segment or button label),
-// else a visible element with that accessibility label (icon-only buttons such as +).
+// else a visible element with that accessibility label (icon-only buttons such as +),
+// else a visible element with that testID (a button whose label holds a count).
 // Runs in the page, so it must stay self-contained.
 function clickByText(text) {
   const matches = [...document.querySelectorAll('body *')].filter(el =>
     el.childElementCount === 0 && el.textContent.trim() === text && el.getBoundingClientRect().width > 0);
   const labelled = matches.length ? [] : [...document.querySelectorAll('[aria-label]')].filter(el =>
     el.getAttribute('aria-label') === text && el.getBoundingClientRect().width > 0);
-  const target = matches[0]?.closest('[role="button"],[role="tab"],button,a,[tabindex]') ?? matches[0] ?? labelled[0];
+  const byTestId = matches.length || labelled.length ? [] : [...document.querySelectorAll('[data-testid]')].filter(el =>
+    el.getAttribute('data-testid') === text && el.getBoundingClientRect().width > 0);
+  const target = matches[0]?.closest('[role="button"],[role="tab"],button,a,[tabindex]') ?? matches[0] ?? labelled[0] ?? byTestId[0];
   target?.click();
   return Boolean(target);
 }
@@ -264,8 +267,12 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
             await new Promise(r => setTimeout(r, 800));
           }
           if (route.type) {
-            // Type into the screen's first text field (e.g. a search query).
-            const input = await page.$('input, textarea');
+            // Type into the screen's first text field (e.g. a search query),
+            // or the one whose placeholder is route.typeInto (e.g. a sheet's search).
+            const input = route.typeInto
+              ? await page.evaluateHandle(ph => [...document.querySelectorAll('input, textarea')]
+                  .find(e => e.placeholder === ph) ?? null, route.typeInto).then(h => h.asElement())
+              : await page.$('input, textarea');
             if (!input) throw new Error(`Route "${route.name}": no text field to type into`);
             await input.type(route.type);
             await new Promise(r => setTimeout(r, 1200));

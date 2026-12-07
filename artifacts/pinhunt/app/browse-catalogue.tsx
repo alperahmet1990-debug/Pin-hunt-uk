@@ -8,6 +8,10 @@
  * or new board (which also marks them owned — boards only hold pins the
  * collector has, see BoardsContext.addPinToBoard).
  *
+ * Filters live on one full-height Filters sheet with a live "Show N pins"
+ * (#986, components/CatalogueFiltersSheet); the ones on show as removable
+ * chips under the search bar.
+ *
  * Reached from Search ("Browse the catalogue") and, in add mode, from
  * Collection → + → Add from catalogue (#353). With `board=<id>` (a board's
  * Add Pins → Search the catalogue, #973) the selection goes straight onto
@@ -36,7 +40,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import type { CatalogueBrowseFacets, CatalogueBrowsePin } from '@workspace/pin-repository';
+import type { CatalogueBrowsePin } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { ADD_PINS_LABEL } from '@/utils/addPinsOnboarding';
 import { useToast } from '@/components/ui/Toast';
@@ -51,22 +55,11 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { EmptyState } from '@/components/EmptyState';
 import { PinTile } from '@/components/ui/PinTile';
 import { Sheet } from '@/components/ui/Sheet';
-import { FilterSheet } from '@/components/ui/FilterSheet';
+import { CatalogueFiltersSheet, type CatalogueFilterChoice } from '@/components/CatalogueFiltersSheet';
 import { pinGridColumns, pinTileSize, PIN_GRID_GUTTER } from '@/components/ui/PinGrid';
 import { radius, spacing } from '@/constants/theme';
-import { EDITION_OPTIONS, editionLabel } from '@/utils/editionLabel';
-import { facetOptions, type FilterItem } from '@/utils/catalogueFacetOptions';
+import { editionLabel } from '@/utils/editionLabel';
 
-
-type FilterKey = 'set' | 'year' | 'edition';
-
-// Filter choices. The catalogue is too big to derive them from loaded rows
-// (pins load a page at a time), so when a filter opens the server says which
-// sets, years and editions still have pins for the other filters and search,
-// with counts (#976). Until that's available (migration 109), years and
-// editions are fixed lists and every set name loads when the Set filter opens.
-const FIRST_YEAR = 1960;
-const YEARS = Array.from({ length: new Date().getFullYear() + 1 - FIRST_YEAR }, (_, i) => new Date().getFullYear() - i);
 const SEARCH_DEBOUNCE_MS = 300;
 
 export default function BrowseCatalogueScreen() {
@@ -106,6 +99,7 @@ export default function BrowseCatalogueScreen() {
   );
   const {
     rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames, loadFacets,
+    countPins, matchingIds,
   } = useCatalogueBrowseIndex(browseFilters);
   // Photo status only for the pins loaded so far (not the whole catalogue).
   const loadedIds = useMemo(() => rows.map(r => r.id), [rows]);
@@ -120,7 +114,9 @@ export default function BrowseCatalogueScreen() {
   const targetBoard = boardParam ? customBoards.find(b => b.id === boardParam) ?? null : null;
   const screenTitle = targetBoard ? 'Add to board' : addMode ? ADD_PINS_LABEL : 'Catalogue';
   const [hideHave, setHideHave] = useState(false);
-  const [openFilter, setOpenFilter] = useState<FilterKey | null>(null);
+  // The Filters sheet; each opening starts a fresh draft (#986).
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filtersSession, setFiltersSession] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [refreshing, setRefreshing] = useState(false);
   const toast = useToast();
@@ -164,51 +160,32 @@ export default function BrowseCatalogueScreen() {
     return s === 'owned' || s === 'for_trade';
   };
 
-  // Choices that still have pins, loaded when a filter opens, for the
-  // filters it was loaded with. `facets: null`: not available, use fixed lists.
-  const facetKey = JSON.stringify(browseFilters);
-  const [facetState, setFacetState] = useState<{ key: string; facets: CatalogueBrowseFacets | null } | null>(null);
-  useEffect(() => {
-    if (openFilter === null || !loadFacets || facetState?.key === facetKey) return;
-    let cancelled = false;
-    loadFacets()
-      .then(facets => { if (!cancelled) setFacetState({ key: facetKey, facets }); })
-      .catch(() => { if (!cancelled) setFacetState({ key: facetKey, facets: null }); });
-    return () => { cancelled = true; };
-  }, [openFilter, loadFacets, facetKey, facetState]);
-  const facets = !loadFacets ? null : facetState?.key === facetKey ? facetState.facets : undefined;
-  const facetsLoading = facets === undefined;
-
-  // Without facets, every set name loads the first time the Set filter opens (~13k names).
-  const [setNames, setSetNames] = useState<string[] | null>(null);
-  useEffect(() => {
-    if (openFilter !== 'set' || setNames || facets !== null) return;
-    let cancelled = false;
-    const fromRows = () => [...new Set(rows.map(r => r.setName))];
-    Promise.resolve(loadSetNames ? loadSetNames() : fromRows())
-      .then(names => { if (!cancelled) setSetNames([...names].sort((a, b) => a.localeCompare(b))); })
-      .catch(() => { if (!cancelled) setSetNames(fromRows()); });
-    return () => { cancelled = true; };
-  }, [openFilter, setNames, loadSetNames, rows, facets]);
-
-  const options = useMemo(() => {
-    if (!facets) {
-      return {
-        set: (setNames ?? []).map(v => ({ value: v, label: v })),
-        year: YEARS.map(v => ({ value: String(v), label: String(v) })),
-        edition: EDITION_OPTIONS.map(o => ({ value: o.key, label: o.label })),
-      };
+  // Pins I have (owned or for trade): "Hide pins I have" takes them out.
+  const heldIds = useMemo(
+    () => Object.entries(collection).filter(([, e]) => e.status === 'owned' || e.status === 'for_trade').map(([id]) => id),
+    [collection],
+  );
+  const applied: CatalogueFilterChoice = { setName: setFilter, year: yearFilter, edition: editionFilter, hideHave };
+  /**
+   * How many pins I have match these filters: those among the loaded rows
+   * (when the filters are the list's own) plus those the device can match
+   * from my own pins' details. The list and the Filters sheet's "Show N
+   * pins" count them the same way, so the two numbers agree.
+   */
+  const hiddenCount = (f: CatalogueFilterChoice) => {
+    const ids = new Set(matchingIds ? matchingIds(heldIds, { query: debouncedQuery, setName: f.setName, year: f.year, edition: f.edition }) : []);
+    if (f.setName === setFilter && f.year === yearFilter && f.edition === editionFilter) {
+      for (const r of rows) if (isLocked(r.id)) ids.add(r.id);
     }
-    return facetOptions(facets, { setName: setFilter, year: yearFilter, edition: editionFilter });
-  }, [facets, setNames, setFilter, yearFilter, editionFilter]);
+    return ids.size;
+  };
 
   // Search, set, year and edition are applied on the server; "Hide pins I
   // have" is about this collector's own pins, so it's applied here.
   const { sections, matchCount } = useMemo(() => {
     const bySet = new Map<string, CatalogueBrowsePin[]>();
-    let hidden = 0;
     for (const r of rows) {
-      if (hideHave && isLocked(r.id)) { hidden++; continue; }
+      if (hideHave && isLocked(r.id)) continue;
       const list = bySet.get(r.setName) ?? [];
       list.push(r);
       bySet.set(r.setName, list);
@@ -218,9 +195,10 @@ export default function BrowseCatalogueScreen() {
       for (let i = 0; i < pins.length; i += columns) chunks.push(pins.slice(i, i + columns));
       return { title: setName, pins, data: chunks };
     });
+    const hidden = hideHave ? hiddenCount(applied) : 0;
     return { sections: out, matchCount: Math.max(0, (total ?? rows.length) - hidden) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, total, hideHave, collection, columns]);
+  }, [rows, total, hideHave, collection, columns, matchingIds, heldIds, debouncedQuery, setFilter, yearFilter, editionFilter]);
 
   const openSet = (collectionName: string) => router.push({ pathname: '/set/[collection]', params: { collection: collectionName } });
   const openPin = (id: string) => router.push({ pathname: '/pin/[id]', params: { id } });
@@ -343,27 +321,25 @@ export default function BrowseCatalogueScreen() {
     );
   }
 
-  const chip = (label: string, active: boolean, onPress: () => void, caret = true) => (
-    <TouchableOpacity
-      key={label}
-      onPress={onPress}
-      activeOpacity={0.8}
-      accessibilityRole={caret ? 'button' : 'checkbox'}
-      accessibilityState={caret ? undefined : { checked: active }}
-      accessibilityHint={caret ? 'Opens a list to filter by' : undefined}
-      style={[styles.chip, {
-        backgroundColor: active ? colors.homeInk : colors.homeSurface,
-        borderColor: active ? colors.homeInk : colors.homeLine,
-      }]}
-    >
-      {/* An on/off chip shows a tick box, so it doesn't read as a list (#977). */}
-      {!caret && <Feather name={active ? 'check-square' : 'square'} size={14} color={active ? colors.homeSurface : colors.homeMuted} />}
-      <Text style={[styles.chipLabel, { color: active ? colors.homeSurface : colors.homeInk }]} numberOfLines={1}>
-        {label}
-      </Text>
-      {caret && <Feather name="chevron-down" size={13} color={active ? colors.homeSurface : colors.homeMuted} />}
-    </TouchableOpacity>
-  );
+  // The filters on show under the search bar, each removable in one tap (#986).
+  const appliedChips: Array<{ key: string; label: string; remove: () => void }> = [
+    ...(setFilter ? [{ key: 'set', label: `Set: ${setFilter}`, remove: () => setSetFilter(null) }] : []),
+    ...(editionFilter ? [{ key: 'edition', label: editionLabel(editionFilter), remove: () => setEditionFilter(null) }] : []),
+    ...(yearFilter ? [{ key: 'year', label: String(yearFilter), remove: () => setYearFilter(null) }] : []),
+    ...(hideHave ? [{ key: 'have', label: 'Hide pins I have', remove: () => setHideHave(false) }] : []),
+  ];
+
+  const openFilters = () => {
+    setFiltersSession(n => n + 1);
+    setFiltersOpen(true);
+  };
+  const applyFilters = (f: CatalogueFilterChoice) => {
+    setSetFilter(f.setName);
+    setYearFilter(f.year);
+    setEditionFilter(f.edition);
+    setHideHave(f.hideHave);
+    setFiltersOpen(false);
+  };
 
   const header = (
     <View style={styles.header}>
@@ -381,12 +357,40 @@ export default function BrowseCatalogueScreen() {
           <Text style={[styles.metaText, { color: colors.homeMuted, flex: 1 }]}>No catalogue photo yet. Snap yours to help other collectors.</Text>
         </View>
       )}
-      {/* Chips wrap instead of scrolling so no filter is ever hidden off-screen (#756) */}
+      {/* One Filters button, then the filters that are on as removable chips.
+          Chips wrap instead of scrolling so none is hidden off-screen (#756). */}
       <View style={styles.chips} testID="filter-chips">
-        {chip('Hide pins I have', hideHave, () => setHideHave(v => !v), false)}
-        {chip(setFilter ?? 'Set', !!setFilter, () => setOpenFilter('set'))}
-        {chip(yearFilter ? String(yearFilter) : 'Year', !!yearFilter, () => setOpenFilter('year'))}
-        {chip(editionFilter ? editionLabel(editionFilter) : 'Edition', !!editionFilter, () => setOpenFilter('edition'))}
+        <TouchableOpacity
+          onPress={openFilters}
+          activeOpacity={0.8}
+          hitSlop={{ top: 6, bottom: 6 }}
+          accessibilityRole="button"
+          accessibilityLabel={appliedChips.length > 0 ? `Filters, ${appliedChips.length} on` : 'Filters'}
+          style={[styles.chip, {
+            backgroundColor: appliedChips.length > 0 ? colors.homeInk : colors.homeSurface,
+            borderColor: appliedChips.length > 0 ? colors.homeInk : colors.homeLine,
+          }]}
+        >
+          <Feather name="sliders" size={14} color={appliedChips.length > 0 ? colors.homeSurface : colors.homeInk} />
+          <Text style={[styles.chipLabel, { color: appliedChips.length > 0 ? colors.homeSurface : colors.homeInk }]} numberOfLines={1}>
+            {appliedChips.length > 0 ? `Filters · ${appliedChips.length}` : 'Filters'}
+          </Text>
+        </TouchableOpacity>
+        {appliedChips.map(f => (
+          <TouchableOpacity
+            key={f.key}
+            onPress={f.remove}
+            activeOpacity={0.8}
+            hitSlop={{ top: 6, bottom: 6 }}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove filter ${f.label}`}
+            testID={`active-filter-${f.key}`}
+            style={[styles.chip, styles.activeChip, { backgroundColor: colors.homeAqua, borderColor: colors.homeLine }]}
+          >
+            <Text style={[styles.chipLabel, { color: colors.homeInk }]} numberOfLines={1}>{f.label}</Text>
+            <Feather name="x" size={14} color={colors.homeInk} />
+          </TouchableOpacity>
+        ))}
       </View>
       <View style={styles.metaRow}>
         <Text style={[styles.metaText, { color: colors.homeMuted }]}>
@@ -402,18 +406,6 @@ export default function BrowseCatalogueScreen() {
       {error && <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text>}
     </View>
   );
-
-  const filterSheetItems: FilterItem[] = openFilter ? options[openFilter] : [];
-  const filterSheetValue =
-    openFilter === 'set' ? setFilter
-      : openFilter === 'year' ? (yearFilter ? String(yearFilter) : null)
-        : editionFilter;
-  const applyFilter = (value: string | null) => {
-    if (openFilter === 'set') setSetFilter(value);
-    else if (openFilter === 'year') setYearFilter(value ? Number(value) : null);
-    else if (openFilter === 'edition') setEditionFilter(value);
-    setOpenFilter(null);
-  };
 
   return (
     <View style={[styles.root, { backgroundColor: colors.homeBackground }]}>
@@ -688,15 +680,18 @@ export default function BrowseCatalogueScreen() {
         onClose={() => setBoardSheetOpen(false)}
       />
 
-      <FilterSheet
-        visible={openFilter !== null}
-        title={openFilter === 'set' ? 'Set' : openFilter === 'year' ? 'Year' : 'Edition'}
-        searchable={openFilter === 'set'}
-        items={filterSheetItems}
-        loading={facetsLoading || (openFilter === 'set' && facets === null && setNames === null)}
-        value={filterSheetValue}
-        onSelect={applyFilter}
-        onClose={() => setOpenFilter(null)}
+      <CatalogueFiltersSheet
+        key={filtersSession}
+        visible={filtersOpen}
+        applied={applied}
+        query={debouncedQuery}
+        appliedTotal={total ?? null}
+        loadFacets={loadFacets}
+        countPins={countPins}
+        loadSetNames={loadSetNames}
+        hiddenCount={hiddenCount}
+        onApply={applyFilters}
+        onClose={() => setFiltersOpen(false)}
       />
     </View>
   );
@@ -784,6 +779,8 @@ const styles = StyleSheet.create({
   header: { padding: spacing.lg, gap: spacing.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 7, maxWidth: 220 },
+  // A removable filter: up to the full row, so a long set name keeps its start (#986).
+  activeChip: { gap: 6, maxWidth: '100%' },
   chipLabel: { fontSize: 13, fontFamily: 'Inter_500Medium', flexShrink: 1 },
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   metaText: { fontSize: 12, fontFamily: 'Inter_500Medium' },

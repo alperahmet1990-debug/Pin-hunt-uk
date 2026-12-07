@@ -613,10 +613,11 @@ class SupabasePinRepository implements PinRepository {
     if (!this.browseFacetsRpcAvailable) return null;
     const editions = q.editions?.filter(Boolean) ?? [];
     const { data, error, status } = await this.client.rpc('catalogue_browse_facets' as never, {
-      p_tokens: searchTokens(q.query ?? ''),
+      // The function keeps at most 8 words and 20 editions; send no more.
+      p_tokens: searchTokens(q.query ?? '').slice(0, 8),
       p_set: q.setName ?? null,
       p_year: q.year ?? null,
-      p_editions: editions.length ? editions : null,
+      p_editions: editions.length ? editions.slice(0, 20) : null,
     } as never);
     if (error) {
       // Not applied yet (PGRST202 / 42883 / 404): the app keeps its fixed lists.

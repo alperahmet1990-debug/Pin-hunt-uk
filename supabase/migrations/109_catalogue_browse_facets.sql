@@ -93,10 +93,12 @@ declare
   v_result jsonb;
 begin
   -- Every word must match one of the nine fields (as 076).
+  -- Bounded (anon can call this): at most 8 words of at most 64 characters.
   for v_word in
-    select w from unnest(coalesce(p_tokens, '{}')) as w where length(trim(w)) > 0
+    select left(trim(w), 64) from unnest(coalesce(p_tokens, '{}')) with ordinality as t(w, n)
+    where length(trim(w)) > 0 and n <= 8
   loop
-    v_pattern := '%' || replace(replace(replace(trim(v_word), '\', '\\'), '%', '\%'), '_', '\_') || '%';
+    v_pattern := '%' || replace(replace(replace(v_word, '\', '\\'), '%', '\%'), '_', '\_') || '%';
     v_base := v_base || ' and (' ||
       (select string_agg(format('p.%I ilike %L', c, v_pattern), ' or ') from unnest(v_cols) as c) || ')';
   end loop;
@@ -107,7 +109,8 @@ begin
   if p_year is not null then
     v_year_cond := format('release_year = %s', p_year);
   end if;
-  v_editions := array(select distinct e from unnest(coalesce(p_editions, '{}')) as e where e is not null);
+  -- At most 20 edition spellings.
+  v_editions := array(select distinct left(e, 100) from unnest(coalesce(p_editions, '{}')) with ordinality as t(e, n) where e is not null and n <= 20);
   if cardinality(v_editions) > 0 then
     v_edition_cond := format('edition_type = any (%L::text[])', v_editions);
   end if;

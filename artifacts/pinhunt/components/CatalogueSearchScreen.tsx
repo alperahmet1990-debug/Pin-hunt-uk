@@ -136,7 +136,7 @@ function SearchModal({
             <TextInput
               value={text}
               onChangeText={change}
-              placeholder={CATALOGUE_SEARCH_PLACEHOLDER}
+              placeholder="Pins, characters or sets"
               placeholderTextColor={colors.homeMuted}
               style={[styles.input, { color: colors.homeInk }]}
               autoFocus
@@ -314,13 +314,14 @@ function Row({ icon, label, detail, onPress, accessibilityLabel }: {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, gap: spacing.sm, paddingBottom: spacing.sm },
+  // minWidth 0: on narrow phones the field shrinks, so Cancel always fits.
   field: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', height: 44,
+    flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', height: 44,
     borderWidth: 1, borderRadius: radius.lg, paddingHorizontal: spacing.md,
   },
   icon: { marginRight: spacing.sm },
-  input: { flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular', padding: 0 },
-  cancel: { minHeight: 44, justifyContent: 'center' },
+  input: { flex: 1, minWidth: 0, width: '100%', fontSize: 15, fontFamily: 'Inter_400Regular', padding: 0 },
+  cancel: { minHeight: 44, justifyContent: 'center', flexShrink: 0 },
   cancelText: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
   headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: spacing.lg },
   heading: {

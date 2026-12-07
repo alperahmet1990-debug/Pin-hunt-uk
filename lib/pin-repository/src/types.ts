@@ -1186,6 +1186,43 @@ export interface CatalogueBrowsePageQuery {
   sort?: 'set' | 'newest';
 }
 
+/**
+ * Filters for getCatalogueBrowseFacets: the same as a Browse Catalogue page
+ * (getCatalogueBrowsePage), without paging.
+ */
+export interface CatalogueBrowseFacetsQuery {
+  /** Search words: every word must match a field (same rule as getCatalogueBrowsePage). */
+  query?: string;
+  /** Exact set (pins.collection). */
+  setName?: string;
+  year?: number;
+  /** Any of these edition_type values (stored spellings). */
+  editions?: string[];
+}
+
+/** One filter choice and how many browsable pins it has. */
+export interface CatalogueFacetCount<T extends string | number = string> {
+  value: T;
+  count: number;
+}
+
+/**
+ * The Set, Year and Edition choices that still have pins under a search and
+ * filters, with pin counts. Each list ignores its own filter (the set list
+ * applies the year, editions and search but not the set), so the other
+ * choices in that filter stay available.
+ */
+export interface CatalogueBrowseFacets {
+  /** Named sets (pins.collection), by name. */
+  sets: CatalogueFacetCount<string>[];
+  /** True when the server capped the set list. */
+  setsTruncated: boolean;
+  /** Release years, newest first. */
+  years: CatalogueFacetCount<number>[];
+  /** edition_type values as stored (several spellings can mean one edition). */
+  editions: CatalogueFacetCount<string>[];
+}
+
 /** One row of get_catalogue_image_coverage() — a pin and its photo status. */
 export interface CatalogueImageCoverage {
   /** PHUK-XXXXXXXX — the same id the app uses as CataloguePin.id. */

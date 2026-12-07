@@ -4,6 +4,8 @@ import type {
   AiMatchAdapter,
   CatalogueBrowsePin,
   CatalogueBrowsePageQuery,
+  CatalogueBrowseFacets,
+  CatalogueBrowseFacetsQuery,
   CataloguePin,
   CataloguePinStatus,
   CreatePinInput,
@@ -17,6 +19,7 @@ import type {
   UpdatePinInput,
 } from './types';
 import type { Database } from './database.types';
+import { parseCatalogueBrowseFacets } from './browse-facets';
 
 // ─── DB row shape (with joined relations) ─────────────────────────────────────
 
@@ -249,6 +252,8 @@ class SupabasePinRepository implements PinRepository {
 
   /** True until the database says search_catalogue_pins (migration 076) doesn't exist. */
   private searchRpcAvailable = true;
+  /** False once catalogue_browse_facets (109) turned out to be missing. */
+  private browseFacetsRpcAvailable = true;
   /** True until the database says search_catalogue_pins_bounded (migration 102) doesn't exist. */
   private boundedRpcAvailable = true;
   /** True until the database says search_pins_similar_title (migration 105) is missing or not for this client. */
@@ -600,6 +605,28 @@ class SupabasePinRepository implements PinRepository {
       allCharacters: r.all_characters ?? undefined,
     }));
     return { rows, total: res.count ?? null };
+  }
+
+  // ── getCatalogueBrowseFacets ───────────────────────────────────────────
+
+  async getCatalogueBrowseFacets(q: CatalogueBrowseFacetsQuery): Promise<CatalogueBrowseFacets | null> {
+    if (!this.browseFacetsRpcAvailable) return null;
+    const editions = q.editions?.filter(Boolean) ?? [];
+    const { data, error, status } = await this.client.rpc('catalogue_browse_facets' as never, {
+      p_tokens: searchTokens(q.query ?? ''),
+      p_set: q.setName ?? null,
+      p_year: q.year ?? null,
+      p_editions: editions.length ? editions : null,
+    } as never);
+    if (error) {
+      // Not applied yet (PGRST202 / 42883 / 404): the app keeps its fixed lists.
+      if (isMissingFunction(error) || status === 404) {
+        this.browseFacetsRpcAvailable = false;
+        return null;
+      }
+      throw new PinRepositoryError('UPSTREAM_ERROR', error.message, error);
+    }
+    return parseCatalogueBrowseFacets(data);
   }
 
   // ── getSetSummaries ────────────────────────────────────────────────────

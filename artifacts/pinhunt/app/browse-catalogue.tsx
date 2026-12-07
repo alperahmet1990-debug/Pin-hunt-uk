@@ -36,7 +36,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import type { CatalogueBrowsePin } from '@workspace/pin-repository';
+import type { CatalogueBrowseFacets, CatalogueBrowsePin } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { ADD_PINS_LABEL } from '@/utils/addPinsOnboarding';
 import { useToast } from '@/components/ui/Toast';
@@ -55,13 +55,16 @@ import { FilterSheet } from '@/components/ui/FilterSheet';
 import { pinGridColumns, pinTileSize, PIN_GRID_GUTTER } from '@/components/ui/PinGrid';
 import { radius, spacing } from '@/constants/theme';
 import { EDITION_OPTIONS, editionLabel } from '@/utils/editionLabel';
+import { facetOptions, type FilterItem } from '@/utils/catalogueFacetOptions';
 
 
 type FilterKey = 'set' | 'year' | 'edition';
 
 // Filter choices. The catalogue is too big to derive them from loaded rows
-// (pins load a page at a time), so years and editions are fixed lists and set
-// names load when the Set filter opens.
+// (pins load a page at a time), so when a filter opens the server says which
+// sets, years and editions still have pins for the other filters and search,
+// with counts (#976). Until that's available (migration 109), years and
+// editions are fixed lists and every set name loads when the Set filter opens.
 const FIRST_YEAR = 1960;
 const YEARS = Array.from({ length: new Date().getFullYear() + 1 - FIRST_YEAR }, (_, i) => new Date().getFullYear() - i);
 const SEARCH_DEBOUNCE_MS = 300;
@@ -102,7 +105,7 @@ export default function BrowseCatalogueScreen() {
     [debouncedQuery, setFilter, yearFilter, editionFilter],
   );
   const {
-    rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames,
+    rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames, loadFacets,
   } = useCatalogueBrowseIndex(browseFilters);
   // Photo status only for the pins loaded so far (not the whole catalogue).
   const loadedIds = useMemo(() => rows.map(r => r.id), [rows]);
@@ -161,25 +164,43 @@ export default function BrowseCatalogueScreen() {
     return s === 'owned' || s === 'for_trade';
   };
 
-  // Set names load the first time the Set filter opens (~13k names).
+  // Choices that still have pins, loaded when a filter opens, for the
+  // filters it was loaded with. `facets: null`: not available, use fixed lists.
+  const facetKey = JSON.stringify(browseFilters);
+  const [facetState, setFacetState] = useState<{ key: string; facets: CatalogueBrowseFacets | null } | null>(null);
+  useEffect(() => {
+    if (openFilter === null || !loadFacets || facetState?.key === facetKey) return;
+    let cancelled = false;
+    loadFacets()
+      .then(facets => { if (!cancelled) setFacetState({ key: facetKey, facets }); })
+      .catch(() => { if (!cancelled) setFacetState({ key: facetKey, facets: null }); });
+    return () => { cancelled = true; };
+  }, [openFilter, loadFacets, facetKey, facetState]);
+  const facets = !loadFacets ? null : facetState?.key === facetKey ? facetState.facets : undefined;
+  const facetsLoading = facets === undefined;
+
+  // Without facets, every set name loads the first time the Set filter opens (~13k names).
   const [setNames, setSetNames] = useState<string[] | null>(null);
   useEffect(() => {
-    if (openFilter !== 'set' || setNames) return;
+    if (openFilter !== 'set' || setNames || facets !== null) return;
     let cancelled = false;
     const fromRows = () => [...new Set(rows.map(r => r.setName))];
     Promise.resolve(loadSetNames ? loadSetNames() : fromRows())
       .then(names => { if (!cancelled) setSetNames([...names].sort((a, b) => a.localeCompare(b))); })
       .catch(() => { if (!cancelled) setSetNames(fromRows()); });
     return () => { cancelled = true; };
-  }, [openFilter, setNames, loadSetNames, rows]);
+  }, [openFilter, setNames, loadSetNames, rows, facets]);
 
   const options = useMemo(() => {
-    return {
-      set: setNames ?? [],
-      year: YEARS,
-      edition: EDITION_OPTIONS,
-    };
-  }, [setNames]);
+    if (!facets) {
+      return {
+        set: (setNames ?? []).map(v => ({ value: v, label: v })),
+        year: YEARS.map(v => ({ value: String(v), label: String(v) })),
+        edition: EDITION_OPTIONS.map(o => ({ value: o.key, label: o.label })),
+      };
+    }
+    return facetOptions(facets, { setName: setFilter, year: yearFilter, edition: editionFilter });
+  }, [facets, setNames, setFilter, yearFilter, editionFilter]);
 
   // Search, set, year and edition are applied on the server; "Hide pins I
   // have" is about this collector's own pins, so it's applied here.
@@ -372,11 +393,7 @@ export default function BrowseCatalogueScreen() {
     </View>
   );
 
-  const filterSheetItems: Array<{ value: string; label: string }> =
-    openFilter === 'set' ? options.set.map(v => ({ value: v, label: v }))
-      : openFilter === 'year' ? options.year.map(v => ({ value: String(v), label: String(v) }))
-        : openFilter === 'edition' ? options.edition.map(o => ({ value: o.key, label: o.label }))
-          : [];
+  const filterSheetItems: FilterItem[] = openFilter ? options[openFilter] : [];
   const filterSheetValue =
     openFilter === 'set' ? setFilter
       : openFilter === 'year' ? (yearFilter ? String(yearFilter) : null)
@@ -635,6 +652,7 @@ export default function BrowseCatalogueScreen() {
         title={openFilter === 'set' ? 'Set' : openFilter === 'year' ? 'Year' : 'Edition'}
         searchable={openFilter === 'set'}
         items={filterSheetItems}
+        loading={facetsLoading || (openFilter === 'set' && facets === null && setNames === null)}
         value={filterSheetValue}
         onSelect={applyFilter}
         onClose={() => setOpenFilter(null)}

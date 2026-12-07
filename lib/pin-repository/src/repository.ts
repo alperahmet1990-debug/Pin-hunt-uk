@@ -2,6 +2,8 @@ import type {
   PinSetSummary,
   CatalogueBrowsePin,
   CatalogueBrowsePageQuery,
+  CatalogueBrowseFacets,
+  CatalogueBrowseFacetsQuery,
   CataloguePin,
   CreatePinInput,
   MissingImageCounts,
@@ -90,6 +92,14 @@ export interface PinRepository {
    * once the catalogue is large (Pin & Pop: ~116k pins).
    */
   getCatalogueBrowsePage(q: CatalogueBrowsePageQuery): Promise<{ rows: CatalogueBrowsePin[]; total: number | null }>;
+
+  /**
+   * The Set, Year and Edition choices that still have pins for these
+   * filters, with counts (same visibility as getCatalogueBrowsePage).
+   * Resolves null when the server does not offer it yet (migration 109 not
+   * applied); callers then keep their fixed lists.
+   */
+  getCatalogueBrowseFacets(q: CatalogueBrowseFacetsQuery): Promise<CatalogueBrowseFacets | null>;
 
   /** Fetch multiple pins by their PinHunt IDs (order not guaranteed). */
   getPinsByIds(pinhuntIds: string[]): Promise<CataloguePin[]>;

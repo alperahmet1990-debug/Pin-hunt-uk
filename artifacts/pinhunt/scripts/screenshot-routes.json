@@ -3964,5 +3964,8 @@
       "Scan 10 boards"
     ],
     "waitFor": "10 of 10 sent."
-  }
+  },
+  {"name": "board-empty", "path": "/board/demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}},
+  {"name": "board-add-pins", "path": "/board/demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}, "click": "Add Pins"},
+  {"name": "browse-catalogue-board", "path": "/browse-catalogue?board=demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}}
 ]

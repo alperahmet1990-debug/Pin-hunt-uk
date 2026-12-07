@@ -9,7 +9,9 @@
  * collector has, see BoardsContext.addPinToBoard).
  *
  * Reached from Search ("Browse the catalogue") and, in add mode, from
- * Collection → + → Add from catalogue (#353). Writes go through CollectionContext's
+ * Collection → + → Add from catalogue (#353). With `board=<id>` (a board's
+ * Add Pins → Search the catalogue, #973) the selection goes straight onto
+ * that board and the screen returns to it. Writes go through CollectionContext's
  * setStatuses (one batched sync), with the same retry behaviour as single adds.
  *
  * Pins already owned or for trade are shown but can't be selected; ISO
@@ -70,7 +72,7 @@ export default function BrowseCatalogueScreen() {
   const router = useRouter();
   // `mode=add` is the "Add from catalogue" entry point (UX-055, #353): same screen,
   // framed for building a collection, with a Done button and running count.
-  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const { mode, board: boardParam } = useLocalSearchParams<{ mode?: string; board?: string }>();
   const addMode = mode === 'add';
   // Three bulk buttons share one row; on narrow phones drop their icons so
   // "For Trade" stays on one line.
@@ -79,7 +81,6 @@ export default function BrowseCatalogueScreen() {
   // Same columns and tile size as every other pin grid (PinGrid, UX-043).
   const columns = pinGridColumns(screenWidth);
   const tileSize = pinTileSize(screenWidth, columns);
-  const screenTitle = addMode ? ADD_PINS_LABEL : 'Catalogue';
   const [addedCount, setAddedCount] = useState(0);
   // Pins added as owned/For Trade this visit, for the photo prompt on Done (UX-056).
   const [addedOwnedIds, setAddedOwnedIds] = useState<string[]>([]);
@@ -112,6 +113,9 @@ export default function BrowseCatalogueScreen() {
   );
   const { collection, setStatuses } = useCollection();
   const { customBoards, createBoard, addPinsToBoard } = useBoards();
+  // Opened from a board's Add Pins (#973): everything selected goes onto it.
+  const targetBoard = boardParam ? customBoards.find(b => b.id === boardParam) ?? null : null;
+  const screenTitle = targetBoard ? 'Add to board' : addMode ? ADD_PINS_LABEL : 'Catalogue';
   const [hideHave, setHideHave] = useState(false);
   const [openFilter, setOpenFilter] = useState<FilterKey | null>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -123,7 +127,7 @@ export default function BrowseCatalogueScreen() {
   const [boardSheetOpen, setBoardSheetOpen] = useState(false);
   // Board adds wait until the pins are Owned in the collection (setStatuses
   // commits on the next render) — same pattern as QuickAddSheet.
-  const [pendingBoard, setPendingBoard] = useState<{ boardId: string; boardName: string; pinIds: string[]; added: number } | null>(null);
+  const [pendingBoard, setPendingBoard] = useState<{ boardId: string; boardName: string; pinIds: string[]; added: number; goBack?: boolean } | null>(null);
 
   useEffect(() => {
     if (!pendingBoard) return;
@@ -133,12 +137,20 @@ export default function BrowseCatalogueScreen() {
     });
     if (!ready) return;
     addPinsToBoard(pendingBoard.boardId, pendingBoard.pinIds);
-    const { boardId, boardName, added } = pendingBoard;
+    const { boardId, boardName, added, goBack } = pendingBoard;
+    const message = `Added to ${boardName}${added > 0 ? ` · ${added} new to your collection` : ''}`;
+    setPendingBoard(null);
+    if (goBack) {
+      // Back to the board the collector came from: they see the pins land.
+      toast.show({ message });
+      if (router.canGoBack()) router.back();
+      else router.replace({ pathname: '/board/[id]', params: { id: boardId } });
+      return;
+    }
     toast.show({
-      message: `Added to ${boardName}${added > 0 ? ` · ${added} new to your collection` : ''}`,
+      message,
       action: { label: 'View board', onPress: () => router.push({ pathname: '/board/[id]', params: { id: boardId } }) },
     });
-    setPendingBoard(null);
   }, [pendingBoard, collection, addPinsToBoard, toast, router]);
 
   const botPad = Platform.OS === 'web' ? 34 : insets.bottom;
@@ -259,11 +271,11 @@ export default function BrowseCatalogueScreen() {
     else leave();
   };
 
-  const addSelectedToBoard = (boardId: string, boardName: string) => {
+  const addSelectedToBoard = (boardId: string, boardName: string, goBack = false) => {
     const pinIds = [...selected];
     const added = addSelected('owned', { confirm: false });
     setBoardSheetOpen(false);
-    setPendingBoard({ boardId, boardName, pinIds, added });
+    setPendingBoard({ boardId, boardName, pinIds, added, goBack });
   };
 
   const addSelectedToNewBoard = (name: string) => {
@@ -387,7 +399,7 @@ export default function BrowseCatalogueScreen() {
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={{ paddingBottom: botPad + (selected.size > 0 ? 180 : addMode ? 100 : 24) }}
+        contentContainerStyle={{ paddingBottom: botPad + (selected.size > 0 ? (targetBoard ? 100 : 180) : addMode || targetBoard ? 100 : 24) }}
         initialNumToRender={8}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         // Pins load a page at a time as the list nears the end.
@@ -499,7 +511,7 @@ export default function BrowseCatalogueScreen() {
                 <Text style={[styles.metaLink, { color: colors.homeMuted }]}>Clear</Text>
               </TouchableOpacity>
             </View>
-            <View style={styles.bottomActions}>
+            {!targetBoard && <View style={styles.bottomActions}>
               <TouchableOpacity
                 onPress={() => addSelected('wanted')}
                 activeOpacity={0.85}
@@ -527,21 +539,35 @@ export default function BrowseCatalogueScreen() {
                 {!narrow && <Feather name="folder-plus" size={15} color={colors.homeInk} />}
                 <Text numberOfLines={1} style={[styles.secondaryLabel, { color: colors.homeInk }]}>Board</Text>
               </TouchableOpacity>
-            </View>
+            </View>}
             <TouchableOpacity
-              onPress={() => addSelected('owned')}
+              onPress={() => (targetBoard ? addSelectedToBoard(targetBoard.id, targetBoard.name, true) : addSelected('owned'))}
               activeOpacity={0.85}
               accessibilityRole="button"
               style={[styles.primaryBtn, { backgroundColor: colors.homeCoral }]}
             >
               <Feather name="plus" size={16} color={colors.homeSurface} />
-              <Text style={[styles.primaryLabel, { color: colors.homeSurface }]}>Add to Collection</Text>
+              <Text numberOfLines={1} style={[styles.primaryLabel, styles.primaryLabelShrink, { color: colors.homeSurface }]}>
+                {targetBoard ? `Add to ${targetBoard.name}` : 'Add to Collection'}
+              </Text>
             </TouchableOpacity>
           </>
         </View>
       )}
 
-      {addMode && selected.size === 0 && (
+      {targetBoard && selected.size === 0 && (
+        <View style={[styles.bottomBar, {
+          backgroundColor: colors.homeSurface,
+          borderTopColor: colors.homeLine,
+          paddingBottom: botPad + spacing.md,
+        }]}>
+          <Text style={[styles.boardHint, { color: colors.homeMuted }]} numberOfLines={2}>
+            Tap pins to add them to {targetBoard.name}. They go in your collection as owned.
+          </Text>
+        </View>
+      )}
+
+      {addMode && !targetBoard && selected.size === 0 && (
         <View style={[styles.bottomBar, {
           backgroundColor: colors.homeSurface,
           borderTopColor: colors.homeLine,
@@ -730,6 +756,8 @@ const styles = StyleSheet.create({
   secondaryLabel: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   primaryBtn: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: radius.pill, paddingVertical: 13 },
   primaryLabel: { fontSize: 14, fontFamily: 'Inter_700Bold' },
+  primaryLabelShrink: { flexShrink: 1 },
+  boardHint: { fontSize: 14, fontFamily: 'Inter_500Medium', textAlign: 'center' },
   sheetBody: { flexShrink: 1, gap: spacing.md },
   sheetSearch: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, height: 40, fontSize: 15, fontFamily: 'Inter_400Regular' },
   sheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },

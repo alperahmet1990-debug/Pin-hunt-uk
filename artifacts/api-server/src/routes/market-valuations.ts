@@ -24,6 +24,14 @@
  * Comparable listings are a separate endpoint behind its own flag
  * (market-comps.ts); nothing here returns listing rows or links.
  *
+ * POST /api/pins/sold-values (#915)
+ *   Body { pinIds: string[] (1–100 public ids), market: "UK" | "US" }.
+ *   One batched read for a list of pin tiles: per pin, the published sold
+ *   value for that market (fair, currency, sold count), or nothing. Same
+ *   rules as above: v2 flag, published markets, region-verified methods;
+ *   only values with sold evidence. Responds { market, values: { [id]: … } }.
+ *   429 after SOLD_VALUES_PER_MINUTE requests a minute from one user.
+ *
  * The v1 routes in market-value.ts are unchanged.
  *
  * GET /api/pins/:pinId/asking-prices (LW-P03, #912)
@@ -40,6 +48,8 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   getMarketValuations,
+  mapMarketValuationRow,
+  MARKET_VALUATION_COLUMNS,
   type MarketCode,
   type MarketValuation,
   type MarketValuationSourceSummary,
@@ -49,6 +59,7 @@ import { valuationV2Enabled } from "../services/market/valuation-v2-service";
 import { basisForCounts, primaryMarket, providerOf, type ValuationBasis } from "../services/market/valuation-v2";
 import { isRegionVerifiedMethod, publishedMarkets } from "../services/market/publication";
 import { askingRangesForPin } from "../services/market/asking";
+import { createRateLimiter, type RateLimiter } from "../services/market/price-request/rate-limit";
 
 const router: IRouter = Router();
 
@@ -205,6 +216,75 @@ router.get("/pins/:pinId/market-valuations", requireUser, async (req: AuthedRequ
   } catch (err) {
     req.log.error({ err: err instanceof Error ? err.message : "unknown" }, "market-valuations read failed");
     res.status(500).json({ error: "Failed to load market valuations" });
+  }
+});
+
+export const SOLD_VALUES_MAX_PINS = 100;
+/** Per user: a list screen asks once per 100 pins, so this leaves plenty for normal browsing. */
+export const SOLD_VALUES_PER_MINUTE = 60;
+let soldValuesLimit: RateLimiter = createRateLimiter(SOLD_VALUES_PER_MINUTE, 60_000);
+
+/** Tests: start the per-user limit afresh. */
+export function resetSoldValuesLimitForTests() {
+  soldValuesLimit = createRateLimiter(SOLD_VALUES_PER_MINUTE, 60_000);
+}
+
+export interface TileSoldValue { currency: string; fair: number; soldCount: number }
+
+router.post("/pins/sold-values", requireUser, async (req: AuthedRequest, res) => {
+  if (!valuationV2Enabled()) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  if (!soldValuesLimit.take(req.userId ?? "")) {
+    res.status(429).json({ error: "too_many_requests" });
+    return;
+  }
+  const body = (req.body ?? {}) as { pinIds?: unknown; market?: unknown };
+  const market = body.market;
+  if (market !== "UK" && market !== "US") {
+    res.status(400).json({ error: "market must be UK or US" });
+    return;
+  }
+  if (!Array.isArray(body.pinIds) || body.pinIds.length === 0 || body.pinIds.length > SOLD_VALUES_MAX_PINS
+    || !body.pinIds.every(id => typeof id === "string" && PIN_ID_RE.test(id))) {
+    res.status(400).json({ error: `pinIds must be 1–${SOLD_VALUES_MAX_PINS} pin ids` });
+    return;
+  }
+  const ids = [...new Set(body.pinIds as string[])];
+  const values: Record<string, TileSoldValue> = {};
+  if (!publishedMarkets().includes(market)) {
+    res.json({ market, values });
+    return;
+  }
+  try {
+    const db = userClient(req.supabaseToken!);
+    const { data: pins, error: pinErr } = await db.from("pins").select("id, pinhunt_id").in("pinhunt_id", ids);
+    if (pinErr) throw new Error("pin lookup failed");
+    const publicId = new Map<string, string>();
+    for (const p of (pins ?? []) as Array<{ id: string; pinhunt_id: string }>) publicId.set(String(p.id), String(p.pinhunt_id));
+    if (publicId.size > 0) {
+      const { data: rows, error } = await db
+        .from("market_valuations")
+        .select(MARKET_VALUATION_COLUMNS)
+        .in("pin_id", [...publicId.keys()])
+        .eq("market", market);
+      if (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== "42P01" && code !== "PGRST205") throw new Error("valuations read failed");
+      }
+      for (const row of (rows ?? []) as unknown as Record<string, unknown>[]) {
+        const v = mapMarketValuationRow(row);
+        const id = v && publicId.get(v.pinId);
+        if (!v || !id || v.market !== market || !isRegionVerifiedMethod(v.methodVersion)) continue;
+        if (v.soldCount <= 0 || v.fair == null || !(v.fair > 0)) continue;
+        values[id] = { currency: v.currency, fair: v.fair, soldCount: v.soldCount };
+      }
+    }
+    res.json({ market, values });
+  } catch (err) {
+    req.log.error({ err: err instanceof Error ? err.message : "unknown" }, "sold-values read failed");
+    res.status(500).json({ error: "Failed to load sold values" });
   }
 });
 

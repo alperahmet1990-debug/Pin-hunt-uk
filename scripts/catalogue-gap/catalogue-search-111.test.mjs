@@ -19,16 +19,32 @@ const sqlFor = async (d, q) => (await d.query(
   "select match_sql, rank_sql from pinhunt_private.catalogue_search_sql($1)", [words(q)])).rows[0];
 const FUZZY = /operator\(extensions\.<%\)/;
 
-let db;
-before(async () => { db = await setUp(R077, M106, M107, M109, M110, M111); });
+// 111 treats a word as spelled right when at least 100 verified pins hold it,
+// so add 120 filler pins holding "Mickey", "Disney", "Hidden" and "Stitch",
+// and 3 holding the typo "Hiden" itself (as staging does).
+const FILLER = `
+  insert into public.pins (pinhunt_id, title, collection, main_character, origin, release_year,
+                           edition_type, verification_status)
+  select 'PHUK-9' || lpad(g::text, 7, '0'), 'Disney Hidden Mickey Stitch Filler ' || g, 'Filler Set',
+         'Mickey Mouse', 'Walt Disney World', 2022, 'Open Edition', 'verified'
+    from generate_series(1, 120) g;
+  insert into public.pins (pinhunt_id, title, collection, main_character, origin, release_year,
+                           edition_type, verification_status)
+  select 'PHUK-8' || lpad(g::text, 7, '0'), 'Hiden Typo ' || g, 'Typo Set', 'Goofy', 'Disney Store', 2021,
+         'Open Edition', 'verified'
+    from generate_series(1, 3) g;`;
 
-test("a word spelled as in the catalogue skips close spelling; a typo keeps it", async () => {
-  for (const q of ["mickey", "disney", "hidden", "villains", "Stitch"]) {
+let db;
+before(async () => { db = await setUp(R077, M106, M107, M109, M110, FILLER, M111); });
+
+test("a word 100+ pins hold skips close spelling; a typo or rare word keeps it", async () => {
+  for (const q of ["mickey", "disney", "hidden", "Stitch"]) {
     const s = await sqlFor(db, q);
     assert.doesNotMatch(s.match_sql, FUZZY, q);
     assert.doesNotMatch(s.rank_sql, FUZZY, q);
   }
-  for (const q of ["hiden", "vilains", "figmnt"]) {
+  // "hiden" is held as typed by 3 pins: still a typo. "villains": 3 pins, rare.
+  for (const q of ["hiden", "vilains", "figmnt", "villains"]) {
     const s = await sqlFor(db, q);
     assert.match(s.match_sql, new RegExp(`'${q}' operator\\(extensions\\.<%\\) p\\.title`), q);
     assert.match(s.rank_sql, FUZZY, q);
@@ -44,7 +60,7 @@ test("a word spelled as in the catalogue skips close spelling; a typo keeps it",
 });
 
 test("the issue's searches find the same pins as 110", async () => {
-  const d110 = await setUp(R077, M106, M107, M109, M110);
+  const d110 = await setUp(R077, M106, M107, M109, M110, FILLER);
   for (const q of ["wdw hidden disney", "hiden mickey", "mickeys very merry", "dlp hidden mickey",
                    "wdw hidden wave a", "wdw hiden wave-a", "disney villains", "disney vilains",
                    "villains", "mickey", "stitch", "wdw stitch", "hm goofy", "figmnt", "a", "mickey's"]) {
@@ -52,6 +68,9 @@ test("the issue's searches find the same pins as 110", async () => {
   }
   await d110.close();
   assert.deepEqual(await browse(db, "disney villains"), [16, 17, 18]); // set first, as 110
+  // A typo a few pins hold still finds the right spelling (staging: 6 pins only, before the 100 rule).
+  const found = await browse(db, "hiden mickey");
+  for (const n of [5, 7, 9, 10, 11]) assert.ok(found.includes(n), `hiden mickey → ${n}`);
 });
 
 test("pins Browse Catalogue never shows stay out", async () => {
@@ -75,7 +94,7 @@ test("odd input is still quoted safely", async () => {
   for (const q of [`"; drop table pins; --`, "\\", "%", "_", "it's", "100%", "o'brien", "a%b_c\\d"]) {
     await browse(db, q);
   }
-  assert.equal((await db.query("select count(*)::int as n from public.pins")).rows[0].n, PINS.length);
+  assert.equal((await db.query("select count(*)::int as n from public.pins")).rows[0].n, PINS.length + 123);
 });
 
 test("the helper stays private and is now stable", async () => {
@@ -98,7 +117,7 @@ test("111 changes only the helper; the guard needs 110", async () => {
 
 test("the rollback restores 110's helper exactly", async () => {
   assert.equal(helper(R111), helper(M110));
-  const d = await setUp(R077, M106, M107, M109, M110, M111, R111);
+  const d = await setUp(R077, M106, M107, M109, M110, FILLER, M111, R111);
   assert.match((await sqlFor(d, "mickey")).match_sql, /'mickey' operator/);
   const { rows: [{ v }] } = await d.query("select provolatile as v from pg_proc where proname = 'catalogue_search_sql'");
   assert.equal(v, "i");

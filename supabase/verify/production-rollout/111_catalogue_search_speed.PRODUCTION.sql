@@ -18,10 +18,10 @@
 -- spelled right. For "disney" the same check ran in the score of most pins.
 --
 -- What: pinhunt_private.catalogue_search_sql (110) checks close spelling
--- only for a word that no verified pin holds as typed in its title, set
--- (collection / normalised_series) or main character: a typo such as
--- "hiden" or "vilains". It looks that up once per word, by the trigram
--- indexes (075). A word found as typed matches literally in the same ten
+-- only for a word that fewer than 100 verified pins hold as typed in their
+-- title, set (collection / normalised_series) or main character: a typo
+-- such as "hiden" or "vilains" (staging has a few pins holding "hiden"
+-- itself, so "none" is not enough). It counts up to 100 once per word. A word found as typed matches literally in the same ten
 -- fields as before. Everything else in 110 is unchanged, and the list and
 -- the filter counts keep using the same helper, so they still agree.
 -- The helper is now STABLE (it reads pins); it stays private (no grants).
@@ -150,18 +150,19 @@ begin
       v_set := v_set || format('p.collection ilike %1$L or p.normalised_series ilike %1$L or ', v_pat);
       v_who := v_who || format('p.main_character ilike %1$L or p.all_characters ilike %1$L or p.origin ilike %1$L or ', v_pat);
     end loop;
-    -- Close spelling only for a word the catalogue doesn't hold as typed
-    -- (111): a typo such as "hiden". A word found as typed ("mickey",
-    -- "disney") matches literally, without scoring the close spelling of
-    -- every pin, which was most of the time of a broad search. A word with
+    -- Close spelling only for a word fewer than 100 verified pins hold as
+    -- typed (111): a typo such as "hiden" (a few pins may hold the typo
+    -- itself). A common word ("mickey", "disney") matches literally, without
+    -- scoring the close spelling of every pin, which was most of the time of
+    -- a broad search. A word with
     -- an apostrophe ("mickey's") keeps close spelling, so it still finds
     -- "Mickey" as it did in 110.
     v_known := false;
     if length(v_word) >= 4 and v_word !~ '[[:digit:] '']' then
       execute format(
-        'select exists (select 1 from public.pins p where p.verification_status = ''verified'''
+        'select count(*) >= 100 from (select 1 from public.pins p where p.verification_status = ''verified'''
         || ' and (p.title ilike %1$L or p.collection ilike %1$L or p.normalised_series ilike %1$L'
-        || ' or p.main_character ilike %1$L))',
+        || ' or p.main_character ilike %1$L) limit 100) x',
         '%' || replace(replace(replace(v_word, '\', '\\'), '%', '\%'), '_', '\_') || '%')
         into v_known;
     end if;

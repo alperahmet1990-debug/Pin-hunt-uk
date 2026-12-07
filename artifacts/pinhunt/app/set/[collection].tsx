@@ -130,6 +130,8 @@ export default function SetDetailScreen() {
   // Home-market sold values for the set's tiles (#915): one request for the set.
   const setPinIds = useMemo(() => displayPins.map(p => p.id), [displayPins]);
   const soldLabelFor = useTileSoldValues(loading ? [] : setPinIds);
+  // The list re-renders when the selection or the sold labels change, not on every render.
+  const listExtraData = useMemo(() => [selection.selected, soldLabelFor], [selection.selected, soldLabelFor]);
 
   // Footer actions for the missing pins (UX-021): who has them, and ISO in one go.
   const missingIds = useMemo(() => missingPins.map(p => p.id), [missingPins]);
@@ -325,7 +327,7 @@ export default function SetDetailScreen() {
           keyExtractor={p => p.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.grid, { paddingBottom: botPad + (showFooter || selection.active ? FOOTER_SPACE : 0) }]}
-          extraData={[selection.selected, soldLabelFor]}
+          extraData={listExtraData}
           renderTile={(item, size) => {
             const isOwned = ownedIds.has(item.id);
             const entry = getEntry(item.id);

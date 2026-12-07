@@ -429,6 +429,8 @@ export default function CollectionScreen() {
   // For Trade tiles show a home-market sold value where one is published (#915): one request for the list.
   const traderPinIds = useMemo(() => (activeTab === 'traders' ? filteredTraderPins.map(p => p.id) : []), [activeTab, filteredTraderPins]);
   const soldLabelFor = useTileSoldValues(traderPinIds);
+  // The list re-renders when the selection or the sold labels change, not on every render.
+  const listExtraData = useMemo(() => [selection.selected, soldLabelFor], [selection.selected, soldLabelFor]);
   const gridData = useMemo<GridItem[]>(() => {
     if (activeTab === 'boards') {
       // Nothing collected and no boards yet: the "start collecting" empty state.
@@ -840,7 +842,7 @@ export default function CollectionScreen() {
         columnWrapperStyle={numColumns === 1 ? undefined : pinGrid ? s.pinGridRow : s.gridRow}
         ItemSeparatorComponent={boardList ? () => <View style={{ height: spacing.sm }} /> : undefined}
         contentContainerStyle={[s.flatListContent, { paddingBottom: botPad + (selection.active && !sidePanel ? BULK_BAR_HEIGHT : 0) }]}
-        extraData={[selection.selected, soldLabelFor]}
+        extraData={listExtraData}
         renderItem={({ item }) => {
           if ('isNewBoard' in item) {
             return boardList ? (

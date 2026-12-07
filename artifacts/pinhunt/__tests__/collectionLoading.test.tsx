@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, render, screen } from '@testing-library/react-native';
 import CollectionScreen from '../app/(tabs)/collection';
+jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
 
 // UX-045: while the pins behind your collection are loading, the grid shows
 // placeholders, not "No pins yet".

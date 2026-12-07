@@ -2,6 +2,7 @@ import React from 'react';
 import { Share } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import CollectionScreen from '../app/(tabs)/collection';
+jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
 
 // #146: Share on the ISO and For Trade tabs.
 const mockPush = jest.fn();

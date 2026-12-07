@@ -12,10 +12,11 @@
  * device, as before.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { matchesMaker, type CatalogueBrowsePin } from '@workspace/pin-repository';
+import { computeCatalogueBrowseFacets, matchesMaker, type CatalogueBrowseFacets, type CatalogueBrowsePin } from '@workspace/pin-repository';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
-  START, browseTotal, nextBrowsePage, splitYear,
+  START, browseTotal, facetsQuery, nextBrowsePage, splitYear,
   type BrowseCursor, type BrowseFilters,
 } from '@/utils/catalogueBrowsePager';
 
@@ -28,13 +29,36 @@ let cachedUnfiltered: { rows: CatalogueBrowsePin[]; cursor: BrowseCursor } | nul
 // The whole catalogue's count, once known (it loads separately from the rows).
 let cachedCatalogueTotal: number | null = null;
 
-/** A database timeout reads as gibberish to collectors ("canceling statement due to statement timeout"). */
+/** Forget the cached pages and count, so the next open loads them again. */
+// Bumped by each reset: a fetch that started before it must not refill the cache.
+let cacheEpoch = 0;
+
+export function resetCatalogueBrowseCache() {
+  cacheEpoch++;
+  cachedUnfiltered = null;
+  cachedCatalogueTotal = null;
+}
+
+// Forget the cache when the account signs out or switches (#642), as
+// useCatalogueCoverage does, so the next collector never sees the last one's pages.
+let cacheUserId: string | null = null;
+if (isSupabaseConfigured && typeof supabase?.auth?.onAuthStateChange === 'function') {
+  supabase.auth.onAuthStateChange((event, session) => {
+    const userId = session?.user?.id ?? null;
+    if (event === 'SIGNED_OUT' || (cacheUserId !== null && userId !== null && userId !== cacheUserId)) resetCatalogueBrowseCache();
+    cacheUserId = event === 'SIGNED_OUT' ? null : userId ?? cacheUserId;
+  });
+}
+
+/** Collector-facing error text. A database timeout reads as gibberish to collectors ("canceling statement due to statement timeout"). */
 export function browseErrorMessage(e: unknown): string {
   const msg = e instanceof Error ? e.message : '';
   if (/statement timeout|canceling statement|timed? ?out/i.test(msg)) {
     return 'The catalogue took too long to load. Pull down to try again.';
   }
-  return msg || 'Could not load the catalogue.';
+  // Other errors (network, server) are not worded for collectors either (#642).
+  if (__DEV__ && msg) console.warn('Catalogue browse failed:', msg);
+  return 'Could not load the catalogue. Pull down to try again.';
 }
 
 const isUnfiltered = (f: BrowseFilters) => !f.query.trim() && f.setName === null && f.year === null && f.edition === null && !f.maker;
@@ -46,6 +70,39 @@ function matchesQuery(pin: CatalogueBrowsePin, tokens: string[]) {
     pin.releaseYear ? String(pin.releaseYear) : '',
   ].join(' ').toLowerCase();
   return tokens.every(t => haystack.includes(t));
+}
+
+const queryTokens = (query: string) => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+/** On-device match for filters already through splitYear (mock mode, and the collector's own pins). */
+function rowMatcher(f: BrowseFilters) {
+  const tokens = queryTokens(f.query);
+  // An edition option matches each of its stored spellings, as on the server.
+  const editions = new Set(facetsQuery(f).editions ?? []);
+  return (r: CatalogueBrowsePin & { origin?: string }) =>
+    (!f.setName || r.setName === f.setName)
+    && (!f.year || r.releaseYear === f.year)
+    && (!f.edition || (r.edition !== undefined && editions.has(r.edition)))
+    && matchesMaker(f.maker, r)
+    && matchesQuery(r, tokens);
+}
+
+type CataloguePins = ReturnType<typeof usePinCatalogue>['pins'];
+
+/** Mock mode (no Supabase): the context's pins as browse rows (with origin, for the Maker filter). */
+function mockRows(pins: CataloguePins): Array<CatalogueBrowsePin & { origin?: string }> {
+  return pins.map(p => ({
+    id: p.id,
+    title: p.title,
+    setName: p.collection || 'Uncategorised',
+    brand: p.brand,
+    releaseYear: p.releaseYear,
+    edition: p.edition,
+    imageUrl: p.imageUrl,
+    mainCharacter: p.mainCharacter,
+    allCharacters: p.allCharacters ?? p.characters.join(';'),
+    origin: p.origin,
+  }));
 }
 
 export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
@@ -78,25 +135,8 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
   const load = useCallback(async (reset: boolean) => {
     const f = effective();
     if (!repository) {
-      const tokens = f.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const all = pinsRef.current.map(p => ({
-        id: p.id,
-        title: p.title,
-        setName: p.collection || 'Uncategorised',
-        brand: p.brand,
-        releaseYear: p.releaseYear,
-        edition: p.edition,
-        imageUrl: p.imageUrl,
-        mainCharacter: p.mainCharacter,
-        allCharacters: p.allCharacters ?? p.characters.join(';'),
-        origin: p.origin,
-      }));
-      const out = all.filter(r =>
-        (!f.setName || r.setName === f.setName)
-        && (!f.year || r.releaseYear === f.year)
-        && (!f.edition || r.edition === f.edition)
-        && matchesMaker(f.maker, r)
-        && matchesQuery(r, tokens));
+      const all = mockRows(pinsRef.current);
+      const out = all.filter(rowMatcher(f));
       setRows(out);
       setTotal(out.length);
       setCatalogueTotal(all.length);
@@ -106,6 +146,7 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
     }
     if (!reset && (busy.current || cursorRef.current.phase === 'done')) return;
     const gen = reset ? ++generation.current : generation.current;
+    const epoch = cacheEpoch;
     busy.current = true;
     setError(null);
     if (reset) { setLoading(true); cursorRef.current = START; }
@@ -119,7 +160,7 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
         setTotal(count);
         if (isUnfiltered(f)) {
           setCatalogueTotal(count);
-          cachedCatalogueTotal = count;
+          if (epoch === cacheEpoch) cachedCatalogueTotal = count;
         }
       }).catch(() => {});
     }
@@ -129,7 +170,7 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
       cursorRef.current = result.cursor;
       setHasMore(result.cursor.phase !== 'done');
       setRows(prev => (reset ? result.rows : [...prev, ...result.rows]));
-      if (isUnfiltered(f)) {
+      if (isUnfiltered(f) && epoch === cacheEpoch) {
         const prevRows = reset ? [] : (cachedUnfiltered?.rows ?? []);
         cachedUnfiltered = { rows: [...prevRows, ...result.rows], cursor: result.cursor };
       }
@@ -171,7 +212,8 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
   useEffect(() => {
     if (!repository || catalogueTotal !== null || isUnfiltered(effective())) return;
     let cancelled = false;
-    browseTotal(page, NO_FILTERS).then(n => { cachedCatalogueTotal = n; if (!cancelled) setCatalogueTotal(n); }).catch(() => {});
+    const epoch = cacheEpoch;
+    browseTotal(page, NO_FILTERS).then(n => { if (epoch === cacheEpoch) cachedCatalogueTotal = n; if (!cancelled) setCatalogueTotal(n); }).catch(() => {});
     return () => { cancelled = true; };
   }, [repository, catalogueTotal, page, effective]);
 
@@ -187,5 +229,42 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
     return [...new Set(pinsRef.current.map(p => p.collection || 'Uncategorised'))];
   }, [repository]);
 
-  return { rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames };
+  /**
+   * The Set, Year and Edition choices that still have pins under the current
+   * search and filters, with counts (#976). null when the server can't answer
+   * yet (migration 109 not applied): the screen keeps its fixed lists.
+   */
+  const loadFacets = useCallback(async (filters?: BrowseFilters): Promise<CatalogueBrowseFacets | null> => {
+    // Without filters: the screen's own. The Filters screen passes its draft (#986).
+    const f = filters ? splitYear(filters) : effective();
+    const q = facetsQuery(f);
+    if (repository) return repository.getCatalogueBrowseFacets(q);
+    const tokens = queryTokens(f.query);
+    return computeCatalogueBrowseFacets(mockRows(pinsRef.current).filter(r => matchesQuery(r, tokens)), q);
+  }, [repository, effective]);
+
+  /**
+   * How many pins match these filters: the same count query as the list's
+   * total (browseTotal), for the Filters screen's "Show N pins" when the
+   * facets can't answer (#986).
+   */
+  const countPins = useCallback(async (filters: BrowseFilters): Promise<number> => {
+    const f = splitYear(filters);
+    if (repository) return browseTotal(page, f);
+    return mockRows(pinsRef.current).filter(rowMatcher(f)).length;
+  }, [repository, page]);
+
+  /**
+   * Which of these pin ids match the filters, judged on the device from the
+   * pins already loaded (the collector's own pins always are). Used to take
+   * "pins I have" out of a count without asking the server (#986).
+   */
+  const matchingIds = useCallback((ids: string[], filters: BrowseFilters): string[] => {
+    if (ids.length === 0) return [];
+    const wanted = new Set(ids);
+    const matches = rowMatcher(splitYear(filters));
+    return mockRows(pinsRef.current.filter(p => wanted.has(p.id))).filter(matches).map(r => r.id);
+  }, []);
+
+  return { rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames, loadFacets, countPins, matchingIds };
 }

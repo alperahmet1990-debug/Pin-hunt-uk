@@ -5,6 +5,7 @@ import BoardDetailScreen from '../app/board/[id]';
 const mockPush = jest.fn();
 const mockPin = { id: 'p1', title: 'Mickey', collection: 'Park Icons', characters: [], releaseYear: 2022 };
 const mockBoard = { id: 'b1', name: 'New board', pinIds: [] as string[], createdAt: '', isCustom: true };
+let mockBoardPins: unknown[] = [];
 let mockCollection: Record<string, unknown> = {};
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -24,7 +25,7 @@ jest.mock('@/hooks/useMarketValue', () => ({ useLatestMarketValue: () => null, f
 jest.mock('@/context/BoardsContext', () => ({
   useBoards: () => ({
     getBoardById: () => mockBoard,
-    getBoardPins: () => [],
+    getBoardPins: () => mockBoardPins,
     addPinToBoard: jest.fn(),
     removePinFromBoard: jest.fn(),
     removePinsFromBoard: jest.fn(),
@@ -46,26 +47,43 @@ const openAddPins = async () => {
   await fireEvent.press((await screen.findAllByText('Add Pins'))[0]);
 };
 
-describe('Add Pins on a board when there is nothing to add (#391)', () => {
-  beforeEach(() => jest.clearAllMocks());
+describe('Add Pins on a board: from my collection, or search the catalogue (#391, #973)', () => {
+  beforeEach(() => { jest.clearAllMocks(); mockBoard.pinIds = []; mockBoardPins = []; });
 
-  it('points a collector with no pins to the catalogue', async () => {
+  it('offers the catalogue to a collector with no pins, set to this board', async () => {
     mockCollection = {};
     await openAddPins();
+    expect(screen.getByText('FROM MY COLLECTION')).toBeTruthy();
+    expect(screen.getByText(/No pins marked owned yet/)).toBeTruthy();
     expect(screen.queryByText(/already on this board/)).toBeNull();
-    await fireEvent.press(await screen.findByText('Browse Catalogue'));
-    expect(mockPush).toHaveBeenCalledWith('/browse-catalogue');
+    await fireEvent.press(screen.getByTestId('add-pins-catalogue'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/browse-catalogue', params: { board: 'b1' } });
   });
 
   it('does not count ISO pins as pins they own', async () => {
     mockCollection = { p1: { pinId: 'p1', status: 'wanted', quantity: 1 } };
     await openAddPins();
-    expect(await screen.findByText("You don't have any pins yet")).toBeTruthy();
+    expect(await screen.findByText(/No pins marked owned yet/)).toBeTruthy();
   });
 
-  it('offers owned pins as before', async () => {
+  it('offers both: the catalogue and the owned pins', async () => {
     mockCollection = { p1: { pinId: 'p1', status: 'owned', quantity: 1 } };
     await openAddPins();
-    expect(screen.queryByText("You don't have any pins yet")).toBeNull();
+    expect(screen.queryByText(/No pins marked owned yet/)).toBeNull();
+    expect(screen.getByText('Search the catalogue')).toBeTruthy();
+    expect(screen.getByText('FROM MY COLLECTION')).toBeTruthy();
+    expect(screen.getByText('Mickey')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('add-pins-catalogue'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/browse-catalogue', params: { board: 'b1' } });
+  });
+
+  it('says when every owned pin is already on the board, and still offers the catalogue', async () => {
+    mockCollection = { p1: { pinId: 'p1', status: 'owned', quantity: 1 } };
+    mockBoard.pinIds = ['p1'];
+    mockBoardPins = [mockPin];
+    await render(<BoardDetailScreen />);
+    await fireEvent.press((await screen.findAllByText('Add Pins'))[0]);
+    expect(await screen.findByText('All your owned pins are already on this board.')).toBeTruthy();
+    expect(screen.getByTestId('add-pins-catalogue')).toBeTruthy();
   });
 });

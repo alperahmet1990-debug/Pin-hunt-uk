@@ -2,6 +2,8 @@ import type {
   PinSetSummary,
   CatalogueBrowsePin,
   CatalogueBrowsePageQuery,
+  CatalogueBrowseFacets,
+  CatalogueBrowseFacetsQuery,
   CataloguePin,
   CreatePinInput,
   MissingImageCounts,
@@ -91,6 +93,14 @@ export interface PinRepository {
    */
   getCatalogueBrowsePage(q: CatalogueBrowsePageQuery): Promise<{ rows: CatalogueBrowsePin[]; total: number | null }>;
 
+  /**
+   * The Set, Year and Edition choices that still have pins for these
+   * filters, with counts (same visibility as getCatalogueBrowsePage).
+   * Resolves null when the server does not offer it yet (migration 109 not
+   * applied); callers then keep their fixed lists.
+   */
+  getCatalogueBrowseFacets(q: CatalogueBrowseFacetsQuery): Promise<CatalogueBrowseFacets | null>;
+
   /** Fetch multiple pins by their PinHunt IDs (order not guaranteed). */
   getPinsByIds(pinhuntIds: string[]): Promise<CataloguePin[]>;
 
@@ -163,6 +173,14 @@ export interface PinRepository {
    * NEVER touches user collection records, photos, notes or trade history.
    */
   updatePin(pinhuntId: string, input: UpdatePinInput): Promise<CataloguePin>;
+
+  /**
+   * Set a pin's front photo only while its current one is still `expected`
+   * (null: no photo). A compare-and-set, so two reviewers approving photos of
+   * the same pin can't silently overwrite each other (#916). `imageUrl` null
+   * clears it. True when it was set. Optional: not every repository has it.
+   */
+  setPinImageIfCurrent?(pinhuntId: string, imageUrl: string | null, expected: string | null): Promise<boolean>;
 
   /**
    * Permanently delete a pin from the catalogue (by pinhunt_id).

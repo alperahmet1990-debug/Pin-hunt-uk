@@ -112,7 +112,8 @@ export type {
 
 // ─── Catalogue repository ─────────────────────────────────────────────────────
 export type { PinRepository } from './repository';
-export type { PinSetSummary, CatalogueBrowsePin, CatalogueBrowsePageQuery } from './types';
+export type { PinSetSummary, CatalogueBrowsePin, CatalogueBrowsePageQuery, CatalogueBrowseFacets, CatalogueBrowseFacetsQuery, CatalogueFacetCount } from './types';
+export { computeCatalogueBrowseFacets, parseCatalogueBrowseFacets } from './browse-facets';
 export { PinRepositoryError } from './repository';
 export { homeMarketFromCountry, SUSPENSION_REASON_MAX, REMOVED_MESSAGE_BODY, MESSAGE_REMOVAL_REASON_MAX, SUBMISSION_CHECK_ANSWERS } from './types';
 export { safeDisplayName } from './display-name';
@@ -122,6 +123,7 @@ export type { PinRepositoryErrorCode } from './repository';
 
 export {
   createSupabasePinRepository,
+  idSearch,
 } from './supabase-repository';
 export type { SupabasePinRepositoryOptions } from './supabase-repository';
 

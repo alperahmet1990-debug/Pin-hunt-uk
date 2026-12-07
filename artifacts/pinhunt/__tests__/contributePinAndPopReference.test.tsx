@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import ContributeImageScreen from '../app/contribute-image/[pinId]';
 import { saveAiPhotoConsent } from '../utils/aiPhotoConsent';
+import { shootPinCamera } from './helpers/pinCamera';
 
 // An admin (the App Creator included) adding a photo sees the pin's Pin & Pop
 // image, next to the pin and next to their cleaned photo. Collectors never do.
@@ -28,6 +29,10 @@ jest.mock('@/hooks/useCatalogueCoverage', () => ({
   getCachedCoverage: () => undefined,
   markCoveragePending: jest.fn(),
   markCoveragePublished: jest.fn(),
+}));
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: jest.fn(() => Promise.resolve({ uri: 'file:///cropped.jpg', width: 2000, height: 2000, base64: 'cam64' })),
+  SaveFormat: { JPEG: 'jpeg' },
 }));
 jest.mock('expo-image-picker', () => ({
   requestCameraPermissionsAsync: jest.fn(() => Promise.resolve({ status: 'granted' })),
@@ -69,6 +74,7 @@ describe('Pin & Pop reference on Add a Photo', () => {
     await waitFor(() => expect(screen.getByTestId('pin-and-pop-reference')).toBeTruthy());
     await fireEvent(screen.getAllByRole('switch')[0], 'valueChange', true);
     await fireEvent.press(screen.getByText('Take photo'));
+    await shootPinCamera();
     await waitFor(() => expect(screen.getByTestId('pin-and-pop-compare')).toBeTruthy());
     expect(screen.getByText('Your photo')).toBeTruthy();
   });

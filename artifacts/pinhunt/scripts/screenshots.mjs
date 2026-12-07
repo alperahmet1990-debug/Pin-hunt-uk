@@ -14,7 +14,8 @@
 //   --base <git-ref>    also capture "before" from that ref (built in a temp worktree)
 //   --routes a,b        route names from scripts/screenshot-routes.json (default: all).
 //                       A route may set "upload": "<label>" to tap a button that opens the
-//                       photo picker and give it a fixture image, "click": "<label>" to tap
+//                       photo picker and give it a fixture image ("uploadCount": n gives it n
+//                       copies, for a multi-photo picker), "click": "<label>" to tap
 //                       a tab/segment/button, "type": "<text>" to type into the first text
 //                       field, and "scroll": "end" to capture the bottom of a scrolling screen
 //                       (applied in that order). "click" may also be a list of labels, tapped
@@ -29,6 +30,8 @@
 //                       requests locally (key may start with a method, e.g. "POST /x"); any
 //                       other API request is still blocked. "scrollTo": "<text>" scrolls the
 //                       element with that exact text to the top of the view before the capture.
+//                       "waitFor": "<text>" waits (up to 15 s) for an element with that exact
+//                       text before scrolling and capturing (e.g. work that finishes in the background).
 //   --route name=/path  extra ad-hoc route (repeatable)
 //   --viewports 390x844,320x568   --schemes light,dark
 //   --out <dir>         default <repo>/.screenshots
@@ -152,14 +155,17 @@ function findChrome() {
 }
 
 // Innermost element whose visible text is exactly `text` (a tab, segment or button label),
-// else a visible element with that accessibility label (icon-only buttons such as +).
+// else a visible element with that accessibility label (icon-only buttons such as +),
+// else a visible element with that testID (a button whose label holds a count).
 // Runs in the page, so it must stay self-contained.
 function clickByText(text) {
   const matches = [...document.querySelectorAll('body *')].filter(el =>
     el.childElementCount === 0 && el.textContent.trim() === text && el.getBoundingClientRect().width > 0);
   const labelled = matches.length ? [] : [...document.querySelectorAll('[aria-label]')].filter(el =>
     el.getAttribute('aria-label') === text && el.getBoundingClientRect().width > 0);
-  const target = matches[0]?.closest('[role="button"],[role="tab"],button,a,[tabindex]') ?? matches[0] ?? labelled[0];
+  const byTestId = matches.length || labelled.length ? [] : [...document.querySelectorAll('[data-testid]')].filter(el =>
+    el.getAttribute('data-testid') === text && el.getBoundingClientRect().width > 0);
+  const target = matches[0]?.closest('[role="button"],[role="tab"],button,a,[tabindex]') ?? matches[0] ?? labelled[0] ?? byTestId[0];
   target?.click();
   return Boolean(target);
 }
@@ -251,7 +257,7 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
               page.waitForFileChooser({ timeout: 5_000 }),
               page.evaluate(clickByText, route.upload),
             ]).catch(() => { throw new Error(`Route "${route.name}": "${route.upload}" did not open a file chooser`); });
-            await chooser.accept([UPLOAD_FIXTURE]);
+            await chooser.accept(Array.from({ length: Math.max(1, Number(route.uploadCount) || 1) }, () => UPLOAD_FIXTURE));
             await new Promise(r => setTimeout(r, 1200));
           }
           if (identify || route.consent) await new Promise(r => setTimeout(r, 1200)); // let the result render
@@ -261,11 +267,22 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
             await new Promise(r => setTimeout(r, 800));
           }
           if (route.type) {
-            // Type into the screen's first text field (e.g. a search query).
-            const input = await page.$('input, textarea');
+            // Type into the screen's first text field (e.g. a search query),
+            // or the one whose placeholder is route.typeInto (e.g. a sheet's search).
+            const input = route.typeInto
+              ? await page.evaluateHandle(ph => [...document.querySelectorAll('input, textarea')]
+                  .find(e => e.placeholder === ph) ?? null, route.typeInto).then(h => h.asElement())
+              : await page.$('input, textarea');
             if (!input) throw new Error(`Route "${route.name}": no text field to type into`);
             await input.type(route.type);
             await new Promise(r => setTimeout(r, 1200));
+          }
+          if (route.waitFor) {
+            await page.waitForFunction(text => [...document.querySelectorAll('body *')].some(e =>
+              e.childElementCount === 0 && e.textContent.trim() === text && e.getBoundingClientRect().width > 0),
+            { timeout: 15_000 }, route.waitFor)
+              .catch(() => { throw new Error(`Route "${route.name}": "${route.waitFor}" did not appear`); });
+            await new Promise(r => setTimeout(r, 300));
           }
           if (route.scrollTo) {
             const found = await page.evaluate(scrollToText, route.scrollTo);

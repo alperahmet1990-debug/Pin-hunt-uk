@@ -1156,10 +1156,17 @@ export interface CatalogueBrowsePin {
 
 /**
  * One page request for Browse Catalogue (getCatalogueBrowsePage). Rows come
- * ordered by set, then title, then id.
+ * ordered by set, then title, then id. A typed search (query) with
+ * catalogue_browse_search (migration 110) comes best match first instead:
+ * the set holding the closest pin first, then the closest pins in that set,
+ * then title and id. Each set's pins stay together either way.
  */
 export interface CatalogueBrowsePageQuery {
-  /** Search words: every word must match a field (same rule as searchPins). */
+  /**
+   * Search words: every word must match a field. With migration 110 a word
+   * also matches by known abbreviation (wdw, dlp, ...), close spelling and
+   * the park, as Contribute pictures (106/107); without it, exactly (076).
+   */
   query?: string;
   /** Exact set (pins.collection). */
   setName?: string;
@@ -1180,6 +1187,49 @@ export interface CatalogueBrowsePageQuery {
    * total is large, which costs almost nothing (the unfiltered catalogue).
    */
   withCount?: boolean | 'estimated';
+  /**
+   * 'set' (default): set, then title, then id. 'newest': newest first, by
+   * pinhunt_id descending (Pin & Pop pins are PHUK-(10,000,000 + their id), so
+   * the latest additions come first, as in the coverage 'newest' sort).
+   */
+  sort?: 'set' | 'newest';
+}
+
+/**
+ * Filters for getCatalogueBrowseFacets: the same as a Browse Catalogue page
+ * (getCatalogueBrowsePage), without paging.
+ */
+export interface CatalogueBrowseFacetsQuery {
+  /** Search words: every word must match a field (same rule as getCatalogueBrowsePage). */
+  query?: string;
+  /** Exact set (pins.collection). */
+  setName?: string;
+  year?: number;
+  /** Any of these edition_type values (stored spellings). */
+  editions?: string[];
+}
+
+/** One filter choice and how many browsable pins it has. */
+export interface CatalogueFacetCount<T extends string | number = string> {
+  value: T;
+  count: number;
+}
+
+/**
+ * The Set, Year and Edition choices that still have pins under a search and
+ * filters, with pin counts. Each list ignores its own filter (the set list
+ * applies the year, editions and search but not the set), so the other
+ * choices in that filter stay available.
+ */
+export interface CatalogueBrowseFacets {
+  /** Named sets (pins.collection), by name. */
+  sets: CatalogueFacetCount<string>[];
+  /** True when the server capped the set list. */
+  setsTruncated: boolean;
+  /** Release years, newest first. */
+  years: CatalogueFacetCount<number>[];
+  /** edition_type values as stored (several spellings can mean one edition). */
+  editions: CatalogueFacetCount<string>[];
 }
 
 /** One row of get_catalogue_image_coverage() — a pin and its photo status. */

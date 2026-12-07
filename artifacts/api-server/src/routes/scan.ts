@@ -287,6 +287,21 @@ const severalPinsWarned = new Map<string, string>();
 // placeholder.
 const SCAN_MODEL = process.env.OPENAI_SCAN_MODEL ?? "gpt-5.6-luna";
 
+/**
+ * Model for stage 1 only (describe: which character, which series). Naming
+ * the character is what the catalogue search hangs on, and the efficient
+ * tier misreads some art styles: a chibi Kuzco came back as Moana, Raya or
+ * Mulan in every run, where gpt-5.5 named Kuzco every time, in about 2 s and
+ * ~60 output tokens. On 12 staging catalogue photos the right pin came first
+ * 7 times with gpt-5.5 describing, 5 with gpt-5.6-luna (6 Dec 2026).
+ * OPENAI_SCAN_DESCRIBE_MODEL overrides it. Ranking and the check stay on
+ * SCAN_MODEL.
+ */
+export const DEFAULT_SCAN_DESCRIBE_MODEL = "gpt-5.5";
+export function scanDescribeModel(env: NodeJS.ProcessEnv = process.env): string {
+  return env.OPENAI_SCAN_DESCRIBE_MODEL?.trim() || DEFAULT_SCAN_DESCRIBE_MODEL;
+}
+
 router.post("/scan/identify", requireUser, async (req, res) => {
   if (!isAiConfigured()) {
     res.status(503).json({ error: "Scan/Identify is not configured on this server yet." });
@@ -400,7 +415,7 @@ router.post("/scan/identify", requireUser, async (req, res) => {
     // and whatever Vision found. It just mustn't eat ranking's time.
     const describeResp = await withScanReasoning((extra) => openai.chat.completions.create({
       ...extra,
-      model: SCAN_MODEL,
+      model: scanDescribeModel(),
       max_completion_tokens: 2048,
       messages: [
         {

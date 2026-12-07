@@ -35,9 +35,11 @@ interface CompactPinTileProps {
   onLongPress?: () => void;
   accessibilityActions?: AccessibilityActionInfo[];
   onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
+  /** "UK sold ~£12" under the name (#915). */
+  soldLabel?: string;
 }
 
-export function CompactPinTile({ pin, displayTitle, titleLines, owned, size, onPress, onQuickAdd, status, copies, selected, onLongPress, accessibilityActions, onAccessibilityAction }: CompactPinTileProps) {
+export function CompactPinTile({ pin, displayTitle, titleLines, owned, size, onPress, onQuickAdd, status, copies, selected, onLongPress, accessibilityActions, onAccessibilityAction, soldLabel }: CompactPinTileProps) {
   return (
     <PinTile
       title={pin.title}
@@ -54,6 +56,7 @@ export function CompactPinTile({ pin, displayTitle, titleLines, owned, size, onP
       missing={!owned}
       selected={selected}
       onQuickAdd={!owned ? onQuickAdd : undefined}
+      soldLabel={soldLabel}
     />
   );
 }

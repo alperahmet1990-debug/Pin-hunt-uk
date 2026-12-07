@@ -19,6 +19,10 @@ const state = vi.hoisted(() => ({
   rawRemoved: [] as Array<{ bucket: string; paths: string[] }>,
   rawCleared: [] as string[],
   rawRemoveError: null as { message: string } | null,
+  // #916 races: another approval sets the pin's photo just before ours writes;
+  // another admin's review lands just before ours is recorded.
+  raceImageUrl: undefined as string | undefined,
+  conflictStatus: undefined as string | undefined,
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
@@ -59,6 +63,13 @@ vi.mock("@workspace/pin-repository", async (importOriginal) => ({
       state.updatedPins.push({ id, imageUrl: input.imageUrl });
       state.pinImageUrl = input.imageUrl;
     },
+    setPinImageIfCurrent: async (id: string, imageUrl: string | null, expected: string | null) => {
+      if (state.raceImageUrl !== undefined) { state.pinImageUrl = state.raceImageUrl; state.raceImageUrl = undefined; }
+      if ((state.pinImageUrl ?? null) !== expected) return false;
+      state.updatedPins.push({ id, imageUrl: imageUrl as string });
+      state.pinImageUrl = imageUrl ?? undefined;
+      return true;
+    },
   }),
   createSupabaseUserRepository: () => ({
     getPendingContributedImages: async () => state.pending,
@@ -70,6 +81,11 @@ vi.mock("@workspace/pin-repository", async (importOriginal) => ({
     },
     getContributedImage: async () => state.image,
     markContributedImageReviewed: async (id: string, _by: string, input: { action: string }) => {
+      if (state.conflictStatus) {
+        state.image = { ...state.image, status: state.conflictStatus };
+        const { PinRepositoryError } = await import("@workspace/pin-repository");
+        throw new PinRepositoryError("CONFLICT", "This photo has already been reviewed.");
+      }
       state.reviewed.push(id);
       return { ...state.image, status: input.action === "approve" ? "approved" : "rejected" };
     },
@@ -111,6 +127,8 @@ describe("admin photo review", () => {
     state.rawRemoved = [];
     state.rawCleared = [];
     state.rawRemoveError = null;
+    state.raceImageUrl = undefined;
+    state.conflictStatus = undefined;
   });
 
   describe("GET /api/admin/pending-pin-images", () => {
@@ -136,6 +154,13 @@ describe("admin photo review", () => {
       expect(withRaw.pinAndPop.imageUrl).toBe("https://pinandpop.test.invalid/123.jpg");
       // Rows from before migration 080 have no raw original.
       expect(withoutRaw.rawSignedUrl).toBeNull();
+    });
+
+    it("says how many other photos of the same pin are waiting (#916)", async () => {
+      state.pending = [pendingImage(), pendingImage({ id: "img-2" }), pendingImage({ id: "img-3", pinId: "other-pin" })];
+      const res = await request(app).get("/api/admin/pending-pin-images").set("Authorization", "Bearer t");
+      expect(res.body.images.map((i: { id: string; otherPendingForPin: number }) => [i.id, i.otherPendingForPin]))
+        .toEqual([["img-1", 1], ["img-2", 1], ["img-3", 0]]);
     });
   });
 
@@ -208,7 +233,8 @@ describe("admin photo review", () => {
     it.each(["rejected", "approved"])("refuses to approve a row that is already %s", async (status) => {
       state.image = pendingImage({ status });
       const res = await approve({ replaceExisting: true });
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("already_reviewed");
       expect(state.updatedPins).toEqual([]);
       expect(state.reviewed).toEqual([]);
     });
@@ -253,6 +279,58 @@ describe("admin photo review", () => {
       expect(res.status).toBe(200);
       expect(res.body.image.replacedImageUrl).toBeNull();
       expect(state.reviewed).toEqual(["img-1"]);
+    });
+  });
+
+  describe("single approval (#916)", () => {
+    const OURS = `${PUBLIC_BASE}pin-uuid/contributed-img-1.jpg`;
+    const publicRemoved = () => state.rawRemoved.filter((r) => r.bucket === "pin-catalogue");
+
+    it("refuses a second approval of the same photo and leaves the live photo as it is", async () => {
+      // Two admins approve at once: the other one published and recorded it first.
+      state.pinImageUrl = OURS;
+      state.conflictStatus = "approved";
+      const res = await approve();
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("already_reviewed");
+      expect(state.pinImageUrl).toBe(OURS);
+      expect(publicRemoved()).toEqual([]);
+    });
+
+    it("stops when another approval changed the pin's photo first, and takes its own public copy down", async () => {
+      state.raceImageUrl = `${PUBLIC_BASE}pin-uuid/contributed-img-2.jpg`;
+      const res = await approve();
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("has_image");
+      expect(res.body.existingImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/contributed-img-2.jpg`);
+      expect(state.pinImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/contributed-img-2.jpg`);
+      expect(state.reviewed).toEqual([]);
+      expect(publicRemoved()).toEqual([{ bucket: "pin-catalogue", paths: ["pin-uuid/contributed-img-1.jpg"] }]);
+    });
+
+    it("takes the photo back off the pin when another admin rejected it meanwhile", async () => {
+      state.conflictStatus = "rejected";
+      const res = await approve();
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("already_reviewed");
+      expect(state.pinImageUrl).toBeUndefined();
+      expect(publicRemoved()).toEqual([{ bucket: "pin-catalogue", paths: ["pin-uuid/contributed-img-1.jpg"] }]);
+    });
+
+    it("puts the earlier photo back when a rejected replacement had been published", async () => {
+      state.image = pendingImage({ proposalReason: "poor_quality" });
+      state.pinImageUrl = `${PUBLIC_BASE}pin-uuid/old.jpg`;
+      state.conflictStatus = "rejected";
+      const res = await approve({ seenImageUrl: `${PUBLIC_BASE}pin-uuid/old.jpg` });
+      expect(res.status).toBe(409);
+      expect(state.pinImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/old.jpg`);
+    });
+
+    it("refuses a second rejection", async () => {
+      state.conflictStatus = "rejected";
+      const res = await request(app).post("/api/admin/pin-images/img-1/reject").set("Authorization", "Bearer t").send({});
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe("already_reviewed");
     });
   });
 

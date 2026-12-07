@@ -43,7 +43,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { createSupabasePinRepository, createSupabaseUserRepository } from "@workspace/pin-repository";
 import { pixianConfigured, normalizePinPhoto, PixianTimeoutError } from "../services/pixian";
-import { imageHash, recordUsage, withinDailyCap } from "../services/usage-caps";
+import { dailyLimit, imageHash, recordUsage, withinDailyCap, withinPhotoCap } from "../services/usage-caps";
 import { publishContributedImage } from "../services/contributed-images";
 import { watermarkPinPhoto } from "../services/watermark";
 
@@ -234,6 +234,14 @@ async function validateContribution(req: UserRequest, res: Response, needsImage:
   }
   if (proposalReason !== undefined && !PROPOSAL_REASONS.includes(proposalReason as ProposalReason)) {
     res.status(400).json({ error: "Unknown proposal reason." });
+    return false;
+  }
+  // Per-account daily cap on contributed photos (#916). Fails closed.
+  if (!(await withinPhotoCap(req.userId!))) {
+    res.status(429).json({
+      error: `You've sent ${dailyLimit("photo")} photos today, the most for one day. You can send more tomorrow.`,
+      code: "daily_photo_cap",
+    });
     return false;
   }
   // Everything below is checked before the (paid) Pixian call, not just

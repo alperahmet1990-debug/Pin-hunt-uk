@@ -12,7 +12,7 @@
  *    rather than first (an empty set name would otherwise sort first).
  */
 import { editionStoredValues } from './editionLabel';
-import type { CatalogueBrowsePin, CatalogueBrowsePageQuery } from '@workspace/pin-repository';
+import type { CatalogueBrowsePin, CatalogueBrowsePageQuery, CatalogueBrowseFacetsQuery } from '@workspace/pin-repository';
 
 export interface BrowseFilters {
   query: string;
@@ -56,6 +56,13 @@ function base(f: BrowseFilters): Omit<CatalogueBrowsePageQuery, 'offset' | 'limi
     edition: stored ? undefined : (f.edition ?? undefined),
     maker: f.maker ?? undefined,
   };
+}
+
+/** The filter-choice counts query (getCatalogueBrowseFacets) for these filters: same matching as a page. */
+export function facetsQuery(f: BrowseFilters): CatalogueBrowseFacetsQuery {
+  const b = base(f);
+  const editions = b.editions ?? (b.edition ? [b.edition] : undefined);
+  return { query: b.query, setName: b.setName, year: b.year, editions };
 }
 
 const noFilters = (f: BrowseFilters) => !f.query.trim() && f.setName === null && f.year === null && f.edition === null && !f.maker;

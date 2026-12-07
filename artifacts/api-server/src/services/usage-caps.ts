@@ -15,6 +15,11 @@
  *   CONTRIBUTOR_DAILY_SCANS        default 60
  *   CONTRIBUTOR_DAILY_CLEANUPS     default 60
  *   CONTRIBUTOR_DAILY_SUBMISSIONS  default 40
+ *   CONTRIBUTOR_DAILY_PHOTOS       default 20 (contributed pin photos, #916)
+ *
+ * The photo cap is the exception to "fails open": withinPhotoCap refuses when
+ * it can't count. Photos go to a public catalogue, so an unchecked flood is a
+ * moderation and rights problem, not just a cost one.
  */
 import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -23,18 +28,22 @@ export type UsageKind = "scan" | "photo_cleanup";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const DEFAULT_LIMITS: Record<UsageKind | "submission", number> = {
+type CapKind = UsageKind | "submission" | "photo";
+
+const DEFAULT_LIMITS: Record<CapKind, number> = {
   scan: 60,
   photo_cleanup: 60,
   submission: 40,
+  photo: 20,
 };
-const LIMIT_ENV: Record<UsageKind | "submission", string> = {
+const LIMIT_ENV: Record<CapKind, string> = {
   scan: "CONTRIBUTOR_DAILY_SCANS",
   photo_cleanup: "CONTRIBUTOR_DAILY_CLEANUPS",
   submission: "CONTRIBUTOR_DAILY_SUBMISSIONS",
+  photo: "CONTRIBUTOR_DAILY_PHOTOS",
 };
 
-export function dailyLimit(kind: UsageKind | "submission"): number {
+export function dailyLimit(kind: CapKind): number {
   const raw = Number(process.env[LIMIT_ENV[kind]]);
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : DEFAULT_LIMITS[kind];
 }
@@ -86,6 +95,24 @@ export async function withinDailyCap(userId: string, kind: UsageKind | "submissi
   } catch (err) {
     warn(`cap check (${kind})`, err);
     return true;
+  }
+}
+
+/**
+ * True when the user may contribute another pin photo today (#916): fewer
+ * than CONTRIBUTOR_DAILY_PHOTOS of their pin_images rows in the last 24 h.
+ * Admins aren't capped. Fails CLOSED: no service key, or any database error,
+ * means no.
+ */
+export async function withinPhotoCap(userId: string): Promise<boolean> {
+  const db = usageClient();
+  if (!db) return false;
+  try {
+    if (await isUncapped(db, userId)) return true;
+    return (await countSince(db, "pin_images", "uploaded_by", userId)) < dailyLimit("photo");
+  } catch (err) {
+    console.warn("[usage-caps] photo cap check failed, refusing:", err instanceof Error ? err.message : err);
+    return false;
   }
 }
 

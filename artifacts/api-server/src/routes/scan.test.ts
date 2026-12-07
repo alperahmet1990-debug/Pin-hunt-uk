@@ -34,6 +34,7 @@ vi.mock("../services/scanCandidates", async (importOriginal) => ({
 }));
 
 import app from "../app";
+import { scanDescribeModel } from "./scan";
 
 class APIConnectionTimeoutError extends Error {
   constructor() {
@@ -93,3 +94,30 @@ describe("POST /api/scan/identify timings (#349)", () => {
   });
 });
 
+
+describe("describe model (OPENAI_SCAN_DESCRIBE_MODEL)", () => {
+  beforeEach(() => {
+    create.mockReset();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + Math.floor(Math.random() * 1e9) + 1e6);
+  });
+
+  it("defaults to gpt-5.5 whatever the scan model, and can be overridden", () => {
+    expect(scanDescribeModel({})).toBe("gpt-5.5");
+    expect(scanDescribeModel({ OPENAI_SCAN_MODEL: "model-a" })).toBe("gpt-5.5");
+    expect(scanDescribeModel({ OPENAI_SCAN_MODEL: "model-a", OPENAI_SCAN_DESCRIBE_MODEL: " model-b " })).toBe("model-b");
+    expect(scanDescribeModel({ OPENAI_SCAN_DESCRIBE_MODEL: "" })).toBe("gpt-5.5");
+  });
+
+  it("uses it for the describe call only; ranking keeps the scan model", async () => {
+    vi.stubEnv("OPENAI_SCAN_DESCRIBE_MODEL", "describe-model");
+    create
+      .mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ pins: 1, characters: ["Kuzco"], keywords: ["The Emperor's New Groove"], text: "" }) } }] })
+      .mockRejectedValue(new Error("rank failed"));
+    await scan();
+    vi.unstubAllEnvs();
+    expect(create.mock.calls[0][0].model).toBe("describe-model");
+    expect(create.mock.calls.length).toBeGreaterThan(1);
+    for (const call of create.mock.calls.slice(1)) expect(call[0].model).not.toBe("describe-model");
+  });
+});

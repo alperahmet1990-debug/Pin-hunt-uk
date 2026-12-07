@@ -429,14 +429,15 @@ export default function BoardDetailScreen() {
       </View>
 
       {boardPins.length === 0 ? (
-        <View style={{ flex: 1 }}>
+        // Same side margins as a board with pins (#973).
+        <View style={{ flex: 1, paddingHorizontal: spacing.lg }}>
           {listHeader}
           <EmptyState
             icon="grid"
             title="No pins on this board yet"
             subtitle={
               board.isCustom
-                ? 'Tap Add Pins to add owned pins to this board.'
+                ? 'Tap Add Pins to add pins from your collection or the catalogue.'
                 : 'Add pins from this set to your Owned list and they will appear here automatically.'
             }
             actionLabel={board.isCustom ? 'Add Pins' : undefined}
@@ -639,24 +640,43 @@ export default function BoardDetailScreen() {
             </TouchableOpacity>
           </View>
 
-          {ownedPool.length === 0 ? (
-            <EmptyState
-              icon="search"
-              title="You don't have any pins yet"
-              subtitle="Add pins to your collection, then you can put them on this board."
-              actionLabel="Browse Catalogue"
-              onAction={() => {
+          {/* Two ways in (#973): the catalogue, for pins not in the collection yet, or the collection below. */}
+          <View style={styles.addChoices}>
+            <TouchableOpacity
+              testID="add-pins-catalogue"
+              onPress={() => {
                 setAddModalVisible(false);
-                router.push('/browse-catalogue');
+                router.push({ pathname: '/browse-catalogue', params: { board: board.id } });
               }}
-            />
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Search the catalogue"
+              style={[styles.addChoiceCard, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}
+            >
+              <View style={[styles.addChoiceIcon, { backgroundColor: colors.homeAqua }]}>
+                <Feather name="search" size={18} color={colors.homeCoral} />
+              </View>
+              <View style={styles.addRowInfo}>
+                <Text style={[styles.addRowTitle, { color: colors.homeInk }]}>Search the catalogue</Text>
+                <Text style={[styles.addRowMeta, { color: colors.homeMuted }]}>
+                  Find pins you haven't added yet.
+                </Text>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.homeMuted} />
+            </TouchableOpacity>
+            <Text style={[styles.addSectionLabel, { color: colors.homeMuted }]} accessibilityRole="header">
+              FROM MY COLLECTION
+            </Text>
+          </View>
+
+          {ownedPool.length === 0 ? (
+            <Text style={[styles.addEmptyText, { color: colors.homeMuted }]}>
+              No pins marked owned yet. Search the catalogue above to add some.
+            </Text>
           ) : eligiblePins.length === 0 ? (
-            <EmptyState
-              icon="check-circle"
-              title="All your eligible pins are already on this board."
-              actionLabel="Close"
-              onAction={() => setAddModalVisible(false)}
-            />
+            <Text style={[styles.addEmptyText, { color: colors.homeMuted }]}>
+              All your owned pins are already on this board.
+            </Text>
           ) : (
             <>
               <View style={styles.addSearchWrap}>
@@ -878,7 +898,12 @@ const styles = StyleSheet.create({
   },
   modalCloseBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   modalTitle: { fontSize: 17, fontFamily: 'Inter_700Bold' },
-  addSearchWrap: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
+  addSearchWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 4 },
+  addChoices: { paddingHorizontal: 16, paddingTop: 12, gap: 12 },
+  addChoiceCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  addChoiceIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  addSectionLabel: { fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.8, paddingTop: 4, paddingBottom: 4 },
+  addEmptyText: { fontSize: 14, fontFamily: 'Inter_400Regular', paddingHorizontal: 16, paddingTop: 8, lineHeight: 20 },
   addSearchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, height: 44, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   addSearchInput: { flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular', height: '100%' },
   addRow: {

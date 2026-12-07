@@ -402,6 +402,8 @@ export interface IUserPinRepository {
    * `pin-catalogue` bucket and writing `pins.image_url` — that cross-bucket
    * step needs the Storage API with a service-role key, so it happens in
    * the API server, which calls this method for the DB bookkeeping half.
+   * Only a still-pending row is changed; otherwise it throws
+   * PinRepositoryError('CONFLICT') and changes nothing (#916).
    */
   markContributedImageReviewed(
     imageId: string,

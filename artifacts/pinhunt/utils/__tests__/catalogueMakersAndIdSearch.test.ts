@@ -1,5 +1,4 @@
-import { CATALOGUE_MAKERS, makerOrFilter, matchesMaker } from '@workspace/pin-repository';
-import { idSearch } from '../../../../lib/pin-repository/src/supabase-repository';
+import { CATALOGUE_MAKERS, idSearch, makerOrFilter, matchesMaker } from '@workspace/pin-repository';
 
 // Browse Catalogue: the Maker filter (pins.brand is "Disney" on every Pin & Pop
 // pin, so makers come from pins.origin and the set name) and Pin & Pop id search.

@@ -7,6 +7,7 @@ import ContributeImageScreen from '../app/contribute-image/[pinId]';
 import {
   AI_PHOTO_CONSENT_COPY, AI_PHOTO_CONSENT_VERSION, aiPhotoConsentKey, hasAiPhotoConsent, saveAiPhotoConsent,
 } from '../utils/aiPhotoConsent';
+import { shootPinCamera } from './helpers/pinCamera';
 
 // #501 (LP-1): no photo goes to OpenAI or Pixian until the collector agrees.
 jest.setTimeout(30_000);
@@ -197,7 +198,11 @@ describe('Contribute a photo', () => {
 
     await fireEvent.press(screen.getByText('Take photo'));
     await sheetShown();
+    expect(screen.queryByTestId('full-screen-camera')).toBeNull();
     await allow();
+    // Only then does the pin camera open (#989).
+    await shootPinCamera();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/pin-images/contribute/preview'), expect.anything()));
+    expect(imagePicker.launchCameraAsync).not.toHaveBeenCalled();
   });
 });

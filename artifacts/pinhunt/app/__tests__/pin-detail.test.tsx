@@ -17,6 +17,7 @@ jest.mock('@/context/CollectionContext', () => ({
 }));
 jest.mock('@/context/BoardsContext', () => ({ useBoards: () => ({ customBoards: [] }) }));
 jest.mock('@/hooks/useMarketplace', () => ({ useMarketplace: () => ({ repo: null }) }));
+jest.mock('@/hooks/useFeature', () => ({ useFeature: () => ({ enabled: false, loading: false }) }));
 jest.mock('@/components/ui/ScreenHeader', () => ({ ScreenHeader: () => null, useHeaderTopInset: () => 0 }));
 jest.mock('@/components/ui', () => {
   const { View, Text } = require('react-native');
@@ -31,7 +32,7 @@ jest.mock('@/components/YourPriceEditor', () => ({ YourPriceEditor: () => null }
 jest.mock('@/components/locations/WhereItLivesRow', () => ({ WhereItLivesRow: () => null }));
 jest.mock('@/lib/pinLocationService', () => ({ getPinLocationService: () => ({}) }));
 jest.mock('@/components/YourPriceRow', () => ({ YourPriceRow: () => null, useHasMyPrice: () => false }));
-jest.mock('@/components/SoldPriceCard', () => ({ SoldPriceCard: () => null }));
+jest.mock('@/components/PriceCard', () => ({ PriceCard: () => null }));
 jest.mock('@/hooks/useSoldPrices', () => ({ useSoldPrices: () => ({ status: 'off' }) }));
 jest.mock('@/components/ui/PinImage', () => ({ PinImage: () => null }));
 jest.mock('@/lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: false }));

@@ -8,6 +8,7 @@
  * `onTitlePress` makes the name its own "View details" link, so a tile
  * whose tap selects can still open the pin (#377).
  * `framed` puts the photo on a white square inside the lilac frame (boards).
+ * `soldLabel` adds a small "UK sold ~£12" line under the name (#915).
  * Screen readers hear one label: "Title, Owned, 2 copies, photo needed".
  * Images go through expo-image (memory + disk cache).
  */
@@ -75,6 +76,8 @@ export interface PinTileProps {
    * whose tap selects. Works on tiles that can't be selected, too.
    */
   onTitlePress?: () => void;
+  /** "UK sold ~£12": a published sold value for the home market (#915). Nothing when absent. */
+  soldLabel?: string;
 }
 
 const VIEW_DETAILS = { name: 'viewDetails', label: 'View details' };
@@ -82,9 +85,9 @@ const VIEW_DETAILS = { name: 'viewDetails', label: 'View details' };
 const TITLE_HIT_SLOP = { top: 6, bottom: 10, left: 0, right: 0 };
 
 /** "Title, Owned, 2 copies, photo needed" — what VoiceOver reads for the tile. */
-export function pinTileLabel(p: Pick<PinTileProps, 'title' | 'status' | 'copies' | 'photoNeeded' | 'missing'>): string {
+export function pinTileLabel(p: Pick<PinTileProps, 'title' | 'status' | 'copies' | 'photoNeeded' | 'missing' | 'soldLabel'>): string {
   const status = p.status && p.status !== 'none' ? STATUS_BADGE[p.status].label : null;
-  return [p.title, status, p.missing ? 'missing' : null, p.copies && p.copies > 1 ? `${p.copies} copies` : null, p.photoNeeded ? 'photo needed' : null]
+  return [p.title, status, p.missing ? 'missing' : null, p.copies && p.copies > 1 ? `${p.copies} copies` : null, p.photoNeeded ? 'photo needed' : null, p.soldLabel ?? null]
     .filter(Boolean)
     .join(', ');
 }
@@ -92,7 +95,7 @@ export function pinTileLabel(p: Pick<PinTileProps, 'title' | 'status' | 'copies'
 export function PinTile(props: PinTileProps) {
   const {
     title, displayTitle, titleLines = 1, imageUrl, size, onPress, onLongPress, status, copies, framed, dimmed, missing, photoNeeded,
-    selected, selectionDisabled, onQuickAdd, quickAddLabel, accessibilityActions, onAccessibilityAction, onTitlePress,
+    selected, selectionDisabled, onQuickAdd, quickAddLabel, accessibilityActions, onAccessibilityAction, onTitlePress, soldLabel,
   } = props;
   const colors = useColors();
   const marker: ActiveStatus | null = status && status !== 'none' ? status : null;
@@ -121,6 +124,17 @@ export function PinTile(props: PinTileProps) {
       {displayTitle || title}
     </Text>
   );
+
+  const sold = soldLabel ? (
+    <Text
+      testID="pin-tile-sold"
+      numberOfLines={1}
+      maxFontSizeMultiplier={fontScale.dense}
+      style={[styles.sold, { color: colors.homeMuted }]}
+    >
+      {soldLabel}
+    </Text>
+  ) : null;
 
   const tile = (
     <TouchableOpacity
@@ -197,6 +211,7 @@ export function PinTile(props: PinTileProps) {
         ) : null}
       </View>
       {!onTitlePress && caption}
+      {!onTitlePress && sold}
     </TouchableOpacity>
   );
   if (!onTitlePress) return tile;
@@ -213,6 +228,7 @@ export function PinTile(props: PinTileProps) {
       >
         {caption}
       </TouchableOpacity>
+      {sold}
     </View>
   );
 }
@@ -237,4 +253,5 @@ const styles = StyleSheet.create({
   nameTwoLines: { fontSize: 12, lineHeight: 15, minHeight: 30 },
   nameLink: { textDecorationLine: 'underline' },
   titleLink: { paddingBottom: 6 },
+  sold: { fontSize: 10.5, fontFamily: 'Inter_500Medium', marginTop: 2, textAlign: 'center' },
 });

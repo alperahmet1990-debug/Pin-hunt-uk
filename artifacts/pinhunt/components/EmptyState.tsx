@@ -9,6 +9,8 @@ interface EmptyStateProps {
   subtitle?: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** Extra content under the subtitle (e.g. one-tap ways out). */
+  children?: React.ReactNode;
 }
 
 export function EmptyState({
@@ -17,6 +19,7 @@ export function EmptyState({
   subtitle,
   actionLabel,
   onAction,
+  children,
 }: EmptyStateProps) {
   const colors = useColors();
 
@@ -29,6 +32,7 @@ export function EmptyState({
       {subtitle ? (
         <Text style={[styles.subtitle, { color: colors.homeMuted }]}>{subtitle}</Text>
       ) : null}
+      {children}
       {actionLabel && onAction ? (
         <TouchableOpacity
           style={[styles.btn, { backgroundColor: colors.homeCoral, borderRadius: colors.radius }]}

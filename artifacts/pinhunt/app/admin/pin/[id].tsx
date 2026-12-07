@@ -32,7 +32,7 @@ import { useColors } from '@/hooks/useColors';
 import palette from '@/constants/colors';
 import { createSupabasePinRepository, createSupabaseUserRepository } from '@workspace/pin-repository';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
-import { pickSubmissionImage } from '@/utils/submissionImage';
+import { BACK_COACH, FRONT_COACH, usePinCamera } from '@/hooks/usePinCamera';
 import { uploadCataloguePhoto } from '@/utils/cataloguePhoto';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
@@ -222,6 +222,9 @@ export default function AdminPinEditorScreen() {
   const [checkingSubmission, setCheckingSubmission] = useState(Boolean(isNew && submissionId));
   // Credited on the new pin (#395): the collector whose submission it came from.
   const [submitterId, setSubmitterId] = useState<string | undefined>(undefined);
+
+  // "Camera" opens the pin camera on a phone (#989).
+  const pinCamera = usePinCamera();
 
   const botPad = Platform.OS === 'web' ? 24 : insets.bottom + 16;
 
@@ -604,6 +607,7 @@ export default function AdminPinEditorScreen() {
   return (
     <>
       <Stack.Screen options={{ title: isNew ? 'Add New Pin' : `Edit ${title || 'Pin'}` }} />
+      {pinCamera.cameraElement}
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: colors.homeBackground }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -655,7 +659,7 @@ export default function AdminPinEditorScreen() {
               label="Front Image"
               uri={newFrontUri ?? imageUrl ?? null}
               onPick={async (src) => {
-                const img = await pickSubmissionImage(src);
+                const img = await pinCamera.pickImage(src, FRONT_COACH);
                 if (img) { frontIsPrefillRef.current = false; setNewFrontUri(img.uri); }
               }}
               onImageError={frontIsPrefillRef.current ? refreshPrefillUrls : undefined}
@@ -665,7 +669,7 @@ export default function AdminPinEditorScreen() {
               label="Back Image (optional)"
               uri={newBackUri ?? backImageUrl ?? null}
               onPick={async (src) => {
-                const img = await pickSubmissionImage(src);
+                const img = await pinCamera.pickImage(src, BACK_COACH);
                 if (img) { backIsPrefillRef.current = false; setNewBackUri(img.uri); }
               }}
               onImageError={backIsPrefillRef.current ? refreshPrefillUrls : undefined}
@@ -910,7 +914,7 @@ function ImagePickerCard({
         <Text style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.homeInk }}>{label}</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TouchableOpacity
-            onPress={() => onPick('camera')}
+            onPress={() => { void onPick('camera'); }}
             style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: 8 }]}
           >
             <Feather name="camera" size={13} color={colors.homeInk} />
@@ -919,7 +923,7 @@ function ImagePickerCard({
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => onPick('library')}
+            onPress={() => { void onPick('library'); }}
             style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: 8 }]}
           >
             <Feather name="image" size={13} color={colors.homeInk} />

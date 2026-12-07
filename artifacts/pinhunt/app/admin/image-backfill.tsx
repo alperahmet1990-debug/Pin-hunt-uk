@@ -31,7 +31,7 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { createSupabasePinRepository } from '@workspace/pin-repository';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
-import { pickSubmissionImage } from '@/utils/submissionImage';
+import { BACK_COACH, FRONT_COACH, usePinCamera } from '@/hooks/usePinCamera';
 import { uploadCataloguePhoto } from '@/utils/cataloguePhoto';
 import { useAuth } from '@/context/AuthContext';
 import type { CataloguePin } from '@workspace/pin-repository';
@@ -122,6 +122,8 @@ function EditModal({
   const [replaceBack,  setReplaceBack]  = useState(false);
 
   const [saving, setSaving] = useState(false);
+  // "Camera" opens the pin camera on a phone (#989), over this sheet.
+  const { pickImage: pickPinImage, cameraElement } = usePinCamera();
 
   // Sync fields when pin changes
   useEffect(() => {
@@ -142,11 +144,11 @@ function EditModal({
   }, []);
 
   const pickImage = useCallback(async (side: 'front' | 'back', src: 'camera' | 'library') => {
-    const img = await pickSubmissionImage(src);
+    const img = await pickPinImage(src, side === 'front' ? FRONT_COACH : BACK_COACH);
     if (!img) return;
     if (side === 'front') { setFrontUri(img.uri); setFrontUrl(''); }
     else                  { setBackUri(img.uri);  setBackUrl('');  }
-  }, []);
+  }, [pickPinImage]);
 
   // Editable only when there's no existing image, or the admin explicitly chose to replace
   const frontEditable = !pin?.imageUrl     || replaceFront;
@@ -287,6 +289,7 @@ function EditModal({
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
+      {cameraElement}
     </Modal>
   );
 }
@@ -382,7 +385,7 @@ function ImageSection({
         {/* Pick buttons */}
         <View style={styles.pickButtons}>
           <TouchableOpacity
-            onPress={() => onPick('camera')}
+            onPress={() => { void onPick('camera'); }}
             style={[styles.pickBtn, { backgroundColor: colors.homeAqua }]}
           >
             <Feather name="camera" size={13} color={colors.homeInk} />
@@ -391,7 +394,7 @@ function ImageSection({
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => onPick('library')}
+            onPress={() => { void onPick('library'); }}
             style={[styles.pickBtn, { backgroundColor: colors.homeAqua }]}
           >
             <Feather name="image" size={13} color={colors.homeInk} />

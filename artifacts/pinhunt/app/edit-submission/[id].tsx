@@ -25,7 +25,8 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { supabase } from '@/lib/supabase';
-import { pickSubmissionImage, type PickedImage } from '@/utils/submissionImage';
+import { type PickedImage } from '@/utils/submissionImage';
+import { BACK_COACH, FRONT_COACH, usePinCamera } from '@/hooks/usePinCamera';
 import { radius, spacing } from '@/constants/theme';
 import type { EditionType, PinSubmission } from '@workspace/pin-repository';
 import { validateSubmissionFields } from '@/utils/submissionValidation';
@@ -68,6 +69,8 @@ export default function EditSubmissionScreen() {
   const [backUrl,  setBackUrl]      = useState<string | null>(null);
   const [newFrontImg, setNewFrontImg] = useState<PickedImage | null>(null);
   const [newBackImg,  setNewBackImg]  = useState<PickedImage | null>(null);
+  // "Retake" / "Take Photo" open the pin camera on a phone (#989).
+  const pinCamera = usePinCamera();
   // Rights tick for a replacement photo (#701); cleared on each new pick.
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [loading, setLoading]         = useState(true);
@@ -205,12 +208,12 @@ export default function EditSubmissionScreen() {
   };
 
   const pickFront = async (source: 'camera' | 'library') => {
-    const img = await pickSubmissionImage(source);
+    const img = await pinCamera.pickImage(source, FRONT_COACH);
     if (img) { setNewFrontImg(img); setRightsConfirmed(false); }
   };
 
   const pickBack = async (source: 'camera' | 'library') => {
-    const img = await pickSubmissionImage(source);
+    const img = await pinCamera.pickImage(source, BACK_COACH);
     if (img) { setNewBackImg(img); setRightsConfirmed(false); }
   };
 
@@ -272,6 +275,7 @@ export default function EditSubmissionScreen() {
   return (
     <>
       <Stack.Screen options={{ title: submission?.status === 'needs_changes' ? 'Make Changes' : 'Edit Draft' }} />
+      {pinCamera.cameraElement}
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: colors.homeBackground }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -302,13 +306,13 @@ export default function EditSubmissionScreen() {
               onError={newFrontImg ? undefined : refreshImageUrls}
             />
             <View style={styles.photoActions}>
-              <TouchableOpacity onPress={() => pickFront('camera')} style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: radius.sm - 2 }]}>
+              <TouchableOpacity onPress={() => { void pickFront('camera'); }} style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: radius.sm - 2 }]}>
                 <Feather name="camera" size={14} color={colors.homeInk} />
                 <Text style={[styles.photoBtnLabel, { color: colors.homeInk }]}>
                   {Platform.OS === 'web' ? 'Replace' : 'Retake'}
                 </Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => pickFront('library')} style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: radius.sm - 2 }]}>
+              <TouchableOpacity onPress={() => { void pickFront('library'); }} style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: radius.sm - 2 }]}>
                 <Feather name="image" size={14} color={colors.homeInk} />
                 <Text style={[styles.photoBtnLabel, { color: colors.homeInk }]}>Library</Text>
               </TouchableOpacity>
@@ -326,13 +330,13 @@ export default function EditSubmissionScreen() {
               </View>
             )}
             <View style={styles.photoActions}>
-              <TouchableOpacity onPress={() => pickBack('camera')} style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: radius.sm - 2 }]}>
+              <TouchableOpacity onPress={() => { void pickBack('camera'); }} style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: radius.sm - 2 }]}>
                 <Feather name="camera" size={14} color={colors.homeInk} />
                 <Text style={[styles.photoBtnLabel, { color: colors.homeInk }]}>
                   {Platform.OS === 'web' ? 'Add/Replace' : 'Take Photo'}
                 </Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => pickBack('library')} style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: radius.sm - 2 }]}>
+              <TouchableOpacity onPress={() => { void pickBack('library'); }} style={[styles.photoBtn, { backgroundColor: colors.homeAqua, borderRadius: radius.sm - 2 }]}>
                 <Feather name="image" size={14} color={colors.homeInk} />
                 <Text style={[styles.photoBtnLabel, { color: colors.homeInk }]}>Library</Text>
               </TouchableOpacity>

@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import ContributeImageScreen from '../app/contribute-image/[pinId]';
 import { saveAiPhotoConsent } from '../utils/aiPhotoConsent';
+import { shootPinCamera } from './helpers/pinCamera';
 
 // #383: "Suggest a better photo" from the pin page proposes a replacement for
 // a pin's current photo, with a reason, then returns to the pin page.
@@ -28,6 +29,10 @@ jest.mock('@/hooks/useCatalogueCoverage', () => ({
   getCachedCoverage: () => undefined,
   markCoveragePending: jest.fn(),
   markCoveragePublished: jest.fn(),
+}));
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: jest.fn(() => Promise.resolve({ uri: 'file:///cropped.jpg', width: 2000, height: 2000, base64: 'cam64' })),
+  SaveFormat: { JPEG: 'jpeg' },
 }));
 jest.mock('expo-image-picker', () => ({
   requestCameraPermissionsAsync: jest.fn(() => Promise.resolve({ status: 'granted' })),
@@ -74,6 +79,7 @@ describe('Suggest a better photo (#383)', () => {
 
     await fireEvent.press(screen.getByText('Current photo is poor quality'));
     await fireEvent.press(screen.getByText('Take photo'));
+    await shootPinCamera();
     await waitFor(() => expect(bodyOf('/contribute/preview')).toMatchObject({ pinId: 'PHUK-1', proposalReason: 'poor_quality' }));
   });
 

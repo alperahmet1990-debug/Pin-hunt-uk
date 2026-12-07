@@ -1,8 +1,9 @@
 /**
  * Full-screen pin camera (#392): the live ScanCamera filling the screen, the
  * shutter bottom-middle like the iPhone camera, library on its left, torch
- * on its right, and a close button. Used by Add a pin (#394) for the front
- * photo; the photo comes back already cropped to the frame.
+ * on its right, and a close button. Every screen that photographs one pin
+ * opens it, through hooks/usePinCamera (#989); the photo comes back already
+ * cropped to the frame.
  *
  * iOS/Android only (expo-camera). Web keeps the photo picker.
  *
@@ -18,7 +19,8 @@ import { ScanCamera, type ScanCameraPhoto } from '@/components/scan/ScanCamera';
 
 interface FullScreenCameraProps {
   visible: boolean;
-  onClose: () => void;
+  /** `'library'` when it closes to open the photo library (onLibrary follows). */
+  onClose: (reason?: 'library') => void;
   onCapture: (photo: ScanCameraPhoto) => void;
   onError: () => void;
   /** Switch to the photo library instead. */
@@ -32,7 +34,7 @@ export function FullScreenCamera({ visible, onClose, onCapture, onError, onLibra
 
   const openLibrary = () => {
     wantsLibrary.current = true;
-    onClose();
+    onClose('library');
   };
   const launchPendingLibrary = () => {
     if (!wantsLibrary.current) return;

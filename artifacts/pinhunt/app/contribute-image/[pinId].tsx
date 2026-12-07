@@ -7,7 +7,8 @@
  *   - `from=catalogue` and `from=replace` (below).
  *
  * Steps: consent (explain + explicit rights grant) → photo (the scan photo,
- * or a new camera shot) → processing (the server cleans it up via Pixian and
+ * a new shot with PinHunt's pin camera (#989), already cropped to its frame,
+ * or one from the library) → processing (the server cleans it up via Pixian and
  * keeps the photo as taken for the admin only) → confirm (the cleaned-up
  * photo, watermarked exactly as it will be published — retake or submit).
  * The submitted photo is stored privately pending admin review; it only
@@ -41,6 +42,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { useColors } from '@/hooks/useColors';
 import { radius, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
@@ -48,6 +50,7 @@ import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import { useCollection } from '@/context/CollectionContext';
 import { API_BASE } from '@/lib/apiBase';
 import { useAiPhotoConsent } from '@/hooks/useAiPhotoConsent';
+import { FRONT_COACH, usePinCamera } from '@/hooks/usePinCamera';
 import {
   findNextContributionTarget,
   getCachedCoverage,
@@ -86,6 +89,8 @@ export default function ContributeImageScreen() {
   const { pins, ensurePins } = usePinCatalogue();
   // The photo is cleaned up by Pixian before it's shown back (#501).
   const { ensure: ensureConsent, sheet: consentSheet } = useAiPhotoConsent();
+  // "Take photo" opens the pin camera on a phone (#989).
+  const { live: liveCamera, takePhoto, cameraElement } = usePinCamera();
   const { collection } = useCollection();
   // Admins and the App Creator are reviewed too, unless they choose
   // "Publish now" (the server checks they really are an admin).
@@ -169,22 +174,9 @@ export default function ContributeImageScreen() {
     }
   }, [session?.access_token, pinId, proposalReason, preview]);
 
-  // Camera or photo library. Web has no camera here, so it always uses the library.
-  const pickPhoto = useCallback(async (source: 'camera' | 'library') => {
-    if (!session?.access_token) return;
-    setError(null);
-    const useCamera = source === 'camera' && Platform.OS !== 'web';
-
-    if (useCamera) {
-      const { status } = await ImagePicker.requestCameraPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Camera access needed', 'Please allow camera access in Settings to take a photo.');
-        return;
-      }
-    }
-
-    const launcher = useCamera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-    const result = await launcher({
+  // The photo library, cropped square in the system editor.
+  const pickFromLibrary = useCallback(async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: 'images',
       quality: 0.9,
       allowsEditing: true,
@@ -198,7 +190,42 @@ export default function ContributeImageScreen() {
       return;
     }
     await processPhoto(asset.base64, asset.mimeType ?? 'image/jpeg');
-  }, [session?.access_token, processPhoto]);
+  }, [processPhoto]);
+
+  // The pin camera or the photo library. Web has no camera here, so it
+  // always uses the library. The camera asks for access itself and offers
+  // the library if it's refused.
+  const pickPhoto = useCallback(async (source: 'camera' | 'library') => {
+    if (!session?.access_token) return;
+    setError(null);
+    if (source === 'library' || !liveCamera) {
+      await pickFromLibrary();
+      return;
+    }
+    const shot = await takePhoto(FRONT_COACH);
+    if (!shot) return;
+    if ('library' in shot) {
+      await pickFromLibrary();
+      return;
+    }
+    // Already square, cropped to the camera's frame: only encode it.
+    let base64: string | undefined;
+    try {
+      const jpeg = await ImageManipulator.manipulateAsync(shot.photo.uri, [], {
+        base64: true,
+        compress: 0.9,
+        format: ImageManipulator.SaveFormat.JPEG,
+      });
+      base64 = jpeg.base64;
+    } catch {
+      base64 = undefined;
+    }
+    if (!base64) {
+      Alert.alert('Could not read photo', 'Please try again.');
+      return;
+    }
+    await processPhoto(base64, 'image/jpeg');
+  }, [session?.access_token, processPhoto, pickFromLibrary, liveCamera, takePhoto]);
 
   // Ask before the camera or library opens (#501): "Not now" sends nothing.
   // Returns at once; the picker follows the answer.
@@ -514,6 +541,7 @@ export default function ContributeImageScreen() {
         )}
       </ScrollView>
       {consentSheet}
+      {cameraElement}
     </>
   );
 }

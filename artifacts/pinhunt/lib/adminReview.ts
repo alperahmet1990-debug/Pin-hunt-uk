@@ -76,12 +76,26 @@ export class ReviewActionError extends Error {
 /** One URL path segment from a server-supplied id, so an odd id can't change the path. */
 export const seg = (v: unknown): string => encodeURIComponent(String(v ?? ''));
 
+/** A request that hasn't answered by then fails, so a held decision comes back with a reason. */
+export const CALL_TIMEOUT_MS = 15_000;
+
 async function call(token: string, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<any> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CALL_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if (controller.signal.aborted) throw new ReviewActionError('The server took too long to answer.', 'timeout');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   let data: any = null;
   try { data = await res.json(); } catch { /* empty body */ }
   if (!res.ok) throw new ReviewActionError(data?.error ?? `Request failed (${res.status}).`, data?.code);
@@ -104,7 +118,19 @@ const ctxStr = (item: ReviewItem, key: string): string => {
   return v;
 };
 
-const reportKind = (item: ReviewItem) => item.context.kind as 'post' | 'comment' | 'message' | 'user';
+const REPORT_KINDS = ['post', 'comment', 'message', 'user'] as const;
+type ReportKind = (typeof REPORT_KINDS)[number];
+/** The report's kind, only if it is one we know (null otherwise). */
+const kindOf = (item: ReviewItem): ReportKind | null => {
+  const k = item.context.kind;
+  return (REPORT_KINDS as readonly unknown[]).includes(k) ? (k as ReportKind) : null;
+};
+/** For actions: an unknown kind is handled in Community, never guessed. */
+const reportKind = (item: ReviewItem): ReportKind => {
+  const k = kindOf(item);
+  if (!k) throw new ReviewActionError('Open it in Community to deal with this report.');
+  return k;
+};
 
 export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
   reported_content: {
@@ -276,7 +302,10 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
 /** Whether Approve works for this card (comment reports and submissions don't). */
 export function approveFor(item: ReviewItem): ButtonSpec {
   const spec = LANE_SPECS[item.lane].approve;
-  if (item.lane === 'reported_content' && reportKind(item) === 'comment') {
+  if (item.lane === 'reported_content' && !kindOf(item)) {
+    return { label: spec.label, hint: 'Open it in Community to deal with this report.' };
+  }
+  if (item.lane === 'reported_content' && kindOf(item) === 'comment') {
     return { label: spec.label, hint: 'Comment reports are kept or removed in Community.' };
   }
   if ((item.lane === 'seller_matches' || item.lane === 'board_photos') && !item.pin) {
@@ -288,7 +317,10 @@ export function approveFor(item: ReviewItem): ButtonSpec {
 /** Whether Reject works for this card (collector reports go to Community). */
 export function rejectFor(item: ReviewItem): LaneSpec['reject'] {
   const spec = LANE_SPECS[item.lane].reject;
-  if (item.lane === 'reported_content' && reportKind(item) === 'user') {
+  if (item.lane === 'reported_content' && !kindOf(item)) {
+    return { ...spec, run: undefined, hint: 'Open it in Community to deal with this report.' };
+  }
+  if (item.lane === 'reported_content' && kindOf(item) === 'user') {
     return { ...spec, run: undefined, hint: 'Collector reports are handled in Community.' };
   }
   return spec;
@@ -303,7 +335,8 @@ export function cardFacts(item: ReviewItem): string {
   if (item.lane === 'reported_content') {
     const n = Number(item.context.reportCount ?? 1);
     bits.push(`${n} report${n === 1 ? '' : 's'}`);
-    const reasons = (item.context.reasons as string[] | undefined) ?? [];
+    const raw = item.context.reasons;
+    const reasons = Array.isArray(raw) ? raw.filter((r): r is string => typeof r === 'string') : [];
     if (reasons.length) bits.push(reasons.join(', '));
   }
   if (item.lane === 'trade_problems' && typeof item.context.reason === 'string') bits.push(item.context.reason);

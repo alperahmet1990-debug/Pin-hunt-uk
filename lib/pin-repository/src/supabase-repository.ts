@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { makerOrFilter } from './catalogue-makers';
 import { PinRepositoryError, type PinRepository } from './repository';
 import type {
   AiMatchAdapter,
@@ -130,6 +131,25 @@ function rowToPin(row: PinRow): CataloguePin {
 /** Search words: PostgREST .or() syntax breaks on , ( ) . inside patterns, so they split words. */
 export function searchTokens(query: string): string[] {
   return query.trim().replace(/[,().]/g, ' ').split(/\s+/).filter(Boolean);
+}
+
+/**
+ * A search that is an id rather than words: a Pin & Pop id ("102829",
+ * "#102829", "P&P 102829", "Pin & Pop #102829") or a PinHunt id
+ * ("PHUK-10102829"). Pin & Pop pins are imported as PHUK-(10000000 + their
+ * Pin & Pop id), so both resolve to an indexed pinhunt_id lookup. A bare
+ * number also still matches titles (FiGPiN numbers: "Stitch (#1783)").
+ * Null for anything else, which searches as words.
+ */
+export function idSearch(query: string): { pinhuntId: string; titleNumber?: string } | null {
+  const q = query.trim();
+  const phuk = /^phuk-(\d{8})$/i.exec(q);
+  if (phuk) return { pinhuntId: `PHUK-${phuk[1]}` };
+  const pnp = /^(?:(?:p\s*&\s*p|pin\s*(?:&|and)\s*pop)\s*)?#?\s*(\d{1,7})$/i.exec(q);
+  if (!pnp) return null;
+  const n = Number(pnp[1]);
+  if (!n) return null;
+  return { pinhuntId: `PHUK-${10000000 + n}`, titleNumber: String(n) };
 }
 
 /** Largest limit search_catalogue_pins_bounded (102) accepts. */
@@ -536,7 +556,8 @@ class SupabasePinRepository implements PinRepository {
 
   async getCatalogueBrowsePage(p: CatalogueBrowsePageQuery): Promise<{ rows: CatalogueBrowsePin[]; total: number | null }> {
     const cols = 'pinhunt_id, title, collection, normalised_series, brand, release_year, edition_type, image_url, main_character, all_characters';
-    const tokens = searchTokens(p.query ?? '');
+    const byId = idSearch(p.query ?? '');
+    const tokens = byId ? [] : searchTokens(p.query ?? '');
     // An exact count of the whole catalogue reads every row (~117k) and can
     // pass the statement timeout; 'estimated' lets PostgREST use the planner.
     const count = p.withCount ? { count: p.withCount === 'estimated' ? ('estimated' as const) : ('exact' as const) } : undefined;
@@ -562,12 +583,19 @@ class SupabasePinRepository implements PinRepository {
           );
         }
       }
+      if (byId) {
+        q = byId.titleNumber
+          ? q.or(`pinhunt_id.eq.${byId.pinhuntId},title.ilike.%${byId.titleNumber}%`)
+          : q.eq('pinhunt_id', byId.pinhuntId);
+      }
       if (p.setName !== undefined) q = q.eq('collection', p.setName);
       if (p.uncategorised === true) q = q.eq('collection', '');
       if (p.uncategorised === false) q = q.neq('collection', '');
       if (p.year) q = q.eq('release_year', p.year);
       if (p.edition) q = q.eq('edition_type', p.edition);
       if (p.editions?.length) q = q.in('edition_type', p.editions);
+      const maker = makerOrFilter(p.maker);
+      if (maker) q = q.or(maker);
       return q.order('collection').order('title').order('pinhunt_id').range(p.offset, p.offset + p.limit - 1);
     };
 

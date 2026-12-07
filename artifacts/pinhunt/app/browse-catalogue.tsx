@@ -2,7 +2,7 @@
  * Browse the Catalogue — multi-select add for collectors.
  *
  * Lists every publicly browsable catalogue pin grouped by set, with search
- * and filters (set, year, edition, hide pins I have). Collectors tap pins
+ * and filters (maker, set, year, edition, hide pins I have). Collectors tap pins
  * to select them — or "Select all" on a set — then add the whole selection
  * to their collection (owned) or ISO (wanted) in one go, or onto an existing
  * or new board (which also marks them owned — boards only hold pins the
@@ -34,7 +34,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import type { CatalogueBrowsePin } from '@workspace/pin-repository';
+import { CATALOGUE_MAKERS, catalogueMaker, type CatalogueBrowsePin } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { ADD_PINS_LABEL } from '@/utils/addPinsOnboarding';
 import { useToast } from '@/components/ui/Toast';
@@ -55,7 +55,7 @@ import { radius, spacing } from '@/constants/theme';
 import { EDITION_OPTIONS, editionLabel } from '@/utils/editionLabel';
 
 
-type FilterKey = 'set' | 'year' | 'edition';
+type FilterKey = 'set' | 'year' | 'edition' | 'maker';
 
 // Filter choices. The catalogue is too big to derive them from loaded rows
 // (pins load a page at a time), so years and editions are fixed lists and set
@@ -90,6 +90,7 @@ export default function BrowseCatalogueScreen() {
   const [setFilter, setSetFilter] = useState<string | null>(null);
   const [yearFilter, setYearFilter] = useState<number | null>(null);
   const [editionFilter, setEditionFilter] = useState<string | null>(null);
+  const [makerFilter, setMakerFilter] = useState<string | null>(null);
   // Search runs on the server, so wait for a pause in typing.
   const [debouncedQuery, setDebouncedQuery] = useState('');
   useEffect(() => {
@@ -97,8 +98,8 @@ export default function BrowseCatalogueScreen() {
     return () => clearTimeout(t);
   }, [query]);
   const browseFilters = useMemo(
-    () => ({ query: debouncedQuery, setName: setFilter, year: yearFilter, edition: editionFilter }),
-    [debouncedQuery, setFilter, yearFilter, editionFilter],
+    () => ({ query: debouncedQuery, setName: setFilter, year: yearFilter, edition: editionFilter, maker: makerFilter }),
+    [debouncedQuery, setFilter, yearFilter, editionFilter, makerFilter],
   );
   const {
     rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames,
@@ -169,7 +170,7 @@ export default function BrowseCatalogueScreen() {
     };
   }, [setNames]);
 
-  // Search, set, year and edition are applied on the server; "Hide pins I
+  // Search, maker, set, year and edition are applied on the server; "Hide pins I
   // have" is about this collector's own pins, so it's applied here.
   const { sections, matchCount } = useMemo(() => {
     const bySet = new Map<string, CatalogueBrowsePin[]>();
@@ -281,11 +282,12 @@ export default function BrowseCatalogueScreen() {
     setSetFilter(null);
     setYearFilter(null);
     setEditionFilter(null);
+    setMakerFilter(null);
     setHideHave(false);
     setQuery('');
   };
 
-  const anyFilter = !!(setFilter || yearFilter || editionFilter || hideHave || query.trim());
+  const anyFilter = !!(setFilter || yearFilter || editionFilter || makerFilter || hideHave || query.trim());
 
   // Full-screen spinner only on first open; while filtering, the search bar
   // stays put and the list shows the spinner.
@@ -329,7 +331,7 @@ export default function BrowseCatalogueScreen() {
           Pick a set and tap Select all, or tap the pins you have. Tap a name to see the pin.
         </Text>
       )}
-      <SearchBar value={query} onChangeText={setQuery} placeholder="Search pins, characters, sets or years" />
+      <SearchBar value={query} onChangeText={setQuery} placeholder="Search pins, characters, sets or a Pin & Pop ID" />
       {photoNeededIds.size > 0 && (
         <View style={styles.photoKey}>
           <View style={[styles.photoTag, { position: 'relative', left: 0, top: 0, backgroundColor: colors.homeSurface, borderColor: colors.homeCoral }]}>
@@ -341,6 +343,7 @@ export default function BrowseCatalogueScreen() {
       {/* Chips wrap instead of scrolling so no filter is ever hidden off-screen (#756) */}
       <View style={styles.chips} testID="filter-chips">
         {chip(hideHave ? 'Hiding pins I have' : 'Hide pins I have', hideHave, () => setHideHave(v => !v), false)}
+        {chip(catalogueMaker(makerFilter)?.label ?? 'Maker', !!makerFilter, () => setOpenFilter('maker'))}
         {chip(setFilter ?? 'Set', !!setFilter, () => setOpenFilter('set'))}
         {chip(yearFilter ? String(yearFilter) : 'Year', !!yearFilter, () => setOpenFilter('year'))}
         {chip(editionFilter ? editionLabel(editionFilter) : 'Edition', !!editionFilter, () => setOpenFilter('edition'))}
@@ -364,15 +367,18 @@ export default function BrowseCatalogueScreen() {
     openFilter === 'set' ? options.set.map(v => ({ value: v, label: v }))
       : openFilter === 'year' ? options.year.map(v => ({ value: String(v), label: String(v) }))
         : openFilter === 'edition' ? options.edition.map(o => ({ value: o.key, label: o.label }))
+          : openFilter === 'maker' ? CATALOGUE_MAKERS.map(m => ({ value: m.key, label: m.label }))
           : [];
   const filterSheetValue =
     openFilter === 'set' ? setFilter
       : openFilter === 'year' ? (yearFilter ? String(yearFilter) : null)
+        : openFilter === 'maker' ? makerFilter
         : editionFilter;
   const applyFilter = (value: string | null) => {
     if (openFilter === 'set') setSetFilter(value);
     else if (openFilter === 'year') setYearFilter(value ? Number(value) : null);
     else if (openFilter === 'edition') setEditionFilter(value);
+    else if (openFilter === 'maker') setMakerFilter(value);
     setOpenFilter(null);
   };
 
@@ -606,7 +612,7 @@ export default function BrowseCatalogueScreen() {
 
       <FilterSheet
         visible={openFilter !== null}
-        title={openFilter === 'set' ? 'Set' : openFilter === 'year' ? 'Year' : 'Edition'}
+        title={openFilter === 'set' ? 'Set' : openFilter === 'year' ? 'Year' : openFilter === 'maker' ? 'Maker' : 'Edition'}
         searchable={openFilter === 'set'}
         items={filterSheetItems}
         value={filterSheetValue}

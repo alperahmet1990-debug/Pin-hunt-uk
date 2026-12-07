@@ -14,6 +14,9 @@
  * becomes the pin's public catalogue image once approved. Admins' and the
  * App Creator's photos are reviewed too by default, so they get the same
  * raw | cleaned | Pin & Pop check; an admin can tick "Publish now" instead.
+ * Admins (the App Creator included) also see the pin's Pin & Pop image here,
+ * next to the pin and next to their cleaned photo, so they can check it's the
+ * right pin before submitting. Admin-only, like the review queue.
  *
  * `from=catalogue` (the beta contributor screen, app/contribute) adds an
  * "Is this your pin?" check against the pin's details/reference photo, lets
@@ -29,6 +32,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -55,7 +59,7 @@ import {
   markCoveragePublished,
 } from '@/hooks/useCatalogueCoverage';
 import { useMyAccess } from '@/hooks/useMyAccess';
-import type { ContributedImageReason } from '@workspace/pin-repository';
+import type { ContributedImageReason, PinAndPopReference } from '@workspace/pin-repository';
 import { clearScanPhotoForContribution, getScanPhotoForContribution } from '@/utils/scanPhotoHandoff';
 
 type Step = 'consent' | 'processing' | 'confirm' | 'submitting' | 'done';
@@ -92,6 +96,20 @@ export default function ContributeImageScreen() {
   const { isAdmin } = useMyAccess();
   const [publishNow, setPublishNow] = useState(false);
   const [published, setPublished] = useState(false);
+  // The pin's Pin & Pop image, for admins to compare against (null: none).
+  const [pinAndPop, setPinAndPop] = useState<PinAndPopReference | null>(null);
+  useEffect(() => {
+    if (!isAdmin || !pinId || !session?.access_token) return;
+    let cancelled = false;
+    fetch(`${API_BASE}/admin/pins/${encodeURIComponent(pinId)}/pin-and-pop`, {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => { if (!cancelled) setPinAndPop(data?.pinAndPop ?? null); })
+      .catch(() => { /* reference only: the screen works without it */ });
+    return () => { cancelled = true; };
+  }, [isAdmin, pinId, session?.access_token]);
+  const showPinAndPop = isAdmin && !!(pinAndPop?.imageUrl || pinAndPop?.pageUrl);
 
   // The catalogue context only caches a slice — make sure this pin is loaded.
   useEffect(() => { if (pinId) ensurePins([pinId]); }, [pinId, ensurePins]);
@@ -295,6 +313,10 @@ export default function ContributeImageScreen() {
               <Text style={[styles.pinName, { color: colors.homeMuted }]}>{title}</Text>
             ) : null}
 
+            {showPinAndPop && (
+              <PinAndPopPanel reference={pinAndPop!} size={160} />
+            )}
+
             {scanPhoto && (
               <View testID="scan-photo-card" style={styles.scanPhotoWrap}>
                 <Image
@@ -426,7 +448,19 @@ export default function ContributeImageScreen() {
         {(step === 'confirm' || step === 'submitting') && preview && (
           <View style={styles.block}>
             <Text style={[styles.title, { color: colors.homeInk }]}>Happy with this?</Text>
-            <Image source={{ uri: preview.uri }} style={[styles.preview, { borderColor: colors.homeLine }]} />
+            {showPinAndPop ? (
+              <View style={styles.compareRow} testID="pin-and-pop-compare">
+                <View style={styles.compareCol}>
+                  <Image source={{ uri: preview.uri }} style={[styles.compareImg, { borderColor: colors.homeCoral }]} />
+                  <Text style={[styles.pinCardMeta, { color: colors.homeMuted }]}>Your photo</Text>
+                </View>
+                <View style={styles.compareCol}>
+                  <PinAndPopPanel reference={pinAndPop!} />
+                </View>
+              </View>
+            ) : (
+              <Image source={{ uri: preview.uri }} style={[styles.preview, { borderColor: colors.homeLine }]} />
+            )}
             <Text style={[styles.body, { color: colors.homeMuted }]}>
               This is exactly how it will appear in the catalogue. If the pin is cut off,
               blurry or the wrong one, retake it.
@@ -518,8 +552,41 @@ export default function ContributeImageScreen() {
   );
 }
 
+/** The pin's Pin & Pop image (admin only), or a link to it when there's no image. */
+function PinAndPopPanel({ reference, size }: { reference: PinAndPopReference; size?: number }) {
+  const colors = useColors();
+  const open = reference.pageUrl ? () => Linking.openURL(reference.pageUrl!) : undefined;
+  const box = size ? { width: size, height: size } : styles.compareImg;
+  return (
+    <View style={[styles.scanPhotoWrap, !size && styles.stretch]} testID="pin-and-pop-reference">
+      <TouchableOpacity onPress={open} disabled={!open} activeOpacity={0.85} accessibilityLabel="Pin & Pop photo" style={!size ? styles.stretch : undefined}>
+        {reference.imageUrl ? (
+          <Image
+            source={{ uri: reference.imageUrl }}
+            style={[box, styles.refImg, { borderColor: colors.homeLine, backgroundColor: colors.homeAqua }]}
+            resizeMode="contain"
+          />
+        ) : (
+          <View style={[box, styles.refImg, styles.pinCardEmpty, { borderColor: colors.homeLine, backgroundColor: colors.homeAqua }]}>
+            <Feather name="external-link" size={18} color={colors.homeCoral} />
+            <Text style={[styles.pinCardMeta, { color: colors.homeCoral }]}>Open on Pin & Pop</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+      <Text style={[styles.pinCardMeta, { color: colors.homeMuted }]}>
+        Pin & Pop{reference.externalId ? ` #${reference.externalId}` : ''} · admin only
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  compareRow: { flexDirection: 'row', gap: spacing.sm, width: '100%' },
+  compareCol: { flex: 1, alignItems: 'center', gap: 4 },
+  compareImg: { width: '100%', aspectRatio: 1, borderRadius: radius.lg, borderWidth: 1 },
+  refImg: { borderRadius: radius.lg, borderWidth: 1 },
+  stretch: { alignSelf: 'stretch' },
   block: { gap: spacing.md, alignItems: 'center', paddingTop: spacing.xl },
   iconCircle: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
   title: { fontSize: 20, fontFamily: 'Inter_700Bold', textAlign: 'center' },

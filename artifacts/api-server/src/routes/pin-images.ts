@@ -5,6 +5,8 @@
  *      each with a signed URL for the cleaned photo, one for the raw photo
  *      as taken (admin-only bucket, migration 080) and the pin's Pin & Pop
  *      reference (admin-only, migration 042).
+ * GET  /admin/pins/:pinhuntId/pin-and-pop     One pin's Pin & Pop reference,
+ *      for an admin's own photo on /contribute-image.
  * POST /admin/pin-images/:id/approve          Promote the cleaned photo into
  *      the public pin-catalogue bucket and set it as the pin's display image.
  *      409 { code: 'has_image' } when a "missing photo" contribution's pin
@@ -121,6 +123,30 @@ router.get("/admin/pending-pin-images", requireAdmin, async (_req: Request, res:
       }),
     );
     res.json({ images: withUrls.filter((img) => img !== null) });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ error: msg });
+  }
+});
+
+/**
+ * GET /admin/pins/:pinhuntId/pin-and-pop
+ *
+ * The Pin & Pop reference for one pin, so an admin (the App Creator
+ * included) adding a photo on /contribute-image can compare against it
+ * before submitting — the same image the review queue shows. Admin-only,
+ * like the queue. { pinAndPop: null } when the pin has no Pin & Pop link.
+ *
+ * curl -H "Authorization: Bearer <token>" https://<domain>/api/admin/pins/PHUK-00000001/pin-and-pop
+ */
+router.get("/admin/pins/:pinhuntId/pin-and-pop", requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { pinhuntId } = req.params as { pinhuntId: string };
+    const { data: pin, error } = await getAdminAuthClient()
+      .from("pins").select("id").eq("pinhunt_id", pinhuntId).single();
+    if (error || !pin?.id) { res.status(404).json({ error: "Pin not found" }); return; }
+    const refs = await getAdminUserRepository().getPinAndPopReferences([pin.id as string]);
+    res.json({ pinAndPop: refs[pin.id as string] ?? null });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     res.status(500).json({ error: msg });

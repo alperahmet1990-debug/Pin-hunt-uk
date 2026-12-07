@@ -12,7 +12,7 @@
  * device, as before.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CatalogueBrowsePin } from '@workspace/pin-repository';
+import { matchesMaker, type CatalogueBrowsePin } from '@workspace/pin-repository';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import {
   START, browseTotal, nextBrowsePage, splitYear,
@@ -37,7 +37,7 @@ export function browseErrorMessage(e: unknown): string {
   return msg || 'Could not load the catalogue.';
 }
 
-const isUnfiltered = (f: BrowseFilters) => !f.query.trim() && f.setName === null && f.year === null && f.edition === null;
+const isUnfiltered = (f: BrowseFilters) => !f.query.trim() && f.setName === null && f.year === null && f.edition === null && !f.maker;
 
 function matchesQuery(pin: CatalogueBrowsePin, tokens: string[]) {
   if (tokens.length === 0) return true;
@@ -89,11 +89,13 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
         imageUrl: p.imageUrl,
         mainCharacter: p.mainCharacter,
         allCharacters: p.allCharacters ?? p.characters.join(';'),
+        origin: p.origin,
       }));
       const out = all.filter(r =>
         (!f.setName || r.setName === f.setName)
         && (!f.year || r.releaseYear === f.year)
         && (!f.edition || r.edition === f.edition)
+        && matchesMaker(f.maker, r)
         && matchesQuery(r, tokens));
       setRows(out);
       setTotal(out.length);

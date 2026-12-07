@@ -87,6 +87,13 @@ describe('nextBrowsePage', () => {
     expect(calls.every(c => c.query === 'pin' && c.year === 2024
       && c.editions?.join('|') === 'Limited Edition|limited_edition' && c.edition === undefined)).toBe(true);
   });
+
+  it('passes the maker through to every request, set tails included', async () => {
+    const { page, calls } = catalogue([['Alpha', 9]]);
+    await loadAll(page, { ...NONE, maker: 'loungefly' }, 3);
+    expect(calls.length).toBeGreaterThan(1);
+    expect(calls.every(c => c.maker === 'loungefly')).toBe(true);
+  });
 });
 
 describe('browseTotal', () => {

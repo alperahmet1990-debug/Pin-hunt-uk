@@ -10,7 +10,8 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { Sheet } from '@/components/ui/Sheet';
 import { radius, spacing } from '@/constants/theme';
-import { localeFor } from '@/utils/format';
+import { localeFor, type HomeMarket } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 
 export function FilterSheet({ visible, title, searchable, items, value, onSelect, onClose, loading = false }: {
   visible: boolean;
@@ -24,6 +25,7 @@ export function FilterSheet({ visible, title, searchable, items, value, onSelect
   loading?: boolean;
 }) {
   const colors = useColors();
+  const market = useFormatMarket();
   const [q, setQ] = useState('');
   const shown = useMemo(() => {
     const lower = q.trim().toLowerCase();
@@ -60,11 +62,11 @@ export function FilterSheet({ visible, title, searchable, items, value, onSelect
                 onPress={() => pick(item.value || null)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
-                accessibilityLabel={item.count !== undefined ? `${item.label}, ${pinCount(item.count)}` : item.label}
+                accessibilityLabel={item.count !== undefined ? `${item.label}, ${pinCount(item.count, market)}` : item.label}
                 style={[styles.sheetRow, { borderBottomColor: colors.homeLine }]}
               >
                 <Text style={[styles.sheetRowLabel, { color: colors.homeInk }]} numberOfLines={2}>
-                  {item.count !== undefined ? `${item.label} · ${item.count.toLocaleString(localeFor())}` : item.label}
+                  {item.count !== undefined ? `${item.label} · ${item.count.toLocaleString(localeFor(market))}` : item.label}
                 </Text>
                 {active && <Feather name="check" size={16} color={colors.homeCoral} />}
               </TouchableOpacity>
@@ -77,7 +79,7 @@ export function FilterSheet({ visible, title, searchable, items, value, onSelect
   );
 }
 
-const pinCount = (n: number) => `${n.toLocaleString(localeFor())} ${n === 1 ? 'pin' : 'pins'}`;
+const pinCount = (n: number, market: HomeMarket) => `${n.toLocaleString(localeFor(market))} ${n === 1 ? 'pin' : 'pins'}`;
 
 const styles = StyleSheet.create({
   loading: { paddingVertical: spacing.xl },

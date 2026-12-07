@@ -14,6 +14,8 @@ export type BoardScanStatus = "queued" | "detecting" | "matching" | "cleaning" |
 export const PROCESSING_STATUSES: readonly BoardScanStatus[] = ["queued", "detecting", "matching", "cleaning"];
 
 export interface BoardScanStats {
+  /** Collector boards (#923): pins left unmatched at the board's cost ceiling. */
+  costLimitStopped?: number;
   detectMs?: number;
   matchMs?: number;
   cleanMs?: number;
@@ -198,8 +200,9 @@ export async function updateScan(
   check(await boardDb().from("board_scans").update(patch).eq("id", id), "Could not update board scan");
 }
 
+/** Recent catalogue-capture boards (collectors' boards, #923, are never listed here). */
 export async function listScans(createdBy?: string, limit = 50): Promise<BoardScan[]> {
-  let q = boardDb().from("board_scans").select("*").order("created_at", { ascending: false }).limit(limit);
+  let q = boardDb().from("board_scans").select("*").eq("mode", "catalogue_capture").order("created_at", { ascending: false }).limit(limit);
   if (createdBy) q = q.eq("created_by", createdBy);
   return check(await q, "Could not list board scans") ?? [];
 }
@@ -412,4 +415,28 @@ export async function pinAndPopReferences(pinhuntIds: string[]): Promise<Record<
   const out: Record<string, PinAndPopReference> = {};
   for (const p of pins) if (byUuid[p.id]?.imageUrl) out[p.pinhunt_id] = byUuid[p.id];
   return out;
+}
+
+// ── Collector boards (#923) ──────────────────────────────────────────────────
+
+/** Collector boards created since a time: one user's, or everyone's. Throws on any error (callers fail closed). */
+export async function countCollectorScansSince(sinceIso: string, createdBy?: string): Promise<number> {
+  let q = boardDb().from("board_scans")
+    .select("id", { count: "exact", head: true })
+    .eq("mode", "collector").gte("created_at", sinceIso);
+  if (createdBy) q = q.eq("created_by", createdBy);
+  const { count, error } = await q;
+  if (error) throw new Error(`Could not count collector boards: ${error.message}`);
+  if (typeof count !== "number") throw new Error("Could not count collector boards: no count returned");
+  return count;
+}
+
+/** Collector boards created before a time, oldest first (the retention sweep). */
+export async function listCollectorScansBefore(beforeIso: string, limit = 100): Promise<BoardScan[]> {
+  return check(
+    await boardDb().from("board_scans").select("*")
+      .eq("mode", "collector").lt("created_at", beforeIso)
+      .order("created_at", { ascending: true }).limit(limit),
+    "Could not list old collector boards",
+  ) ?? [];
 }

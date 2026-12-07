@@ -24,6 +24,7 @@ import adminReviewRouter from "./admin-review";
 import adminPipelineStatusRouter from "./admin-pipeline-status";
 import bulkImagesRouter from "./bulk-images";
 import boardScansRouter from "./board-scans";
+import collectorBoardScansRouter from "./collector-board-scans";
 import pinAndPopSyncRouter from "./pinandpop-sync";
 const router: IRouter = Router();
 
@@ -52,6 +53,7 @@ router.use(adminReviewRouter);
 router.use(adminPipelineStatusRouter);
 router.use(bulkImagesRouter);
 router.use(boardScansRouter);
+router.use(collectorBoardScansRouter);
 
 router.use(pinAndPopSyncRouter);
 

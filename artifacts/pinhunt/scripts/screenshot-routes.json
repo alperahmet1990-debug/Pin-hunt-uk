@@ -3972,6 +3972,11 @@
   {"name": "home-end", "path": "/", "scroll": "end"},
   {"name": "new-pins", "path": "/new-pins"},
   {"name": "new-pins-contributor", "path": "/new-pins?demo_contributor=1"},
+  {"name": "board-empty", "path": "/board/demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}},
+  {"name": "board-add-pins", "path": "/board/demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}, "click": "Add Pins"},
+  {"name": "browse-catalogue-board", "path": "/browse-catalogue?board=demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}},
+  {"name": "board-add-pins-none", "path": "/board/demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]", "@pinhunt_collection_v1": "{}", "@pinhunt_collection_owner_v1": "00000000-0000-4000-8000-00000000d3e0"}, "click": "Add Pins"},
+  {"name": "browse-catalogue-board-selected", "path": "/browse-catalogue?board=demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}, "click": "Select all"},
   {"name": "browse-no-results-filters", "path": "/browse-catalogue", "click": ["Hide pins I have", "Edition", "Limited Edition"]},
   {"name": "browse-no-results-search", "path": "/browse-catalogue", "type": "Moana sunset rose"}
 ]

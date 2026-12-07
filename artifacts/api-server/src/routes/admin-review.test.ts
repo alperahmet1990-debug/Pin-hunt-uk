@@ -292,7 +292,7 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
 
   it("offers only picture-checked confident seller matches of one pin, at most 12", async () => {
     const w = world();
-    w.bulk_image_items.push(
+    (w.bulk_image_items as Record<string, unknown>[]).push(
       ...Array.from({ length: 14 }, (_, i) => conf(`ok-${String(i).padStart(2, "0")}`)),
       conf("unverified", { match_verified: false }),
       conf("possible", { match_band: "possible" }),
@@ -311,7 +311,7 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
 
   it("offers board crops that are cleaned, allowed, good and either confirmed or above the threshold, one per pin", async () => {
     const w = world();
-    w.board_scan_items.push(
+    (w.board_scan_items as Record<string, unknown>[]).push(
       crop("high"),
       crop("confirmed-low", { match_confidence: 40, decision: "confirmed" }),
       crop("low", { match_confidence: 60 }),

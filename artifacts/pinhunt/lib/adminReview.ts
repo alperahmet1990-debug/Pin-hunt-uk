@@ -388,7 +388,7 @@ export const UNDO_MS = 5000;
 export const BATCH_LANES: readonly LaneKey[] = ['seller_matches', 'board_photos'];
 
 export const fetchConfident = (token: string, lane: LaneKey): Promise<{ items: ReviewItem[] }> =>
-  call(token, 'GET', `/admin/review/${lane}/confident`);
+  call(token, 'GET', `/admin/review/${seg(lane)}/confident`);
 
 export interface BatchResult { approved: number; left: number; problems: string[] }
 
@@ -398,6 +398,12 @@ export interface BatchResult { approved: number; left: number; problems: string[
  * "Confirm all confident" per batch; board photos are published one by one
  * with the board's approve route. The server re-checks every item.
  */
+/** A timeout may still have gone through, so it must not read as a refusal. */
+function problemNote(e: unknown, fallback: string): string {
+  if (e instanceof ReviewActionError && e.code === 'timeout') return 'No answer from the server. It may have gone through: check before trying again.';
+  return e instanceof Error ? e.message : fallback;
+}
+
 export async function approveBatch(token: string, items: ReviewItem[]): Promise<BatchResult> {
   const out: BatchResult = { approved: 0, left: 0, problems: [] };
   const seller = items.filter((i) => i.lane === 'seller_matches');
@@ -409,21 +415,23 @@ export async function approveBatch(token: string, items: ReviewItem[]): Promise<
   }
   for (const [batchId, itemIds] of byBatch) {
     try {
-      const r = await call(token, 'POST', `/admin/bulk-images/batches/${batchId}/confirm-confident`, { itemIds });
+      const r = await call(token, 'POST', `/admin/bulk-images/batches/${seg(batchId)}/confirm-confident`, { itemIds });
       out.approved += Number(r?.confirmed ?? 0);
       out.left += Number(r?.left ?? 0);
     } catch (e) {
       out.left += itemIds.length;
-      out.problems.push(e instanceof Error ? e.message : 'A batch could not be confirmed.');
+      out.problems.push(problemNote(e, 'A batch could not be confirmed.'));
     }
   }
   for (const i of items.filter((x) => x.lane === 'board_photos')) {
+    const scan = typeof i.context.boardScanId === 'string' ? i.context.boardScanId : '';
+    if (!scan || !i.pin?.pinhuntId) { out.left++; continue; }
     try {
-      await call(token, 'POST', `/admin/board-scans/${String(i.context.boardScanId)}/items/${i.id}/approve`, { pinId: i.pin?.pinhuntId });
+      await call(token, 'POST', `/admin/board-scans/${seg(scan)}/items/${seg(i.id)}/approve`, { pinId: i.pin.pinhuntId });
       out.approved++;
     } catch (e) {
       out.left++;
-      out.problems.push(`${i.title}: ${e instanceof Error ? e.message : 'not published'}`);
+      out.problems.push(`${i.title}: ${problemNote(e, 'not published')}`);
     }
   }
   return out;

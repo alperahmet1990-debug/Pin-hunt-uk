@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { approveBatch, type ReviewItem } from '@/lib/adminReview';
+import { approveBatch, CALL_TIMEOUT_MS, type ReviewItem } from '@/lib/adminReview';
 
 // #928: approve the confident seller or board matches as a batch. Only what
 // the server offers as confident is shown; tiles tapped out aren't sent and
@@ -113,5 +113,36 @@ describe('approveBatch', () => {
   it('counts what the matcher left for one-by-one review', async () => {
     replies['/admin/bulk-images/batches/b-1/confirm-confident'] = { status: 200, body: { confirmed: 1, left: 1 } };
     expect(await approveBatch('t', [seller('1'), seller('2')])).toEqual({ approved: 1, left: 1, problems: [] });
+  });
+
+  it('odd ids stay inside their path segment', async () => {
+    const odd = { ...board('x/../y'), context: { boardScanId: 'bs/../1' } };
+    await approveBatch('t', [seller('1', 'b/../2'), odd]);
+    expect(sent.map((x) => x.path)).toEqual([
+      '/admin/bulk-images/batches/b%2F..%2F2/confirm-confident',
+      '/admin/board-scans/bs%2F..%2F1/items/x%2F..%2Fy/approve',
+    ]);
+  });
+
+  it('a board photo with no scan or pin is left, not sent', async () => {
+    const noScan = { ...board('a'), context: {} };
+    expect(await approveBatch('t', [noScan])).toEqual({ approved: 0, left: 1, problems: [] });
+    expect(sent).toEqual([]);
+  });
+
+  it('a timeout says it may have gone through, not that it failed', async () => {
+    jest.useFakeTimers();
+    try {
+      (globalThis as any).fetch = jest.fn((_url: string, init: RequestInit = {}) => new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      }));
+      const pending = approveBatch('t', [seller('1')]);
+      jest.advanceTimersByTime(CALL_TIMEOUT_MS);
+      const r = await pending;
+      expect(r.left).toBe(1);
+      expect(r.problems[0]).toMatch(/may have gone through/);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

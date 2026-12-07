@@ -1156,10 +1156,17 @@ export interface CatalogueBrowsePin {
 
 /**
  * One page request for Browse Catalogue (getCatalogueBrowsePage). Rows come
- * ordered by set, then title, then id.
+ * ordered by set, then title, then id. A typed search (query) with
+ * catalogue_browse_search (migration 110) comes best match first instead:
+ * the set holding the closest pin first, then the closest pins in that set,
+ * then title and id. Each set's pins stay together either way.
  */
 export interface CatalogueBrowsePageQuery {
-  /** Search words: every word must match a field (same rule as searchPins). */
+  /**
+   * Search words: every word must match a field. With migration 110 a word
+   * also matches by known abbreviation (wdw, dlp, ...), close spelling and
+   * the park, as Contribute pictures (106/107); without it, exactly (076).
+   */
   query?: string;
   /** Exact set (pins.collection). */
   setName?: string;

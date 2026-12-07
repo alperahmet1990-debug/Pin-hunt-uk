@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import CollectionScreen from '../app/(tabs)/collection';
+jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
 
 const mockPush = jest.fn();
 let mockTab: string | undefined;

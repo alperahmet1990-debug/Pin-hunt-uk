@@ -22,7 +22,7 @@ export type LaneKey =
 
 export interface ReviewPin { pinhuntId: string; title: string | null; imageUrl: string | null }
 
-export interface Suggestion { pinhuntId: string; title: string | null; imageUrl: string | null; confidence: number | null }
+export interface Suggestion { pinhuntId: string; title: string | null; imageUrl: string | null; confidence: number | null; collection?: string | null }
 
 export interface ReviewItem {
   lane: LaneKey;
@@ -73,16 +73,70 @@ export class ReviewActionError extends Error {
   constructor(message: string, readonly code?: string) { super(message); }
 }
 
+/** One URL path segment from a server-supplied id, so an odd id can't change the path. */
+export const seg = (v: unknown): string => encodeURIComponent(String(v ?? ''));
+
+/** A request that hasn't answered by then fails, so a held decision comes back with a reason. */
+export const CALL_TIMEOUT_MS = 15_000;
+
 async function call(token: string, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<any> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CALL_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if (controller.signal.aborted) throw new ReviewActionError('The server took too long to answer.', 'timeout');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   let data: any = null;
   try { data = await res.json(); } catch { /* empty body */ }
   if (!res.ok) throw new ReviewActionError(data?.error ?? `Request failed (${res.status}).`, data?.code);
   return data;
+}
+
+/** Debounce before the Different pin search runs while typing. */
+export const PICK_SEARCH_DELAY_MS = 350;
+
+/** What the Bulk Image Matcher's search found (#927: Different pin reuses its picker search). */
+export interface PinPick {
+  pins: Suggestion[];
+  /** Set when the search was a pasted Pin & Pop link. */
+  pinAndPopLink?: { id: string; found: boolean; pageUrl: string };
+}
+
+/** The Bulk Image Matcher's catalogue search: names, sets, characters, an exact PHUK id or a pasted Pin & Pop link. */
+export async function searchCatalogue(token: string, q: string): Promise<PinPick> {
+  const data = await call(token, 'GET', `/admin/bulk-images/search?q=${encodeURIComponent(q.trim())}`);
+  const refs: Record<string, { imageUrl?: string }> = data?.pinAndPop && typeof data.pinAndPop === 'object' ? data.pinAndPop : {};
+  const rows: any[] = Array.isArray(data?.results) ? data.results : [];
+  const link = data?.pinAndPopLink;
+  return {
+    pins: rows.filter((r) => typeof r?.pinhuntId === 'string').map((r) => ({
+      pinhuntId: r.pinhuntId,
+      title: typeof r.title === 'string' ? r.title : null,
+      imageUrl: r.imageUrl ?? refs[r.pinhuntId]?.imageUrl ?? null,
+      confidence: null,
+      collection: typeof r.collection === 'string' ? r.collection : null,
+    })),
+    ...(link && typeof link.id === 'string' ? { pinAndPopLink: { id: link.id, found: !!link.found, pageUrl: String(link.pageUrl ?? '') } } : {}),
+  };
+}
+
+/** A timeout means the server may still have done it, so the copy must not say it didn't. */
+export function failureNote(label: string, e: unknown, after: string): string {
+  if (e instanceof ReviewActionError && e.code === 'timeout') {
+    return `No answer from the server for "${label.toLowerCase()}". It may have gone through, so check before trying again.`;
+  }
+  const why = e instanceof Error ? e.message : 'Something went wrong.';
+  return `Couldn't ${label.toLowerCase()}: ${why} ${after}`;
 }
 
 export const fetchSummary = (token: string): Promise<Summary> => call(token, 'GET', '/admin/review/summary');
@@ -101,7 +155,19 @@ const ctxStr = (item: ReviewItem, key: string): string => {
   return v;
 };
 
-const reportKind = (item: ReviewItem) => item.context.kind as 'post' | 'comment' | 'message' | 'user';
+const REPORT_KINDS = ['post', 'comment', 'message', 'user'] as const;
+type ReportKind = (typeof REPORT_KINDS)[number];
+/** The report's kind, only if it is one we know (null otherwise). */
+const kindOf = (item: ReviewItem): ReportKind | null => {
+  const k = item.context.kind;
+  return (REPORT_KINDS as readonly unknown[]).includes(k) ? (k as ReportKind) : null;
+};
+/** For actions: an unknown kind is handled in Community, never guessed. */
+const reportKind = (item: ReviewItem): ReportKind => {
+  const k = kindOf(item);
+  if (!k) throw new ReviewActionError('Open it in Community to deal with this report.');
+  return k;
+};
 
 export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
   reported_content: {
@@ -126,7 +192,7 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
         if (kind === 'post') return needRepo(repo).deleteCommunityPost(ctxStr(item, 'postId'));
         if (kind === 'comment') return needRepo(repo).deletePostComment(ctxStr(item, 'commentId'));
         if (kind === 'message') {
-          await call(token, 'POST', `/admin/messages/${ctxStr(item, 'messageId')}/remove`, { reason: reason ?? 'Removed after a report' });
+          await call(token, 'POST', `/admin/messages/${seg(ctxStr(item, 'messageId'))}/remove`, { reason: reason ?? 'Removed after a report' });
           return;
         }
         throw new ReviewActionError('Collector reports are handled in Community.');
@@ -159,20 +225,20 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
       label: 'Approve',
       run: async (item, { token }) => {
         if (!item.pin) throw new ReviewActionError('No match yet: use Different pin.');
-        await call(token, 'POST', `/admin/bulk-images/items/${item.id}/confirm`, { pinhuntId: item.pin.pinhuntId });
+        await call(token, 'POST', `/admin/bulk-images/items/${seg(item.id)}/confirm`, { pinhuntId: item.pin.pinhuntId });
       },
     },
     reject: {
       label: 'Reject',
       reasons: [],
-      run: async (item, { token }) => { await call(token, 'POST', `/admin/bulk-images/items/${item.id}/skip`); },
+      run: async (item, { token }) => { await call(token, 'POST', `/admin/bulk-images/items/${seg(item.id)}/skip`); },
     },
     middle: {
       kind: 'different_pin',
       run: async (item, { token, pinhuntId }) => {
         if (!pinhuntId) throw new ReviewActionError('Choose a pin first.');
         const suggested = (item.context.suggestions ?? []).some((s) => s.pinhuntId === pinhuntId);
-        await call(token, 'POST', `/admin/bulk-images/items/${item.id}/confirm`, { pinhuntId, ...(suggested ? {} : { method: 'manual_search' }) });
+        await call(token, 'POST', `/admin/bulk-images/items/${seg(item.id)}/confirm`, { pinhuntId, ...(suggested ? {} : { method: 'manual_search' }) });
       },
     },
   },
@@ -186,14 +252,14 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
       // seenImageUrl: only replace the photo this card showed; a newer one
       // comes back as 409 has_image and is confirmed in Contributed Photos.
       run: async (item, { token }) => {
-        await call(token, 'POST', `/admin/pin-images/${item.id}/approve`, { seenImageUrl: item.pin?.imageUrl ?? null });
+        await call(token, 'POST', `/admin/pin-images/${seg(item.id)}/approve`, { seenImageUrl: item.pin?.imageUrl ?? null });
       },
     },
     reject: {
       label: 'Reject',
       reasons: ['Blurry', 'Wrong pin', 'Not their photo', 'Background too busy'],
       run: async (item, { token, reason }) => {
-        await call(token, 'POST', `/admin/pin-images/${item.id}/reject`, reason ? { reviewerNotes: reason } : {});
+        await call(token, 'POST', `/admin/pin-images/${seg(item.id)}/reject`, reason ? { reviewerNotes: reason } : {});
       },
     },
     middle: { kind: 'open', label: 'Open', href: () => '/admin/contributed-images' as Href },
@@ -211,9 +277,9 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
         if (!item.pin) throw new ReviewActionError('No match yet: use Different pin.');
         const scan = ctxStr(item, 'boardScanId');
         if (item.context.cleaned === true && item.context.publicDisplayAllowed === true) {
-          await call(token, 'POST', `/admin/board-scans/${scan}/items/${item.id}/approve`, { pinId: item.pin.pinhuntId });
+          await call(token, 'POST', `/admin/board-scans/${seg(scan)}/items/${seg(item.id)}/approve`, { pinId: item.pin.pinhuntId });
         } else {
-          await call(token, 'PATCH', `/admin/board-scans/${scan}/items/${item.id}`, { action: 'set_pin', pinId: item.pin.pinhuntId });
+          await call(token, 'PATCH', `/admin/board-scans/${seg(scan)}/items/${seg(item.id)}`, { action: 'set_pin', pinId: item.pin.pinhuntId });
         }
       },
     },
@@ -221,14 +287,14 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
       label: 'Reject',
       reasons: [],
       run: async (item, { token }) => {
-        await call(token, 'PATCH', `/admin/board-scans/${ctxStr(item, 'boardScanId')}/items/${item.id}`, { action: 'exclude' });
+        await call(token, 'PATCH', `/admin/board-scans/${seg(ctxStr(item, 'boardScanId'))}/items/${seg(item.id)}`, { action: 'exclude' });
       },
     },
     middle: {
       kind: 'different_pin',
       run: async (item, { token, pinhuntId }) => {
         if (!pinhuntId) throw new ReviewActionError('Choose a pin first.');
-        await call(token, 'PATCH', `/admin/board-scans/${ctxStr(item, 'boardScanId')}/items/${item.id}`, { action: 'set_pin', pinId: pinhuntId });
+        await call(token, 'PATCH', `/admin/board-scans/${seg(ctxStr(item, 'boardScanId'))}/items/${seg(item.id)}`, { action: 'set_pin', pinId: pinhuntId });
       },
     },
   },
@@ -257,13 +323,13 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
     urgent: false,
     approve: {
       label: 'Approve',
-      run: async (item, { token }) => { await call(token, 'POST', `/catalogue/validation/results/${item.id}/decision`, { action: 'approve' }); },
+      run: async (item, { token }) => { await call(token, 'POST', `/catalogue/validation/results/${seg(item.id)}/decision`, { action: 'approve' }); },
     },
     reject: {
       label: 'Reject',
       reasons: ['Wrong listing', 'Details already right'],
       run: async (item, { token, reason }) => {
-        await call(token, 'POST', `/catalogue/validation/results/${item.id}/decision`, { action: 'reject', ...(reason ? { reason } : {}) });
+        await call(token, 'POST', `/catalogue/validation/results/${seg(item.id)}/decision`, { action: 'reject', ...(reason ? { reason } : {}) });
       },
     },
     middle: { kind: 'open', label: 'Open', href: () => '/admin/catalogue-validation' as Href },
@@ -273,7 +339,10 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
 /** Whether Approve works for this card (comment reports and submissions don't). */
 export function approveFor(item: ReviewItem): ButtonSpec {
   const spec = LANE_SPECS[item.lane].approve;
-  if (item.lane === 'reported_content' && reportKind(item) === 'comment') {
+  if (item.lane === 'reported_content' && !kindOf(item)) {
+    return { label: spec.label, hint: 'Open it in Community to deal with this report.' };
+  }
+  if (item.lane === 'reported_content' && kindOf(item) === 'comment') {
     return { label: spec.label, hint: 'Comment reports are kept or removed in Community.' };
   }
   if ((item.lane === 'seller_matches' || item.lane === 'board_photos') && !item.pin) {
@@ -285,7 +354,10 @@ export function approveFor(item: ReviewItem): ButtonSpec {
 /** Whether Reject works for this card (collector reports go to Community). */
 export function rejectFor(item: ReviewItem): LaneSpec['reject'] {
   const spec = LANE_SPECS[item.lane].reject;
-  if (item.lane === 'reported_content' && reportKind(item) === 'user') {
+  if (item.lane === 'reported_content' && !kindOf(item)) {
+    return { ...spec, run: undefined, hint: 'Open it in Community to deal with this report.' };
+  }
+  if (item.lane === 'reported_content' && kindOf(item) === 'user') {
     return { ...spec, run: undefined, hint: 'Collector reports are handled in Community.' };
   }
   return spec;
@@ -300,7 +372,8 @@ export function cardFacts(item: ReviewItem): string {
   if (item.lane === 'reported_content') {
     const n = Number(item.context.reportCount ?? 1);
     bits.push(`${n} report${n === 1 ? '' : 's'}`);
-    const reasons = (item.context.reasons as string[] | undefined) ?? [];
+    const raw = item.context.reasons;
+    const reasons = Array.isArray(raw) ? raw.filter((r): r is string => typeof r === 'string') : [];
     if (reasons.length) bits.push(reasons.join(', '));
   }
   if (item.lane === 'trade_problems' && typeof item.context.reason === 'string') bits.push(item.context.reason);

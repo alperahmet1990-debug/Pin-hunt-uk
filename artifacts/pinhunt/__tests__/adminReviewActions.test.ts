@@ -1,4 +1,4 @@
-import { approveFor, cardFacts, LANE_SPECS, rejectFor, type ReviewItem } from '@/lib/adminReview';
+import { approveFor, CALL_TIMEOUT_MS, cardFacts, failureNote, LANE_SPECS, rejectFor, ReviewActionError, type ReviewItem } from '@/lib/adminReview';
 
 // #927: each lane's card buttons call the route or repository method that
 // lane's own admin screen already uses. No new server actions.
@@ -152,5 +152,43 @@ describe('card facts', () => {
   it('reads like the mock-up', () => {
     expect(cardFacts(card('seller_matches', { confidence: 0.94, pin: { pinhuntId: 'PHUK-1', title: 'Stitch', imageUrl: null }, source: 'Seller: Dream499', context: { verified: true } })))
       .toBe('Matched 94% · picture-checked · no photo yet · Seller: Dream499');
+  });
+});
+
+describe('robustness', () => {
+  it('a request that never answers fails after the time limit, so the card can come back', async () => {
+    jest.useFakeTimers();
+    (globalThis as any).fetch = jest.fn((_url: string, init: RequestInit = {}) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+    }));
+    const item = card('contributed_photos');
+    const pending = LANE_SPECS.contributed_photos.approve.run!(item, ctx());
+    const outcome = expect(pending).rejects.toThrow('The server took too long to answer.');
+    jest.advanceTimersByTime(CALL_TIMEOUT_MS);
+    await outcome;
+    jest.useRealTimers();
+  });
+
+  it('a timeout never says the action failed, because it may have gone through', () => {
+    const note = failureNote('Approve', new ReviewActionError('The server took too long to answer.', 'timeout'), "It's back in the queue.");
+    expect(note).toMatch(/may have gone through/);
+    expect(note).not.toMatch(/back in the queue/);
+    expect(failureNote('Approve', new ReviewActionError('Already reviewed.'), "It's back in the queue.")).toBe("Couldn't approve: Already reviewed. It's back in the queue.");
+  });
+
+  it('an unknown report kind is sent to Community, never guessed', async () => {
+    const item = card('reported_content', { pin: null, context: { kind: 'something-new', postId: 'p' } });
+    expect(approveFor(item).run).toBeUndefined();
+    expect(rejectFor(item).run).toBeUndefined();
+    expect(approveFor(item).hint).toMatch(/Community/);
+    await expect(LANE_SPECS.reported_content.approve.run!(item, ctx())).rejects.toThrow(/Community/);
+    expect(repo.dismissPostReports).not.toHaveBeenCalled();
+  });
+
+  it('report reasons that are not a list of strings are ignored', () => {
+    const item = card('reported_content', { pin: null, context: { kind: 'post', reportCount: 2, reasons: 'spam' } });
+    expect(() => cardFacts(item)).not.toThrow();
+    const mixed = card('reported_content', { pin: null, context: { kind: 'post', reportCount: 2, reasons: ['Spam', 3, null] } });
+    expect(cardFacts(mixed)).toContain('Spam');
   });
 });

@@ -31,8 +31,8 @@ import { YourPriceEditor } from '@/components/YourPriceEditor';
 import { WhereItLivesRow } from '@/components/locations/WhereItLivesRow';
 import { getPinLocationService } from '@/lib/pinLocationService';
 import { YourPriceRow, useHasMyPrice } from '@/components/YourPriceRow';
-import { ScreenContainer, Chip, MetaRow, ValueDisplay, PrimaryActionBar, SetProgressBar, CompactPinTile } from '@/components/ui';
-import { SoldPriceCard } from '@/components/SoldPriceCard';
+import { ScreenContainer, Chip, MetaRow, PrimaryActionBar, SetProgressBar, CompactPinTile } from '@/components/ui';
+import { PriceCard } from '@/components/PriceCard';
 import { useSoldPrices } from '@/hooks/useSoldPrices';
 import { ScreenHeader, useHeaderTopInset } from '@/components/ui/ScreenHeader';
 import type { PrimaryActionBarAction } from '@/components/ui';
@@ -433,9 +433,8 @@ export default function PinDetailScreen() {
           {canPrice && getPinLocationService() && <WhereItLivesRow pinId={pin.id} />}
 
           {/* ── 5. Value ── */}
-          {/* eBay sold prices (valuation v2); renders nothing while switched off on the server. */}
-          <SoldPriceCard pinId={pin.id} sold={sold} hideRequestButton />
-          <ValueDisplay
+          {/* Sold by country, then asking range, then community (#913). */}
+          <PriceCard
             pinId={pin.id}
             catalogueEstimateGBP={pin.estimatedValueGBP ?? null}
             canPrice={canPrice}

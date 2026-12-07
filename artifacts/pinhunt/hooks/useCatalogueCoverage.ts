@@ -33,6 +33,9 @@ const byId = new Map<string, CatalogueImageCoverage>();
 const requested = new Set<string>();
 const listeners = new Set<() => void>();
 const publish = () => listeners.forEach(l => l());
+/** Told about each contribution (after the server saved it), so counts can reload. */
+const contributionListeners = new Set<(row: CatalogueImageCoverage) => void>();
+const contributed = (row: CatalogueImageCoverage) => contributionListeners.forEach(l => l(row));
 
 function remember(rows: CatalogueImageCoverage[]) {
   for (const r of rows) byId.set(r.pinhuntId, r);
@@ -70,16 +73,20 @@ function useCacheVersion() {
 export function markCoveragePending(pinhuntId: string) {
   const row = byId.get(pinhuntId);
   if (!row) return;
-  byId.set(pinhuntId, { ...row, myStatus: 'pending', pendingCount: row.myStatus === 'pending' ? row.pendingCount : row.pendingCount + 1 });
+  const next: CatalogueImageCoverage = { ...row, myStatus: 'pending', pendingCount: row.myStatus === 'pending' ? row.pendingCount : row.pendingCount + 1 };
+  byId.set(pinhuntId, next);
   publish();
+  contributed(next);
 }
 
 /** Mark a pin's photo as live — admin/App Creator contributions skip review. */
 export function markCoveragePublished(pinhuntId: string, imageUrl: string) {
   const row = byId.get(pinhuntId);
   if (!row) return;
-  byId.set(pinhuntId, { ...row, imageUrl, imageSource: 'community', myStatus: 'approved' });
+  const next: CatalogueImageCoverage = { ...row, imageUrl, imageSource: 'community', myStatus: 'approved' };
+  byId.set(pinhuntId, next);
   publish();
+  contributed(next);
 }
 
 /** Read a pin's coverage row from the cache (if a screen has loaded it). */
@@ -87,10 +94,16 @@ export function getCachedCoverage(pinhuntId: string): CatalogueImageCoverage | u
   return byId.get(pinhuntId);
 }
 
+/** The Contribute pictures screen's order within a set (catalogue_coverage_page: set, title, id). */
+const setOrder = (a: CatalogueImageCoverage, b: CatalogueImageCoverage) =>
+  a.title.localeCompare(b.title) || a.pinhuntId.localeCompare(b.pinhuntId);
+
 /**
  * The next pin worth photographing after `afterId`, from the rows loaded so
- * far: a pin with no photo that the caller hasn't already sent one for —
- * preferring pins they own.
+ * far: a pin with no photo that the caller hasn't already sent one for.
+ * The next such pin in the same set, in the order the screen lists them
+ * (wrapping round to the set's start); with none left in that set, a pin
+ * the caller owns, then any other.
  */
 export function findNextContributionTarget(
   afterId: string,
@@ -99,6 +112,11 @@ export function findNextContributionTarget(
   const open = [...byId.values()].filter(row =>
     row.pinhuntId !== afterId && row.imageSource === null && row.myStatus !== 'pending',
   );
+  const current = byId.get(afterId);
+  if (current) {
+    const inSet = open.filter(row => row.setName === current.setName).sort(setOrder);
+    if (inSet.length) return inSet.find(row => setOrder(row, current) > 0) ?? inSet[0];
+  }
   return open.find(row => ownedIds.has(row.pinhuntId)) ?? open[0];
 }
 
@@ -273,6 +291,18 @@ export function useCoveragePage(enabled: boolean, view: CoverageView, ownedIds: 
     } catch { /* counts are informational; the list still works */ }
   }, [repo, enabled, facetsKey, ownedKey]);
   useEffect(() => { void loadStats(); }, [loadStats]);
+
+  // After a contribution the tile updates at once (markCoverage*); reload the
+  // counts and that set's total too, so they agree with the tiles without a pull-to-refresh.
+  useEffect(() => {
+    const onContribution = (row: CatalogueImageCoverage) => {
+      void loadStats();
+      knownSets.current.delete(row.setName);
+      void fetchSetTotals([row]);
+    };
+    contributionListeners.add(onContribution);
+    return () => { contributionListeners.delete(onContribution); };
+  }, [loadStats, fetchSetTotals]);
 
   /** Choices (with counts) for one facet, under the other facets. */
   const loadFacet = useCallback(async (facet: CoverageFacetKey) => {

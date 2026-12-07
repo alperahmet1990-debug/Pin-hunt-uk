@@ -1950,7 +1950,7 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
               <View style={[styles.altImg, { backgroundColor: colors.homeAqua }]}>
                 {item.originalUrl ? <Image source={{ uri: item.originalUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
               </View>
-              <View style={{ flex: 1, gap: 2 }}>
+              <View style={styles.problemText}>
                 <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]} numberOfLines={1}>
                   {item.original_filename ?? item.id}
                 </Text>
@@ -2022,7 +2022,9 @@ const styles = StyleSheet.create({
   cropBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   cropSheet: { borderRadius: radius.lg, padding: 16, gap: 10, maxWidth: 680, width: '100%' },
   cropRect: { position: 'absolute', borderWidth: 2, backgroundColor: 'rgba(255,255,255,0.15)' },
-  problem: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: radius.md, padding: 10 },
+  // Wraps: on a phone the buttons go under the text instead of squeezing it to nothing.
+  problem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: radius.md, padding: 10 },
+  problemText: { flex: 1, minWidth: 180, gap: 2 },
   stageTrack: { flexDirection: 'row', height: 8, borderRadius: 999, overflow: 'hidden' },
   stageChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   stageDot: { width: 8, height: 8, borderRadius: 4 },

@@ -512,6 +512,10 @@
     "path": "/events"
   },
   {
+    "name": "admin-home",
+    "path": "/admin?demo_admin=1"
+  },
+  {
     "name": "admin-events",
     "path": "/admin/events"
   },

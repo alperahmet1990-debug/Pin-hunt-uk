@@ -59,6 +59,7 @@ import { CatalogueFiltersSheet, type CatalogueFilterChoice } from '@/components/
 import { pinGridColumns, pinTileSize, PIN_GRID_GUTTER } from '@/components/ui/PinGrid';
 import { radius, spacing } from '@/constants/theme';
 import { editionLabel } from '@/utils/editionLabel';
+import { subscribeScanPick, type ScanPick } from '@/utils/scanPickHandoff';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -312,6 +313,26 @@ export default function BrowseCatalogueScreen() {
     ...(hideHave ? [{ key: 'have', label: 'Show pins I have', remove: () => setHideHave(false) }] : []),
   ];
 
+  // "Scan a pin" (#988): the scanner (/scan-pick) hands back the pin the
+  // collector confirmed. Show it (search by its name, no filter that could
+  // hide it) and select it for adding; owned/For Trade pins can't be.
+  const onScanPick = useRef<(pick: ScanPick) => void>(() => {});
+  onScanPick.current = pick => {
+    setQuery(pick.title);
+    setSetFilter(null);
+    setYearFilter(null);
+    setEditionFilter(null);
+    setMakerFilter(null);
+    setHideHave(false);
+    if (isLocked(pick.id)) {
+      toast.show({ message: `You already have ${pick.title}` });
+      return;
+    }
+    setSelected(prev => new Set(prev).add(pick.id));
+    toast.show({ message: `Selected ${pick.title}` });
+  };
+  useEffect(() => subscribeScanPick(pick => onScanPick.current(pick)), []);
+
   // Full-screen spinner only on first open; while filtering, the search bar
   // stays put and the list shows the spinner.
   if (loading && rows.length === 0 && !anyFilter) {
@@ -400,6 +421,17 @@ export default function BrowseCatalogueScreen() {
             <Feather name="x-circle" size={16} color={colors.homeMuted} />
           </TouchableOpacity>
         )}
+        {/* The pin in hand: scan it instead of typing (#988). */}
+        <TouchableOpacity
+          onPress={() => router.push('/scan-pick')}
+          hitSlop={{ top: 10, bottom: 10, left: 6, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel="Scan a pin"
+          testID="catalogue-scan-pin"
+          style={[styles.scanButton, { borderLeftColor: colors.homeLine }]}
+        >
+          <Feather name="camera" size={18} color={colors.homeCoral} />
+        </TouchableOpacity>
       </View>
       {photoNeededIds.size > 0 && (
         <View style={styles.photoKey}>
@@ -850,6 +882,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', height: 44, borderWidth: 1,
     borderRadius: radius.lg, paddingHorizontal: spacing.md, gap: spacing.sm,
   },
+  scanButton: { alignSelf: 'stretch', justifyContent: 'center', paddingLeft: spacing.sm, borderLeftWidth: StyleSheet.hairlineWidth },
   searchBoxTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'stretch' },
   searchBoxText: { flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular' },
   root: { flex: 1 },

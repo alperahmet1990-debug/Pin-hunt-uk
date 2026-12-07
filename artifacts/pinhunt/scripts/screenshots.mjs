@@ -24,6 +24,8 @@
 //                       imageInsights } answers POST /scan/identify with that body instead of
 //                       a network error, and accepts the AI photo consent first, so scan
 //                       results can be captured (matches use demo pin ids, e.g. dp-003).
+//                       "before": "<label>" (or a list) taps those first, before "upload"
+//                       (e.g. open the scanner from the screen in "path").
 //                       "consent": true pre-accepts the AI photo consent without answering
 //                       the scan API, so its failure (blocked request) can be captured.
 //                       "api": { "<path suffix>": { status, body } } answers matching API
@@ -254,6 +256,12 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
           await page.setViewport({ width, height, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
           await page.goto(origin + route.path, { waitUntil: 'networkidle0', timeout: 30_000 }).catch(() => {});
           await new Promise(r => setTimeout(r, 1200));
+          // "before": labels tapped before the upload, e.g. to open the scanner from another screen.
+          for (const label of [].concat(route.before ?? [])) {
+            const clicked = await page.evaluate(clickByText, label);
+            if (!clicked) throw new Error(`Route "${route.name}": no visible element with text "${label}"`);
+            await new Promise(r => setTimeout(r, 1200));
+          }
           if (route.upload) {
             // Tap the button that opens the photo picker and hand it a fixture image.
             const [chooser] = await Promise.all([

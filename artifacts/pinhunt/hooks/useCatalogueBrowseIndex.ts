@@ -74,6 +74,18 @@ function matchesQuery(pin: CatalogueBrowsePin, tokens: string[]) {
 
 const queryTokens = (query: string) => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
+/** On-device match for filters already through splitYear (mock mode, and the collector's own pins). */
+function rowMatcher(f: BrowseFilters) {
+  const tokens = queryTokens(f.query);
+  // An edition option matches each of its stored spellings, as on the server.
+  const editions = new Set(facetsQuery(f).editions ?? []);
+  return (r: CatalogueBrowsePin) =>
+    (!f.setName || r.setName === f.setName)
+    && (!f.year || r.releaseYear === f.year)
+    && (!f.edition || (r.edition !== undefined && editions.has(r.edition)))
+    && matchesQuery(r, tokens);
+}
+
 type CataloguePins = ReturnType<typeof usePinCatalogue>['pins'];
 
 /** Mock mode (no Supabase): the context's pins as browse rows. */
@@ -121,15 +133,8 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
   const load = useCallback(async (reset: boolean) => {
     const f = effective();
     if (!repository) {
-      const tokens = queryTokens(f.query);
       const all = mockRows(pinsRef.current);
-      // An edition option matches each of its stored spellings, as on the server.
-      const editions = new Set(facetsQuery(f).editions ?? []);
-      const out = all.filter(r =>
-        (!f.setName || r.setName === f.setName)
-        && (!f.year || r.releaseYear === f.year)
-        && (!f.edition || (r.edition !== undefined && editions.has(r.edition)))
-        && matchesQuery(r, tokens));
+      const out = all.filter(rowMatcher(f));
       setRows(out);
       setTotal(out.length);
       setCatalogueTotal(all.length);
@@ -227,13 +232,37 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
    * search and filters, with counts (#976). null when the server can't answer
    * yet (migration 109 not applied): the screen keeps its fixed lists.
    */
-  const loadFacets = useCallback(async (): Promise<CatalogueBrowseFacets | null> => {
-    const f = effective();
+  const loadFacets = useCallback(async (filters?: BrowseFilters): Promise<CatalogueBrowseFacets | null> => {
+    // Without filters: the screen's own. The Filters screen passes its draft (#986).
+    const f = filters ? splitYear(filters) : effective();
     const q = facetsQuery(f);
     if (repository) return repository.getCatalogueBrowseFacets(q);
     const tokens = queryTokens(f.query);
     return computeCatalogueBrowseFacets(mockRows(pinsRef.current).filter(r => matchesQuery(r, tokens)), q);
   }, [repository, effective]);
 
-  return { rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames, loadFacets };
+  /**
+   * How many pins match these filters: the same count query as the list's
+   * total (browseTotal), for the Filters screen's "Show N pins" when the
+   * facets can't answer (#986).
+   */
+  const countPins = useCallback(async (filters: BrowseFilters): Promise<number> => {
+    const f = splitYear(filters);
+    if (repository) return browseTotal(page, f);
+    return mockRows(pinsRef.current).filter(rowMatcher(f)).length;
+  }, [repository, page]);
+
+  /**
+   * Which of these pin ids match the filters, judged on the device from the
+   * pins already loaded (the collector's own pins always are). Used to take
+   * "pins I have" out of a count without asking the server (#986).
+   */
+  const matchingIds = useCallback((ids: string[], filters: BrowseFilters): string[] => {
+    if (ids.length === 0) return [];
+    const wanted = new Set(ids);
+    const matches = rowMatcher(splitYear(filters));
+    return mockRows(pinsRef.current.filter(p => wanted.has(p.id))).filter(matches).map(r => r.id);
+  }, []);
+
+  return { rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames, loadFacets, countPins, matchingIds };
 }

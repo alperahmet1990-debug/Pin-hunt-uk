@@ -2,7 +2,7 @@
  * Browse Catalogue filter choices from the server's facets (#976).
  */
 import type { CatalogueBrowseFacets } from '@workspace/pin-repository';
-import { EDITION_OPTIONS, editionLabel } from './editionLabel';
+import { EDITION_OPTIONS, editionLabel, editionStoredValues } from './editionLabel';
 
 export type FilterItem = { value: string; label: string; count?: number };
 
@@ -36,4 +36,31 @@ export function facetOptions(
     edition.push({ value: picked.edition, label: editionLabel(picked.edition), count: stored.get(picked.edition) ?? 0 });
   }
   return { set, year, edition };
+}
+
+/**
+ * How many pins match the filters, read from facets loaded with those same
+ * filters (#986), or null when the facets can't say (no set, year or edition
+ * chosen, or a chosen set beyond a capped set list): ask for a count instead.
+ *
+ * Each facet list applies every filter except its own, so the count for the
+ * chosen value of one list is the count for all the filters together. Pins
+ * with no edition or year are left out of those lists, which is right: they
+ * don't match a chosen edition or year either.
+ */
+export function countFromFacets(
+  facets: CatalogueBrowseFacets,
+  f: { setName: string | null; year: number | null; edition: string | null },
+): number | null {
+  if (f.edition !== null) {
+    const stored = new Set(editionStoredValues(f.edition) ?? [f.edition]);
+    return facets.editions.reduce((n, e) => n + (stored.has(e.value) ? e.count : 0), 0);
+  }
+  if (f.year !== null) return facets.years.find(y => y.value === f.year)?.count ?? 0;
+  if (f.setName !== null) {
+    const hit = facets.sets.find(s => s.value === f.setName);
+    if (hit) return hit.count;
+    return facets.setsTruncated ? null : 0;
+  }
+  return null;
 }

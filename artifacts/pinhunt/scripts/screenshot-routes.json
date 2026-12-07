@@ -372,7 +372,7 @@
   {
     "name": "browse-edition-filter",
     "path": "/browse-catalogue",
-    "click": "Edition"
+    "click": "Filters"
   },
   {
     "name": "add-pins",
@@ -3977,14 +3977,17 @@
   {"name": "browse-catalogue-board", "path": "/browse-catalogue?board=demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}},
   {"name": "board-add-pins-none", "path": "/board/demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]", "@pinhunt_collection_v1": "{}", "@pinhunt_collection_owner_v1": "00000000-0000-4000-8000-00000000d3e0"}, "click": "Add Pins"},
   {"name": "browse-catalogue-board-selected", "path": "/browse-catalogue?board=demo-empty-board", "storage": {"@pinhunt_boards_v2:00000000-0000-4000-8000-00000000d3e0": "[{\"id\": \"demo-empty-board\", \"name\": \"2026 Wave A Hidden Disney\", \"pinIds\": [], \"createdAt\": \"2026-12-07T10:00:00.000Z\", \"isCustom\": true}]"}, "click": "Select all"},
-  {"name": "browse-no-results-filters", "path": "/browse-catalogue", "click": "Hide pins I have", "type": "Mickey Classic", "waitFor": "No pins with these filters"},
+  {"name": "browse-no-results-filters", "path": "/browse-catalogue", "click": ["Filters", "Hide pins I have", "filters-apply"], "type": "Mickey Classic", "waitFor": "No pins with these filters"},
   {"name": "browse-no-results-search", "path": "/browse-catalogue", "type": "Moana sunset rose"},
-  {"name": "browse-set-sheet-le", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Set"]},
-  {"name": "browse-set-sheet-le-2024", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Year", "2024", "Set"]},
-  {"name": "browse-year-sheet-le", "path": "/browse-catalogue", "click": ["Edition", "Limited Edition", "Year"]},
-  {"name": "browse-edition-sheet-2024", "path": "/browse-catalogue", "click": ["Year", "2024", "Edition"]},
-  {"name": "browse-set-sheet-search-words", "path": "/browse-catalogue", "click": ["Set"], "type": "storybook vol 1", "typeInto": "Search sets"},
-  {"name": "browse-set-sheet-search-none", "path": "/browse-catalogue", "click": ["Set"], "type": "zzzz", "typeInto": "Search sets"},
-  {"name": "browse-set-sheet-search-full", "path": "/browse-catalogue", "click": ["Set"], "type": "s", "typeInto": "Search sets"},
-  {"name": "browse-year-sheet", "path": "/browse-catalogue", "click": ["Year"]}
+  {"name": "browse-set-sheet-le", "path": "/browse-catalogue", "click": ["Filters", "Limited Edition", "Any set"]},
+  {"name": "browse-set-sheet-le-2024", "path": "/browse-catalogue", "click": ["Filters", "Limited Edition", "2024", "Any set"]},
+  {"name": "browse-edition-sheet-2024", "path": "/browse-catalogue", "click": ["Filters", "2024"]},
+  {"name": "browse-set-sheet-search-words", "path": "/browse-catalogue", "click": ["Filters", "Any set"], "type": "storybook vol 1", "typeInto": "Search sets"},
+  {"name": "browse-set-sheet-search-none", "path": "/browse-catalogue", "click": ["Filters", "Any set"], "type": "zzzz", "typeInto": "Search sets"},
+  {"name": "browse-set-sheet-search-full", "path": "/browse-catalogue", "click": ["Filters", "Any set"], "type": "s", "typeInto": "Search sets"},
+  {"name": "browse-filters", "path": "/browse-catalogue", "click": ["Filters"]},
+  {"name": "browse-filters-le", "path": "/browse-catalogue", "click": ["Filters", "Limited Edition"]},
+  {"name": "browse-filters-set-list", "path": "/browse-catalogue", "click": ["Filters", "Any set"], "type": "fixture set 02", "typeInto": "Search sets"},
+  {"name": "browse-filters-hide", "path": "/browse-catalogue", "click": ["Filters", "Hide pins I have"], "scrollTo": "Hide pins I have"},
+  {"name": "browse-filters-chips", "path": "/browse-catalogue", "storage": {"@pinhunt_collection_v1": "{\"lf-00230\": {\"pinId\": \"lf-00230\", \"status\": \"owned\", \"quantity\": 1, \"notes\": \"\", \"dateAdded\": \"2026-01-01T00:00:00.000Z\"}}"}, "click": ["Filters", "Limited Edition", "2024", "Any set", "Fixture Set 020", "Hide pins I have", "Show 3 pins"]}
 ]

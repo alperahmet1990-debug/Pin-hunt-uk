@@ -3986,5 +3986,8 @@
   {"name": "browse-set-sheet-search-words", "path": "/browse-catalogue", "click": ["Set"], "type": "storybook vol 1", "typeInto": "Search sets"},
   {"name": "browse-set-sheet-search-none", "path": "/browse-catalogue", "click": ["Set"], "type": "zzzz", "typeInto": "Search sets"},
   {"name": "browse-set-sheet-search-full", "path": "/browse-catalogue", "click": ["Set"], "type": "s", "typeInto": "Search sets"},
-  {"name": "browse-year-sheet", "path": "/browse-catalogue", "click": ["Year"]}
+  {"name": "browse-year-sheet", "path": "/browse-catalogue", "click": ["Year"]},
+  {"name": "browse-filters", "path": "/browse-catalogue", "click": ["Filters"]},
+  {"name": "browse-filters-le", "path": "/browse-catalogue", "click": ["Filters", "Limited Edition"]},
+  {"name": "browse-filters-chips", "path": "/browse-catalogue", "storage": {"@pinhunt_collection_v1": "{\"lf-00230\": {\"pinId\": \"lf-00230\", \"status\": \"owned\", \"quantity\": 1, \"notes\": \"\", \"dateAdded\": \"2026-01-01T00:00:00.000Z\"}}"}, "click": ["Filters", "Limited Edition", "2024", "Any set", "Fixture Set 020", "Hide pins I have", "Show 3 pins"]}
 ]

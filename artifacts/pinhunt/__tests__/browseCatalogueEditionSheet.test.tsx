@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import BrowseCatalogueScreen from '../app/browse-catalogue';
 
-// CAT-F3: the Edition sheet is a fixed, labelled list.
+// CAT-F3: the Edition choices are a fixed, labelled list (on the Filters sheet since #986).
 let mockRows: Array<{ id: string; title: string; setName: string; edition?: string }> = [];
 const mockIndex = { get rows() { return mockRows; }, loading: false, error: null, refresh: () => Promise.resolve() };
 
@@ -31,8 +31,8 @@ describe('Browse catalogue Edition sheet (CAT-F3)', () => {
   it('shows the same options whatever rows have loaded, with no raw values', async () => {
     mockRows = [{ id: 'p1', title: 'A', setName: 'S' }];
     const { rerender } = await render(<BrowseCatalogueScreen />);
-    await fireEvent.press(screen.getByText('Edition'));
-    for (const l of LABELS) expect(screen.getAllByText(l).length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByText('Filters'));
+    for (const l of LABELS) expect((await screen.findAllByText(l)).length).toBeGreaterThan(0);
 
     mockRows = [
       { id: 'p1', title: 'A', setName: 'S', edition: 'limited_edition' },

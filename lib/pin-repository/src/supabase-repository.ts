@@ -252,6 +252,8 @@ class SupabasePinRepository implements PinRepository {
 
   /** True until the database says search_catalogue_pins (migration 076) doesn't exist. */
   private searchRpcAvailable = true;
+  /** True until the database says catalogue_browse_search (migration 110) doesn't exist. */
+  private browseSearchRpcAvailable = true;
   /** False once catalogue_browse_facets (109) turned out to be missing. */
   private browseFacetsRpcAvailable = true;
   /** True until the database says search_catalogue_pins_bounded (migration 102) doesn't exist. */
@@ -545,22 +547,30 @@ class SupabasePinRepository implements PinRepository {
     // An exact count of the whole catalogue reads every row (~117k) and can
     // pass the statement timeout; 'estimated' lets PostgREST use the planner.
     const count = p.withCount ? { count: p.withCount === 'estimated' ? ('estimated' as const) : ('exact' as const) } : undefined;
-    const build = (useRpc: boolean) => {
-      // Text matching goes through search_catalogue_pins (076) when it exists,
-      // for the same reason as searchPins: RLS stops the indexes being used.
+    // A typed search goes through catalogue_browse_search (110): forgiving
+    // word matching, with best-match scores. Without 110 it goes through
+    // search_catalogue_pins (076, exact words), and without 076 the table.
+    // Both functions do the text matching as the owner, because RLS stops
+    // the trigram indexes being used on the table.
+    type Source = 'ranked' | 'exact' | 'table';
+    const build = (source: Source) => {
       // (Builders don't run until awaited, so building the table query is free.)
       const tableQuery = this.client.from('pins').select(cols, count);
-      let q = useRpc
+      let q = source === 'ranked'
         ? (this.client
-            .rpc('search_catalogue_pins' as never, { p_tokens: tokens, p_character: null } as never, count)
+            .rpc('catalogue_browse_search' as never, { p_tokens: tokens } as never, count)
             .select(cols) as unknown as typeof tableQuery)
-        : tableQuery;
+        : source === 'exact'
+          ? (this.client
+              .rpc('search_catalogue_pins' as never, { p_tokens: tokens, p_character: null } as never, count)
+              .select(cols) as unknown as typeof tableQuery)
+          : tableQuery;
       q = q
         .eq('verification_status', 'verified')
         .is('archived_at', null)
         .or('catalogue_status.is.null,catalogue_status.neq.archived')
         .or('is_searchable.is.null,is_searchable.eq.true');
-      if (!useRpc) {
+      if (source === 'table') {
         for (const token of tokens) {
           q = q.or(
             `title.ilike.%${token}%,brand.ilike.%${token}%,collection.ilike.%${token}%,main_character.ilike.%${token}%,all_characters.ilike.%${token}%,search_aliases.ilike.%${token}%,normalised_series.ilike.%${token}%,main_subject.ilike.%${token}%,release_scope.ilike.%${token}%`,
@@ -573,17 +583,38 @@ class SupabasePinRepository implements PinRepository {
       if (p.year) q = q.eq('release_year', p.year);
       if (p.edition) q = q.eq('edition_type', p.edition);
       if (p.editions?.length) q = q.in('edition_type', p.editions);
-      const ordered = p.sort === 'newest'
-        ? q.order('pinhunt_id', { ascending: false })
-        : q.order('collection').order('title').order('pinhunt_id');
+      let ordered;
+      if (p.sort === 'newest') {
+        ordered = q.order('pinhunt_id', { ascending: false });
+      } else if (source === 'ranked') {
+        // Best match first, keeping each set whole (the app pages per set):
+        // the set holding the closest pin first, then the closest pins in it.
+        // set_rank is the same for every pin of a set, so a set's pins stay
+        // together, and pinhunt_id last keeps the order total for paging.
+        ordered = q
+          .order('set_rank' as never, { ascending: false })
+          .order('collection')
+          .order('match_rank' as never, { ascending: false })
+          .order('title')
+          .order('pinhunt_id');
+      } else {
+        ordered = q.order('collection').order('title').order('pinhunt_id');
+      }
       return ordered.range(p.offset, p.offset + p.limit - 1);
     };
 
-    const useRpc = this.searchRpcAvailable && tokens.length > 0;
-    let res = await build(useRpc);
-    if (res.error && useRpc && isMissingFunction(res.error)) {
-      this.searchRpcAvailable = false;
-      res = await build(false);
+    const sources: Source[] = tokens.length === 0
+      ? ['table']
+      : [
+          ...(this.browseSearchRpcAvailable ? (['ranked'] as const) : []),
+          ...(this.searchRpcAvailable ? (['exact'] as const) : []),
+          'table',
+        ];
+    let res = await build(sources[0]);
+    for (let i = 0; res.error && isMissingFunction(res.error) && i < sources.length - 1; i++) {
+      if (sources[i] === 'ranked') this.browseSearchRpcAvailable = false;
+      if (sources[i] === 'exact') this.searchRpcAvailable = false;
+      res = await build(sources[i + 1]);
     }
     if (res.error) throw new PinRepositoryError('UPSTREAM_ERROR', res.error.message, res.error);
     type BrowseRow = {
@@ -613,8 +644,10 @@ class SupabasePinRepository implements PinRepository {
     if (!this.browseFacetsRpcAvailable) return null;
     const editions = q.editions?.filter(Boolean) ?? [];
     const { data, error, status } = await this.client.rpc('catalogue_browse_facets' as never, {
-      // The function keeps at most 8 words and 20 editions; send no more.
-      p_tokens: searchTokens(q.query ?? '').slice(0, 8),
+      // The same words as the page (getCatalogueBrowsePage), so the counts
+      // agree with the list: the function bounds them itself (110: the first
+      // 100 characters and 8 words; 109: the first 8 words). At most 20 editions.
+      p_tokens: searchTokens(q.query ?? ''),
       p_set: q.setName ?? null,
       p_year: q.year ?? null,
       p_editions: editions.length ? editions.slice(0, 20) : null,

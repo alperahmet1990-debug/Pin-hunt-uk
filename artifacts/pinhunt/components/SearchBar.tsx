@@ -15,6 +15,8 @@ interface SearchBarProps {
   placeholder?: string;
   onPress?: () => void; // for non-editable tappable version
   editable?: boolean;
+  /** Side margins of its own (default). Off when the parent already pads, so it lines up with what's below it. */
+  inset?: boolean;
 }
 
 export function SearchBar({
@@ -23,6 +25,7 @@ export function SearchBar({
   placeholder = 'Search pins…',
   onPress,
   editable = true,
+  inset = true,
 }: SearchBarProps) {
   const colors = useColors();
 
@@ -30,6 +33,7 @@ export function SearchBar({
     <View
       style={[
         styles.container,
+        !inset && styles.flush,
         {
           backgroundColor: colors.homeAqua,
           borderColor: colors.homeLine,
@@ -65,6 +69,7 @@ export function SearchBar({
 }
 
 const styles = StyleSheet.create({
+  flush: { marginHorizontal: 0 },
   container: {
     flexDirection: 'row',
     alignItems: 'center',

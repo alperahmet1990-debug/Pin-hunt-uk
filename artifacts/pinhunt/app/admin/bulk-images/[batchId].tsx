@@ -18,6 +18,8 @@
  *              clean again (photos with neighbouring pins in frame).
  *   Problems   failed steps (retry only that step), skipped photos.
  *
+ * Photos already published across all batches: ./published.tsx.
+ *
  * Everything lives on the server, so closing the page loses nothing:
  * opening the batch again resumes matching and clean-up.
  *
@@ -1792,7 +1794,9 @@ function IconBtn({ icon, label, onPress, disabled, primary }: {
  * Drag a box around the pin. Only that part of the photo is sent to Pixian,
  * so neighbouring pins on a board aren't kept in the cleaned result.
  */
-function CropModal({ item, onClose, onDone }: { item: ListItem; onClose: () => void; onDone: () => void }) {
+export function CropModal({ item, onClose, onDone }: {
+  item: Pick<ListItem, 'id' | 'originalUrl' | 'pixian_calls'>; onClose: () => void; onDone: () => void;
+}) {
   const colors = useColors();
   const api = useApi();
   const win = useWindowDimensions();

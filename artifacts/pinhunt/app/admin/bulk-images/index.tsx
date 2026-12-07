@@ -111,6 +111,17 @@ export default function BulkImageBatchesScreen() {
           publish them as catalogue images.
         </Text>
 
+        <TouchableOpacity testID="published-photos-link" onPress={() => router.push('/admin/bulk-images/published' as Href)}
+          style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.h2, { color: colors.homeInk, flex: 1 }]}>Published photos</Text>
+            <Feather name="chevron-right" size={18} color={colors.homeMuted} />
+          </View>
+          <Text style={[styles.meta, { color: colors.homeMuted }]}>
+            Photos already on pin pages: take down bad ones, or crop to the pin and clean again.
+          </Text>
+        </TouchableOpacity>
+
         {!showForm ? (
           <TouchableOpacity style={[styles.primary, { backgroundColor: colors.homeCoral }]} onPress={() => setShowForm(true)}>
             <Feather name="plus" size={16} color={colors.homeSurface} />

@@ -77,6 +77,16 @@ The database is the queue. Items are claimed with a conditional status update, s
 4. **Run it.** In the web app (signed in as App Creator), go to **Admin → Bulk Image Matcher → New batch**. Fill in the permission record, tick public display, drop in 20 photos and review them.
 5. **Record.** For each photo, note whether the correct pin was rank 1, ranks 2–5, or missing. Note the seconds per photo, from the API log. Note how many were *Confident* but wrong; this should be 0. These numbers decide the next step below.
 
+## Fixing published photos
+
+Admin → Bulk Image Matcher → **Published photos** lists every matcher photo a pin page still shows, newest first. **Needs fixing** shows the ones flagged the same way as `supabase/verify/published-photo-recrop-audit.sql`: *Card or stand in frame* (cleaned with no crop to the pin), *Crop takes in the card* (box over 60% of the photo) and *Too small, looks soft* (pin under 480 px in the original). **All** is for the rest, such as a crop that cuts off part of the pin, which has no flag.
+
+- **Take down** (pick a reason): the pin goes back to the photo it had before the matcher replaced it, or to no photo, so collectors are asked for the first one again. The `pin_images` row is marked `rejected` and the item `skipped` with the reason in its notes, so it can be reopened later. Nothing changes if the pin shows a different photo by then.
+- **Crop & clean again**: draw the box on the seller's original. It is cleaned again (one Pixian call, counted against `BULK_PIXIAN_MAX_PER_ITEM`) while the pin keeps the old photo. When the clean is ready, the card shows both side by side: **Publish new photo** puts it live at a new address (`bulk-<item>-<hash>.jpg`, so phones and the CDN don't keep the old one) and moves the same `pin_images` row to it. Batch **Publish all** also publishes these.
+- A too-small photo stays soft however it is cropped: take it down, or wait for a sharper photo.
+
+Picture-index entries (look-alike search) for a taken-down photo are left in place: the photo still shows the right pin.
+
 ## Not done yet / next
 
 - **Not yet run against real photos or staging.** This container had no credentials.

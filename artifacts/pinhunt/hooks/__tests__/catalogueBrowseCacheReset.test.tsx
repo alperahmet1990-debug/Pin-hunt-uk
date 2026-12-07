@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { CatalogueBrowsePageQuery } from '@workspace/pin-repository';
 
 type AuthListener = (event: string, session: { user: { id: string } } | null) => void;
@@ -28,14 +28,14 @@ const page = () => jest.fn(async (q: CatalogueBrowsePageQuery) => ({
 const emit = (event: string, userId: string | null) =>
   mockListeners.forEach(cb => cb(event, userId ? { user: { id: userId } } : null));
 
-/** Open the unfiltered screen and return how many page requests it made. */
-async function open() {
+/** Open the unfiltered screen and return how many page requests it made (rows; and the count, with `count`). */
+async function open(count = false) {
   const fetch = page();
   mockRepository = { getCatalogueBrowsePage: fetch, getAllSetNames: jest.fn() };
   const { result } = await renderHook(() => useCatalogueBrowseIndex());
   await waitFor(() => expect(result.current.rows.map(r => r.id)).toEqual(['p1']));
   await waitFor(() => expect(result.current.loading).toBe(false));
-  return fetch.mock.calls.filter(([q]) => q.offset === 0 && !q.withCount).length;
+  return fetch.mock.calls.filter(([q]) => (count ? q.withCount : q.offset === 0 && !q.withCount)).length;
 }
 
 describe('catalogue browse cache reset (#642)', () => {
@@ -55,6 +55,25 @@ describe('catalogue browse cache reset (#642)', () => {
     emit('SIGNED_IN', 'user-a');
     await open();
     emit('SIGNED_OUT', null);
+    expect(await open(true)).toBeGreaterThan(0); // the count reloads too
+  });
+
+  it('reopening reuses the count', async () => {
+    emit('SIGNED_IN', 'user-a');
+    await open();
+    expect(await open(true)).toBe(0);
+  });
+
+  it('a page still loading when the account signs out does not refill the cache', async () => {
+    emit('SIGNED_IN', 'user-a');
+    let finish!: () => void;
+    const slow = jest.fn((q: CatalogueBrowsePageQuery) => new Promise<{ rows: unknown[]; total: number | null }>(resolve => {
+      finish = () => resolve({ rows: q.offset === 0 ? [{ id: 'old', title: 'Old', setName: 'S' }] : [], total: null });
+    }));
+    mockRepository = { getCatalogueBrowsePage: slow, getAllSetNames: jest.fn() };
+    await renderHook(() => useCatalogueBrowseIndex());
+    emit('SIGNED_OUT', null);
+    await act(async () => { finish(); });
     expect(await open()).toBe(1);
   });
 

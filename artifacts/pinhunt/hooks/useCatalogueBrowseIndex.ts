@@ -30,7 +30,11 @@ let cachedUnfiltered: { rows: CatalogueBrowsePin[]; cursor: BrowseCursor } | nul
 let cachedCatalogueTotal: number | null = null;
 
 /** Forget the cached pages and count, so the next open loads them again. */
+// Bumped by each reset: a fetch that started before it must not refill the cache.
+let cacheEpoch = 0;
+
 export function resetCatalogueBrowseCache() {
+  cacheEpoch++;
   cachedUnfiltered = null;
   cachedCatalogueTotal = null;
 }
@@ -135,6 +139,7 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
     }
     if (!reset && (busy.current || cursorRef.current.phase === 'done')) return;
     const gen = reset ? ++generation.current : generation.current;
+    const epoch = cacheEpoch;
     busy.current = true;
     setError(null);
     if (reset) { setLoading(true); cursorRef.current = START; }
@@ -148,7 +153,7 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
         setTotal(count);
         if (isUnfiltered(f)) {
           setCatalogueTotal(count);
-          cachedCatalogueTotal = count;
+          if (epoch === cacheEpoch) cachedCatalogueTotal = count;
         }
       }).catch(() => {});
     }
@@ -158,7 +163,7 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
       cursorRef.current = result.cursor;
       setHasMore(result.cursor.phase !== 'done');
       setRows(prev => (reset ? result.rows : [...prev, ...result.rows]));
-      if (isUnfiltered(f)) {
+      if (isUnfiltered(f) && epoch === cacheEpoch) {
         const prevRows = reset ? [] : (cachedUnfiltered?.rows ?? []);
         cachedUnfiltered = { rows: [...prevRows, ...result.rows], cursor: result.cursor };
       }
@@ -200,7 +205,8 @@ export function useCatalogueBrowseIndex(filters: BrowseFilters = NO_FILTERS) {
   useEffect(() => {
     if (!repository || catalogueTotal !== null || isUnfiltered(effective())) return;
     let cancelled = false;
-    browseTotal(page, NO_FILTERS).then(n => { cachedCatalogueTotal = n; if (!cancelled) setCatalogueTotal(n); }).catch(() => {});
+    const epoch = cacheEpoch;
+    browseTotal(page, NO_FILTERS).then(n => { if (epoch === cacheEpoch) cachedCatalogueTotal = n; if (!cancelled) setCatalogueTotal(n); }).catch(() => {});
     return () => { cancelled = true; };
   }, [repository, catalogueTotal, page, effective]);
 

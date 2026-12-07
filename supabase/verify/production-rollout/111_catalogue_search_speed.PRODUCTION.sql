@@ -18,7 +18,8 @@
 -- spelled right. For "disney" the same check ran in the score of most pins.
 --
 -- What: pinhunt_private.catalogue_search_sql (110) checks close spelling
--- only for a word that fewer than 100 verified pins hold as typed in their
+-- only for a word that fewer than 100 pins Browse Catalogue shows (the same
+-- visibility rule as catalogue_browse_search) hold as typed in their
 -- title, set (collection / normalised_series) or main character: a typo
 -- such as "hiden" or "vilains" (staging has a few pins holding "hiden"
 -- itself, so "none" is not enough). It counts up to 100 once per word. A word found as typed matches literally in the same ten
@@ -150,8 +151,8 @@ begin
       v_set := v_set || format('p.collection ilike %1$L or p.normalised_series ilike %1$L or ', v_pat);
       v_who := v_who || format('p.main_character ilike %1$L or p.all_characters ilike %1$L or p.origin ilike %1$L or ', v_pat);
     end loop;
-    -- Close spelling only for a word fewer than 100 verified pins hold as
-    -- typed (111): a typo such as "hiden" (a few pins may hold the typo
+    -- Close spelling only for a word fewer than 100 pins Browse Catalogue
+    -- shows hold as typed (111): a typo such as "hiden" (a few pins may hold the typo
     -- itself). A common word ("mickey", "disney") matches literally, without
     -- scoring the close spelling of every pin, which was most of the time of
     -- a broad search. A word with
@@ -161,6 +162,8 @@ begin
     if length(v_word) >= 4 and v_word !~ '[[:digit:] '']' then
       execute format(
         'select count(*) >= 100 from (select 1 from public.pins p where p.verification_status = ''verified'''
+        || ' and p.is_searchable = true and p.archived_at is null'
+        || ' and (p.catalogue_status is null or p.catalogue_status <> ''archived'') and p.collection is not null'
         || ' and (p.title ilike %1$L or p.collection ilike %1$L or p.normalised_series ilike %1$L'
         || ' or p.main_character ilike %1$L) limit 100) x',
         '%' || replace(replace(replace(v_word, '\', '\\'), '%', '\%'), '_', '\_') || '%')

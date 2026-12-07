@@ -32,7 +32,12 @@ const FILLER = `
                            edition_type, verification_status)
   select 'PHUK-8' || lpad(g::text, 7, '0'), 'Hiden Typo ' || g, 'Typo Set', 'Goofy', 'Disney Store', 2021,
          'Open Edition', 'verified'
-    from generate_series(1, 3) g;`;
+    from generate_series(1, 3) g;
+  insert into public.pins (pinhunt_id, title, collection, main_character, origin, release_year,
+                           edition_type, verification_status, is_searchable, catalogue_status)
+  select 'PHUK-7' || lpad(g::text, 7, '0'), 'Zebra Hidden ' || g, 'Hidden Set', 'Goofy', 'Disney Store', 2021,
+         'Open Edition', 'verified', g % 2 = 0, case when g % 2 = 0 then 'archived' else 'active' end
+    from generate_series(1, 120) g;`;
 
 let db;
 before(async () => { db = await setUp(R077, M106, M107, M109, M110, FILLER, M111); });
@@ -53,6 +58,8 @@ test("a word 100+ pins hold skips close spelling; a typo or rare word keeps it",
   const s = await sqlFor(db, "hiden mickey");
   assert.match(s.match_sql, /'hiden' operator/);
   assert.doesNotMatch(s.match_sql, /'mickey' operator/);
+  // 120 verified pins hold "zebra", but none Browse Catalogue shows: still unknown.
+  assert.match((await sqlFor(db, "zebra")).match_sql, FUZZY);
   // A word with an apostrophe keeps close spelling, as 110 ("mickey's" finds Mickey).
   assert.match((await sqlFor(db, "mickey's")).match_sql, FUZZY);
   // A word only an unverified pin holds still counts as unknown (spelled close).
@@ -94,7 +101,7 @@ test("odd input is still quoted safely", async () => {
   for (const q of [`"; drop table pins; --`, "\\", "%", "_", "it's", "100%", "o'brien", "a%b_c\\d"]) {
     await browse(db, q);
   }
-  assert.equal((await db.query("select count(*)::int as n from public.pins")).rows[0].n, PINS.length + 123);
+  assert.equal((await db.query("select count(*)::int as n from public.pins")).rows[0].n, PINS.length + 243);
 });
 
 test("the helper stays private and is now stable", async () => {

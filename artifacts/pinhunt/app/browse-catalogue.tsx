@@ -286,6 +286,14 @@ export default function BrowseCatalogueScreen() {
   };
 
   const anyFilter = !!(setFilter || yearFilter || editionFilter || hideHave || query.trim());
+  // The filters that are on (not the typed search), each removable in one tap
+  // from the no-results view (#977).
+  const activeFilters: Array<{ key: string; label: string; remove: () => void }> = [
+    ...(setFilter ? [{ key: 'set', label: `Remove set ${setFilter}`, remove: () => setSetFilter(null) }] : []),
+    ...(yearFilter ? [{ key: 'year', label: `Remove ${yearFilter}`, remove: () => setYearFilter(null) }] : []),
+    ...(editionFilter ? [{ key: 'edition', label: `Remove ${editionLabel(editionFilter)}`, remove: () => setEditionFilter(null) }] : []),
+    ...(hideHave ? [{ key: 'have', label: 'Show pins I have', remove: () => setHideHave(false) }] : []),
+  ];
 
   // Full-screen spinner only on first open; while filtering, the search bar
   // stays put and the list shows the spinner.
@@ -307,14 +315,16 @@ export default function BrowseCatalogueScreen() {
       key={label}
       onPress={onPress}
       activeOpacity={0.8}
-      accessibilityRole="button"
-      accessibilityState={caret ? undefined : { selected: active }}
+      accessibilityRole={caret ? 'button' : 'checkbox'}
+      accessibilityState={caret ? undefined : { checked: active }}
       accessibilityHint={caret ? 'Opens a list to filter by' : undefined}
       style={[styles.chip, {
         backgroundColor: active ? colors.homeInk : colors.homeSurface,
         borderColor: active ? colors.homeInk : colors.homeLine,
       }]}
     >
+      {/* An on/off chip shows a tick box, so it doesn't read as a list (#977). */}
+      {!caret && <Feather name={active ? 'check-square' : 'square'} size={14} color={active ? colors.homeSurface : colors.homeMuted} />}
       <Text style={[styles.chipLabel, { color: active ? colors.homeSurface : colors.homeInk }]} numberOfLines={1}>
         {label}
       </Text>
@@ -326,10 +336,10 @@ export default function BrowseCatalogueScreen() {
     <View style={styles.header}>
       {addMode && (
         <Text style={[styles.addHint, { color: colors.homeMuted }]}>
-          Pick a set and tap Select all, or tap the pins you have. Tap a name to see the pin.
+          Tap pins to select them. Tap a name to see the pin.
         </Text>
       )}
-      <SearchBar value={query} onChangeText={setQuery} placeholder="Search pins, characters, sets or years" />
+      <SearchBar value={query} onChangeText={setQuery} placeholder="Search pins, characters or sets" inset={false} />
       {photoNeededIds.size > 0 && (
         <View style={styles.photoKey}>
           <View style={[styles.photoTag, { position: 'relative', left: 0, top: 0, backgroundColor: colors.homeSurface, borderColor: colors.homeCoral }]}>
@@ -340,7 +350,7 @@ export default function BrowseCatalogueScreen() {
       )}
       {/* Chips wrap instead of scrolling so no filter is ever hidden off-screen (#756) */}
       <View style={styles.chips} testID="filter-chips">
-        {chip(hideHave ? 'Hiding pins I have' : 'Hide pins I have', hideHave, () => setHideHave(v => !v), false)}
+        {chip('Hide pins I have', hideHave, () => setHideHave(v => !v), false)}
         {chip(setFilter ?? 'Set', !!setFilter, () => setOpenFilter('set'))}
         {chip(yearFilter ? String(yearFilter) : 'Year', !!yearFilter, () => setOpenFilter('year'))}
         {chip(editionFilter ? editionLabel(editionFilter) : 'Edition', !!editionFilter, () => setOpenFilter('edition'))}
@@ -404,18 +414,49 @@ export default function BrowseCatalogueScreen() {
           </View>
         ) : (
           <View style={styles.empty}>
-            <EmptyState icon="search" title="No pins match" subtitle="Try a different search or clear your filters." />
-            <TouchableOpacity
-              onPress={() => router.push({ pathname: '/add-pin', params: { name: query.trim() } })}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              style={[styles.addPinLink, { borderColor: colors.homeCoral, backgroundColor: colors.homeCoral + '12' }]}
-            >
-              <Feather name="plus-circle" size={15} color={colors.homeCoral} />
-              <Text style={[styles.addPinLinkLabel, { color: colors.homeCoral }]}>
-                Can&apos;t find it? Add this pin to the catalogue
-              </Text>
-            </TouchableOpacity>
+            {activeFilters.length > 0 ? (
+              // Filters are on: the pins probably exist, so say which filters
+              // to drop rather than offer to add a pin (#977).
+              <>
+                <EmptyState icon="sliders" title="No pins with these filters" subtitle="Remove a filter to see more pins.">
+                  <View style={styles.removeChips} testID="remove-filters">
+                    {activeFilters.map(f => (
+                      <TouchableOpacity
+                        key={f.key}
+                        onPress={f.remove}
+                        activeOpacity={0.85}
+                        accessibilityRole="button"
+                        style={[styles.chip, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}
+                      >
+                        <Feather name="x" size={13} color={colors.homeMuted} />
+                        <Text style={[styles.chipLabel, { color: colors.homeInk }]} numberOfLines={1}>{f.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </EmptyState>
+              </>
+            ) : (
+              <>
+                <EmptyState
+                  icon="search"
+                  title={query.trim() ? `No pins match "${query.trim()}"` : 'No pins match'}
+                  subtitle={query.trim() ? 'Check the spelling, or try a character, set or year.' : undefined}
+                />
+                {query.trim() ? (
+                  <TouchableOpacity
+                    onPress={() => router.push({ pathname: '/add-pin', params: { name: query.trim() } })}
+                    activeOpacity={0.85}
+                    accessibilityRole="button"
+                    style={[styles.addPinLink, { borderColor: colors.homeCoral, backgroundColor: colors.homeCoral + '12' }]}
+                  >
+                    <Feather name="plus-circle" size={15} color={colors.homeCoral} />
+                    <Text style={[styles.addPinLinkLabel, { color: colors.homeCoral }]}>
+                      Can&apos;t find it? Add this pin to the catalogue
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </>
+            )}
           </View>
         )}
         renderSectionHeader={({ section }) => {
@@ -725,6 +766,7 @@ const styles = StyleSheet.create({
   bottomMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   bottomCount: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
   bottomActions: { flexDirection: 'row', gap: spacing.sm },
+  removeChips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm, marginTop: spacing.xs },
   addHint: { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_500Medium', marginBottom: spacing.sm },
   secondaryBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderWidth: 1, borderRadius: radius.pill, paddingVertical: 13, paddingHorizontal: spacing.sm },
   secondaryLabel: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },

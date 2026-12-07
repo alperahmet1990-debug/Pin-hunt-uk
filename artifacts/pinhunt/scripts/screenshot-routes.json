@@ -3971,5 +3971,7 @@
   },
   {"name": "home-end", "path": "/", "scroll": "end"},
   {"name": "new-pins", "path": "/new-pins"},
-  {"name": "new-pins-contributor", "path": "/new-pins?demo_contributor=1"}
+  {"name": "new-pins-contributor", "path": "/new-pins?demo_contributor=1"},
+  {"name": "browse-no-results-filters", "path": "/browse-catalogue", "click": ["Hide pins I have", "Edition", "Limited Edition"]},
+  {"name": "browse-no-results-search", "path": "/browse-catalogue", "type": "Moana sunset rose"}
 ]

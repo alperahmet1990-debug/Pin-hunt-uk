@@ -61,7 +61,7 @@ describe('Browse catalogue: add mode and For Trade (UX-055)', () => {
     await render(<BrowseCatalogueScreen />);
     expect(mockHeaderShown).toBe(false);
     expect(screen.getByRole('header', { name: 'Catalogue' })).toBeTruthy();
-    expect(screen.queryByText(/Pick a set and tap Select all/)).toBeNull();
+    expect(screen.queryByText(/Tap pins to select them/)).toBeNull();
     expect(screen.queryByRole('button', { name: /^Done/ })).toBeNull();
   }, 20_000);
 
@@ -69,7 +69,7 @@ describe('Browse catalogue: add mode and For Trade (UX-055)', () => {
     mockMode = 'add';
     await render(<BrowseCatalogueScreen />);
     expect(screen.getByRole('header', { name: 'Add from catalogue' })).toBeTruthy();
-    expect(screen.getByText(/Pick a set and tap Select all/)).toBeTruthy();
+    expect(screen.getByText(/Tap pins to select them/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
 
     await fireEvent.press(screen.getAllByText('Select all')[0]);

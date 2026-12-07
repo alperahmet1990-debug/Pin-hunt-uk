@@ -353,7 +353,7 @@ export default function BrowseCatalogueScreen() {
           Tap pins to select them. Tap a name to see the pin.
         </Text>
       )}
-      <SearchBar value={query} onChangeText={setQuery} placeholder="Search pins, characters or sets" inset={false} />
+      <SearchBar value={query} onChangeText={setQuery} placeholder="Search pins, sets or Pin & Pop ID" inset={false} />
       {photoNeededIds.size > 0 && (
         <View style={styles.photoKey}>
           <View style={[styles.photoTag, { position: 'relative', left: 0, top: 0, backgroundColor: colors.homeSurface, borderColor: colors.homeCoral }]}>

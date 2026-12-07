@@ -30,6 +30,8 @@
 //                       requests locally (key may start with a method, e.g. "POST /x"); any
 //                       other API request is still blocked. "scrollTo": "<text>" scrolls the
 //                       element with that exact text to the top of the view before the capture.
+//                       "waitFor": "<text>" waits (up to 15 s) for an element with that exact
+//                       text before scrolling and capturing (e.g. work that finishes in the background).
 //   --route name=/path  extra ad-hoc route (repeatable)
 //   --viewports 390x844,320x568   --schemes light,dark
 //   --out <dir>         default <repo>/.screenshots
@@ -267,6 +269,13 @@ async function capture(webDir, outDir, routes, viewports, schemes) {
             if (!input) throw new Error(`Route "${route.name}": no text field to type into`);
             await input.type(route.type);
             await new Promise(r => setTimeout(r, 1200));
+          }
+          if (route.waitFor) {
+            await page.waitForFunction(text => [...document.querySelectorAll('body *')].some(e =>
+              e.childElementCount === 0 && e.textContent.trim() === text && e.getBoundingClientRect().width > 0),
+            { timeout: 15_000 }, route.waitFor)
+              .catch(() => { throw new Error(`Route "${route.name}": "${route.waitFor}" did not appear`); });
+            await new Promise(r => setTimeout(r, 300));
           }
           if (route.scrollTo) {
             const found = await page.evaluate(scrollToText, route.scrollTo);

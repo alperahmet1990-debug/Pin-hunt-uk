@@ -78,6 +78,7 @@ describe('the board upload queue', () => {
     expect(posts[0].body).toMatchObject({ imageBase64: 'b64:file:///board-1.jpg', setHint: 'Tails of Friendship', permission: own });
     expect(posts.every((p) => JSON.stringify(p.body.permission) === JSON.stringify(own))).toBe(true);
     expect(getBoardUploads().map((u) => [u.state, u.scanId])).toEqual(Array.from({ length: 10 }, (_, i) => ['sent', `scan-${i + 1}`]));
+    expect(getBoardUploads()[1].name).toBe('2. board-2.jpg');
   });
 
   it('a single photo keeps its label as typed', async () => {
@@ -207,7 +208,7 @@ describe('Admin → Board Scans: dropping boards', () => {
     await render(<AdminBoardScansScreen />);
     expect(await screen.findByText('Boards sent')).toBeTruthy();
     expect(screen.getByText('3 of 3 sent.')).toBeTruthy();
-    await fireEvent.press(screen.getByText('board-2.jpg'));
+    await fireEvent.press(screen.getByText('2. board-2.jpg'));
     expect(mockPush).toHaveBeenCalledWith('/admin/board-scan/scan-2');
     await fireEvent.press(screen.getByText('Clear'));
     expect(screen.queryByText('Boards sent')).toBeNull();
@@ -232,6 +233,13 @@ describe('remembered permission answers', () => {
     expect(parseBoardPermission(JSON.stringify({ basis: 'found_online', processing: true }))).toBeNull();
     expect(parseBoardPermission(JSON.stringify({ basis: 'contributor_permission', contributorName: ' Sam ', evidence: 'DM 1 Dec', processing: true, publicDisplay: 'yes' })))
       .toEqual({ basis: 'contributor_permission', contributorName: 'Sam', contributorHandle: undefined, evidence: 'DM 1 Dec', processing: true, publicDisplay: false, notThirdPartyCatalogue: false });
+  });
+
+  it('keeps nothing without an account', async () => {
+    const { saveBoardPermission, loadBoardPermission } = jest.requireActual('@/lib/boardPermissionMemory') as typeof import('@/lib/boardPermissionMemory');
+    await saveBoardPermission(undefined, { ...own, basis: 'contributor_permission', contributorName: 'Sam' });
+    expect(await AsyncStorage.getAllKeys()).toEqual([]);
+    expect(await loadBoardPermission(undefined)).toBeNull();
   });
 
   it('describes the answers in one line', () => {

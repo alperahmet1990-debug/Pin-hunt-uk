@@ -11,7 +11,7 @@ import type { BoardPermission } from '@/lib/boardUploadQueue';
 
 const KEY_PREFIX = '@pinhunt_board_permission_v1';
 
-const keyFor = (userId: string | undefined) => `${KEY_PREFIX}:${userId ?? 'guest'}`;
+const keyFor = (userId: string) => `${KEY_PREFIX}:${userId}`;
 const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 500) : undefined);
 
 export function parseBoardPermission(raw: string | null): BoardPermission | null {
@@ -34,6 +34,7 @@ export function parseBoardPermission(raw: string | null): BoardPermission | null
 }
 
 export async function loadBoardPermission(userId: string | undefined): Promise<BoardPermission | null> {
+  if (!userId) return null;
   try {
     return parseBoardPermission(await AsyncStorage.getItem(keyFor(userId)));
   } catch {
@@ -42,6 +43,8 @@ export async function loadBoardPermission(userId: string | undefined): Promise<B
 }
 
 export async function saveBoardPermission(userId: string | undefined, p: BoardPermission): Promise<void> {
+  // Never kept without an account: a collector's details shouldn't sit under a shared key.
+  if (!userId) return;
   try {
     await AsyncStorage.setItem(keyFor(userId), JSON.stringify(p));
   } catch { /* remembering is a convenience: never block the upload */ }

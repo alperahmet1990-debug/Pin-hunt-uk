@@ -81,6 +81,11 @@ const UPLOAD_LABEL: Record<BoardUpload['state'], string> = {
   failed: 'Not sent',
 };
 
+/** Web previews are object URLs: let them go once the photo is removed, sent or the screen closes. */
+function releasePreview(p: PickedBoard) {
+  if (p.preview.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(p.preview);
+}
+
 function withPreview(u: PendingUpload): PickedBoard {
   const preview = typeof u.source === 'string'
     ? u.source
@@ -180,8 +185,14 @@ export default function AdminBoardScansScreen() {
   }, [room]);
 
   const removePhoto = useCallback((key: string) => {
-    setPhotos((prev) => prev.filter((p) => p.key !== key));
+    setPhotos((prev) => {
+      prev.filter((p) => p.key === key).forEach(releasePreview);
+      return prev.filter((p) => p.key !== key);
+    });
   }, []);
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+  useEffect(() => () => { photosRef.current.forEach(releasePreview); }, []);
 
   const applyLastAnswers = useCallback(() => {
     if (!lastAnswers) return;
@@ -214,6 +225,7 @@ export default function AdminBoardScansScreen() {
     follow.current = keys.length === 1 ? keys[0] : null;
     void saveBoardPermission(userId, permission);
     setLastAnswers(permission);
+    photos.forEach(releasePreview);
     setPhotos([]);
     setTitle('');
     setSetHint('');
@@ -323,7 +335,7 @@ export default function AdminBoardScansScreen() {
             </View>
           )}
 
-          <TextInput style={input} placeholder={photos.length > 1 ? 'Label, numbered per photo (e.g. Toy Story board)' : 'Label (e.g. Toy Story board)'} placeholderTextColor={colors.homeMuted} value={title} onChangeText={setTitle} />
+          <TextInput style={input} placeholder={photos.length > 1 ? 'Label, numbered per photo' : 'Label (e.g. Toy Story board)'} placeholderTextColor={colors.homeMuted} value={title} onChangeText={setTitle} />
           <TextInput
             style={input}
             placeholder="Set on this board (optional)"

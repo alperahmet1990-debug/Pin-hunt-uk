@@ -119,7 +119,8 @@ export function queueBoards(
   const many = photos.length > 1;
   const added: Job[] = photos.map((p, i) => ({
     key: `${++seq}:${p.key}`,
-    name: p.name,
+    // Numbered, so a drop of photos with the same file name can be told apart.
+    name: many ? `${i + 1}. ${p.name}` : p.name,
     source: p.source,
     state: 'waiting',
     title: details.title ? (many ? `${details.title} ${i + 1}` : details.title) : undefined,

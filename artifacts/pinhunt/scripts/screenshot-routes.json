@@ -3959,6 +3959,7 @@
     "click": [
       "Use",
       "Scan 10 boards"
-    ]
+    ],
+    "waitFor": "10 of 10 sent."
   }
 ]

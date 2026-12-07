@@ -134,6 +134,21 @@ describe('Price card v3 (#913)', () => {
     expect(screen.queryByTestId('add-your-price')).toBeNull();
   });
 
+  it('nothing but a catalogue estimate: the estimate is the one quiet line', async () => {
+    await render(<PriceCard pinId="p1" catalogueEstimateGBP={19} />);
+    const line = await screen.findByTestId('price-card-empty');
+    expect(line.props.children).toBe('PinHunt catalogue estimate: £19');
+    expect(screen.queryByText('No prices for this pin yet.')).toBeNull();
+    expect(screen.getAllByText(/catalogue estimate/)).toHaveLength(1);
+  });
+
+  it('community prices in both currencies say which is which', async () => {
+    mockCommunity = { GBP: community('GBP', 14, 11), USD: community('USD', 19, 4) };
+    await render(<PriceCard pinId="p1" />);
+    expect(within(await screen.findByTestId('price-community-USD')).getByText('Community price (USD)')).toBeTruthy();
+    expect(within(screen.getByTestId('price-community-GBP')).getByText('Community price (GBP)')).toBeTruthy();
+  });
+
   it('"Add your price" is a small link under the card, only when the collector can price', async () => {
     const onAdd = jest.fn();
     const { rerender } = await render(<PriceCard pinId="p1" canPrice onAddPrice={onAdd} />);

@@ -109,7 +109,12 @@ export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, y
         {loading && nothing ? (
           <View style={styles.loading}><ActivityIndicator color={colors.homeCoralDeep} /></View>
         ) : nothing ? (
-          <Text testID="price-card-empty" style={[styles.quiet, { color: colors.homeMuted }]}>No prices for this pin yet.</Text>
+          // One quiet line: the catalogue estimate when there is one, else "no prices".
+          <Text testID="price-card-empty" style={[styles.quiet, { color: colors.homeMuted }]}>
+            {catalogueEstimateGBP != null
+              ? `PinHunt catalogue estimate: ${money(catalogueEstimateGBP, 'GBP')}`
+              : 'No prices for this pin yet.'}
+          </Text>
         ) : (
           <>
             {(soldRows.length > 0 || soldPending) && (
@@ -157,7 +162,7 @@ export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, y
                   <Row
                     key={p.currency}
                     testID={`price-community-${p.currency}`}
-                    label="Community price"
+                    label={communityRows.length > 1 ? `Community price (${p.currency})` : 'Community price'}
                     basis={p.step === 'confident'
                       ? `${p.collectorCount} collectors`
                       : `priced by ${plural(p.collectorCount, 'collector', 'collectors')}`}
@@ -169,7 +174,7 @@ export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, y
           </>
         )}
 
-        {catalogueEstimateGBP != null && (
+        {catalogueEstimateGBP != null && !nothing && (
           <Text style={[styles.note, { color: colors.homeMuted }]}>
             PinHunt catalogue estimate: {money(catalogueEstimateGBP, 'GBP')}
           </Text>

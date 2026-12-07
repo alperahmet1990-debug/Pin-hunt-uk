@@ -3,9 +3,13 @@
  * an "All …" row and optional search. Shared by Browse Catalogue and the
  * contributor screen (#396). An item may carry a pin count, shown muted after
  * its label; search matches the label only, forgivingly (utils/filterSearch).
+ * A searchable sheet opens full-height with the search box in the header row
+ * (#985), so the list keeps most of the screen with the keyboard up; dragging
+ * the list dismisses the keyboard.
  */
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { Sheet } from '@/components/ui/Sheet';
@@ -27,6 +31,7 @@ export function FilterSheet({ visible, title, searchable, items, value, onSelect
 }) {
   const colors = useColors();
   const market = useFormatMarket();
+  const insets = useSafeAreaInsets();
   const [q, setQ] = useState('');
   const shown = useMemo(() => {
     return filterByLabel(items, q);
@@ -35,19 +40,21 @@ export function FilterSheet({ visible, title, searchable, items, value, onSelect
   const close = () => { setQ(''); onClose(); };
   const pick = (v: string | null) => { setQ(''); onSelect(v); };
 
+  const search = searchable ? (
+    <TextInput
+      value={q}
+      onChangeText={setQ}
+      placeholder={`Search ${title.toLowerCase()}s`}
+      placeholderTextColor={colors.homeMuted}
+      autoCorrect={false}
+      accessibilityLabel={`Search ${title.toLowerCase()}s`}
+      style={[styles.sheetSearch, { color: colors.homeInk, borderColor: colors.homeLine, backgroundColor: colors.homeAqua }]}
+    />
+  ) : undefined;
+
   return (
-    <Sheet visible={visible} onClose={close} title={title} scroll={false}>
-      <View style={styles.sheetBody}>
-        {searchable && (
-          <TextInput
-            value={q}
-            onChangeText={setQ}
-            placeholder={`Search ${title.toLowerCase()}s`}
-            placeholderTextColor={colors.homeMuted}
-            autoCorrect={false}
-            style={[styles.sheetSearch, { color: colors.homeInk, borderColor: colors.homeLine, backgroundColor: colors.homeAqua }]}
-          />
-        )}
+    <Sheet visible={visible} onClose={close} title={title} scroll={false} fullHeight={searchable} headerField={search}>
+      <View style={[styles.sheetBody, searchable && styles.sheetBodyFull]}>
         {loading ? (
           <ActivityIndicator accessibilityLabel={`Loading ${title.toLowerCase()}s`} color={colors.homeCoral} style={styles.loading} />
         ) : (
@@ -55,6 +62,11 @@ export function FilterSheet({ visible, title, searchable, items, value, onSelect
           data={[{ value: '', label: `All ${title.toLowerCase()}s` }, ...shown] as Array<{ value: string; label: string; count?: number }>}
           keyExtractor={item => item.value || '__all'}
           keyboardShouldPersistTaps="handled"
+          testID="filter-sheet-list"
+          keyboardDismissMode="on-drag"
+          // Full-height: the Sheet leaves the bottom inset to the list, so the
+          // rows scroll to the keyboard edge and clear the home indicator.
+          contentContainerStyle={searchable ? { paddingBottom: Math.max(insets.bottom, spacing.lg) } : undefined}
           ListFooterComponent={q.trim() && shown.length === 0 ? (
             <Text style={[styles.noMatch, { color: colors.homeMuted }]}>
               No {title.toLowerCase()}s match “{q.trim()}”. Try fewer words.
@@ -91,7 +103,8 @@ const styles = StyleSheet.create({
   loading: { paddingVertical: spacing.xl },
   noMatch: { paddingVertical: spacing.lg, fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center' },
   sheetBody: { flexShrink: 1, gap: spacing.md },
-  sheetSearch: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, height: 40, fontSize: 15, fontFamily: 'Inter_400Regular' },
+  sheetBodyFull: { flex: 1 },
+  sheetSearch: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, height: 44, fontSize: 15, fontFamily: 'Inter_400Regular' },
   sheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },
   sheetRowLabel: { flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular' },
   sheetRowCount: { fontSize: 13, fontFamily: 'Inter_400Regular', fontVariant: ['tabular-nums'] },

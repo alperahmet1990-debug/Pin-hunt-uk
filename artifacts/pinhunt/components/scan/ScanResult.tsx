@@ -1,7 +1,8 @@
 /**
  * ScanResult — the single-answer scan result (UX-005, #112): the collector's
  * photo beside the best match (labelled "Your photo" / "Our match", #298),
- * the pin's name and set, then "That's it" and "Not it".
+ * the pin's name and set, then "That's it" and "Not it", and "View pin details"
+ * (also the match picture) for a look at the pin without adding it.
  * "Not it" rejects that pin: it leaves the comparison and "That's it" goes
  * until the collector taps one of the other candidates in the strip (#299),
  * or "None of these". Confidence %, AI reasoning and
@@ -114,6 +115,10 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
             style={[styles.panelImage, { width: panel, height: panel, backgroundColor: colors.homeAqua }]}
             contentFit="contain"
           />
+          {/* Says the picture opens the pin, not just shows it. */}
+          <View style={[styles.openBadge, { backgroundColor: colors.homeSurface + 'E6' }]} pointerEvents="none">
+            <Feather name="maximize-2" size={14} color={colors.homeInk} />
+          </View>
           <Text style={[styles.panelLabel, { color: colors.homeMuted }]}>Our match</Text>
         </TouchableOpacity>
         )}
@@ -140,6 +145,17 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
             <Button label="Not it" icon="x" variant="secondary" onPress={handleNotIt} style={styles.actionHalf} />
             <Button label="That's it" icon="check" onPress={() => onConfirm(best.pin)} style={styles.actionHalf} />
           </View>
+
+          {/* Look before (or instead of) adding: the full Pin detail, result kept on return. */}
+          <Button
+            label="View pin details"
+            icon="info"
+            trailingIcon="chevron-right"
+            variant="text"
+            fullWidth
+            onPress={() => onOpenPin(best.pin)}
+            testID="scan-view-details"
+          />
 
           {onAddPhoto && !best.pin.imageUrl && (
             <View
@@ -266,6 +282,10 @@ const styles = StyleSheet.create({
   panelImage: { borderRadius: radius.lg },
   emptyPanel: { borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 6, padding: spacing.sm },
   emptyText: { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_600SemiBold', textAlign: 'center' },
+  openBadge: {
+    position: 'absolute', top: spacing.sm, right: spacing.sm, width: 28, height: 28,
+    borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+  },
   panelLabel: { fontSize: 12, fontFamily: 'Inter_600SemiBold', textAlign: 'center', marginTop: 6 },
   identity: { gap: 2 },
   title: { fontSize: 17, lineHeight: 22, fontFamily: 'Inter_700Bold' },

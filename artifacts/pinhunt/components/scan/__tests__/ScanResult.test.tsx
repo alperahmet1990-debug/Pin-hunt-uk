@@ -118,6 +118,14 @@ describe('ScanResult', () => {
     expect(props.onOpenPin).toHaveBeenCalledWith(three[1].pin);
   });
 
+  it('"View pin details" opens the pin shown, without adding it', async () => {
+    const { props, view } = setup();
+    await view;
+    await fireEvent.press(screen.getByTestId('scan-view-details'));
+    expect(props.onOpenPin).toHaveBeenCalledWith(three[0].pin);
+    expect(props.onConfirm).not.toHaveBeenCalled();
+  });
+
   it('admins can expand scan details: confidence, reasoning and what the scan saw', async () => {
     await setup({ showDetails: true }).view;
     expect(screen.queryByText(/88%/)).toBeNull();

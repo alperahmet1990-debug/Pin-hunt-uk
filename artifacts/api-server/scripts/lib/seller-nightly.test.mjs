@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SELLERS, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples, detailsAfterVariations } from "./seller-nightly.mjs";
+import { DEFAULT_SELLERS, MAX_DRAFTS_TOTAL, draftsAfterEarlier, draftsUsed, detailsBudget, lastJson, parseNightlyArgs, planNightly, shareCalls, skipReason, withoutExamples, detailsAfterVariations } from "./seller-nightly.mjs";
 
 describe("parseNightlyArgs", () => {
   it("defaults to a dry run, every seller, queueing off", () => {
@@ -73,6 +73,61 @@ describe("--variations", () => {
     expect(detailsAfterVariations(details, 0)).toEqual(details.args);
     expect(detailsAfterVariations(details, 30)).toEqual(["details", "--seller", "aa", "--max-calls", "70"]);
     expect(detailsAfterVariations(details, 100)).toBeNull();
+  });
+});
+
+describe("--drafts", () => {
+  const ME = "4f1c2a9e-1111-4222-8333-944455556666";
+  it("is off by default, needs the maintainer's profile id, and caps the count", () => {
+    expect(parseNightlyArgs([])).toMatchObject({ draftsLimit: 0, draftsBy: null });
+    expect(planNightly(parseNightlyArgs(["--sellers", "aa"]), { aa: 0 }).some((s) => s.step === "drafts")).toBe(false);
+    expect(() => parseNightlyArgs(["--drafts", "20"])).toThrow(/--drafts-by/);
+    expect(() => parseNightlyArgs(["--drafts", "20", "--drafts-by", "me"])).toThrow(/UUID/);
+    expect(() => parseNightlyArgs(["--drafts", "51", "--drafts-by", ME])).toThrow(/0 to 50/);
+  });
+  it("drafts after the photos are stored and before queueing, per seller", () => {
+    const plan = planNightly(parseNightlyArgs(["--drafts", "20", "--drafts-by", ME, "--queue", "50", "--apply", "--sellers", "aa"]), { aa: 10 });
+    expect(plan.map((s) => s.step)).toEqual(["precheck", "details", "store-photos", "drafts", "queue"]);
+    expect(plan[3]).toMatchObject({ ebay: false, args: ["drafts", "--seller", "aa", "--limit", "20", "--submitted-by", ME, "--apply"] });
+    const dry = planNightly(parseNightlyArgs(["--drafts", "20", "--drafts-by", ME, "--sellers", "aa"]), { aa: 0 });
+    expect(dry.find((s) => s.step === "drafts").args.includes("--apply")).toBe(false);
+  });
+});
+
+describe("--drafts-total", () => {
+  const ME = "4f1c2a9e-1111-4222-8333-944455556666";
+  const plan = (extra = []) => planNightly(parseNightlyArgs(["--drafts", "50", "--drafts-by", ME, "--sellers", "aa,bb,cc", ...extra]), { aa: 0, bb: 0, cc: 0 });
+  const drafts = (p) => p.filter((s) => s.step === "drafts");
+
+  it("defaults to 100 across sellers and refuses more", () => {
+    expect(parseNightlyArgs([]).draftsTotal).toBe(MAX_DRAFTS_TOTAL);
+    expect(MAX_DRAFTS_TOTAL).toBe(100);
+    expect(parseNightlyArgs(["--drafts-total", "60"]).draftsTotal).toBe(60);
+    expect(() => parseNightlyArgs(["--drafts-total", "101"])).toThrow(/1 to 100/);
+    expect(() => parseNightlyArgs(["--drafts-total", "0"])).toThrow(/1 to 100/);
+  });
+
+  it("gives each seller what the earlier ones left, then skips", () => {
+    const [a, b, c] = drafts(plan());
+    // 3 sellers x 50 against a total of 100: the first two use it all.
+    expect(draftsAfterEarlier(a, 0, 100)).toBe(a.args);
+    expect(draftsAfterEarlier(b, 50, 100)).toEqual(b.args);
+    expect(draftsAfterEarlier(c, 100, 100)).toBeNull();
+    // A seller that drafted fewer leaves more for the next, never above its own --drafts.
+    const cut = draftsAfterEarlier(c, 80, 100);
+    expect(cut[cut.indexOf("--limit") + 1]).toBe("20");
+    expect(draftsAfterEarlier(c, 10, 100)).toEqual(c.args);
+    // Other steps are untouched.
+    const precheck = plan().find((s) => s.step === "precheck");
+    expect(draftsAfterEarlier(precheck, 100, 100)).toBe(precheck.args);
+  });
+
+  it("counts a step's reported drafts, or its whole limit when the output can't be read", () => {
+    const args = ["drafts", "--seller", "aa", "--limit", "30", "--submitted-by", ME];
+    expect(draftsUsed(args, { drafted: 7 })).toBe(7);
+    expect(draftsUsed(args, { drafted: 0 })).toBe(0);
+    expect(draftsUsed(args, null)).toBe(30);
+    expect(draftsUsed(args, { drafted: "lots" })).toBe(30);
   });
 });
 

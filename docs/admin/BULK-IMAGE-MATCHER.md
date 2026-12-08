@@ -57,6 +57,7 @@ AI calls per photo: 2, or 3 when a reference image exists. Never one call per ca
 | `BULK_MATCH_DAILY_LIMIT` / `BULK_CLEAN_DAILY_LIMIT` | 1500 / 1000 | Per rolling 24 h. Work pauses and the dashboard says so |
 | `BULK_PIXIAN_MAX_PER_ITEM` | 4 | Clean-ups one photo may use. A failed or timed-out call counts |
 | `BULK_AUTO_CROP` | true | Crop to the main pin before Pixian |
+| `BULK_MIN_PIN_PX` | 480 | Smallest pin, in the photo's own pixels (its long side, from the describe step's box), that is cleaned. A published photo draws the pin about 970 px across, so a smaller pin is enlarged by more than 2× and looks soft. A smaller one stops before Pixian (no credit spent) in Problems under "Photo too small", with **Use anyway** or **Skip**. `0` turns the check off |
 | `BULK_MAX_BATCH_ITEMS` | 1000 | Photos per batch |
 | `BULK_AI_DAILY_CALLS` | 4500 | OpenAI calls per UTC day across every match: uploads, re-matches after a set change or a learned set, and accuracy checks. 3 are reserved per photo before matching (migration 087). When they run out, matching pauses ("Daily AI limit…") and an accuracy check stops early and says how many photos it didn't reach. If the budget can't be checked (087 not applied), matching pauses and says so |
 | `BOARD_MAX_REFERENCES`, `BOARD_MAX_CANDIDATES`, `BOARD_MATCH_ALWAYS_COMPARE`, `BOARD_REFERENCE_DETAIL` | 8, 150, true, high | Matching settings, shared with board scanning (`BULK_MATCH_ALWAYS_COMPARE` and `BULK_MATCH_MAX_CANDIDATES` are no longer read) |
@@ -65,7 +66,7 @@ AI calls per photo: 2, or 3 when a reference image exists. Never one call per ca
 
 ## Interruptions and retries
 
-The database is the queue. Items are claimed with a conditional status update, so two processes can't take the same one. Opening a batch resumes work. Items stuck mid-step for more than 10 minutes go back to the start of that step. **Retry** on a failed item reruns only its failed stage: match, clean or publish.
+The database is the queue. Items are claimed with a conditional status update, so two processes can't take the same one. Opening a batch resumes work. Items stuck mid-step for more than 10 minutes go back to the start of that step. **Retry** on a failed item reruns only its failed stage: match, clean or publish. A photo stopped as too small isn't retried (it would stop again): **Use anyway** cleans it regardless, **Skip** sets it aside.
 
 ## First staging run (20 photos)
 

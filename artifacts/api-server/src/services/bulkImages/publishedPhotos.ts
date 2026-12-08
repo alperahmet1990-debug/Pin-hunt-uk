@@ -150,13 +150,16 @@ export async function listPublishedPhotos(
       const pin = item.matched_pinhunt_id ? pins.get(item.matched_pinhunt_id) : undefined;
       if (pin && pin.image_url && isOwnPublicUrl(pin.image_url, pin.id, item.id)) {
         const problems = photoProblems(item);
-        if (!opts.flaggedOnly || problems.length > 0) {
+        const state = publishedState(item.status);
+        // A photo being cleaned again stays in "Needs fixing" until the new one is published:
+        // its crop clears the problem flags, and the admin still has to publish or retry it.
+        if (!opts.flaggedOnly || problems.length > 0 || state !== "live") {
           photos.push({
             item,
             pin: { id: pin.id, pinhuntId: pin.pinhunt_id, title: pin.title, imageUrl: pin.image_url },
             supplier: supplierByBatch.get(item.batch_id) ?? null,
             problems,
-            state: publishedState(item.status),
+            state,
           });
         }
       }
@@ -190,12 +193,12 @@ export async function takeDownPhoto(
   reason: string,
 ): Promise<{ restoredImageUrl: string | null }> {
   const { data, error } = await db.from("bulk_image_items")
-    .select("id, status, matched_pinhunt_id, replaced_image_url, published_pin_image_id, published_at, review_notes")
+    .select("id, status, failed_stage, error, matched_pinhunt_id, replaced_image_url, published_pin_image_id, published_at, review_notes")
     .eq("id", itemId).maybeSingle();
   if (error) throw new Error(`bulk_image_items: ${error.message}`);
   if (!data) throw new TakeDownError("Photo not found.", 404);
   const item = data as {
-    id: string; status: string; matched_pinhunt_id: string | null; replaced_image_url: string | null;
+    id: string; status: string; failed_stage: string | null; error: string | null; matched_pinhunt_id: string | null; replaced_image_url: string | null;
     published_pin_image_id: string | null; published_at: string | null; review_notes: string | null;
   };
   if (!item.published_at || !item.matched_pinhunt_id || !TAKE_DOWN_STATUSES.includes(item.status)) {
@@ -208,6 +211,11 @@ export async function takeDownPhoto(
   const p = pin as { id: string; image_url: string | null } | null;
   if (!p || !isOwnPublicUrl(p.image_url, p.id, item.id)) {
     throw new TakeDownError("The pin no longer shows this photo, so nothing was changed.", 409);
+  }
+
+  // Without a compare-and-set the pin's photo could be swapped from under someone else: refuse.
+  if (!pinRepo.setPinImageIfCurrent) {
+    throw new Error("Taking a photo down needs a catalogue that can change a pin's photo only if it is still the same one.");
   }
 
   // Claim the item first, so two admins can't both take it down.
@@ -225,11 +233,12 @@ export async function takeDownPhoto(
 
   // Swap the pin's photo only if it is still this one (compare-and-set).
   const restored = item.replaced_image_url ?? null;
-  const swapped = pinRepo.setPinImageIfCurrent
-    ? await pinRepo.setPinImageIfCurrent(item.matched_pinhunt_id, restored, p.image_url)
-    : (await pinRepo.updatePin(item.matched_pinhunt_id, { imageUrl: restored as string, needsFrontImage: restored === null }), true);
+  const swapped = await pinRepo.setPinImageIfCurrent(item.matched_pinhunt_id, restored, p.image_url);
   if (!swapped) {
-    await db.from("bulk_image_items").update({ status: item.status, review_notes: item.review_notes }).eq("id", item.id).eq("status", "skipped");
+    // Put the item back exactly as it was, including a failed clean's stage and error.
+    await db.from("bulk_image_items").update({
+      status: item.status, failed_stage: item.failed_stage ?? null, error: item.error ?? null, review_notes: item.review_notes,
+    }).eq("id", item.id).eq("status", "skipped");
     throw new TakeDownError("The pin's photo changed while you were looking at it, so nothing was changed.", 409);
   }
 

@@ -80,7 +80,8 @@ describe("listPublishedPhotos", () => {
   it("lists photos their pin still shows, newest first, flagged only by default", async () => {
     const { fake } = setup();
     const flagged = await listPublishedPhotos(fake.db, { flaggedOnly: true });
-    expect(flagged.photos.map((p) => p.item.id)).toEqual(["a"]);
+    // "d" has no flags after its crop, but is still being fixed: it stays until the new photo is published.
+    expect(flagged.photos.map((p) => p.item.id)).toEqual(["a", "d"]);
     expect(flagged.photos[0]).toMatchObject({ problems: ["uncropped"], state: "live", supplier: "DisneyPinLocators23", pin: { pinhuntId: "PHUK-A" } });
     expect(flagged.nextOffset).toBeNull();
 
@@ -129,6 +130,23 @@ describe("takeDownPhoto", () => {
     expect(fake.tables.bulk_image_items[2].status).toBe("published");
   });
 
+  it("refuses without a compare-and-set, and changes nothing", async () => {
+    const { fake } = setup();
+    const pinRepo = { updatePin: vi.fn(async () => ({})) } as unknown as PinRepository;
+    await expect(takeDownPhoto(fake.db, pinRepo, "a", "x")).rejects.toThrow(/only if it is still the same one/);
+    expect(pinRepo.updatePin).not.toHaveBeenCalled();
+    expect(fake.tables.bulk_image_items[0].status).toBe("published");
+    expect(fake.tables.pins[0].image_url).toBe(url("pa", "a"));
+  });
+
+  it("puts a failed item back with its stage and error when the swap loses the race", async () => {
+    const { fake, pinRepo } = setup();
+    Object.assign(fake.tables.bulk_image_items[3], { status: "failed", failed_stage: "clean", error: "Pixian timed out" });
+    vi.mocked(pinRepo.setPinImageIfCurrent!).mockResolvedValueOnce(false);
+    await expect(takeDownPhoto(fake.db, pinRepo, "d", "x")).rejects.toMatchObject({ status: 409 });
+    expect(fake.tables.bulk_image_items[3]).toMatchObject({ status: "failed", failed_stage: "clean", error: "Pixian timed out" });
+  });
+
   it("changes nothing if the pin's photo changes between the check and the swap", async () => {
     const { fake, pinRepo } = setup();
     vi.mocked(pinRepo.setPinImageIfCurrent!).mockResolvedValueOnce(false);
@@ -172,5 +190,13 @@ describe("publishing a re-cleaned photo", () => {
 
   it("keeps the first publish at bulk-<item>.jpg", () => {
     expect(publicPathFor("p", { id: "x", cleaned_sha256: "abc", published_image_url: null })).toBe("p/bulk-x.jpg");
+  });
+
+  it("names a re-clean with no stored hash after its cleaned file, so a retry reuses the path", () => {
+    const item = { id: "x", cleaned_sha256: null, published_image_url: url("p", "x"), cleaned_path: "B/x/cleaned-2.jpg" };
+    const path = publicPathFor("p", item);
+    expect(path).toMatch(/^p\/bulk-x-[0-9a-f]{12}\.jpg$/);
+    expect(publicPathFor("p", { ...item })).toBe(path);
+    expect(publicPathFor("p", { ...item, cleaned_path: "B/x/cleaned-3.jpg" })).not.toBe(path);
   });
 });

@@ -24,7 +24,7 @@ import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
-import { CropModal } from './[batchId]';
+import { CropModal } from '@/components/admin/BulkCropModal';
 
 type Problem = 'uncropped' | 'wide_box' | 'too_small';
 type State = 'live' | 'recleaning' | 'ready' | 'failed';

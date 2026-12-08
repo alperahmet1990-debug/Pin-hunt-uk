@@ -25,6 +25,7 @@
  * Re-running after a partial failure is safe: storage uses upsert, and an
  * existing pin_images row for this item is reused.
  */
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PinRepository } from "@workspace/pin-repository";
 import { watermarkPinPhoto } from "../watermark";
@@ -61,9 +62,14 @@ export interface PublishableItem {
  * gets bulk-<item>-<hash>.jpg, so phones and the CDN don't keep showing the
  * cached old one, and a retry of the same file reuses the same path.
  */
-export function publicPathFor(pinId: string, item: Pick<PublishableItem, "id" | "cleaned_sha256" | "published_image_url">): string {
+export function publicPathFor(
+  pinId: string,
+  item: Pick<PublishableItem, "id" | "cleaned_sha256" | "published_image_url"> & { cleaned_path?: string | null },
+): string {
   if (!item.published_image_url) return `${pinId}/bulk-${item.id}.jpg`;
-  const tag = (item.cleaned_sha256 ?? "").slice(0, 12) || String(Date.now());
+  // No stored hash (older rows): name it after the cleaned file instead, so a retry still reuses the path.
+  const tag = (item.cleaned_sha256 ?? "").slice(0, 12)
+    || createHash("sha256").update(item.cleaned_path ?? `${item.id}:${item.published_image_url}`).digest("hex").slice(0, 12);
   return `${pinId}/bulk-${item.id}-${tag}.jpg`;
 }
 

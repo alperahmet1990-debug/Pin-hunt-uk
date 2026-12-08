@@ -60,7 +60,7 @@ import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
 import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
-import { autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 
 const router: IRouter = Router();
@@ -760,29 +760,32 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
     }
     const pins = new Map((await getPinRepo().getPinsByIds([...new Set(strong.map((r) => autoConfirmTarget(r)!))]).catch(() => [] as CataloguePin[])).map((p) => [p.id, p]));
     const reasons: Record<string, number> = {};
-    const ready: Array<{ row: Row; pinhuntId: string }> = [];
+    const ready: Array<{ row: Row; pinhuntId: string; via: "listing_top" | "ambiguous_top_n" }> = [];
     for (const r of rows) {
       const top = autoConfirmTarget(r);
       const v = autoConfirmVerdict(r, listings.get(r.id) ?? null, top ? pins.get(top) ?? null : null);
-      if (v.ok) ready.push({ row: r, pinhuntId: v.pinhuntId });
+      if (v.ok) ready.push({ row: r, pinhuntId: v.pinhuntId, via: v.via });
       else reasons[v.reason] = (reasons[v.reason] ?? 0) + 1;
     }
     let confirmed = 0;
     if (apply) {
-      for (const { row, pinhuntId } of ready) {
+      for (const { row, pinhuntId, via } of ready) {
         const nextStatus = row.cleaned_path ? "cleaned" : "confirmed";
         const { data: done, error: upErr } = await db.from("bulk_image_items").update({
           status: nextStatus, failed_stage: null, error: null,
           matched_pinhunt_id: pinhuntId, match_method: "suggested_top",
           confirmed_by: req.adminId, confirmed_at: new Date().toISOString(),
-          review_notes: "Auto-confirmed: photo match 99% or more, checked against a reference picture, and the seller's listing points to the same pin.",
+          // [ambiguous_top_n] marks photos let through only by the vague-title rule, so they can be found and re-checked.
+          review_notes: via === "ambiguous_top_n"
+            ? `Auto-confirmed [ambiguous_top_n]: photo match 99% or more, checked against a reference picture, and the pin is in the vague seller listing's top ${ambiguousTopN()}.`
+            : "Auto-confirmed: photo match 99% or more, checked against a reference picture, and the seller's listing points to the same pin.",
         }).eq("id", row.id).eq("status", "suggested").select("id");
         if (upErr) throw new Error(upErr.message);
         confirmed += (done ?? []).length;
       }
       if (confirmed) void kick(batch.id, ["clean"]).catch(() => {});
     }
-    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length });
+    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length, viaVagueTitle: ready.filter((r) => r.via === "ambiguous_top_n").length });
   } catch (err) { fail(res, err); }
 });
 

@@ -13,7 +13,10 @@
  * A vague title (precheck "ambiguous": it fits several catalogue pins, e.g.
  * "Disney 2025 Rapunzel LE 400 pin") can't single one out, so there the
  * listing only has to rank the photo's pin among its top few
- * (AUTO_CONFIRM_AMBIGUOUS_TOP_N) — and the year and LE size checks still apply.
+ * (ambiguousTopN(): AUTO_CONFIRM_AMBIGUOUS_TOP_N, or the env var of the same
+ * name; 1 restores the strict rule) — and the year and LE size checks still
+ * apply. Photos confirmed that way are marked via "ambiguous_top_n" so they can
+ * be found and reviewed later.
  * A clear title that points to another pin still holds the photo back.
  * Everything else stays in Review. Nothing here publishes.
  */
@@ -21,6 +24,18 @@
 export const AUTO_CONFIRM_MIN_CONFIDENCE = 99;
 /** For a vague ("ambiguous") listing title: how far down its ranked pins the photo's pin may be. */
 export const AUTO_CONFIRM_AMBIGUOUS_TOP_N = 5;
+
+/**
+ * The top-N in force: env AUTO_CONFIRM_AMBIGUOUS_TOP_N (a whole number 1–20)
+ * when set, else AUTO_CONFIRM_AMBIGUOUS_TOP_N. Set it to 1 to go back to
+ * "the listing's first pin only" for vague titles too.
+ */
+export function ambiguousTopN(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.AUTO_CONFIRM_AMBIGUOUS_TOP_N?.trim();
+  if (!raw) return AUTO_CONFIRM_AMBIGUOUS_TOP_N;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 20 ? n : AUTO_CONFIRM_AMBIGUOUS_TOP_N;
+}
 
 export interface AutoConfirmItem {
   status: string;
@@ -48,7 +63,8 @@ export interface AutoConfirmPin {
 }
 
 export type AutoConfirmVerdict =
-  | { ok: true; pinhuntId: string }
+  /** via: "listing_top" when the listing's first pin is the photo's pin; "ambiguous_top_n" when only the vague-title top-N rule let it through. */
+  | { ok: true; pinhuntId: string; via: "listing_top" | "ambiguous_top_n" }
   | { ok: false; reason: "not_suggested" | "not_confident" | "not_verified" | "several_pins" | "no_listing" | "listing_disagrees" | "listing_not_one_pin" | "year_differs" | "edition_size_differs" | "pin_missing" };
 
 /** The listing's catalogue pins, best first: by score, else the hinted order. */
@@ -73,7 +89,7 @@ export function autoConfirmTarget(item: AutoConfirmItem): string | null {
   return item.candidates?.[0]?.pinhuntId ?? null;
 }
 
-export function autoConfirmVerdict(item: AutoConfirmItem, listing: AutoConfirmListing | null, pin: AutoConfirmPin | null): AutoConfirmVerdict {
+export function autoConfirmVerdict(item: AutoConfirmItem, listing: AutoConfirmListing | null, pin: AutoConfirmPin | null, topN: number = ambiguousTopN()): AutoConfirmVerdict {
   if (item.status !== "suggested") return { ok: false, reason: "not_suggested" };
   const top = autoConfirmTarget(item);
   if (!top) return { ok: false, reason: "not_confident" };
@@ -84,10 +100,10 @@ export function autoConfirmVerdict(item: AutoConfirmItem, listing: AutoConfirmLi
   const ranked = listingRankedPins(listing, item.hintCandidates);
   if (!ranked.length) return { ok: false, reason: "no_listing" };
   const vagueTitle = listing?.catalogue_check === "ambiguous";
-  const agrees = vagueTitle ? ranked.slice(0, AUTO_CONFIRM_AMBIGUOUS_TOP_N).includes(top) : ranked[0] === top;
+  const agrees = vagueTitle ? ranked.slice(0, topN).includes(top) : ranked[0] === top;
   if (!agrees) return { ok: false, reason: "listing_disagrees" };
   if (!pin) return { ok: false, reason: "pin_missing" };
   if (listing?.release_year && pin.releaseYear && listing.release_year !== pin.releaseYear) return { ok: false, reason: "year_differs" };
   if (listing?.edition_size && pin.limitedEditionSize && listing.edition_size !== pin.limitedEditionSize) return { ok: false, reason: "edition_size_differs" };
-  return { ok: true, pinhuntId: top };
+  return { ok: true, pinhuntId: top, via: ranked[0] === top ? "listing_top" : "ambiguous_top_n" };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUTO_CONFIRM_AMBIGUOUS_TOP_N, autoConfirmTarget, autoConfirmVerdict, listingBestPin, listingRankedPins, type AutoConfirmItem, type AutoConfirmListing } from "./autoConfirm";
+import { AUTO_CONFIRM_AMBIGUOUS_TOP_N, ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, listingBestPin, listingRankedPins, type AutoConfirmItem, type AutoConfirmListing } from "./autoConfirm";
 
 const item = (over: Partial<AutoConfirmItem> = {}): AutoConfirmItem => ({
   status: "suggested", match_band: "confident", top_confidence: 99, match_verified: true,
@@ -13,7 +13,7 @@ const pin = { releaseYear: 2025, limitedEditionSize: 2000 };
 
 describe("auto-confirm", () => {
   it("confirms a 99% confident match the seller's listing also points to", () => {
-    expect(autoConfirmVerdict(item(), listing(), pin)).toEqual({ ok: true, pinhuntId: "PHUK-00000001" });
+    expect(autoConfirmVerdict(item(), listing(), pin)).toEqual({ ok: true, pinhuntId: "PHUK-00000001", via: "listing_top" });
     expect(autoConfirmVerdict(item({ top_confidence: 100 }), listing(), pin).ok).toBe(true);
   });
 
@@ -57,7 +57,7 @@ describe("auto-confirm", () => {
     const ranked = (n: number) => Array.from({ length: n }, (_, i) => ({ pinhuntId: `PHUK-0000010${i}`, score: 1 - i / 10 }));
     const vague = (n: number) => listing({ catalogue_check: "ambiguous", catalogue_candidates: [...ranked(n), { pinhuntId: "PHUK-00000001", score: 0.05 }] });
     // The photo's pin ranked 2nd–5th by a vague title: confirmed.
-    expect(autoConfirmVerdict(item(), vague(1), pin)).toEqual({ ok: true, pinhuntId: "PHUK-00000001" });
+    expect(autoConfirmVerdict(item(), vague(1), pin)).toEqual({ ok: true, pinhuntId: "PHUK-00000001", via: "ambiguous_top_n" });
     expect(autoConfirmVerdict(item(), vague(AUTO_CONFIRM_AMBIGUOUS_TOP_N - 1), pin).ok).toBe(true);
     // Ranked below the top few, or not ranked at all: held.
     expect(autoConfirmVerdict(item(), vague(AUTO_CONFIRM_AMBIGUOUS_TOP_N), pin)).toEqual({ ok: false, reason: "listing_disagrees" });
@@ -77,5 +77,22 @@ describe("auto-confirm", () => {
       expect(autoConfirmVerdict(item(), clear, pin)).toEqual({ ok: false, reason: "listing_disagrees" });
     }
     expect(listingRankedPins(null, ["PHUK-00000003", "PHUK-00000004"])).toEqual(["PHUK-00000003", "PHUK-00000004"]);
+  });
+
+  it("marks a vague title whose first pin is the photo's pin as listing_top, not ambiguous_top_n", () => {
+    const vagueTop = listing({ catalogue_check: "ambiguous" });
+    expect(autoConfirmVerdict(item(), vagueTop, pin)).toEqual({ ok: true, pinhuntId: "PHUK-00000001", via: "listing_top" });
+  });
+
+  it("top-N can be set by env; 1 restores the strict rule for vague titles", () => {
+    expect(ambiguousTopN({})).toBe(AUTO_CONFIRM_AMBIGUOUS_TOP_N);
+    expect(ambiguousTopN({ AUTO_CONFIRM_AMBIGUOUS_TOP_N: "1" })).toBe(1);
+    expect(ambiguousTopN({ AUTO_CONFIRM_AMBIGUOUS_TOP_N: " 3 " })).toBe(3);
+    for (const bad of ["0", "-2", "2.5", "abc", "21", ""]) {
+      expect(ambiguousTopN({ AUTO_CONFIRM_AMBIGUOUS_TOP_N: bad })).toBe(AUTO_CONFIRM_AMBIGUOUS_TOP_N);
+    }
+    const second = listing({ catalogue_check: "ambiguous", catalogue_candidates: [{ pinhuntId: "PHUK-00000002", score: 0.9 }, { pinhuntId: "PHUK-00000001", score: 0.8 }] });
+    expect(autoConfirmVerdict(item(), second, pin, 1)).toEqual({ ok: false, reason: "listing_disagrees" });
+    expect(autoConfirmVerdict(item(), second, pin, 2).ok).toBe(true);
   });
 });

@@ -136,6 +136,19 @@ describe('ScanResult', () => {
     expect(screen.getByText('“DLP 2024”')).toBeTruthy();
   });
 
+  it('admins see how long the scan took, stage by stage', async () => {
+    const { view } = setup({
+      showDetails: true,
+      timing: { prepareMs: 400, requestMs: 12000, server: { auth: 200, describe: 2500, rank: 4000, verify: 4500, total: 11000 }, cached: false },
+    });
+    await view;
+    await fireEvent.press(screen.getByText('Scan details (admin)'));
+    expect(screen.getByText('How long it took: 12.4 s')).toBeTruthy();
+    expect(screen.getByText('Describe photo (AI)')).toBeTruthy();
+    expect(screen.getByText('4.5 s')).toBeTruthy();
+    expect(screen.getByText('Upload, network, pin lookup')).toBeTruthy();
+  });
+
   it('offers "Add your photo" only when the shown match has no catalogue photo', async () => {
     const onAddPhoto = jest.fn();
     await setup({ onAddPhoto }).view;

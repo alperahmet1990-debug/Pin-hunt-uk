@@ -21,7 +21,7 @@ import { PinImage } from '@/components/ui/PinImage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useCollection } from '@/context/CollectionContext';
 import { getPinImageSource } from '@/utils/pinImage';
-import type { ImageInsights } from '@/utils/identifyPin';
+import type { ImageInsights, ScanTiming } from '@/utils/identifyPin';
 import { radius, spacing } from '@/constants/theme';
 import { alternatives, awaitingPick, initialResult, notIt, promote, resultHeading } from './scanResult';
 
@@ -37,6 +37,8 @@ interface ScanResultProps {
   insights: ImageInsights | null;
   /** Admins (and the app creator) can expand the scan details. */
   showDetails: boolean;
+  /** How long this scan took, shown in the admin scan details. */
+  timing?: ScanTiming | null;
   /** "That's it": add this pin (QuickAddSheet), staying on the scan. */
   onConfirm: (pin: CataloguePin) => void;
   /** Tap the matched pin's picture: Pin detail. */
@@ -54,7 +56,7 @@ interface ScanResultProps {
 const GAP = spacing.md;
 const STRIP_TILE = 88;
 
-export function ScanResult({ photoUri, candidates, insights, showDetails, onConfirm, onOpenPin, onAddPhoto, onNoneOfThese, recoveryOpen, notSure = false }: ScanResultProps) {
+export function ScanResult({ photoUri, candidates, insights, showDetails, timing, onConfirm, onOpenPin, onAddPhoto, onNoneOfThese, recoveryOpen, notSure = false }: ScanResultProps) {
   const colors = useColors();
   const { getEntry } = useCollection();
   const { width } = useWindowDimensions();
@@ -235,6 +237,7 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
           </TouchableOpacity>
           {detailsOpen && (
             <View style={styles.detailsBody}>
+              {timing && <TimingLines timing={timing} colors={colors} />}
               {candidates.map((c, i) => (
                 <View key={`${c.pin.id}-${i}`} style={styles.detailRow}>
                   <Text style={[styles.detailLabel, { color: colors.homeInk }]} numberOfLines={1}>
@@ -250,6 +253,54 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
           )}
         </View>
       )}
+    </View>
+  );
+}
+
+/** Server stages in the order they run, in plain words. */
+const STAGE_LABELS: Array<[string, string]> = [
+  ['auth', 'Sign-in check'],
+  ['describe', 'Describe photo (AI)'],
+  ['visionWait', 'Google Vision wait'],
+  ['lookalikes', 'Picture search wait'],
+  ['candidates', 'Catalogue search'],
+  ['rank', 'Rank matches (AI)'],
+  ['siblings', 'Same-set lookup'],
+  ['references', 'Reference lookup'],
+  ['download', 'Download photos'],
+  ['verify', 'Compare photos (AI)'],
+];
+
+export function formatSeconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+function TimingLines({ timing, colors }: { timing: ScanTiming; colors: ReturnType<typeof useColors> }) {
+  const rows: Array<[string, string]> = [];
+  if (timing.prepareMs !== null) rows.push(['Shrink photo', formatSeconds(timing.prepareMs)]);
+  rows.push(['Request, all in', formatSeconds(timing.requestMs)]);
+  const server = timing.server;
+  if (server) {
+    for (const [key, label] of STAGE_LABELS) {
+      if (typeof server[key] === 'number') rows.push([label, formatSeconds(server[key])]);
+    }
+    if (typeof server.total === 'number') {
+      rows.push(['Server total', formatSeconds(server.total)]);
+      rows.push(['Upload, network, pin lookup', formatSeconds(Math.max(0, timing.requestMs - server.total - (server.auth ?? 0)))]);
+    }
+  }
+  const total = timing.requestMs + (timing.prepareMs ?? 0);
+  return (
+    <View style={styles.insights} testID="scan-timing">
+      <Text style={[styles.detailLabel, { color: colors.homeInk }]}>
+        How long it took: {formatSeconds(total)}{timing.cached ? ' (same photo, earlier answer)' : ''}
+      </Text>
+      {rows.map(([label, value]) => (
+        <View key={label} style={styles.insightRow}>
+          <Text style={[styles.insightLabel, styles.timingLabel, { color: colors.homeMuted }]}>{label}</Text>
+          <Text style={[styles.detailText, styles.insightValue, { color: colors.homeInk }]}>{value}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -312,4 +363,5 @@ const styles = StyleSheet.create({
   insightRow: { flexDirection: 'row', gap: spacing.sm },
   insightLabel: { width: 82, fontSize: 12, fontFamily: 'Inter_500Medium' },
   insightValue: { flex: 1 },
+  timingLabel: { width: 150 },
 });

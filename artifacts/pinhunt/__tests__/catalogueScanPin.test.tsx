@@ -83,7 +83,7 @@ describe('Scan a pin from the catalogue search box (#988)', () => {
     expect(mockToast).toHaveBeenCalledWith({ message: 'You already have Castle Fireworks' });
   });
 
-  it('closing the scanner without a match leaves the search and selection as they were', async () => {
+  it('opening the scanner leaves the search and selection as they were (round trip: catalogueScanPinRoundTrip)', async () => {
     await render(<BrowseCatalogueScreen />);
     await fireEvent.press(screen.getByLabelText('Castle Fireworks'));
     expect(screen.getByText('1 selected')).toBeTruthy();

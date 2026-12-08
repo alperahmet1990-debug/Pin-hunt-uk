@@ -5,6 +5,8 @@
  *      each with a signed URL for the cleaned photo, one for the raw photo
  *      as taken (admin-only bucket, migration 080) and the pin's Pin & Pop
  *      reference (admin-only, migration 042).
+ * GET  /admin/pins/:pinhuntId/pin-and-pop     One pin's Pin & Pop reference,
+ *      for an admin's own photo on /contribute-image.
  * POST /admin/pin-images/:id/approve          Promote the cleaned photo into
  *      the public pin-catalogue bucket and set it as the pin's display image.
  *      409 { code: 'has_image' } when a "missing photo" contribution's pin
@@ -141,6 +143,30 @@ router.get("/admin/pending-pin-images", requireAdmin, async (_req: Request, res:
 });
 
 /**
+ * GET /admin/pins/:pinhuntId/pin-and-pop
+ *
+ * The Pin & Pop reference for one pin, so an admin (the App Creator
+ * included) adding a photo on /contribute-image can compare against it
+ * before submitting — the same image the review queue shows. Admin-only,
+ * like the queue. { pinAndPop: null } when the pin has no Pin & Pop link.
+ *
+ * curl -H "Authorization: Bearer <token>" https://<domain>/api/admin/pins/PHUK-00000001/pin-and-pop
+ */
+router.get("/admin/pins/:pinhuntId/pin-and-pop", requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const { pinhuntId } = req.params as { pinhuntId: string };
+    const { data: pin, error } = await getAdminAuthClient()
+      .from("pins").select("id").eq("pinhunt_id", pinhuntId).single();
+    if (error || !pin?.id) { res.status(404).json({ error: "Pin not found" }); return; }
+    const refs = await getAdminUserRepository().getPinAndPopReferences([pin.id as string]);
+    res.json({ pinAndPop: refs[pin.id as string] ?? null });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ error: msg });
+  }
+});
+
+/**
  * POST /admin/pin-images/:id/approve
  *
  * Publishes the pending photo into the live catalogue — see
@@ -152,7 +178,8 @@ router.get("/admin/pending-pin-images", requireAdmin, async (_req: Request, res:
  * poor_quality / other) replaces that photo, but only if it is still the
  * pin's current photo; if the pin's photo has changed since, 409 has_image
  * shows the admin the new one first. A "missing photo" contribution for a
- * pin that has gained a photo since also gets 409. replaceExisting: true
+ * pin that has gained a photo since also gets 409, unless seenImageUrl names
+ * that photo (the admin saw it and confirmed). replaceExisting: true
  * (the admin's "Replace and approve") replaces whatever is there.
  * Admin builds from before seenImageUrl existed don't send it; their
  * replacement proposals replace as they always did.
@@ -187,8 +214,11 @@ router.post("/admin/pin-images/:id/approve", requireAdmin, async (req: AdminRequ
     }, {
       // Older admin builds (no seenImageUrl): replacement proposals replace, as before.
       replaceExisting: body.replaceExisting === true || (isReplacementProposal && !sentSeen),
-      // Newer builds: replace only the photo the reviewer actually saw.
-      replaceIfCurrentIs: isReplacementProposal ? seen : undefined,
+      // Newer builds: replace only the photo the reviewer actually saw. This
+      // holds for "missing photo" contributions too: once the admin has seen
+      // the pin's new photo and confirmed in the card, the app sends that URL
+      // back as seenImageUrl. Ignoring it here left them in a 409 loop.
+      replaceIfCurrentIs: seen,
     });
     res.json({ image: published });
   } catch (err) {

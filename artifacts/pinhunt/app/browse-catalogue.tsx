@@ -2,7 +2,7 @@
  * Browse the Catalogue — multi-select add for collectors.
  *
  * Lists every publicly browsable catalogue pin grouped by set, with search
- * and filters (set, year, edition, hide pins I have). Collectors tap pins
+ * and filters (maker, set, year, edition, hide pins I have). Collectors tap pins
  * to select them — or "Select all" on a set — then add the whole selection
  * to their collection (owned) or ISO (wanted) in one go, or onto an existing
  * or new board (which also marks them owned — boards only hold pins the
@@ -40,7 +40,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import type { CatalogueBrowsePin } from '@workspace/pin-repository';
+import { catalogueMaker, type CatalogueBrowsePin } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { ADD_PINS_LABEL } from '@/utils/addPinsOnboarding';
 import { useToast } from '@/components/ui/Toast';
@@ -87,6 +87,7 @@ export default function BrowseCatalogueScreen() {
   const [setFilter, setSetFilter] = useState<string | null>(null);
   const [yearFilter, setYearFilter] = useState<number | null>(null);
   const [editionFilter, setEditionFilter] = useState<string | null>(null);
+  const [makerFilter, setMakerFilter] = useState<string | null>(null);
   // Search runs on the server, so wait for a pause in typing.
   const [debouncedQuery, setDebouncedQuery] = useState('');
   useEffect(() => {
@@ -94,8 +95,8 @@ export default function BrowseCatalogueScreen() {
     return () => clearTimeout(t);
   }, [query]);
   const browseFilters = useMemo(
-    () => ({ query: debouncedQuery, setName: setFilter, year: yearFilter, edition: editionFilter }),
-    [debouncedQuery, setFilter, yearFilter, editionFilter],
+    () => ({ query: debouncedQuery, setName: setFilter, year: yearFilter, edition: editionFilter, ...(makerFilter ? { maker: makerFilter } : {}) }),
+    [debouncedQuery, setFilter, yearFilter, editionFilter, makerFilter],
   );
   const {
     rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames, loadFacets,
@@ -165,7 +166,7 @@ export default function BrowseCatalogueScreen() {
     () => Object.entries(collection).filter(([, e]) => e.status === 'owned' || e.status === 'for_trade').map(([id]) => id),
     [collection],
   );
-  const applied: CatalogueFilterChoice = { setName: setFilter, year: yearFilter, edition: editionFilter, hideHave };
+  const applied: CatalogueFilterChoice = { setName: setFilter, year: yearFilter, edition: editionFilter, maker: makerFilter, hideHave };
   /**
    * How many pins I have match these filters: those among the loaded rows
    * (when the filters are the list's own) plus those the device can match
@@ -173,8 +174,8 @@ export default function BrowseCatalogueScreen() {
    * pins" count them the same way, so the two numbers agree.
    */
   const hiddenCount = (f: CatalogueFilterChoice) => {
-    const ids = new Set(matchingIds ? matchingIds(heldIds, { query: debouncedQuery, setName: f.setName, year: f.year, edition: f.edition }) : []);
-    if (f.setName === setFilter && f.year === yearFilter && f.edition === editionFilter) {
+    const ids = new Set(matchingIds ? matchingIds(heldIds, { query: debouncedQuery, setName: f.setName, year: f.year, edition: f.edition, ...(f.maker ? { maker: f.maker } : {}) }) : []);
+    if (f.setName === setFilter && f.year === yearFilter && f.edition === editionFilter && f.maker === makerFilter) {
       for (const r of rows) if (isLocked(r.id)) ids.add(r.id);
     }
     return ids.size;
@@ -198,7 +199,7 @@ export default function BrowseCatalogueScreen() {
     const hidden = hideHave ? hiddenCount(applied) : 0;
     return { sections: out, matchCount: Math.max(0, (total ?? rows.length) - hidden) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, total, hideHave, collection, columns, matchingIds, heldIds, debouncedQuery, setFilter, yearFilter, editionFilter]);
+  }, [rows, total, hideHave, collection, columns, matchingIds, heldIds, debouncedQuery, setFilter, yearFilter, editionFilter, makerFilter]);
 
   const openSet = (collectionName: string) => router.push({ pathname: '/set/[collection]', params: { collection: collectionName } });
   const openPin = (id: string) => router.push({ pathname: '/pin/[id]', params: { id } });
@@ -292,14 +293,16 @@ export default function BrowseCatalogueScreen() {
     setSetFilter(null);
     setYearFilter(null);
     setEditionFilter(null);
+    setMakerFilter(null);
     setHideHave(false);
     setQuery('');
   };
 
-  const anyFilter = !!(setFilter || yearFilter || editionFilter || hideHave || query.trim());
+  const anyFilter = !!(setFilter || yearFilter || editionFilter || makerFilter || hideHave || query.trim());
   // The filters that are on (not the typed search), each removable in one tap
   // from the no-results view (#977).
   const activeFilters: Array<{ key: string; label: string; remove: () => void }> = [
+    ...(makerFilter ? [{ key: 'maker', label: `Remove ${catalogueMaker(makerFilter)?.label ?? makerFilter}`, remove: () => setMakerFilter(null) }] : []),
     ...(setFilter ? [{ key: 'set', label: `Remove set ${setFilter}`, remove: () => setSetFilter(null) }] : []),
     ...(yearFilter ? [{ key: 'year', label: `Remove ${yearFilter}`, remove: () => setYearFilter(null) }] : []),
     ...(editionFilter ? [{ key: 'edition', label: `Remove ${editionLabel(editionFilter)}`, remove: () => setEditionFilter(null) }] : []),
@@ -323,6 +326,7 @@ export default function BrowseCatalogueScreen() {
 
   // The filters on show under the search bar, each removable in one tap (#986).
   const appliedChips: Array<{ key: string; label: string; remove: () => void }> = [
+    ...(makerFilter ? [{ key: 'maker', label: catalogueMaker(makerFilter)?.label ?? makerFilter, remove: () => setMakerFilter(null) }] : []),
     ...(setFilter ? [{ key: 'set', label: `Set: ${setFilter}`, remove: () => setSetFilter(null) }] : []),
     ...(editionFilter ? [{ key: 'edition', label: editionLabel(editionFilter), remove: () => setEditionFilter(null) }] : []),
     ...(yearFilter ? [{ key: 'year', label: String(yearFilter), remove: () => setYearFilter(null) }] : []),
@@ -337,6 +341,7 @@ export default function BrowseCatalogueScreen() {
     setSetFilter(f.setName);
     setYearFilter(f.year);
     setEditionFilter(f.edition);
+    setMakerFilter(f.maker);
     setHideHave(f.hideHave);
     setFiltersOpen(false);
   };
@@ -348,7 +353,7 @@ export default function BrowseCatalogueScreen() {
           Tap pins to select them. Tap a name to see the pin.
         </Text>
       )}
-      <SearchBar value={query} onChangeText={setQuery} placeholder="Search pins, characters or sets" inset={false} />
+      <SearchBar value={query} onChangeText={setQuery} placeholder="Search pins, sets or Pin & Pop ID" inset={false} />
       {photoNeededIds.size > 0 && (
         <View style={styles.photoKey}>
           <View style={[styles.photoTag, { position: 'relative', left: 0, top: 0, backgroundColor: colors.homeSurface, borderColor: colors.homeCoral }]}>

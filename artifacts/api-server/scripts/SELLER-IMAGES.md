@@ -276,7 +276,7 @@ node --env-file=<staging env file> scripts/seller-images.mjs drafts --seller qua
   - the listing's main photo, copied into the private `pin-submissions` bucket;
   - the seller's credit, when the seller allows public display.
 - **Review:** in **Admin → Pin submissions**, as for a collector's submission. Check the details against the photo, then **Approve & add to catalogue**. Nothing is in the catalogue or public until you approve. When you approve, the new pin's photo is recorded with the seller's credit.
-- `--submitted-by` is your own profile id (`profiles.id`): drafts are submitted in your name.
+- `--submitted-by` is your own profile id (`profiles.id`): drafts are submitted in your name. It must be an admin profile (`profiles.is_admin`); otherwise the command refuses before reading anything, dry run included.
 - The seller's permission must allow public display and modification.
 
 ## Credit in the app (needs migration 092)

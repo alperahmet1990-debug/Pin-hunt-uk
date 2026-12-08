@@ -42,7 +42,7 @@ describe('Browse Catalogue: no results (#977)', () => {
 
   it('a search with no filters offers to add the pin', async () => {
     await render(<BrowseCatalogueScreen />);
-    await fireEvent.changeText(screen.getByPlaceholderText('Search pins, characters or sets'), 'Moana sunset');
+    await fireEvent.changeText(screen.getByPlaceholderText('Search pins, sets or Pin & Pop ID'), 'Moana sunset');
     expect(screen.getByText('No pins match "Moana sunset"')).toBeTruthy();
     await fireEvent.press(screen.getByText(/Can.t find it\?/));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/add-pin', params: { name: 'Moana sunset' } });

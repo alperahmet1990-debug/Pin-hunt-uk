@@ -22,6 +22,8 @@ export default defineConfig({
       MARKET_VALUATION_PUBLISHED_MARKETS: "",
       MARKET_COMPS_PUBLIC_ENABLED: "",
       LOG_LEVEL: "silent",
+      // Most tests clean tiny generated images; the size gate's own tests pass their env.
+      BULK_MIN_PIN_PX: "0",
     },
   },
 });

@@ -20,6 +20,8 @@ export interface BrowseFilters {
   year: number | null;
   /** An edition option key (see editionLabel.ts). */
   edition: string | null;
+  /** A CATALOGUE_MAKERS key (Loungefly, BoxLunch, …); optional so older callers needn't pass it. */
+  maker?: string | null;
 }
 
 export interface BrowseCursor {
@@ -52,6 +54,7 @@ function base(f: BrowseFilters): Omit<CatalogueBrowsePageQuery, 'offset' | 'limi
     // A known option matches all its stored spellings; anything else stays an exact value.
     editions: stored ?? undefined,
     edition: stored ? undefined : (f.edition ?? undefined),
+    maker: f.maker ?? undefined,
   };
 }
 
@@ -62,7 +65,7 @@ export function facetsQuery(f: BrowseFilters): CatalogueBrowseFacetsQuery {
   return { query: b.query, setName: b.setName, year: b.year, editions };
 }
 
-const noFilters = (f: BrowseFilters) => !f.query.trim() && f.setName === null && f.year === null && f.edition === null;
+const noFilters = (f: BrowseFilters) => !f.query.trim() && f.setName === null && f.year === null && f.edition === null && !f.maker;
 
 /**
  * Total matching pins for these filters (named sets + uncategorised).

@@ -29,7 +29,11 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     auth: { getUser: async () => ({ data: { user: { id: "admin-1" } }, error: null }) },
     from: () => ({
-      select: () => ({ eq: () => ({ single: async () => ({ data: { is_admin: state.isAdmin }, error: null }) }) }),
+      select: () => ({ eq: (_col: string, val: string) => ({ single: async () => (
+        val === "PHUK-MISSING"
+          ? { data: null, error: { message: "not found" } }
+          : { data: { is_admin: state.isAdmin, id: "pin-uuid" }, error: null }
+      ) }) }),
       update: (values: Record<string, unknown>) => ({
         eq: async (_col: string, id: string) => {
           if (values.raw_storage_path === null) state.rawCleared.push(id);
@@ -160,6 +164,31 @@ describe("admin photo review", () => {
     });
   });
 
+  describe("GET /api/admin/pins/:pinhuntId/pin-and-pop", () => {
+    it("gives an admin the pin's Pin & Pop image", async () => {
+      const res = await request(app).get("/api/admin/pins/PHUK-00000001/pin-and-pop").set("Authorization", "Bearer t");
+      expect(res.status).toBe(200);
+      expect(res.body.pinAndPop.imageUrl).toBe("https://pinandpop.test.invalid/123.jpg");
+    });
+
+    it("refuses a collector", async () => {
+      state.isAdmin = false;
+      const res = await request(app).get("/api/admin/pins/PHUK-00000001/pin-and-pop").set("Authorization", "Bearer t");
+      expect(res.status).toBe(403);
+      expect(res.body.pinAndPop).toBeUndefined();
+    });
+
+    it("refuses an anonymous caller", async () => {
+      const res = await request(app).get("/api/admin/pins/PHUK-00000001/pin-and-pop");
+      expect(res.status).toBe(401);
+    });
+
+    it("404s an unknown pin", async () => {
+      const res = await request(app).get("/api/admin/pins/PHUK-MISSING/pin-and-pop").set("Authorization", "Bearer t");
+      expect(res.status).toBe(404);
+    });
+  });
+
   describe("POST /api/admin/pin-images/:id/approve", () => {
     it("refuses a non-admin", async () => {
       state.isAdmin = false;
@@ -191,6 +220,22 @@ describe("admin photo review", () => {
       expect(res.status).toBe(200);
       expect(res.body.image.replacedImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/bulk-9.jpg`);
       expect(state.updatedPins).toHaveLength(1);
+    });
+
+    it("replaces a missing-photo pin's new photo once the admin confirms the photo they saw", async () => {
+      state.pinImageUrl = `${PUBLIC_BASE}pin-uuid/bulk-9.jpg`;
+      const res = await approve({ replaceExisting: false, seenImageUrl: `${PUBLIC_BASE}pin-uuid/bulk-9.jpg` });
+      expect(res.status).toBe(200);
+      expect(res.body.image.replacedImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/bulk-9.jpg`);
+      expect(state.updatedPins).toHaveLength(1);
+    });
+
+    it("still stops a missing-photo approval when the pin's photo differs from the one confirmed", async () => {
+      state.pinImageUrl = `${PUBLIC_BASE}pin-uuid/newer.jpg`;
+      const res = await approve({ replaceExisting: false, seenImageUrl: `${PUBLIC_BASE}pin-uuid/bulk-9.jpg` });
+      expect(res.status).toBe(409);
+      expect(res.body.existingImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/newer.jpg`);
+      expect(state.updatedPins).toEqual([]);
     });
 
     it("keeps the old behaviour for admin builds that don't send seenImageUrl", async () => {

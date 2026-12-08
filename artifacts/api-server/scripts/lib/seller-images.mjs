@@ -1744,6 +1744,11 @@ export async function runDrafts({ db, sharp, seller, submittedBy, limit, apply }
   if (!submittedBy || !/^[0-9a-f-]{36}$/i.test(submittedBy)) {
     throw new Error("--submitted-by <your profile id> is required: drafts are submitted in your name and reviewed in Admin.");
   }
+  // Drafts are submitted in this profile's name: it must be an admin (same rule as
+  // bulk-images-publish.mjs --published-by). Checked on dry runs too, so a wrong id shows early.
+  if (!(await db.isAdminProfile(submittedBy))) {
+    throw new Error(`--submitted-by ${submittedBy} isn't an admin profile here: drafts are only submitted in an admin's name.`);
+  }
   const items = await db.itemsForDrafts(seller.id, limit);
   const stats = { considered: items.length, drafted: 0, skipped: {}, examples: [] };
   const skip = (reason) => { stats.skipped[reason] = (stats.skipped[reason] ?? 0) + 1; };

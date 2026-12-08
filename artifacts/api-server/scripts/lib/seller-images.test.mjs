@@ -827,6 +827,7 @@ describe("new-pin drafts for admin review (#813)", () => {
     const uploaded = [];
     const photo = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#777" } }).png().toBuffer();
     const db = {
+      isAdminProfile: async (id) => id === ADMIN,
       itemsForDrafts: async () => [item(), item({ id: "I2", set_name: null, characters: [] })],
       downloadPhoto: async (p) => { expect(p).toBe("S1/p1.jpg"); return photo; },
       uploadSubmissionPhoto: async (path, buf) => uploaded.push([path, buf.subarray(0, 2).toString("hex")]),
@@ -841,8 +842,23 @@ describe("new-pin drafts for admin review (#813)", () => {
     expect(inserted[0]).toMatchObject({ submitted_by: ADMIN, front_image_path: `${ADMIN}/seller-I1.jpg`, seller_photo_id: "P1", credit_text: "DisneyPinLocators23" });
   });
 
+  it("submits only in an admin's name, refusing before anything is read or written, dry run included", async () => {
+    const seller = { ...SELLER, allow_public_display: true, allow_modification: true };
+    const NOT_ADMIN = "99999999-8888-7777-6666-555555555555";
+    const touched = [];
+    const db = {
+      isAdminProfile: async (id) => id === ADMIN,
+      itemsForDrafts: async () => { touched.push("items"); return [item()]; },
+      insertSubmission: async () => touched.push("insert"),
+    };
+    for (const apply of [false, true]) {
+      await expect(runDrafts({ db, sharp, seller, submittedBy: NOT_ADMIN, limit: 5, apply })).rejects.toThrow(/isn't an admin profile/);
+    }
+    expect(touched).toEqual([]);
+  });
+
   it("needs --submitted-by and a seller whose permission allows public display and modification", async () => {
-    const db = { itemsForDrafts: async () => [] };
+    const db = { isAdminProfile: async (id) => id === ADMIN, itemsForDrafts: async () => [] };
     await expect(runDrafts({ db, sharp, seller: { ...SELLER, allow_public_display: true, allow_modification: true }, limit: 5 })).rejects.toThrow(/--submitted-by/);
     await expect(runDrafts({ db, sharp, seller: { ...SELLER, allow_public_display: false, allow_modification: true }, submittedBy: ADMIN, limit: 5 })).rejects.toThrow(/public display/);
   });

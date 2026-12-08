@@ -447,6 +447,8 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
   const closePick = () => router.back();
   // "Search by name": in pick mode the catalogue's search is right behind.
   const searchByName = () => (pick ? closePick() : router.push('/search'));
+  // …so it says where it goes.
+  const searchLabel = pick ? 'Back to search' : 'Search by name';
 
   // Tapping the match always opens Pin detail, photo or not.
   const handleOpenPin = (pin: CataloguePin) => {
@@ -683,7 +685,7 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
             compact
             error={failure}
             onRetry={canRetry ? handleIdentify : undefined}
-            secondary={{ label: 'Search by name', icon: 'search', onPress: searchFromScan }}
+            secondary={{ label: searchLabel, icon: 'search', onPress: searchFromScan }}
             style={styles.failure}
           />
         )}
@@ -732,7 +734,7 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
               onPress={identifyAnyway}
               colors={colors}
             />
-            <RecoveryOption icon="search" label="Search by name" onPress={searchFromScan} colors={colors} />
+            <RecoveryOption icon="search" label={searchLabel} onPress={searchFromScan} colors={colors} />
           </View>
         )}
 
@@ -743,7 +745,7 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
               {/* With the live camera, its shutter is the scan button. */}
               {!LIVE_CAMERA && <Button label="Scan Pin" icon="camera" onPress={handleScanPin} />}
               <Button label="Choose Photo" icon="image" variant="secondary" onPress={handleChoosePhoto} />
-              <Button label="Search by name" icon="search" variant="text" fullWidth onPress={searchByName} />
+              <Button label={searchLabel} icon="search" variant="text" fullWidth onPress={searchByName} />
             </>
           )}
 
@@ -756,7 +758,7 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
                 <Button label="Identify Pin" icon="cpu" onPress={handleIdentify} style={styles.identifyBtn} />
               </View>
               {/* The way round after "Not now" on the photo consent. */}
-              <Button label="Search by name" icon="search" variant="text" fullWidth onPress={searchByName} />
+              <Button label={searchLabel} icon="search" variant="text" fullWidth onPress={searchByName} />
             </>
           )}
           {scanState === 'captured' && failure && !dailyLimit && (

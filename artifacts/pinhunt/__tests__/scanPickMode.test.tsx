@@ -82,6 +82,18 @@ describe('Scanner in pick mode (#988)', () => {
     expect(screen.queryByRole('button', { name: 'Search by name' })).toBeNull();
   });
 
+  it('says "Back to search" where the Find tab says "Search by name", and goes back', async () => {
+    mockIdentify.mockResolvedValueOnce({ matches: [], imageInsights: null, scanId: null, notSure: false, severalPins: true, pinCount: 6 });
+    await render(<ScanPickScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo from your library' }));
+    expect(await screen.findByRole('header', { name: 'This looks like several pins' }, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Search by name' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to search' }));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(picks).toEqual([]);
+  });
+
   it('Close goes back and hands nothing back', async () => {
     await render(<ScanPickScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Close scanner' }));

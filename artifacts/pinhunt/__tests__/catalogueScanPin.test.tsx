@@ -94,12 +94,11 @@ describe('Scan a pin from the catalogue search box (#988)', () => {
     expect(mockToast).not.toHaveBeenCalled();
   });
 
-  it('a pick waiting from before the list opened is shown once it does, and only once', async () => {
+  it('a pick made with no list open is dropped, never shown on a later visit', async () => {
     await act(async () => { setScanPick({ id: 'p2', title: 'Dumbo Blue Sky' }); });
-    const first = await render(<BrowseCatalogueScreen />);
-    expect(screen.getByLabelText('Search: Dumbo Blue Sky. Tap to change')).toBeTruthy();
-    await first.unmount();
     await render(<BrowseCatalogueScreen />);
     expect(screen.getByLabelText('Search pins, sets or Pin & Pop ID')).toBeTruthy();
+    expect(screen.queryByText('1 selected')).toBeNull();
+    expect(mockToast).not.toHaveBeenCalled();
   });
 });

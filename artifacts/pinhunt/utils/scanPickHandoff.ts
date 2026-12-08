@@ -5,8 +5,9 @@
  *
  * In memory only. The opener stays mounted under the scanner and listens
  * (subscribeScanPick); a pick goes to the most recent listener, once. With no
- * listener it waits for the next one. Closing the scanner without confirming
- * sends nothing, so the opener stays as it was.
+ * listener (the opener has gone) it is dropped, so it can never turn up in a
+ * later, unrelated visit or another account's session. Closing the scanner
+ * without confirming sends nothing, so the opener stays as it was.
  */
 
 export interface ScanPick {
@@ -17,22 +18,14 @@ export interface ScanPick {
 type Listener = (pick: ScanPick) => void;
 
 const listeners: Listener[] = [];
-let pending: ScanPick | null = null;
 
 export function setScanPick(pick: ScanPick): void {
-  const listener = listeners[listeners.length - 1];
-  if (listener) listener(pick);
-  else pending = pick;
+  listeners[listeners.length - 1]?.(pick);
 }
 
-/** Receive picks (and any one waiting) until the returned function is called. */
+/** Receive picks until the returned function is called. */
 export function subscribeScanPick(listener: Listener): () => void {
   listeners.push(listener);
-  if (pending) {
-    const pick = pending;
-    pending = null;
-    listener(pick);
-  }
   return () => {
     const i = listeners.lastIndexOf(listener);
     if (i >= 0) listeners.splice(i, 1);

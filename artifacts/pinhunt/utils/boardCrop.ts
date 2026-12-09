@@ -19,6 +19,9 @@ export function cropCacheName(boardPinId: string): string | null {
   return safe ? `board-crop-${safe}.jpg` : null;
 }
 
+/** A crop that hasn't arrived by then is given up on: Add Pin opens without it. */
+export const CROP_TIMEOUT_MS = 20_000;
+
 const randomName = () => `board-crop-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}.jpg`;
 
 /**
@@ -28,14 +31,28 @@ const randomName = () => `board-crop-${Date.now().toString(36)}${Math.random().t
  */
 export async function cropForAddPin(url: string, boardPinId: string): Promise<string> {
   if (Platform.OS === 'web') {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`crop download failed (${res.status})`);
-    return URL.createObjectURL(await res.blob());
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), CROP_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) throw new Error(`crop download failed (${res.status})`);
+      return URL.createObjectURL(await res.blob());
+    } finally {
+      clearTimeout(timer);
+    }
   }
   if (!FileSystem.cacheDirectory) throw new Error('no cache folder');
   const name = cropCacheName(boardPinId) ?? randomName();
-  const { uri } = await FileSystem.downloadAsync(url, `${FileSystem.cacheDirectory}${name}`);
-  return uri;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('crop download timed out')), CROP_TIMEOUT_MS);
+  });
+  try {
+    const { uri } = await Promise.race([FileSystem.downloadAsync(url, `${FileSystem.cacheDirectory}${name}`), timeout]);
+    return uri;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Deletes cached crops; only files in the cache folder, and never throws. */

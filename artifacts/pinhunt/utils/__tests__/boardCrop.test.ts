@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { cropCacheName, cropForAddPin, deleteCachedCrops } from '../boardCrop';
+import { CROP_TIMEOUT_MS, cropCacheName, cropForAddPin, deleteCachedCrops } from '../boardCrop';
 
 // #924: board-scan crops cached for Add Pin.
 jest.mock('expo-file-system/legacy', () => ({
@@ -44,6 +44,19 @@ describe('cropForAddPin', () => {
   it('a failed download throws, so the signed URL is never handed on', async () => {
     download.mockRejectedValueOnce(new Error('offline'));
     await expect(cropForAddPin('https://x/crop.jpg?token=t', 'id-1')).rejects.toThrow();
+  });
+
+  it('a download that never finishes is given up on, so Add Pin still opens', async () => {
+    jest.useFakeTimers();
+    try {
+      download.mockReturnValueOnce(new Promise(() => {}));
+      const p = cropForAddPin('https://x/crop.jpg?token=t', 'id-1');
+      const check = expect(p).rejects.toThrow(/timed out/);
+      jest.advanceTimersByTime(CROP_TIMEOUT_MS);
+      await check;
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

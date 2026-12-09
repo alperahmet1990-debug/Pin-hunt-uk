@@ -330,3 +330,11 @@ export function useAuth(): AuthContextValue {
   if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
   return ctx;
 }
+
+/**
+ * The signed-in user's id, or undefined (signed out, or no AuthProvider).
+ * For on-device data kept per account, e.g. recent searches.
+ */
+export function useSignedInUserId(): string | undefined {
+  return useContext(AuthContext)?.user?.id ?? undefined;
+}

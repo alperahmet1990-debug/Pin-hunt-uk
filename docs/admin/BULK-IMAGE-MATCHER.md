@@ -57,6 +57,7 @@ AI calls per photo: 2, or 3 when a reference image exists. Never one call per ca
 | `BULK_MATCH_DAILY_LIMIT` / `BULK_CLEAN_DAILY_LIMIT` | 1500 / 1000 | Per rolling 24 h. Work pauses and the dashboard says so |
 | `BULK_PIXIAN_MAX_PER_ITEM` | 4 | Clean-ups one photo may use. A failed or timed-out call counts |
 | `BULK_AUTO_CROP` | true | Crop to the main pin before Pixian |
+| `BULK_MIN_PIN_PX` | 480 | Smallest pin, in the photo's own pixels (its long side, from the describe step's box), that is cleaned. A published photo draws the pin about 970 px across, so a smaller pin is enlarged by more than 2× and looks soft. A smaller one stops before Pixian (no credit spent) in Problems under "Photo too small", with **Use anyway** or **Skip**. `0` turns the check off |
 | `BULK_MAX_BATCH_ITEMS` | 1000 | Photos per batch |
 | `BULK_AI_DAILY_CALLS` | 4500 | OpenAI calls per UTC day across every match: uploads, re-matches after a set change or a learned set, and accuracy checks. 3 are reserved per photo before matching (migration 087). When they run out, matching pauses ("Daily AI limit…") and an accuracy check stops early and says how many photos it didn't reach. If the budget can't be checked (087 not applied), matching pauses and says so |
 | `BOARD_MAX_REFERENCES`, `BOARD_MAX_CANDIDATES`, `BOARD_MATCH_ALWAYS_COMPARE`, `BOARD_REFERENCE_DETAIL` | 8, 150, true, high | Matching settings, shared with board scanning (`BULK_MATCH_ALWAYS_COMPARE` and `BULK_MATCH_MAX_CANDIDATES` are no longer read) |
@@ -65,7 +66,7 @@ AI calls per photo: 2, or 3 when a reference image exists. Never one call per ca
 
 ## Interruptions and retries
 
-The database is the queue. Items are claimed with a conditional status update, so two processes can't take the same one. Opening a batch resumes work. Items stuck mid-step for more than 10 minutes go back to the start of that step. **Retry** on a failed item reruns only its failed stage: match, clean or publish.
+The database is the queue. Items are claimed with a conditional status update, so two processes can't take the same one. Opening a batch resumes work. Items stuck mid-step for more than 10 minutes go back to the start of that step. **Retry** on a failed item reruns only its failed stage: match, clean or publish. A photo stopped as too small isn't retried (it would stop again): **Use anyway** cleans it regardless, **Skip** sets it aside.
 
 ## First staging run (20 photos)
 
@@ -76,6 +77,16 @@ The database is the queue. Items are claimed with a conditional status update, s
    If the answer is close to 0, every match tops out at *Possible*. That still works, but expect more manual choosing.
 4. **Run it.** In the web app (signed in as App Creator), go to **Admin → Bulk Image Matcher → New batch**. Fill in the permission record, tick public display, drop in 20 photos and review them.
 5. **Record.** For each photo, note whether the correct pin was rank 1, ranks 2–5, or missing. Note the seconds per photo, from the API log. Note how many were *Confident* but wrong; this should be 0. These numbers decide the next step below.
+
+## Fixing published photos
+
+Admin → Bulk Image Matcher → **Published photos** lists every matcher photo a pin page still shows, newest first. **Needs fixing** shows the ones flagged the same way as `supabase/verify/published-photo-recrop-audit.sql`: *Card or stand in frame* (cleaned with no crop to the pin), *Crop takes in the card* (box over 60% of the photo) and *Too small, looks soft* (pin under 480 px in the original). A photo being cropped and cleaned again also stays in **Needs fixing** (cleaning, new photo ready, or clean-up failed) until its new photo is published. **All** is for the rest, such as a crop that cuts off part of the pin, which has no flag.
+
+- **Take down** (pick a reason): the pin goes back to the photo it had before the matcher replaced it, or to no photo, so collectors are asked for the first one again. The `pin_images` row is marked `rejected` and the item `skipped` with the reason in its notes, so it can be reopened later. Nothing changes if the pin shows a different photo by then.
+- **Crop & clean again**: draw the box on the seller's original. It is cleaned again (one Pixian call, counted against `BULK_PIXIAN_MAX_PER_ITEM`) while the pin keeps the old photo. When the clean is ready, the card shows both side by side: **Publish new photo** puts it live at a new address (`bulk-<item>-<hash>.jpg`, so phones and the CDN don't keep the old one) and moves the same `pin_images` row to it. Batch **Publish all** also publishes these.
+- A too-small photo stays soft however it is cropped: take it down, or wait for a sharper photo.
+
+Picture-index entries (look-alike search) for a taken-down photo are left in place: the photo still shows the right pin.
 
 ## Not done yet / next
 

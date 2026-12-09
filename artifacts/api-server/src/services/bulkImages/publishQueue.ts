@@ -57,7 +57,8 @@ export async function recordPublished(
       error: null,
       published_pin_image_id: result.pinImageId,
       published_image_url: result.publicUrl,
-      replaced_image_url: result.replacedImageUrl,
+      // A re-cleaned photo replaces this item's own: keep what the pin had before the first publish.
+      ...(result.replacedImageUrl ? { replaced_image_url: result.replacedImageUrl } : {}),
       published_by: adminId,
       published_at: new Date().toISOString(),
     }).eq("id", itemId);
@@ -107,7 +108,7 @@ async function publishAll(
   const retry = { onRetry: logRetry("publish all"), ...deps.retry };
   const rows = await withRetry(async () => {
     const { data, error } = await deps.db.from("bulk_image_items")
-      .select("id, batch_id, status, matched_pinhunt_id, cleaned_path, cleaned_sha256")
+      .select("id, batch_id, status, matched_pinhunt_id, cleaned_path, cleaned_sha256, published_image_url")
       .eq("batch_id", batch.id).eq("status", "cleaned")
       .order("created_at", { ascending: true }).limit(5000);
     if (error) throw new Error(error.message);

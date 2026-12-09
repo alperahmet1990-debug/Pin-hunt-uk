@@ -19,6 +19,7 @@ jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_
 jest.mock('@/context/CollectionContext', () => ({ useCollection: () => ({ collection: {}, setStatuses: jest.fn() }) }));
 jest.mock('@/components/ui/Toast', () => ({ useToast: () => ({ show: jest.fn() }) }));
 jest.mock('@/lib/recentBoardScans', () => ({ forgetBoard: jest.fn() }));
+jest.mock('@/hooks/useFeature', () => ({ useFeature: () => ({ enabled: true, loading: false }) }));
 
 const mockCrop = jest.fn((..._a: unknown[]) => Promise.resolve('file:///cache/board-crop-bp-1.jpg'));
 const mockDelete = jest.fn((..._a: unknown[]) => Promise.resolve());

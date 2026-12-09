@@ -84,21 +84,27 @@ describe('planBoardAdd: Owned, For Trade and ISO stay separate', () => {
   const now: Record<string, string> = { owned1: 'owned', trade1: 'for_trade', iso1: 'wanted' };
   const statusOf = (id: string) => now[id] as never;
 
+  it('adding as Owned leaves a For Trade pin For Trade', () => {
+    expect(planBoardAdd(['trade1', 'new1'], 'owned', statusOf)).toEqual({
+      apply: ['new1'], alreadyHeld: [], unchanged: [], keptForTrade: ['trade1'],
+    });
+  });
+
   it('ISO never takes a pin out of Owned or For Trade', () => {
     expect(planBoardAdd(['owned1', 'trade1', 'iso1', 'new1'], 'wanted', statusOf)).toEqual({
-      apply: ['new1'], alreadyHeld: ['owned1', 'trade1'], unchanged: ['iso1'],
+      apply: ['new1'], alreadyHeld: ['owned1', 'trade1'], unchanged: ['iso1'], keptForTrade: [],
     });
   });
 
   it('Owned moves an ISO pin into the collection and leaves an owned one alone', () => {
     expect(planBoardAdd(['owned1', 'iso1', 'new1'], 'owned', statusOf)).toEqual({
-      apply: ['iso1', 'new1'], alreadyHeld: [], unchanged: ['owned1'],
+      apply: ['iso1', 'new1'], alreadyHeld: [], unchanged: ['owned1'], keptForTrade: [],
     });
   });
 
   it('For Trade is its own state, and the same pin twice is added once', () => {
     expect(planBoardAdd(['owned1', 'new1', 'new1'], 'for_trade', statusOf)).toEqual({
-      apply: ['owned1', 'new1'], alreadyHeld: [], unchanged: [],
+      apply: ['owned1', 'new1'], alreadyHeld: [], unchanged: [], keptForTrade: [],
     });
   });
 });

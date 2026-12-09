@@ -13,7 +13,12 @@
 --   update feature_flags set audience = 'public', updated_at = now()
 --    where key = 'collector_board_scan';
 -- The server has its own switch too (BOARD_SCAN_COLLECTOR_ENABLED, #923):
--- both must be on for a collector to scan a board.
+-- both must be on for a collector to scan a board, and the server checks
+-- this flag for the caller before starting a board or sending a photo.
+--
+-- ORDER: applied by hand after 114 and 115, out of number order. Nothing
+-- depends on the order. Apply it BEFORE setting BOARD_SCAN_COLLECTOR_ENABLED:
+-- without this row the server refuses every board (404).
 --
 -- What: inserts one feature_flags row (migration 039). No other change.
 -- Safe to re-run: an existing row (and its audience) is left as it is.

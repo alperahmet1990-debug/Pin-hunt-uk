@@ -2,8 +2,13 @@
  * Local copies of board-scan crops for Add Pin (#924). Native can't read a
  * signed URL as a photo, so the crop is downloaded to the cache first. The
  * file name only ever holds letters, digits and hyphens, whatever the board
- * pin id the server sent, so it can't point outside the cache folder. The
- * copy is deleted once Add Pin has made its own compressed copy.
+ * pin id the server sent, so it can't point outside the cache folder (an id
+ * with nothing usable gets a random name). The copy is deleted once Add Pin
+ * has made its own compressed copy.
+ *
+ * On web the crop is fetched into a blob: URL, which only this page can
+ * read, so the signed Storage URL never goes into the address bar, history
+ * or a referrer as an Add Pin route parameter.
  */
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -14,18 +19,33 @@ export function cropCacheName(boardPinId: string): string | null {
   return safe ? `board-crop-${safe}.jpg` : null;
 }
 
-/** Returns a local file for the crop on native, or the URL itself on web. */
+const randomName = () => `board-crop-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}.jpg`;
+
+/**
+ * A local copy of the crop for Add Pin: a cache file on native, a blob: URL
+ * on web. Throws if it can't be made; the caller then opens Add Pin without
+ * a photo rather than passing the signed URL along.
+ */
 export async function cropForAddPin(url: string, boardPinId: string): Promise<string> {
-  const name = cropCacheName(boardPinId);
-  if (Platform.OS === 'web' || !FileSystem.cacheDirectory || !name) return url;
+  if (Platform.OS === 'web') {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`crop download failed (${res.status})`);
+    return URL.createObjectURL(await res.blob());
+  }
+  if (!FileSystem.cacheDirectory) throw new Error('no cache folder');
+  const name = cropCacheName(boardPinId) ?? randomName();
   const { uri } = await FileSystem.downloadAsync(url, `${FileSystem.cacheDirectory}${name}`);
   return uri;
 }
 
 /** Deletes cached crops; only files in the cache folder, and never throws. */
 export async function deleteCachedCrops(uris: Iterable<string>): Promise<void> {
+  if (Platform.OS === 'web') {
+    for (const u of uris) if (u.startsWith('blob:')) URL.revokeObjectURL(u);
+    return;
+  }
   const dir = FileSystem.cacheDirectory;
-  if (Platform.OS === 'web' || !dir) return;
+  if (!dir) return;
   await Promise.all([...uris]
     .filter((u) => u.startsWith(dir))
     .map((u) => FileSystem.deleteAsync(u, { idempotent: true }).catch(() => {})));

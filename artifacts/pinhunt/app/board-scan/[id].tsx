@@ -33,8 +33,12 @@ import {
 } from '@/utils/boardScan';
 import { forgetBoard } from '@/lib/recentBoardScans';
 import { cropForAddPin, deleteCachedCrops } from '@/utils/boardCrop';
+import { useFeature } from '@/hooks/useFeature';
+import { FeatureOffRedirect } from '@/components/FeatureOffRedirect';
 
 export default function BoardScanResults() {
+  // A link to a board can't open it with the feature off (as on the start screen).
+  const feature = useFeature('collector_board_scan');
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const toast = useToast();
@@ -123,6 +127,7 @@ export default function BoardScanResults() {
       plan.apply.length ? `Added ${plan.apply.length} as ${label}.` : null,
       plan.unchanged.length ? `${plan.unchanged.length} already ${label}.` : null,
       plan.alreadyHeld.length ? `${plan.alreadyHeld.length} already in your collection, so not added to ISO.` : null,
+      plan.keptForTrade.length ? `${plan.keptForTrade.length} already For Trade, kept there.` : null,
     ].filter(Boolean);
     toast.show({ message: parts.join(' ') || 'Nothing to add.' });
   };
@@ -154,6 +159,8 @@ export default function BoardScanResults() {
     if (frontUri && frontUri !== pin?.cropUrl) cachedCrops.current.add(frontUri);
     router.push({ pathname: '/add-pin', params: frontUri ? { frontUri } : {} });
   };
+
+  if (!feature.loading && !feature.enabled) return <FeatureOffRedirect />;
 
   if (failure && !view) {
     return (

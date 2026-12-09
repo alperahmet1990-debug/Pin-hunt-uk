@@ -6,7 +6,9 @@
  * POST /scan/board/:id/pins/:itemId/send        "Send this photo": { pinId, consentGranted: true }
  *                                               → a pending contributed photo (review queue).
  *
- * Any signed-in collector (the shared requireUser middleware). Off unless
+ * Signed-in accounts the collector_board_scan feature flag covers (#924:
+ * admins first): starting a board and sending a photo check it on the
+ * server, so the paid AI can't be reached by skipping the app. Off unless
  * BOARD_SCAN_COLLECTOR_ENABLED=true: every route 404s otherwise, checked
  * before sign-in, so the AI spend can't start on a server by accident.
  *
@@ -44,6 +46,26 @@ function collectorGate(_req: UserRequest, res: Response, next: NextFunction) {
   next();
 }
 
+/**
+ * Only accounts the collector_board_scan flag covers may start a board or
+ * send a photo (the AI and storage spend). Not covered: the same 404 as the
+ * switch being off, which the app reads as "not available". The check
+ * failing: 503, never let through.
+ */
+async function requireFeature(req: UserRequest, res: Response, next: NextFunction) {
+  try {
+    if (!(await store.canUseFeature(req.userId!, store.COLLECTOR_FEATURE))) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+  } catch (err) {
+    console.error("[board-scan] feature check failed:", err instanceof Error ? err.message : err);
+    res.status(503).json({ error: "Board scanning is unavailable right now. Please try again later." });
+    return;
+  }
+  next();
+}
+
 /** Board uploads per collector per minute (each one decodes a large photo). */
 export const UPLOADS_PER_MINUTE = 6;
 let uploadLimit: RateLimiter = createRateLimiter(UPLOADS_PER_MINUTE, 60_000);
@@ -75,7 +97,7 @@ const MAX_IMAGE_BASE64_CHARS = 18_000_000; // ~13MB photo; app.ts accepts 20mb b
 /** Largest collector photo, in pixels (about 50 MP; a 48 MP phone photo fits). */
 export const COLLECTOR_MAX_INPUT_PIXELS = 50_000_000;
 
-router.post("/scan/board", collectorGate, requireUser, limitUploads, async (req: UserRequest, res: Response) => {
+router.post("/scan/board", collectorGate, requireUser, requireFeature, limitUploads, async (req: UserRequest, res: Response) => {
   try {
     const userId = req.userId!;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -156,7 +178,7 @@ router.get("/scan/board/:id", collectorGate, requireUser, async (req: UserReques
   }
 });
 
-router.post("/scan/board/:id/pins/:itemId/send", collectorGate, requireUser, async (req: UserRequest, res: Response) => {
+router.post("/scan/board/:id/pins/:itemId/send", collectorGate, requireUser, requireFeature, async (req: UserRequest, res: Response) => {
   try {
     const scan = await ownBoard(req.userId!, String(req.params.id));
     const result = await sendCrop(req.userId!, scan, String(req.params.itemId), (req.body ?? {}) as Record<string, unknown>);

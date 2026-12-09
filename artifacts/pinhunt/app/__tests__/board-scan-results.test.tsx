@@ -25,6 +25,12 @@ jest.mock('@/context/CollectionContext', () => ({
 jest.mock('@/components/ui/Toast', () => ({ useToast: () => ({ show: mockToast }) }));
 jest.mock('@/components/ui/ScreenContainer', () => ({ ScreenContainer: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('@/lib/recentBoardScans', () => ({ forgetBoard: jest.fn() }));
+let mockFlag = { enabled: true, loading: false };
+jest.mock('@/hooks/useFeature', () => ({ useFeature: () => mockFlag }));
+jest.mock('@/components/FeatureOffRedirect', () => {
+  const { Text } = require('react-native');
+  return { FeatureOffRedirect: () => <Text>feature-off</Text> };
+});
 
 import BoardScanResults from '../board-scan/[id]';
 
@@ -51,6 +57,7 @@ let calls: Array<{ url: string; init: RequestInit }>;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFlag = { enabled: true, loading: false };
   mockCollection = {};
   calls = [];
   answers = [];
@@ -63,6 +70,13 @@ beforeEach(() => {
 afterAll(() => { globalThis.fetch = realFetch; });
 
 describe('board scan results (#924)', () => {
+  it('a link to a board does nothing with the feature off', async () => {
+    mockFlag = { enabled: false, loading: false };
+    answers = [{ status: 200, body: DONE }];
+    const screen = await render(<BoardScanResults />);
+    expect(screen.getByText('feature-off')).toBeTruthy();
+  });
+
   it('shows progress while the board is processing', async () => {
     answers = [{ status: 200, body: { board: board({ status: 'matching', processing: true }), pins: [{ ...DONE.pins[0], matchStatus: 'pending' }, DONE.pins[1]] } }];
     const screen = await render(<BoardScanResults />);

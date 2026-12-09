@@ -253,23 +253,26 @@ type HeldStatus = BoardAddStatus | 'none' | undefined;
  * separate states: adding as ISO never takes a pin out of Owned or For Trade
  * (those are skipped and counted), and a pin already in that state is left
  * as it is. Owned or For Trade moves an ISO pin into the collection, as
- * everywhere else in the app.
+ * everywhere else in the app. Adding as Owned leaves a For Trade pin For
+ * Trade (it is owned already; keptForTrade).
  */
 export function planBoardAdd(
   pinIds: string[],
   status: BoardAddStatus,
   currentStatus: (pinId: string) => HeldStatus,
-): { apply: string[]; alreadyHeld: string[]; unchanged: string[] } {
+): { apply: string[]; alreadyHeld: string[]; unchanged: string[]; keptForTrade: string[] } {
   const apply: string[] = [];
   const alreadyHeld: string[] = [];
   const unchanged: string[] = [];
+  const keptForTrade: string[] = [];
   for (const id of new Set(pinIds)) {
     const now = currentStatus(id);
     if (now === status) unchanged.push(id);
     else if (status === 'wanted' && (now === 'owned' || now === 'for_trade')) alreadyHeld.push(id);
+    else if (status === 'owned' && now === 'for_trade') keptForTrade.push(id);
     else apply.push(id);
   }
-  return { apply, alreadyHeld, unchanged };
+  return { apply, alreadyHeld, unchanged, keptForTrade };
 }
 
 export const BOARD_STATUS_LABEL: Record<BoardAddStatus, string> = { owned: 'Owned', for_trade: 'For Trade', wanted: 'ISO' };

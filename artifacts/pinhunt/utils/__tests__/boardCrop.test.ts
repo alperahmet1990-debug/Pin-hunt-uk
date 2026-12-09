@@ -35,9 +35,15 @@ describe('cropForAddPin', () => {
     expect(download).toHaveBeenCalledWith('https://x/crop.jpg?token=t', 'file:///cache/board-crop-evilid-1.jpg');
   });
 
-  it('hands back the URL, and downloads nothing, when the id has nothing usable', async () => {
-    await expect(cropForAddPin('https://x/crop.jpg', '/..')).resolves.toBe('https://x/crop.jpg');
-    expect(download).not.toHaveBeenCalled();
+  it('an id with nothing usable gets a random name in the cache, never the URL back', async () => {
+    const uri = await cropForAddPin('https://x/crop.jpg?token=t', '/..');
+    expect(uri).toMatch(/^file:\/\/\/cache\/board-crop-[a-z0-9]+\.jpg$/);
+    expect(uri).not.toContain('token');
+  });
+
+  it('a failed download throws, so the signed URL is never handed on', async () => {
+    download.mockRejectedValueOnce(new Error('offline'));
+    await expect(cropForAddPin('https://x/crop.jpg?token=t', 'id-1')).rejects.toThrow();
   });
 });
 

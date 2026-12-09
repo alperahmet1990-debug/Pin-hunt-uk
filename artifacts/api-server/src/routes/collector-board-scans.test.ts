@@ -391,6 +391,13 @@ describe("collector board scans (#923)", () => {
   describe("reading a board", () => {
     const get = (id: string) => request(app).get(`/api/scan/board/${id}`).set("Authorization", "Bearer t");
 
+    it("a runaway client is slowed: 60 reads a minute, then 429", async () => {
+      for (let i = 0; i < 60; i++) expect((await get("b1")).status).toBe(200);
+      const res = await get("b1");
+      expect(res.status).toBe(429);
+      expect(res.body.code).toBe("rate_limited");
+    });
+
     it("another collector's board, or an admin's catalogue board, is not found", async () => {
       expect((await get("other")).status).toBe(404);
       expect((await get("admin-board")).status).toBe(404);

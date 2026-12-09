@@ -59,7 +59,8 @@ async function requireFeature(req: UserRequest, res: Response, next: NextFunctio
       return;
     }
   } catch (err) {
-    console.error("[board-scan] feature check failed:", err instanceof Error ? err.message : err);
+    // Not the raw message: it could carry query details into the logs.
+    console.error("[board-scan] feature check failed", err instanceof Error ? err.name : typeof err);
     res.status(503).json({ error: "Board scanning is unavailable right now. Please try again later." });
     return;
   }
@@ -77,10 +78,18 @@ let uploadLimit: RateLimiter = createRateLimiter(UPLOADS_PER_MINUTE, 60_000);
 export const SENDS_PER_MINUTE = 30;
 let sendLimit: RateLimiter = createRateLimiter(SENDS_PER_MINUTE, 60_000);
 
+/**
+ * Board reads per collector per minute. The app polls every 2.5 s while a
+ * board is being read (24 a minute), so this only stops a runaway client.
+ */
+export const READS_PER_MINUTE = 60;
+let readLimit: RateLimiter = createRateLimiter(READS_PER_MINUTE, 60_000);
+
 /** For tests. */
 export function resetCollectorUploadLimitForTests() {
   uploadLimit = createRateLimiter(UPLOADS_PER_MINUTE, 60_000);
   sendLimit = createRateLimiter(SENDS_PER_MINUTE, 60_000);
+  readLimit = createRateLimiter(READS_PER_MINUTE, 60_000);
 }
 
 function limitUploads(req: UserRequest, res: Response, next: NextFunction) {
@@ -94,6 +103,14 @@ function limitUploads(req: UserRequest, res: Response, next: NextFunction) {
 function limitSends(req: UserRequest, res: Response, next: NextFunction) {
   if (!sendLimit.take(req.userId ?? "")) {
     res.status(429).json({ error: "Too many photos at once. Please wait a minute and try again.", code: "rate_limited" });
+    return;
+  }
+  next();
+}
+
+function limitReads(req: UserRequest, res: Response, next: NextFunction) {
+  if (!readLimit.take(req.userId ?? "")) {
+    res.status(429).json({ error: "Too many requests. Please wait a minute and try again.", code: "rate_limited" });
     return;
   }
   next();
@@ -185,7 +202,7 @@ router.post("/scan/board", collectorGate, requireUser, limitUploads, requireFeat
   }
 });
 
-router.get("/scan/board/:id", collectorGate, requireUser, async (req: UserRequest, res: Response) => {
+router.get("/scan/board/:id", collectorGate, requireUser, limitReads, async (req: UserRequest, res: Response) => {
   try {
     const scan = await ownBoard(req.userId!, String(req.params.id));
     res.json(await collectorView(scan));

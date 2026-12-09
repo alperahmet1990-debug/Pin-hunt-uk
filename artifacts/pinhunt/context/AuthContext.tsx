@@ -20,6 +20,9 @@ import { SIGNUP_AGE_METADATA_KEY } from '@workspace/pin-repository';
 import { STARTUP_TIMEOUT_MS, withTimeout } from '@/lib/withTimeout';
 import { clearAllCatalogueRecents } from '@/utils/recentSearches';
 
+/** How long sign-out waits for on-device recents to be cleared (#1017). */
+export const SIGN_OUT_CLEAR_TIMEOUT_MS = 2_000;
+
 // Shown to the user when they attempt auth without Supabase configured.
 const NOT_CONFIGURED =
   'Supabase is not set up yet. Add EXPO_PUBLIC_SUPABASE_URL and ' +
@@ -296,8 +299,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
-    // #1017: recent catalogue searches stay on the device otherwise.
-    await clearAllCatalogueRecents();
+    // #1017: recent catalogue searches stay on the device otherwise. Bounded,
+    // so storage that never answers can't hold up signing out.
+    await withTimeout(clearAllCatalogueRecents(), SIGN_OUT_CLEAR_TIMEOUT_MS).catch(() => {});
     if (!isSupabaseConfigured) return;
     try {
       await supabase.auth.signOut();

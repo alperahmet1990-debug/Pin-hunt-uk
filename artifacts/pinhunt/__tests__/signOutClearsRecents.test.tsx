@@ -3,10 +3,10 @@
  * account's and the signed-out list), and still signs out if that fails.
  */
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
 import { Text } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AuthProvider, useAuth } from '../context/AuthContext';
+import { AuthProvider, SIGN_OUT_CLEAR_TIMEOUT_MS, useAuth } from '../context/AuthContext';
 import { clearAllCatalogueRecents } from '../utils/recentSearches';
 
 const mockSignOut = jest.fn();
@@ -74,19 +74,41 @@ describe('signOut', () => {
 
   it('clears recent catalogue searches, then signs out', async () => {
     await render(<AuthProvider><Grab /></AuthProvider>);
+    const multiRemove = jest.spyOn(AsyncStorage, 'multiRemove');
     await act(async () => { await auth.signOut(); });
+    // The removal of the recents keys happens before signing out.
+    const clearCall = multiRemove.mock.calls.findIndex(([keys]) => keys.includes('recent_catalogue_searches:u1'));
+    expect(clearCall).toBeGreaterThanOrEqual(0);
     expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(multiRemove.mock.invocationCallOrder[clearCall]).toBeLessThan(mockSignOut.mock.invocationCallOrder[0]);
     expect(await AsyncStorage.getItem('recent_catalogue_searches')).toBeNull();
     expect(await AsyncStorage.getItem('recent_catalogue_searches:u1')).toBeNull();
     expect(await AsyncStorage.getItem('recent_catalogue_searches:u2')).toBeNull();
     expect(await AsyncStorage.getItem('other_key')).toBe('kept');
-    expect(screen.getByTestId('user')).toBeTruthy();
   });
 
   it('still signs out when clearing recents fails', async () => {
     await render(<AuthProvider><Grab /></AuthProvider>);
-    jest.spyOn(AsyncStorage, 'getAllKeys').mockRejectedValueOnce(new Error('disk'));
+    const getAllKeys = jest.spyOn(AsyncStorage, 'getAllKeys').mockRejectedValueOnce(new Error('disk'));
     await act(async () => { await auth.signOut(); });
+    expect(getAllKeys).toHaveBeenCalled();
     expect(mockSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('still signs out when storage never answers, after the time limit', async () => {
+    await render(<AuthProvider><Grab /></AuthProvider>);
+    jest.useFakeTimers();
+    try {
+      jest.spyOn(AsyncStorage, 'getAllKeys').mockReturnValueOnce(new Promise(() => {}));
+      let done = false;
+      const pending = auth.signOut().then(() => { done = true; });
+      await act(async () => { jest.advanceTimersByTime(SIGN_OUT_CLEAR_TIMEOUT_MS - 1); await Promise.resolve(); });
+      expect(mockSignOut).not.toHaveBeenCalled();
+      await act(async () => { jest.advanceTimersByTime(1); await pending; });
+      expect(done).toBe(true);
+      expect(mockSignOut).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

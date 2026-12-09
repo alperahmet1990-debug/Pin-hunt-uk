@@ -4654,5 +4654,6 @@
       }
     },
     "scrollTo": "Channel Rolie Polie Olie"
-  }
+  },
+  {"name": "admin-bulk-home", "path": "/admin/bulk-images?demo_admin=1", "api": {"/admin/bulk-images/batches": {"status": 200, "body": {"batches": [{"id": "demo-batch", "title": "DisneyPinLocators23 · December wave", "supplier_name": "DisneyPinLocators23", "permission_public_display": true, "created_at": "2026-12-06T09:00:00Z", "summary": {"total": 800, "awaitingMatching": 0, "awaitingReview": 214, "awaitingPublish": 31, "published": 486, "problems": 12}}, {"id": "demo-batch-2", "title": "Own photos · Paris", "supplier_name": "PinHunt", "permission_public_display": true, "created_at": "2026-12-02T15:30:00Z", "summary": {"total": 64, "awaitingMatching": 0, "awaitingReview": 0, "awaitingPublish": 0, "published": 64, "problems": 0}}]}}}}
 ]

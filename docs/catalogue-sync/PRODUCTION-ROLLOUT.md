@@ -100,6 +100,7 @@ node --env-file="$HOME/Documents/PinHunt-Private/production-settings.txt" script
 
 - **A migration fails:** it's one transaction, so nothing from it stays. Send me the error text.
 - **The import stops part-way:** run the same command again. It updates rather than duplicates. Before the old catalogue is removed, the import can be undone completely by deleting the Pin & Pop pins, which nobody's collection uses yet. I'd write that SQL if needed.
+- **Rolling back a migration that made a storage bucket** (076 `bulk-image-matcher`, 083 `board-scans`, 090 `seller-archive`): the rollback notes at the top of those migrations include `delete from storage.buckets …` (083 also `delete from storage.objects …`). Hosted Supabase refuses both (`storage.protect_delete`). Run the rest of the rollback SQL, then empty and delete the bucket in the dashboard (Storage) or with the Storage API (service role). The migration files keep the old text because existing migrations aren't edited.
 
 ## Tested
 

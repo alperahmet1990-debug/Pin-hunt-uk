@@ -70,8 +70,10 @@ end $$;
 --   drop table if exists seller_photos;
 --   drop table if exists seller_items;
 --   drop table if exists authorised_sellers;
---   -- remove storage objects with the Storage API (service role), then:
---   delete from storage.buckets where id = 'seller-archive';
+--   -- Hosted Supabase refuses SQL deletes from storage.objects and
+--   -- storage.buckets (storage.protect_delete). Empty and then delete the
+--   -- 'seller-archive' bucket in the dashboard (Storage) or with the
+--   -- Storage API (service role) instead.
 -- ============================================================
 
 create table if not exists authorised_sellers (

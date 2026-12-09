@@ -533,3 +533,61 @@ describe('no match: draft pins', () => {
     expect(JSON.parse(String(posted('/drafts/PHUK-55555555/use-existing')![1].body))).toEqual({ pinhuntId: 'PHUK-10000009' });
   });
 });
+
+describe('Matching view', () => {
+  const started = new Date(Date.now() - 12_000).toISOString();
+  const matchingBatch = {
+    ...batch,
+    summary: {
+      ...batch.summary, total: 3, awaitingMatching: 3, awaitingReview: 0,
+      counts: { ...batch.summary.counts, uploaded: 2, matching: 1, suggested: 0 },
+    },
+    running: { match: true, clean: false },
+    items: [
+      item('m1', 'x', { status: 'matching', matching_started_at: started, original_filename: 'board-1.jpg' }),
+      item('q1', 'x', { status: 'uploaded', original_filename: 'board-2.jpg' }),
+      item('q2', 'x', { status: 'uploaded', original_filename: 'board-3.jpg' }),
+    ],
+  };
+  const respond = (b: unknown) => fetchMock.mockImplementation((url: string) => Promise.resolve({
+    ok: true, status: 200, json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? b : {}),
+  }));
+
+  it('opens on Matching when nothing is ready to review, showing the photo being matched and the queue', async () => {
+    respond(matchingBatch);
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText('1 matching now · 2 queued')).toBeTruthy();
+    expect(screen.getByText('board-1.jpg')).toBeTruthy();
+    expect(screen.getByText(/^Matching · \d+ s$/)).toBeTruthy();
+    expect(screen.getByText('Next')).toBeTruthy();
+    expect(screen.getByText('#2 in queue')).toBeTruthy();
+    expect(screen.queryByText('Start matching')).toBeNull();
+  });
+
+  it('offers to start matching when photos are queued but nothing is running', async () => {
+    respond({
+      ...matchingBatch, running: { match: false, clean: false },
+      items: matchingBatch.items.map((i) => ({ ...i, status: 'uploaded' })),
+    });
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Start matching'));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith('/batches/batch-1/process') && i?.method === 'POST').length).toBe(2));
+  });
+});
+
+describe('matchingView', () => {
+  const { matchingView, roughDuration } = jest.requireActual('../app/admin/bulk-images/[batchId]');
+  it('counts seconds so far and a rough time left across the running slots', () => {
+    const now = Date.parse('2026-12-09T12:00:30Z');
+    const v = matchingView([
+      { id: 'a', status: 'matching', matching_started_at: '2026-12-09T12:00:00Z' },
+      { id: 'b', status: 'matching', matching_started_at: '2026-12-09T12:00:20Z' },
+      { id: 'c', status: 'uploaded' }, { id: 'd', status: 'uploaded' }, { id: 'e', status: 'suggested' },
+    ], now);
+    expect(v.now.map((x: { seconds: number }) => x.seconds)).toEqual([30, 10]);
+    expect(v.queued).toHaveLength(2);
+    expect(v.etaSeconds).toBe(2 * 22);
+    expect(roughDuration(44)).toBe('under a minute');
+    expect(roughDuration(600)).toBe('about 10 min');
+  });
+});

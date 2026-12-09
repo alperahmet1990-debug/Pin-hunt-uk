@@ -43,7 +43,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { createSupabasePinRepository, createSupabaseUserRepository } from "@workspace/pin-repository";
 import { pixianConfigured, normalizePinPhoto, PixianTimeoutError } from "../services/pixian";
-import { dailyLimit, imageHash, recordUsage, withinDailyCap, withinPhotoCap } from "../services/usage-caps";
+import { imageHash, recordUsage, withinDailyCap } from "../services/usage-caps";
+import { contributionBlock } from "../services/contributionRules";
 import { publishContributedImage } from "../services/contributed-images";
 import { watermarkPinPhoto } from "../services/watermark";
 
@@ -236,23 +237,13 @@ async function validateContribution(req: UserRequest, res: Response, needsImage:
     res.status(400).json({ error: "Unknown proposal reason." });
     return false;
   }
-  // Per-account daily cap on contributed photos (#916). Fails closed.
-  if (!(await withinPhotoCap(req.userId!))) {
-    res.status(429).json({
-      error: `You've sent ${dailyLimit("photo")} photos today, the most for one day. You can send more tomorrow.`,
-      code: "daily_photo_cap",
-    });
-    return false;
-  }
-  // Everything below is checked before the (paid) Pixian call, not just
-  // before the insert.
-  const pinRepo = createSupabasePinRepository(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-  if (!(await pinRepo.getPinByPinhuntId(pinId))) {
-    res.status(404).json({ error: "We couldn't find that pin." });
-    return false;
-  }
-  if (await getServiceUserRepository().hasPendingContributedImage(req.userId!, pinId)) {
-    res.status(409).json({ error: "You've already sent a photo of this pin — it's waiting for review." });
+  // The daily photo cap (#916, fails closed), the pin exists, and one pending
+  // photo per pin: shared with a collector board's "Send this photo"
+  // (services/contributionRules.ts). Checked before the (paid) Pixian call,
+  // not just before the insert.
+  const block = await contributionBlock(req.userId!, pinId);
+  if (block) {
+    res.status(block.status).json({ error: block.error, ...(block.code === "daily_photo_cap" ? { code: block.code } : {}) });
     return false;
   }
   return true;

@@ -57,6 +57,11 @@ import { publishItem, PublishBlockedError } from "../services/bulkImages/publish
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
 import { listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
+import {
+  confirmPhoto, confirmPin, loadPhotoQueue, loadPinQueue, pagePhotos, pagePins, photoCounts, pinCounts,
+  removePhoto, removePin, REVIEW_STATES, ReviewError, undoDecision, type ReviewState,
+} from "../services/bulkImages/additionsReview";
+import { idQueryFor, mergeById, pinAndPopPageUrl, pinhuntIdsFor } from "../services/pinAndPopIdSearch";
 
 /** Pixian's free test mode returns watermarked results: fine for staging trials, never for production images. */
 const pixianTestMode = () => (process.env.PIXIAN_TEST_MODE ?? "").toLowerCase() === "true";
@@ -66,6 +71,7 @@ import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
 import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
 import { ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { AUTOMATION_PAUSED_CODE, AUTOMATION_PAUSED_MESSAGE, bulkAutomationPaused } from "../services/bulkImages/automation";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 
 const router: IRouter = Router();
@@ -119,6 +125,13 @@ async function guard(req: AdminRequest, res: Response, next: NextFunction) {
   } catch {
     res.status(500).json({ error: "Auth check failed" });
   }
+}
+
+/** 409 when bulk confirming/publishing is paused (services/bulkImages/automation.ts). Returns true if it refused. */
+function refusePaused(res: Response): boolean {
+  if (!bulkAutomationPaused()) return false;
+  res.status(409).json({ error: AUTOMATION_PAUSED_MESSAGE, code: AUTOMATION_PAUSED_CODE });
+  return true;
 }
 
 const fail = (res: Response, err: unknown) => {
@@ -309,7 +322,7 @@ router.get("/admin/bulk-images/batches/:id", guard, async (req, res) => {
       running: isRunning(batch.id),
       accuracyRunning: batchAccuracyRunning(batch.id),
       paused: pausedReasons(batch.id),
-      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode() },
+      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode(), bulkAutomationPaused: bulkAutomationPaused() },
       publishing: publishProgress(batch.id),
       items: items.map(({ original_path, cleaned_path, candidates, ...rest }) => {
         const list = (Array.isArray(candidates) ? candidates : []) as Array<{ pinhuntId: string; title: string }>;
@@ -739,10 +752,12 @@ router.post("/admin/bulk-images/drafts/:pinhuntId/reject", guard, async (_req, r
  */
 router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: AdminRequest, res) => {
   try {
+    // Counting what would be confirmed still works while paused; applying doesn't.
+    const apply = (req.body ?? {}).apply === true;
+    if (apply && refusePaused(res)) return;
     const db = getServiceClient();
     const batch = await loadBatch(String(req.params.id));
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
-    const apply = (req.body ?? {}).apply === true;
     const { data, error } = await db.from("bulk_image_items")
       .select("id, status, match_band, match_verified, top_confidence, candidates, description, cleaned_path")
       .eq("batch_id", batch.id).eq("status", "suggested").limit(5000);
@@ -856,6 +871,7 @@ async function confirmOne(
  */
 router.post("/admin/bulk-images/batches/:id/confirm-confident", guard, async (req: AdminRequest, res) => {
   try {
+    if (refusePaused(res)) return;
     const batch = await loadBatch(String(req.params.id));
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
     const ids = (Array.isArray(req.body?.itemIds) ? req.body.itemIds : []).filter((x: unknown): x is string => typeof x === "string").slice(0, 500);
@@ -1054,7 +1070,7 @@ router.get("/admin/bulk-images/batches/:id/summary", guard, async (req, res) => 
       accuracyRunning: batchAccuracyRunning(batch.id),
       paused: pausedReasons(batch.id),
       publishing: publishProgress(batch.id),
-      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode() },
+      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode(), bulkAutomationPaused: bulkAutomationPaused() },
     });
   } catch (err) { fail(res, err); }
 });
@@ -1067,6 +1083,7 @@ router.get("/admin/bulk-images/batches/:id/summary", guard, async (req, res) => 
  */
 router.post("/admin/bulk-images/batches/:id/publish-all", guard, async (req: AdminRequest, res) => {
   try {
+    if (refusePaused(res)) return;
     const batch = await loadBatch(String(req.params.id));
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
     if (!batch.permission_public_display) {
@@ -1180,31 +1197,8 @@ function pickRow(p: CataloguePin) {
   };
 }
 
-/**
- * A Pin & Pop pin id from what an admin pasted: a pinandpop.com pin page
- * address, or "P&P 12345" / "pin & pop #12345". Null for anything else.
- */
-export function parsePinAndPopRef(input: string): string | null {
-  const s = input.trim();
-  const url = /^(?:https?:\/\/)?(?:www\.)?pinandpop\.com\/pins\/(\d{1,10})(?:[/?#].*)?$/i.exec(s);
-  if (url) return url[1];
-  const named = /^(?:p\s*&\s*p|pnp|pin\s*(?:&|and)\s*pop|pinandpop)\s*#?\s*(\d{1,10})$/i.exec(s);
-  return named ? named[1] : null;
-}
-
-/** Catalogue pins linked to a Pin & Pop pin id (pins.external_identifiers or pin_external_ids). */
-async function pinsForPinAndPopId(db: ReturnType<typeof getServiceClient>, ppId: string): Promise<string[]> {
-  const ids = new Set<string>();
-  const direct = await db.from("pins").select("pinhunt_id").eq("external_identifiers->>pin_and_pop", ppId).limit(5);
-  for (const r of (direct.data ?? []) as Array<{ pinhunt_id: string }>) ids.add(r.pinhunt_id);
-  const links = await db.from("pin_external_ids").select("pin_id").eq("source", "pin_and_pop").eq("external_id", ppId).limit(5);
-  const uuids = ((links.data ?? []) as Array<{ pin_id: string }>).map((r) => r.pin_id);
-  if (uuids.length) {
-    const rows = await db.from("pins").select("pinhunt_id").in("id", uuids);
-    for (const r of (rows.data ?? []) as Array<{ pinhunt_id: string }>) ids.add(r.pinhunt_id);
-  }
-  return [...ids];
-}
+// Moved to services/pinAndPopIdSearch.ts (shared with board scans); kept exported here for existing callers.
+export { parsePinAndPopRef } from "../services/pinAndPopIdSearch";
 
 /**
  * What the seller's listing said about this photo (authorised seller imports,
@@ -1235,34 +1229,127 @@ interface SellerListingRow {
  * by `q`) a page at a time (`offset`), so a pin titled only by character can
  * be picked from its set's pictures.
  */
+// ── Review eBay additions (services/bulkImages/additionsReview.ts) ───────────
+
+const reviewFail = (res: Response, err: unknown) => {
+  if (err instanceof ReviewError || err instanceof TakeDownError) { res.status(err.status).json({ error: err.message }); return; }
+  fail(res, err);
+};
+const reviewState = (v: unknown): ReviewState => (REVIEW_STATES.includes(v as ReviewState) ? v as ReviewState : "to_review");
+const offsetOf = (v: unknown) => Math.max(0, Number.parseInt(String(v ?? "0"), 10) || 0);
+const reasonOf = (body: unknown) => {
+  const r = (body as { reason?: unknown } | undefined)?.reason;
+  return typeof r === "string" ? r.trim().slice(0, 200) : "";
+};
+
+router.get("/admin/bulk-images/review/summary", guard, async (_req, res) => {
+  try {
+    const db = getServiceClient();
+    const [photos, pins] = await Promise.all([loadPhotoQueue(db), loadPinQueue(db)]);
+    res.json({ photos: photoCounts(photos), pins: pinCounts(pins), bulkAutomationPaused: bulkAutomationPaused() });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/photos", guard, async (req, res) => {
+  try {
+    const seller = typeof req.query.seller === "string" && req.query.seller ? req.query.seller : null;
+    const page = pagePhotos(await loadPhotoQueue(getServiceClient()), { state: reviewState(req.query.state), seller, offset: offsetOf(req.query.offset) });
+    res.json(page);
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/waiting", guard, async (_req, res) => {
+  try {
+    const db = getServiceClient();
+    const { waiting } = await loadPhotoQueue(db);
+    const page = waiting.slice(0, 100);
+    const urls = await signed(db, page.flatMap((w) => [w.originalPath, w.cleanedPath ?? ""]));
+    res.json({
+      total: waiting.length,
+      photos: page.map(({ originalPath, cleanedPath, ...w }) => ({
+        ...w,
+        originalUrl: urls.get(originalPath) ?? null,
+        cleanedUrl: cleanedPath ? urls.get(cleanedPath) ?? null : null,
+      })),
+    });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/pins", guard, async (req, res) => {
+  try {
+    res.json(pagePins(await loadPinQueue(getServiceClient()), { state: reviewState(req.query.state), offset: offsetOf(req.query.offset) }));
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/photos/:itemId/confirm", guard, async (req: AdminRequest, res) => {
+  try {
+    await confirmPhoto(getServiceClient(), String(req.params.itemId), req.adminId!);
+    res.json({ state: "confirmed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/photos/:itemId/remove", guard, async (req: AdminRequest, res) => {
+  try {
+    const result = await removePhoto(getServiceClient(), getPinRepo(), String(req.params.itemId), req.adminId!, reasonOf(req.body));
+    res.json({ state: "removed", ...result });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/pins/:pinId/confirm", guard, async (req: AdminRequest, res) => {
+  try {
+    await confirmPin(getServiceClient(), String(req.params.pinId), req.adminId!);
+    res.json({ state: "confirmed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/pins/:pinId/remove", guard, async (req: AdminRequest, res) => {
+  try {
+    await removePin(getServiceClient(), String(req.params.pinId), req.adminId!, reasonOf(req.body));
+    res.json({ state: "removed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/:kind/:id/undo", guard, async (req, res) => {
+  try {
+    const kind = req.params.kind === "photos" ? "photo" : req.params.kind === "pins" ? "pin" : null;
+    if (!kind) { res.status(404).json({ error: "Not found" }); return; }
+    await undoDecision(getServiceClient(), kind, String(req.params.id));
+    res.json({ state: "to_review" });
+  } catch (err) { reviewFail(res, err); }
+});
+
 router.get("/admin/bulk-images/search", guard, async (req, res) => {
   try {
     const raw = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 300) : "";
-    // A pasted Pin & Pop page (or "P&P 12345"): the catalogue pin linked to that Pin & Pop id.
-    const ppId = parsePinAndPopRef(raw);
-    if (ppId) {
-      const ids = await pinsForPinAndPopId(getServiceClient(), ppId);
-      const pins = ids.length ? await getPinRepo().getPinsByIds(ids) : [];
-      const results = pins.map(pickRow);
+    const set = typeof req.query.set === "string" && req.query.set.trim() ? req.query.set.trim().slice(0, 120) : null;
+    // An id rather than words (services/pinAndPopIdSearch.ts): a pasted Pin & Pop
+    // page, "P&P 12345", just "12345", or a PHUK id. Inside a set only a pasted
+    // page or named Pin & Pop id is an id; numbers there are words.
+    const byId = idQueryFor(raw, set);
+    if (byId) {
+      const repo = getPinRepo();
+      const ids = await pinhuntIdsFor(byId, getServiceClient());
+      const idPins = ids.length ? await repo.getPinsByIds(ids) : [];
+      // Just a number can also be in titles (FiGPiN "Stitch (#1783)").
+      // (Two characters at least, as for any word search.)
+      const wordPins = byId.alsoWords && raw.length >= 2 ? await repo.searchPins(raw, { limit: 20 }) : [];
+      const results = mergeById(idPins, wordPins, 20).map(pickRow);
       const pinAndPop = await pinAndPopRefs(results.map((r) => r.pinhuntId)).catch(() => ({}));
-      res.json({
-        results, pinAndPop, total: results.length, more: false,
-        pinAndPopLink: { id: ppId, found: results.length > 0, pageUrl: `https://pinandpop.com/pins/${ppId}` },
-      });
+      const id = byId.pinAndPopId;
+      // "Isn't linked to any catalogue pin" only when the admin clearly meant Pin & Pop.
+      const pinAndPopLink = id && (!byId.alsoWords || idPins.length)
+        ? { pinAndPopLink: { id, found: idPins.length > 0, pageUrl: pinAndPopPageUrl(id) } }
+        : {};
+      res.json({ results, pinAndPop, total: results.length, more: false, ...pinAndPopLink });
       return;
     }
     const q = raw.slice(0, 100);
-    const set = typeof req.query.set === "string" && req.query.set.trim() ? req.query.set.trim().slice(0, 120) : null;
     const offset = Math.max(0, Math.min(Number(req.query.offset) || 0, 5_000));
     if (!set && q.length < 2) { res.json({ results: [], pinAndPop: {}, total: 0, more: false }); return; }
     const repo = getPinRepo();
     let pins: CataloguePin[];
     let total: number;
-    if (!set && /^PHUK-\d{8}$/i.test(q)) {
-      // An exact PinHunt id goes straight to that pin.
-      pins = [await repo.getPinByPinhuntId(q.toUpperCase())].filter((p): p is CataloguePin => !!p);
-      total = pins.length;
-    } else if (set) {
+    if (set) {
       ({ pins, total } = await repo.searchPinsPage(q, { status: "active", collection: set, limit: BROWSE_PAGE, offset }));
     } else {
       pins = await repo.searchPins(q, { limit: 20 });

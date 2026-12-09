@@ -1,6 +1,6 @@
-// Migration 115 (#930) checked in a throwaway Postgres (PGlite) after 114,
+// Migration 116 (#930) checked in a throwaway Postgres (PGlite) after 114,
 // with small stand-ins for the tables 114 needs. Nothing connects to Supabase.
-// Usage (from the repo root, after pnpm install): node supabase/verify/115_verify.mjs
+// Usage (from the repo root, after pnpm install): node supabase/verify/116_verify.mjs
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -26,18 +26,18 @@ insert into auth.users values ('${U}');
 `);
 let fails = 0;
 const check = (name, ok) => { if (!ok) fails++; console.log(ok ? "ok  " : "FAIL", name); };
-try { await db.exec(read("115_admin_push_alerts.sql")); check("stops without 114", false); }
+try { await db.exec(read("116_admin_push_alerts.sql")); check("stops without 114", false); }
 catch (e) { check("stops without 114", /Migration 114 is not applied/.test(e.message)); await db.exec("rollback"); }
 await db.exec(read("114_push_notifications.sql"));
 const ins = (kind, key) => db.exec(`insert into push_outbox (recipient_id, kind, title, body, dedupe_key) values ('${U}', '${kind}', 't', 'b', ${key ? `'${key}'` : "null"}) on conflict (dedupe_key) do nothing`);
-try { await ins("admin"); check("before 115: kind admin refused", false); } catch { check("before 115: kind admin refused", true); }
-await db.exec(read("115_admin_push_alerts.sql"));
-await db.exec(read("115_admin_push_alerts.sql")); // safe to re-run
+try { await ins("admin"); check("before 116: kind admin refused", false); } catch { check("before 116: kind admin refused", true); }
+await db.exec(read("116_admin_push_alerts.sql"));
+await db.exec(read("116_admin_push_alerts.sql")); // safe to re-run
 await ins("admin", "review-queue:2026-12-08:x");
 await ins("admin", "review-queue:2026-12-08:x");
 await ins("message");
 const n = (await db.query(`select kind, count(*)::int n from push_outbox group by kind order by kind`)).rows;
-check("after 115: admin rows allowed, deduplicated; message still allowed", JSON.stringify(n) === JSON.stringify([{ kind: "admin", n: 1 }, { kind: "message", n: 1 }]));
+check("after 116: admin rows allowed, deduplicated; message still allowed", JSON.stringify(n) === JSON.stringify([{ kind: "admin", n: 1 }, { kind: "message", n: 1 }]));
 try { await ins("other"); check("other kinds still refused", false); } catch { check("other kinds still refused", true); }
 console.log(fails ? `${fails} FAILED` : "all passed");
 process.exit(fails ? 1 : 0);

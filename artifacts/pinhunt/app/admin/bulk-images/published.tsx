@@ -254,7 +254,7 @@ function PhotoCard({ photo: p, api, onOpenPin, onCrop, onChanged }: {
   );
 }
 
-function Btn({ label, onPress, kind = 'secondary', disabled, icon }: {
+export function Btn({ label, onPress, kind = 'secondary', disabled, icon }: {
   label: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; disabled?: boolean;
   icon?: React.ComponentProps<typeof Feather>['name'];
 }) {

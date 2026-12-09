@@ -1,5 +1,5 @@
 /**
- * Admin push alerts (#930), sent through the push outbox (#34, migration 115):
+ * Admin push alerts (#930), sent through the push outbox (#34, migration 116):
  *
  *   Boards matched   When the boards an admin dropped have all finished
  *                    (none of theirs still queued or processing), one push

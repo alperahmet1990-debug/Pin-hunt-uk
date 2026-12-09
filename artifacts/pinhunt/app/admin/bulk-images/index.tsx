@@ -111,6 +111,17 @@ export default function BulkImageBatchesScreen() {
           publish them as catalogue images.
         </Text>
 
+        <TouchableOpacity testID="review-ebay-link" onPress={() => router.push('/admin/bulk-images/review' as Href)}
+          style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeCoral }]}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.h2, { color: colors.homeInk, flex: 1 }]}>Review eBay additions</Text>
+            <Feather name="chevron-right" size={18} color={colors.homeMuted} />
+          </View>
+          <Text style={[styles.meta, { color: colors.homeMuted }]}>
+            Seller photos and new pins from eBay listings: confirm each one or remove it. Bulk publishing is paused meanwhile.
+          </Text>
+        </TouchableOpacity>
+
         <TouchableOpacity testID="published-photos-link" onPress={() => router.push('/admin/bulk-images/published' as Href)}
           style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
           <View style={styles.rowBetween}>

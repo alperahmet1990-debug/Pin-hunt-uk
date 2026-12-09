@@ -4050,7 +4050,7 @@
                 "title": "Mickey Classic Silhouette",
                 "imageUrl": null
               },
-              "confidence": 0.88,
+              "confidence": null,
               "source": "Board: @alicia",
               "context": {
                 "kind": "collector_sent",

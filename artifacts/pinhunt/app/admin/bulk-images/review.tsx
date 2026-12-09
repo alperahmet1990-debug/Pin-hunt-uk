@@ -25,6 +25,7 @@ import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { formatDate } from '@/utils/format';
+import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { Btn } from './published';
 
 type Tab = 'photos' | 'waiting' | 'pins';
@@ -56,7 +57,11 @@ const STATE_LABELS: Record<ReviewState, string> = { to_review: 'To review', conf
 export const PHOTO_REMOVE_REASONS = ['Wrong pin', 'Backing card or stand', 'Poor quality', 'Not the seller’s photo'];
 export const PIN_REMOVE_REASONS = ['Not a real release', 'Duplicate of another pin', 'Details are wrong'];
 
-const day = (iso: string | null) => (iso ? formatDate(iso, 'short') : '');
+/** Short dates in the admin's home-market format. */
+function useDay() {
+  const market = useFormatMarket();
+  return (iso: string | null) => (iso ? formatDate(iso, 'short', { market }) : '');
+}
 
 function useApi() {
   const { session } = useAuth();
@@ -242,6 +247,7 @@ function PhotosTab({ api, summary, onChanged }: { api: Api; summary: Summary | n
 
 function PhotoCard({ photo: p, api, onOpenPin, onDone }: { photo: ReviewPhoto; api: Api; onOpenPin: () => void; onDone: () => void }) {
   const colors = useColors();
+  const day = useDay();
   const [askReason, setAskReason] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -342,6 +348,7 @@ function WaitingTab({ api, onChanged }: { api: Api; onChanged: () => void }) {
 
 function WaitingCard({ photo: w, api, onOpenPin, onDone }: { photo: WaitingPhoto; api: Api; onOpenPin: () => void; onDone: () => void }) {
   const colors = useColors();
+  const day = useDay();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [askReplace, setAskReplace] = useState(false);
@@ -422,6 +429,7 @@ function PinsTab({ api, summary, onChanged }: { api: Api; summary: Summary | nul
 
 function PinCard({ pin: p, api, onOpenPin, onDone }: { pin: ReviewPin; api: Api; onOpenPin: () => void; onDone: () => void }) {
   const colors = useColors();
+  const day = useDay();
   const [askReason, setAskReason] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

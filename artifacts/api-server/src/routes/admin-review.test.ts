@@ -26,7 +26,7 @@ vi.mock("@supabase/supabase-js", () => ({
 
 import app from "../app";
 import { encodeCursor, MAX_PAGE } from "./admin-review";
-import { REPORT_READ_PAGE } from "../services/adminReview/lanes";
+import { boardSendItemId, REPORT_READ_PAGE } from "../services/adminReview/lanes";
 
 const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
 
@@ -65,9 +65,9 @@ function world() {
       { id: "img-4", pin_id: "pin-1", image_url: "https://pinandpop.test/1.jpg", uploaded_by: null, status: "pending", source: "pinandpop", created_at: at(6) },
     ],
     board_scan_items: [
-      { id: "bi-1", board_scan_id: "bs-1", crop_path: "bs-1/1.jpg", cleaned_path: null, suggested_pin_id: "PHUK-1", decided_pin_id: null, match_confidence: 72, decision: "undecided", image_review: "none", created_at: at(1), board_scans: { status: "ready", contributor_name: "Alicia", permission_public_display: true } },
-      { id: "bi-2", board_scan_id: "bs-1", crop_path: "bs-1/2.jpg", decision: "excluded", image_review: "none", created_at: at(2), board_scans: { status: "ready" } },
-      { id: "bi-3", board_scan_id: "bs-2", crop_path: "bs-2/1.jpg", decision: "undecided", image_review: "none", created_at: at(3), board_scans: { status: "matching" } },
+      { id: "bi-1", board_scan_id: "bs-1", crop_path: "bs-1/1.jpg", cleaned_path: null, suggested_pin_id: "PHUK-1", decided_pin_id: null, match_confidence: 72, decision: "undecided", image_review: "none", created_at: at(1), board_scans: { status: "ready", mode: "catalogue_capture", contributor_name: "Alicia", permission_public_display: true } },
+      { id: "bi-2", board_scan_id: "bs-1", crop_path: "bs-1/2.jpg", decision: "excluded", image_review: "none", created_at: at(2), board_scans: { status: "ready", mode: "catalogue_capture" } },
+      { id: "bi-3", board_scan_id: "bs-2", crop_path: "bs-2/1.jpg", decision: "undecided", image_review: "none", created_at: at(3), board_scans: { status: "matching", mode: "catalogue_capture" } },
     ],
     pin_submissions: Array.from({ length: 25 }, (_, i) => ({
       id: `s-${String(i).padStart(2, "0")}`, submitted_by: USER, status: i === 24 ? "approved" : i % 2 ? "under_review" : "submitted",
@@ -287,7 +287,7 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
   const crop = (id: string, over: Record<string, unknown> = {}) => ({
     id, board_scan_id: "bs-1", crop_path: `bs-1/${id}.jpg`, cleaned_path: `clean/${id}.jpg`, cleanup_status: "done", suggested_pin_id: `PIN-${id}`,
     decided_pin_id: null, match_confidence: 90, decision: "undecided", image_review: "none", pin_has_image: false, quality: { suitable: true }, created_at: at(30),
-    board_scans: { status: "ready", contributor_name: "Alicia", permission_public_display: true }, ...over,
+    board_scans: { status: "ready", mode: "catalogue_capture", contributor_name: "Alicia", permission_public_display: true }, ...over,
   });
 
   it("offers only picture-checked confident seller matches of one pin, at most 12", async () => {
@@ -316,7 +316,7 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
       crop("confirmed-low", { match_confidence: 40, decision: "confirmed" }),
       crop("low", { match_confidence: 60 }),
       crop("not-cleaned", { cleanup_status: "skipped", cleaned_path: null }),
-      crop("no-permission", { board_scans: { status: "ready", permission_public_display: false } }),
+      crop("no-permission", { board_scans: { status: "ready", mode: "catalogue_capture", permission_public_display: false } }),
       crop("bad-crop", { quality: { suitable: false } }),
       crop("has-photo", { pin_has_image: true }),
       crop("excluded", { decision: "excluded" }),
@@ -332,5 +332,99 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
     expect((await get("/api/admin/review/contributed_photos/confident")).status).toBe(404);
     expect((await get("/api/admin/review/seller_matches/confident")).status).toBe(404);
     expect((await get("/api/admin/review/seller_matches/confident", "user-token")).status).toBe(403);
+  });
+});
+
+// #929: photos collectors send from their own board scans.
+describe("admin review queue: collectors' board photos", () => {
+  const CI1 = "0b1d5e2a-7c1f-4c3e-9a51-3f0e6d1c0a01";
+  const CI3 = "0b1d5e2a-7c1f-4c3e-9a51-3f0e6d1c0a03";
+  const SENT = `${USER}/PHUK-2/board-${CI1}.jpg`;
+
+  it("reads the board item only from a uuid file name, so an odd name can't break the board lookup", () => {
+    expect(boardSendItemId(SENT)).toBe(CI1);
+    expect(boardSendItemId(`${USER}/PHUK-1/board-gone.jpg`)).toBeNull();
+    expect(boardSendItemId(`${USER}/PHUK-1/board-${CI1}x.jpg`)).toBeNull();
+    expect(boardSendItemId(`${USER}/PHUK-1/board-${CI1}/extra.jpg`)).toBeNull();
+    expect(boardSendItemId(null)).toBeNull();
+  });
+  function withCollectorBoard() {
+    const w = world();
+    (w.pin_images as Record<string, unknown>[]).push(
+      // Sent from board cb-1 (item CI1), still waiting.
+      { id: "img-sent", pin_id: "pin-2", image_url: SENT, uploaded_by: USER, status: "pending", source: null, created_at: at(8) },
+      // Sent from a board that has since been deleted (30-day retention).
+      { id: "img-old", pin_id: "pin-1", image_url: `${USER}/PHUK-1/board-gone.jpg`, uploaded_by: USER, status: "pending", source: null, created_at: at(7) },
+      // Already reviewed: not waiting.
+      { id: "img-done", pin_id: "pin-1", image_url: `${USER}/PHUK-1/board-${CI3}.jpg`, uploaded_by: USER, status: "approved", source: null, created_at: at(9) },
+    );
+    (w.board_scan_items as Record<string, unknown>[]).push(
+      { id: CI1, board_scan_id: "cb-1", crop_path: "cb-1/crops/ci-1.jpg", pin_image_id: "img-sent", match_confidence: 88, decision: "undecided", image_review: "none", created_at: at(0),
+        board_scans: { status: "ready", mode: "collector", image_path: "cb-1/board.jpg", permission_public_display: false } },
+      // Not sent: the collector kept it to themselves.
+      { id: "ci-2", board_scan_id: "cb-1", crop_path: "cb-1/crops/ci-2.jpg", pin_image_id: null, match_confidence: 95, decision: "undecided", image_review: "none", created_at: at(0),
+        board_scans: { status: "ready", mode: "collector", image_path: "cb-1/board.jpg", permission_public_display: false } },
+    );
+    return w;
+  }
+
+  it("a collector's unsent board pins never reach the queue; only the photos they sent, first, with their board", async () => {
+    state.db = createReviewDb(withCollectorBoard());
+    const res = await get("/api/admin/review/board_photos", "creator-token");
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["img-old", "img-sent", "bi-1"]);
+    expect(res.body.total).toBe(3);
+    expect(res.body.items[1]).toMatchObject({
+      lane: "board_photos", title: "Maleficent", confidence: 0.88, source: "Board: @sam",
+      theirImageUrl: `https://signed.test/pin-contributed-images/${SENT}`,
+      pin: { pinhuntId: "PHUK-2" },
+      context: { kind: "collector_sent", boardImageUrl: "https://signed.test/board-scans/cb-1/board.jpg", boardScanId: "cb-1", boardItemId: CI1, pinHasPhoto: true },
+    });
+    // A board that is gone: still reviewed here, without the board.
+    expect(res.body.items[0]).toMatchObject({ id: "img-old", confidence: null, context: { kind: "collector_sent", boardImageUrl: null, boardScanId: null } });
+  });
+
+  it("the App Creator sees them in Board photos and not also in Contributed photos", async () => {
+    state.db = createReviewDb(withCollectorBoard());
+    const counts = Object.fromEntries((await get("/api/admin/review/summary", "creator-token")).body.lanes.map((l: { key: string; count: number }) => [l.key, l.count]));
+    expect(counts.board_photos).toBe(3);
+    expect(counts.contributed_photos).toBe(1);
+    const contributed = await get("/api/admin/review/contributed_photos", "creator-token");
+    expect(contributed.body.items.map((i: { id: string }) => i.id)).toEqual(["img-1"]);
+  });
+
+  it("an admin without the Board photos lane still gets them in Contributed photos", async () => {
+    state.db = createReviewDb(withCollectorBoard());
+    const plain = await get("/api/admin/review/contributed_photos");
+    expect(plain.body.items.map((i: { id: string }) => i.id)).toEqual(["img-1", "img-old", "img-sent"]);
+    vi.stubEnv("BOARD_SCAN_ENABLED", "");
+    const creator = await get("/api/admin/review/contributed_photos", "creator-token");
+    expect(creator.body.items.map((i: { id: string }) => i.id)).toEqual(["img-1", "img-old", "img-sent"]);
+  });
+
+  it("with only collector scanning on, Board photos holds just the sent photos", async () => {
+    vi.stubEnv("BOARD_SCAN_ENABLED", "");
+    vi.stubEnv("BOARD_SCAN_COLLECTOR_ENABLED", "true");
+    state.db = createReviewDb(withCollectorBoard());
+    const res = await get("/api/admin/review/board_photos", "creator-token");
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["img-old", "img-sent"]);
+    expect(res.body.total).toBe(2);
+    expect((await get("/api/admin/review/board_photos/confident", "creator-token")).status).toBe(404);
+  });
+
+  it("pages run across the sent photos and then the bench crops", async () => {
+    state.db = createReviewDb(withCollectorBoard());
+    const first = await get("/api/admin/review/board_photos?limit=2", "creator-token");
+    expect(first.body.items.map((i: { id: string }) => i.id)).toEqual(["img-old", "img-sent"]);
+    const second = await get(`/api/admin/review/board_photos?limit=2&cursor=${encodeURIComponent(first.body.nextCursor)}`, "creator-token");
+    expect(second.body.items.map((i: { id: string }) => i.id)).toEqual(["bi-1"]);
+    expect(second.body.nextCursor).toBeNull();
+  });
+
+  it("a collector's photo is never offered for batch approval", async () => {
+    state.db = createReviewDb(withCollectorBoard());
+    const res = await get("/api/admin/review/board_photos/confident", "creator-token");
+    expect(res.body.items.map((i: { id: string }) => i.id)).not.toContain("img-sent");
+    expect(res.body.items.map((i: { id: string }) => i.id)).not.toContain("ci-2");
   });
 });

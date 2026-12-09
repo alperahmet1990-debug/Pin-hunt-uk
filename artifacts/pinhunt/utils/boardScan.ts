@@ -211,6 +211,9 @@ export function boardFailure(err: unknown): BoardFailure {
   if (e?.code === 'daily_board_cap') {
     return { kind: 'limit', title: "You've used today's board scans", message: 'Board scans reset tomorrow. You can still scan one pin at a time, or add pins from the catalogue.', retry: false };
   }
+  if (e?.code === 'rate_limited') {
+    return { kind: 'server', title: 'Too many photos at once', message: 'Please wait a minute, then try again.', retry: true };
+  }
   if (e?.code === 'global_board_cap' || e?.code === 'cap_unavailable' || e?.status === 503) {
     return { kind: 'busy', title: 'Board scanning is busy', message: 'Please try again later. You can still scan one pin at a time.', retry: false };
   }

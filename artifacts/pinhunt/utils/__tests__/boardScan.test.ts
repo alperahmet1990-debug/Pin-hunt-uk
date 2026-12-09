@@ -108,6 +108,7 @@ describe('failures', () => {
     expect(boardFailure(new BoardScanError('x', 429, 'daily_board_cap')).kind).toBe('limit');
     expect(boardFailure(new BoardScanError('x', 429, 'global_board_cap')).kind).toBe('busy');
     expect(boardFailure(new BoardScanError('x', 503, 'cap_unavailable')).kind).toBe('busy');
+    expect(boardFailure(new BoardScanError('x', 429, 'rate_limited'))).toMatchObject({ title: 'Too many photos at once', retry: true });
     expect(boardFailure(new BoardScanError('Not found', 404)).kind).toBe('off');
     expect(boardFailure(new BoardScanError('Board not found', 404, 'not_found')).kind).toBe('gone');
     expect(boardFailure(new BoardScanError('x', 401)).kind).toBe('auth');

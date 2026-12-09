@@ -54,6 +54,16 @@ export function idQuery(raw: string): IdQuery | null {
   return { pinAndPopId: id.titleNumber, pinhuntId: id.pinhuntId, alsoWords: /^#?\s*\d+$/.test(s) };
 }
 
+/**
+ * idQuery for a search that may be inside a set: there, only a pasted Pin & Pop
+ * page or a named id ("P&P 12345") is an id; a number or PHUK id is words in
+ * the set, as before.
+ */
+export function idQueryFor(raw: string, set: string | null | undefined): IdQuery | null {
+  if (!set) return idQuery(raw);
+  return parsePinAndPopRef(raw) ? idQuery(raw) : null;
+}
+
 /** Catalogue pins linked to a Pin & Pop pin id (pins.external_identifiers or pin_external_ids). */
 export async function linkedPinhuntIds(db: SupabaseClient, pinAndPopId: string): Promise<string[]> {
   const ids = new Set<string>();

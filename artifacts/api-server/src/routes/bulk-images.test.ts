@@ -137,12 +137,14 @@ describe("bulk image matcher routes", () => {
     expect(state.wordSearches).toEqual(["102829"]);
 
     // Named or pasted: that pin only.
-    for (const q of ["P&P 102829", "https://pinandpop.com/pins/102829"]) {
+    for (const q of ["P&P 102829", "Pin & Pop #102829", "https://pinandpop.com/pins/102829"]) {
       const res = await search(q);
       expect(res.body.results.map((r: { pinhuntId: string }) => r.pinhuntId)).toEqual(["PHUK-10102829"]);
       expect(res.body.pinAndPopLink).toMatchObject({ id: "102829", found: true });
     }
     expect(state.wordSearches).toEqual(["102829"]);
+    // "#102829" is just the number too.
+    expect((await search("#102829")).body.results[0]).toMatchObject({ pinhuntId: "PHUK-10102829" });
 
     // A named id with no pin says so; a number with no pin is just words, no Pin & Pop claim.
     expect((await search("P&P 555")).body).toMatchObject({ results: [], pinAndPopLink: { id: "555", found: false } });
@@ -158,6 +160,14 @@ describe("bulk image matcher routes", () => {
     expect(res.body.pinAndPopLink).toBeUndefined();
     await request(app).get("/api/admin/bulk-images/search").query({ set: "Beauty and the Beast", q: "12" }).set("Authorization", "Bearer t");
     expect(state.pageCalls).toEqual([{ q: "12", f: { status: "active", collection: "Beauty and the Beast", limit: 30, offset: 0 } }]);
+    // …but a pasted Pin & Pop page or named id inside a set still finds that pin, as before.
+    state.catalogue = ["PHUK-10102829"];
+    for (const q of ["https://pinandpop.com/pins/102829", "P&P 102829"]) {
+      const inSet = await request(app).get("/api/admin/bulk-images/search").query({ set: "Beauty and the Beast", q }).set("Authorization", "Bearer t");
+      expect(inSet.body.results.map((r: { pinhuntId: string }) => r.pinhuntId)).toEqual(["PHUK-10102829"]);
+      expect(inSet.body.pinAndPopLink).toMatchObject({ id: "102829", found: true });
+    }
+    expect(state.pageCalls).toHaveLength(1);
   });
 
   it("Match again sends an undecided photo back to be matched, and refuses confirmed or busy ones", async () => {

@@ -272,26 +272,33 @@ describe("board review extras", () => {
   it("finds a pin by its Pin & Pop id: just the number, a named id, or a pasted page", async () => {
     const search = (q: string, offset = 0) => request(app).get("/api/admin/board-scans-pin-search").query({ q, offset }).set("Authorization", "Bearer t");
     state.pageQueries = [];
-    // Just the number: the imported pin ahead of the first page of title matches, which still pages.
+    // Just the number (or "#…"): the imported pin, then title matches, 30 to a page.
+    // The app asks for the next page at the number of pins it has (30).
     const bare = await search("102829");
     expect(bare.status).toBe(200);
     expect(bare.body.pins[0]).toMatchObject({ pinId: "PHUK-10102829" });
-    expect(bare.body.pins).toHaveLength(31);
+    expect(bare.body.pins).toHaveLength(30);
     expect(bare.body).toMatchObject({ total: 46, more: true });
-    const next = await search("102829", 30);
+    const next = await search("102829", bare.body.pins.length);
     expect(next.body.pins.map((p: { pinId: string }) => p.pinId)).not.toContain("PHUK-10102829");
-    expect(next.body.pins).toHaveLength(15);
+    // Title matches 30–45 (the mock's PHUK-30…PHUK-45): none skipped across the two pages.
+    expect(next.body.pins.map((p: { pinId: string }) => p.pinId)[0]).toBe("PHUK-30");
+    expect(next.body.pins).toHaveLength(16);
     expect(next.body.more).toBe(false);
     expect(state.pageQueries).toEqual([
-      expect.objectContaining({ q: "102829", offset: 0, limit: 30 }),
-      expect.objectContaining({ q: "102829", offset: 30, limit: 30 }),
+      expect.objectContaining({ q: "102829", offset: 0, limit: 29 }),
+      expect.objectContaining({ q: "102829", offset: 29, limit: 30 }),
     ]);
     // Named or pasted: that pin only, no word search.
-    for (const q of ["P&P 102829", "https://pinandpop.com/pins/102829"]) {
+    for (const q of ["P&P 102829", "Pin & Pop #102829", "https://pinandpop.com/pins/102829"]) {
       const res = await search(q);
       expect(res.body).toMatchObject({ total: 1, more: false });
       expect(res.body.pins.map((p: { pinId: string }) => p.pinId)).toEqual(["PHUK-10102829"]);
     }
+    // Inside a set, a pasted page still finds the pin.
+    const inSet = await request(app).get("/api/admin/board-scans-pin-search")
+      .query({ q: "https://pinandpop.com/pins/102829", set: "Tails of Friendship" }).set("Authorization", "Bearer t");
+    expect(inSet.body.pins.map((p: { pinId: string }) => p.pinId)).toEqual(["PHUK-10102829"]);
     expect(state.pageQueries).toHaveLength(2);
   });
 

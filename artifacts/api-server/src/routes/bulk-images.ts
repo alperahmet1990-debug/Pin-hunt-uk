@@ -57,7 +57,7 @@ import { publishItem, PublishBlockedError } from "../services/bulkImages/publish
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
 import { listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
-import { idQuery, mergeById, pinAndPopPageUrl, pinhuntIdsFor } from "../services/pinAndPopIdSearch";
+import { idQueryFor, mergeById, pinAndPopPageUrl, pinhuntIdsFor } from "../services/pinAndPopIdSearch";
 
 /** Pixian's free test mode returns watermarked results: fine for staging trials, never for production images. */
 const pixianTestMode = () => (process.env.PIXIAN_TEST_MODE ?? "").toLowerCase() === "true";
@@ -1215,14 +1215,16 @@ router.get("/admin/bulk-images/search", guard, async (req, res) => {
     const raw = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 300) : "";
     const set = typeof req.query.set === "string" && req.query.set.trim() ? req.query.set.trim().slice(0, 120) : null;
     // An id rather than words (services/pinAndPopIdSearch.ts): a pasted Pin & Pop
-    // page, "P&P 12345", just "12345", or a PHUK id. Inside a set it's words.
-    const byId = set ? null : idQuery(raw);
+    // page, "P&P 12345", just "12345", or a PHUK id. Inside a set only a pasted
+    // page or named Pin & Pop id is an id; numbers there are words.
+    const byId = idQueryFor(raw, set);
     if (byId) {
       const repo = getPinRepo();
       const ids = await pinhuntIdsFor(byId, getServiceClient());
       const idPins = ids.length ? await repo.getPinsByIds(ids) : [];
       // Just a number can also be in titles (FiGPiN "Stitch (#1783)").
-      const wordPins = byId.alsoWords ? await repo.searchPins(raw, { limit: 20 }) : [];
+      // (Two characters at least, as for any word search.)
+      const wordPins = byId.alsoWords && raw.length >= 2 ? await repo.searchPins(raw, { limit: 20 }) : [];
       const results = mergeById(idPins, wordPins, 20).map(pickRow);
       const pinAndPop = await pinAndPopRefs(results.map((r) => r.pinhuntId)).catch(() => ({}));
       const id = byId.pinAndPopId;

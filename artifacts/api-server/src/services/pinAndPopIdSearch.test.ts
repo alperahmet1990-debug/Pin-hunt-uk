@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { idQuery, mergeById, parsePinAndPopRef, pinhuntIdsFor } from "./pinAndPopIdSearch";
+import { idQuery, idQueryFor, mergeById, parsePinAndPopRef, pinhuntIdsFor } from "./pinAndPopIdSearch";
 
 /** pins.external_identifiers and pin_external_ids, just enough for linkedPinhuntIds. */
 function fakeDb(links: { direct?: string[]; viaTable?: Array<{ uuid: string; pinhuntId: string }> }): SupabaseClient {
@@ -52,6 +52,16 @@ describe("idQuery", () => {
     expect(parsePinAndPopRef("pinandpop.com/pins/12")).toBe("12");
     expect(parsePinAndPopRef("https://evil.example/pinandpop.com/pins/1")).toBeNull();
     expect(parsePinAndPopRef("102829")).toBeNull();
+  });
+});
+
+describe("idQueryFor", () => {
+  it("inside a set, reads only a pasted page or named Pin & Pop id as an id", () => {
+    expect(idQueryFor("https://pinandpop.com/pins/102829", "Set")).toMatchObject({ pinAndPopId: "102829", alsoWords: false });
+    expect(idQueryFor("P&P 102829", "Set")).toMatchObject({ pinAndPopId: "102829" });
+    expect(idQueryFor("102829", "Set")).toBeNull();
+    expect(idQueryFor("PHUK-10102829", "Set")).toBeNull();
+    expect(idQueryFor("102829", null)).toMatchObject({ pinAndPopId: "102829", alsoWords: true });
   });
 });
 

@@ -18,6 +18,7 @@ import * as Linking from 'expo-linking';
 import { parseConfirmLink, parseRecoveryLink } from '@/utils/recoveryLink';
 import { SIGNUP_AGE_METADATA_KEY } from '@workspace/pin-repository';
 import { STARTUP_TIMEOUT_MS, withTimeout } from '@/lib/withTimeout';
+import { clearAllCatalogueRecents } from '@/utils/recentSearches';
 
 // Shown to the user when they attempt auth without Supabase configured.
 const NOT_CONFIGURED =
@@ -295,6 +296,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    // #1017: recent catalogue searches stay on the device otherwise.
+    await clearAllCatalogueRecents();
     if (!isSupabaseConfigured) return;
     try {
       await supabase.auth.signOut();

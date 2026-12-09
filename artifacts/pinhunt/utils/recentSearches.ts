@@ -42,3 +42,18 @@ export async function saveRecentSearches(list: readonly string[], key = CATALOGU
     // Recents are a convenience: a storage failure just means none are kept.
   }
 }
+
+/**
+ * Removes every account's catalogue recents, and the signed-out list, from the
+ * device (#1017). Called on sign-out so searches don't outlive the session on a
+ * shared phone. Never throws: sign-out must not depend on it.
+ */
+export async function clearAllCatalogueRecents(): Promise<void> {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    const recents = keys.filter(k => k === CATALOGUE_RECENTS_KEY || k.startsWith(`${CATALOGUE_RECENTS_KEY}:`));
+    if (recents.length > 0) await AsyncStorage.multiRemove(recents);
+  } catch {
+    // Best effort: a storage failure leaves them, as before #1017.
+  }
+}

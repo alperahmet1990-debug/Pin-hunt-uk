@@ -13,6 +13,7 @@ const mem = vi.hoisted(() => ({
   pins: {} as Record<string, { title: string; imageUrl: string | null; pendingImages: number }>,
   pixianCalls: 0,
   published: [] as string[],
+  unpublished: [] as string[],
   publishOpts: [] as unknown[],
   nextId: 1,
   /** processBoardScan runs (each starts with getScan). */
@@ -56,6 +57,11 @@ vi.mock("../contributed-images", () => ({
     const row = mem.images.find((r) => r.id === image.id);
     if (row) row.status = "approved";
     mem.published.push(image.id); mem.publishOpts.push(opts); return image;
+  },
+  unpublishContributedImage: async (image: { id: string }) => {
+    mem.images = mem.images.filter((r) => r.id !== image.id);
+    mem.unpublished.push(image.id);
+    return { clearedPinPhoto: true };
   },
 }));
 vi.mock("@workspace/pin-repository", () => ({
@@ -146,7 +152,7 @@ vi.mock("./store", async (importOriginal) => {
   };
 });
 
-import { approveItem, approveReady, cleanItem, cleanSetName, COST_LIMIT_NOTE, deleteBoard, enqueue, isRunning, learnSet, MAX_SET_HINTS, processBoardScan, redrawItems, refineBox, limitShrink, rescanBoard } from "./pipeline";
+import { approveItem, approveReady, unpublishItem, cleanItem, cleanSetName, COST_LIMIT_NOTE, deleteBoard, enqueue, isRunning, learnSet, MAX_SET_HINTS, processBoardScan, redrawItems, refineBox, limitShrink, rescanBoard } from "./pipeline";
 import type { BoardScan, BoardScanItem } from "./store";
 
 /** A 2000×1500 "board": three sharp, textured pins and one tiny one. */
@@ -197,7 +203,7 @@ function reply(content: string) {
 async function setup(publicDisplay = true) {
   mem.scans.clear(); mem.items.clear(); mem.objects.clear();
   mem.pixianCalls = 0; mem.published = []; mem.publishOpts = []; mem.nextId = 1; mem.refs = new Map(); mem.sharedCleaned = new Set();
-  mem.images = []; mem.failPublishOnce = false;
+  mem.images = []; mem.failPublishOnce = false; mem.unpublished = [];
   mem.pins = {
     "PHUK-1": { title: "Grogu", imageUrl: null, pendingImages: 0 },
     "PHUK-2": { title: "Remy", imageUrl: "https://cdn.test/remy.jpg", pendingImages: 0 },
@@ -312,6 +318,38 @@ describe("processBoardScan", () => {
     Object.assign(stored, { decided_pin_id: "PHUK-1", decision: "corrected" });
     await approveItem(scan, { ...stored } as unknown as BoardScanItem, "admin-1");
     expect(mem.images.map((r) => [r.pinhuntId, r.status])).toEqual([["PHUK-1", "approved"]]);
+  });
+
+  it("unpublishes a photo approved on the wrong pin and puts the pin back in review", async () => {
+    await processBoardScan("s1");
+    const scan = mem.scans.get("s1") as unknown as BoardScan;
+    const stored = [...mem.items.values()][0];
+    Object.assign(stored, { cleanup_status: "done", cleaned_path: "x.jpg", decision: "confirmed", decided_pin_id: "PHUK-3" });
+    await approveItem(scan, { ...stored } as unknown as BoardScanItem, "admin-1");
+    expect(stored.image_review).toBe("approved");
+
+    const r = await unpublishItem({ ...stored } as unknown as BoardScanItem);
+    expect(r.clearedPinPhoto).toBe(true);
+    expect(mem.unpublished).toEqual(["img-PHUK-3"]);
+    expect(mem.images).toEqual([]);
+    // Back in review with its cleaned photo, so it can go to the right pin.
+    expect(stored).toMatchObject({ image_review: "none", decision: "undecided", decided_pin_id: null, pin_image_id: null, cleanup_status: "done", cleaned_path: "x.jpg" });
+    await approveItem(scan, { ...stored } as unknown as BoardScanItem, "admin-1", { pinId: "PHUK-1" });
+    expect(stored).toMatchObject({ image_review: "approved", decided_pin_id: "PHUK-1" });
+    await expect(unpublishItem({ ...stored, image_review: "none" } as unknown as BoardScanItem)).rejects.toThrow(/isn't published/);
+  });
+
+  it("finishes an unpublish whose photo was already removed (a retry)", async () => {
+    await processBoardScan("s1");
+    const scan = mem.scans.get("s1") as unknown as BoardScan;
+    const stored = [...mem.items.values()][0];
+    Object.assign(stored, { cleanup_status: "done", cleaned_path: "x.jpg", decision: "confirmed", decided_pin_id: "PHUK-3" });
+    await approveItem(scan, { ...stored } as unknown as BoardScanItem, "admin-1");
+    mem.images = []; // an earlier attempt deleted the record, then failed to reset the item
+    const r = await unpublishItem({ ...stored } as unknown as BoardScanItem);
+    expect(r.clearedPinPhoto).toBe(false);
+    expect(mem.unpublished).toEqual([]);
+    expect(stored).toMatchObject({ image_review: "none", decision: "undecided", pin_image_id: null });
   });
 
   it("never publishes a watermarked test-mode photo once test mode is off", async () => {

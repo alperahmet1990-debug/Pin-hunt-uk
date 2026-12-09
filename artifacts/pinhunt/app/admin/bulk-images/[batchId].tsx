@@ -65,6 +65,9 @@ interface ListItem {
   match_verified?: boolean;
   pixian_calls: number;
   published_image_url: string | null;
+  created_at?: string;
+  /** When the current (or last) match started: only meaningful while status is 'matching'. */
+  matching_started_at?: string | null;
 }
 interface Summary {
   total: number;
@@ -110,6 +113,32 @@ interface SummaryData {
 
 /** Polling interval while something is working (none when idle). */
 export const POLL_MS = 10_000;
+/** Faster while photos are waiting to be matched, so results show up soon after they land. */
+export const MATCH_POLL_MS = 4_000;
+/** A photo takes roughly this long to match (production, Dec 2026: ~22 s median). */
+export const TYPICAL_MATCH_S = 22;
+
+/**
+ * The Matching view: photos being matched now (oldest first, with seconds
+ * so far) and those still queued, plus a rough time left.
+ */
+export function matchingView<T extends Pick<ListItem, 'id' | 'status' | 'matching_started_at'>>(items: T[], nowMs: number) {
+  const now = items.filter((i) => i.status === 'matching').map((i) => {
+    const t = i.matching_started_at ? Date.parse(i.matching_started_at) : NaN;
+    return { item: i, seconds: Number.isFinite(t) ? Math.max(0, Math.round((nowMs - t) / 1000)) : null };
+  }).sort((a, b) => (b.seconds ?? 0) - (a.seconds ?? 0));
+  const queued = items.filter((i) => i.status === 'uploaded');
+  const slots = Math.max(1, now.length);
+  const left = now.length + queued.length;
+  const etaSeconds = left === 0 ? 0 : Math.ceil(left / slots) * TYPICAL_MATCH_S;
+  return { now, queued, etaSeconds };
+}
+
+export function roughDuration(seconds: number): string {
+  if (seconds < 60) return 'under a minute';
+  const m = Math.round(seconds / 60);
+  return m < 60 ? `about ${m} min` : `about ${Math.floor(m / 60)} h ${m % 60} min`;
+}
 
 /** A batch filled by the authorised-seller script (scripts/seller-images.mjs queue), not by uploads here. */
 export function isSellerBatch(batch: { permission_notes?: string | null }): boolean {
@@ -224,7 +253,50 @@ function LinkText({ url, label }: { url: string; label: string }) {
 
 const REVIEW: Status[] = ['suggested', 'unmatched', 'flagged'];
 const WORKING: Status[] = ['uploaded', 'matching', 'confirmed', 'cleaning'];
-type Tab = 'review' | 'drafts' | 'publish' | 'problems';
+type Tab = 'all' | 'matching' | 'review' | 'drafts' | 'publish' | 'problems';
+
+/** Where a photo is, as the All photos tab groups it. */
+export type StageKey = 'matching' | 'review' | 'nomatch' | 'cleaning' | 'ready' | 'published' | 'problems';
+export const STAGE_OF: Record<Status, StageKey> = {
+  uploaded: 'matching', matching: 'matching',
+  suggested: 'review', flagged: 'review',
+  unmatched: 'nomatch',
+  confirmed: 'cleaning', cleaning: 'cleaning',
+  cleaned: 'ready',
+  published: 'published',
+  failed: 'problems', skipped: 'problems',
+};
+export const STAGE_LABEL: Record<StageKey, string> = {
+  matching: 'Matching', review: 'To review', nomatch: 'No match', cleaning: 'Cleaning',
+  ready: 'Ready to publish', published: 'Published', problems: 'Problems',
+};
+/** A finer label for one photo (e.g. Flagged, Skipped, Failed at clean-up). */
+export function statusLabel(i: Pick<ListItem, 'status' | 'failed_stage'>): string {
+  switch (i.status) {
+    case 'uploaded': return 'Queued';
+    case 'matching': return 'Matching';
+    case 'suggested': return 'Matched · to review';
+    case 'flagged': return 'Flagged';
+    case 'unmatched': return 'No match';
+    case 'confirmed': return 'Confirmed · waiting to clean';
+    case 'cleaning': return 'Cleaning';
+    case 'cleaned': return 'Ready to publish';
+    case 'published': return 'Published';
+    case 'skipped': return 'Skipped';
+    case 'failed': return i.failed_stage ? `Failed at ${i.failed_stage === 'clean' ? 'clean-up' : i.failed_stage === 'publish' ? 'publishing' : 'matching'}` : 'Failed';
+  }
+}
+export type AllFilter = StageKey | 'everything';
+
+/** The All photos tab's list: one stage (or everything), narrowed by filename or matched pin. */
+export function filterAll<T extends Pick<ListItem, 'status' | 'original_filename' | 'matchedTitle' | 'matched_pinhunt_id' | 'topCandidate'>>(
+  items: T[], filter: AllFilter, query: string,
+): T[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((i) => (filter === 'everything' || STAGE_OF[i.status] === filter) && (!q || [
+    i.original_filename, i.matchedTitle, i.matched_pinhunt_id, i.topCandidate?.title, i.topCandidate?.pinhuntId,
+  ].some((v) => v?.toLowerCase().includes(q))));
+}
 
 // ── API helper ───────────────────────────────────────────────────────────────
 
@@ -254,13 +326,25 @@ export default function BulkImageBatchScreen() {
   const [data, setData] = useState<BatchData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('review');
+  const [allFilter, setAllFilter] = useState<AllFilter>('everything');
   const [toolsOpen, setToolsOpen] = useState<boolean | null>(null);
   const lastKey = useRef('');
+  const tabChosen = useRef(false);
+  const chooseTab = useCallback((t: Tab, filter?: AllFilter) => {
+    tabChosen.current = true;
+    setTab(t);
+    if (t === 'all') setAllFilter(filter ?? 'everything');
+  }, []);
 
   const load = useCallback(async () => {
     try {
       const d = await api<BatchData>(`/admin/bulk-images/batches/${batchId}`);
       lastKey.current = summaryKey(d);
+      // Opening a batch that is still matching with nothing to review yet: show the matching.
+      if (!tabChosen.current) {
+        tabChosen.current = true;
+        if (d.summary.awaitingReview === 0 && d.summary.awaitingMatching > 0) setTab('matching');
+      }
       setData(d);
       setError(null);
     } catch (e) {
@@ -284,6 +368,7 @@ export default function BulkImageBatchScreen() {
     data.items.some((i) => WORKING.includes(i.status)) || data.running.match || data.running.clean
     || !!data.accuracyRunning || !!data.publishing?.running
   );
+  const matchingNow = !!data && data.summary.awaitingMatching > 0;
   useEffect(() => {
     if (!working) return;
     const t = setInterval(async () => {
@@ -291,9 +376,9 @@ export default function BulkImageBatchScreen() {
         const sum = await api<SummaryData>(`/admin/bulk-images/batches/${batchId}/summary`);
         if (summaryKey(sum) !== lastKey.current) load();
       } catch { /* the next tick tries again */ }
-    }, POLL_MS);
+    }, matchingNow ? MATCH_POLL_MS : POLL_MS);
     return () => clearInterval(t);
-  }, [working, api, batchId, load]);
+  }, [working, matchingNow, api, batchId, load]);
 
   /** Optimistic local change so review can move on without waiting. */
   const patchItem = useCallback((id: string, patch: Partial<ListItem>) => {
@@ -323,13 +408,18 @@ export default function BulkImageBatchScreen() {
           {data.batch.permission_public_display ? '' : ' · no public display permission — photos can\'t be published'}
         </Text>
 
-        <StageBar summary={s} running={data.running} publishing={data.publishing ?? null} tab={tab} onTab={setTab} />
+        <StageBar summary={s} running={data.running} publishing={data.publishing ?? null} tab={tab} allFilter={allFilter} onTab={chooseTab} />
 
         {!data.services.matching && <Notice text="AI matching isn't configured on this server — photos will wait as uploaded." />}
         {!data.services.pixian && <Notice text="Pixian isn't configured on this server — confirmed photos will wait for clean-up." />}
         {data.paused.match && <Notice text={data.paused.match} />}
         {data.paused.clean && <Notice text={data.paused.clean} />}
 
+        {tab === 'all' && <AllPhotosPanel items={data.items} filter={allFilter} onFilter={setAllFilter} />}
+        {tab === 'matching' && (
+          <MatchingPanel batchId={data.batch.id} items={data.items} running={data.running.match}
+            paused={!!data.paused.match} configured={data.services.matching} reload={load} />
+        )}
         {data.services.bulkAutomationPaused && (tab === 'review' || tab === 'publish') && (
           <Notice text="Auto-confirm, Confirm all confident and Publish all are paused while seller additions are reviewed. Confirm and publish photos one at a time." />
         )}
@@ -366,7 +456,7 @@ export default function BulkImageBatchScreen() {
               reload={load}
             />
             {/* Seller batches come from the seller script, not from uploads here. */}
-            {!seller && <UploadPanel batchId={data.batch.id} token={session?.access_token} onUploaded={load} />}
+            {!seller && <UploadPanel batchId={data.batch.id} token={session?.access_token} onUploaded={load} onStart={() => chooseTab('matching')} />}
           </View>
         )}
         {problems > 0 && tab !== 'problems' && (
@@ -381,19 +471,20 @@ export default function BulkImageBatchScreen() {
  * Where the batch is: one bar, Matching → Review → Clean → Publish → Done,
  * plus Problems. Review, Publish and Problems open their view.
  */
-function StageBar({ summary: s, running, publishing, tab, onTab }: {
+function StageBar({ summary: s, running, publishing, tab, allFilter, onTab }: {
   summary: Summary; running: { match: boolean; clean: boolean }; publishing: PublishProgress | null;
-  tab: Tab; onTab: (t: Tab) => void;
+  tab: Tab; allFilter: AllFilter; onTab: (t: Tab, filter?: AllFilter) => void;
 }) {
   const colors = useColors();
   const problems = s.counts.failed + s.counts.skipped;
-  const stages: Array<{ key: string; label: string; n: number; color: string; tab?: Tab; busy?: boolean; inTrack?: false }> = [
-    { key: 'match', label: 'Matching', n: s.awaitingMatching, color: colors.homeMuted, busy: running.match },
+  const stages: Array<{ key: string; label: string; n: number; color: string; tab?: Tab; filter?: AllFilter; busy?: boolean; inTrack?: false }> = [
+    { key: 'all', label: 'All photos', n: s.total, color: colors.homeInk, tab: 'all', filter: 'everything', inTrack: false },
+    { key: 'match', label: 'Matching', n: s.awaitingMatching, color: colors.homeMuted, tab: 'matching', busy: running.match },
     { key: 'review', label: 'Review', n: s.awaitingReview, color: colors.wanted, tab: 'review' },
     { key: 'nomatch', label: 'No match', n: s.counts.unmatched, color: colors.wanted, tab: 'drafts', inTrack: false },
     { key: 'clean', label: 'Cleaning', n: s.counts.confirmed + s.counts.cleaning, color: colors.homeCoral, tab: 'publish', busy: running.clean },
     { key: 'publish', label: 'Publish', n: s.awaitingPublish, color: colors.homeCoral, tab: 'publish', busy: !!publishing?.running },
-    { key: 'done', label: 'Published', n: s.published, color: colors.owned },
+    { key: 'done', label: 'Published', n: s.published, color: colors.owned, tab: 'all', filter: 'published' },
     { key: 'problems', label: 'Problems', n: problems, color: colors.destructive, tab: 'problems' },
   ];
   const track = stages.filter((x) => x.inTrack !== false);
@@ -407,10 +498,12 @@ function StageBar({ summary: s, running, publishing, tab, onTab }: {
       </View>
       <View style={styles.rowWrap}>
         {stages.map((x) => {
-          const on = !!x.tab && x.tab === tab && (x.key !== 'clean' || tab !== 'publish');
+          const on = !!x.tab && x.tab === tab && (x.key !== 'clean' || tab !== 'publish')
+            // In All photos, the chip matching the filter is the selected one (All photos for any other filter).
+            && (x.tab !== 'all' || (x.filter === 'published') === (allFilter === 'published'));
           const label = `${x.label} ${x.n}`;
           return x.tab ? (
-            <Pressable key={x.key} onPress={() => onTab(x.tab!)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+            <Pressable key={x.key} onPress={() => onTab(x.tab!, x.filter)} accessibilityRole="tab" accessibilityState={{ selected: on }}
               style={[styles.stageChip, { borderColor: on ? colors.homeCoral : colors.homeLine, backgroundColor: on ? colors.homeAqua : 'transparent' }]}>
               <View style={[styles.stageDot, { backgroundColor: x.color }]} />
               <Text style={[styles.meta, { color: colors.homeInk, fontFamily: on ? 'Inter_600SemiBold' : 'Inter_400Regular' }]}>{label}</Text>
@@ -584,7 +677,9 @@ function BandBadge({ band, confidence }: { band: Band | null; confidence?: numbe
 
 // ── Upload ───────────────────────────────────────────────────────────────────
 
-function UploadPanel({ batchId, token, onUploaded }: { batchId: string; token?: string; onUploaded: () => void }) {
+function UploadPanel({ batchId, token, onUploaded, onStart }: {
+  batchId: string; token?: string; onUploaded: () => void; onStart?: () => void;
+}) {
   const colors = useColors();
   const dropRef = useRef<View>(null);
   const [dragging, setDragging] = useState(false);
@@ -596,14 +691,16 @@ function UploadPanel({ batchId, token, onUploaded }: { batchId: string; token?: 
     if (!token || uploads.length === 0) return;
     setPending((p) => [...p.filter((x) => !uploads.some((u) => u.key === x.key)), ...uploads]);
     setUploading(true);
-    let sinceRefresh = 0;
+    onStart?.();
+    // Refresh after the first photo lands (so the Matching view fills straight away), then every 5.
+    let sinceRefresh = 4;
     await uploadAll(batchId, token, uploads, (key, outcome, error) => {
       setResults((r) => ({ ...r, [key]: { outcome, error } }));
       if (++sinceRefresh >= 5) { sinceRefresh = 0; onUploaded(); }
     });
     setUploading(false);
     onUploaded();
-  }, [batchId, token, onUploaded]);
+  }, [batchId, token, onUploaded, onStart]);
 
   // Web drag-and-drop onto the panel (react-native-web renders a div).
   useEffect(() => {
@@ -654,6 +751,185 @@ function UploadPanel({ batchId, token, onUploaded }: { batchId: string; token?: 
             {failed[0].name}: {results[failed[0].key]?.error}
           </Text>
           <Btn label={`Retry ${failed.length} failed upload${failed.length === 1 ? '' : 's'}`} icon="refresh-cw" onPress={() => start(failed)} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+// ── All photos ───────────────────────────────────────────────────────────────
+
+const ALL_PAGE = 60;
+const STAGE_ORDER: StageKey[] = ['matching', 'review', 'nomatch', 'cleaning', 'ready', 'published', 'problems'];
+
+/**
+ * Every photo in the batch with where it is now: filter by stage, or find
+ * one by filename or matched pin.
+ */
+function AllPhotosPanel({ items, filter, onFilter }: { items: ListItem[]; filter: AllFilter; onFilter: (f: AllFilter) => void }) {
+  const colors = useColors();
+  const [query, setQuery] = useState('');
+  const [shown, setShown] = useState(ALL_PAGE);
+  useEffect(() => { setShown(ALL_PAGE); }, [filter, query]);
+  const counts = useMemo(() => {
+    const c = Object.fromEntries(STAGE_ORDER.map((k) => [k, 0])) as Record<StageKey, number>;
+    for (const i of items) c[STAGE_OF[i.status]]++;
+    return c;
+  }, [items]);
+  const list = useMemo(() => filterAll(items, filter, query), [items, filter, query]);
+  const stageColor = (k: StageKey) => (
+    k === 'published' ? colors.owned
+      : k === 'problems' ? colors.destructive
+      : k === 'review' || k === 'nomatch' ? colors.wanted
+      : k === 'matching' ? colors.homeMuted : colors.homeCoral);
+
+  const chip = (key: AllFilter, label: string, n: number) => {
+    const on = filter === key;
+    return (
+      <Pressable key={key} onPress={() => onFilter(key)} accessibilityRole="button" accessibilityState={{ selected: on }}
+        style={[styles.chip, { borderColor: on ? colors.homeCoral : colors.homeLine, backgroundColor: on ? colors.homeAqua : 'transparent' }]}>
+        <Text style={[styles.meta, { color: colors.homeInk, fontFamily: on ? 'Inter_600SemiBold' : 'Inter_400Regular' }]}>{label} {n}</Text>
+      </Pressable>
+    );
+  };
+
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={styles.rowWrap}>
+        {chip('everything', 'Everything', items.length)}
+        {STAGE_ORDER.map((k) => chip(k, STAGE_LABEL[k], counts[k]))}
+      </View>
+      <TextInput value={query} onChangeText={setQuery} placeholder="Find by filename or pin"
+        placeholderTextColor={colors.homeMuted} accessibilityLabel="Find a photo"
+        style={[styles.input, { borderColor: colors.homeLine, color: colors.homeInk, backgroundColor: colors.homeSurface }]} />
+      {list.length === 0 ? (
+        <Text style={[styles.meta, { color: colors.homeMuted }]}>No photos here.</Text>
+      ) : (
+        <View style={styles.pickGrid}>
+          {list.slice(0, shown).map((it) => {
+            const stage = STAGE_OF[it.status];
+            const pin = it.matchedTitle ?? (it.matched_pinhunt_id ? it.matched_pinhunt_id : it.topCandidate?.title ?? null);
+            const thumb = it.status === 'published' || it.status === 'cleaned' ? it.cleanedUrl ?? it.originalUrl : it.originalUrl;
+            return (
+              <View key={it.id} style={[styles.publishTile, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+                <View style={[styles.pickImg, { backgroundColor: colors.homeAqua }]}>
+                  {thumb ? <Image source={{ uri: thumb }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
+                </View>
+                <View style={styles.rowWrap}>
+                  <View style={[styles.stageDot, { backgroundColor: stageColor(stage) }]} />
+                  <Text style={[styles.meta, { color: stageColor(stage), fontSize: 11, fontFamily: 'Inter_600SemiBold', flexShrink: 1 }]}>{statusLabel(it)}</Text>
+                </View>
+                <Text style={[styles.meta, { color: colors.homeInk, fontSize: 11 }]} numberOfLines={1}>{it.original_filename ?? it.id}</Text>
+                {pin ? (
+                  <Text style={[styles.meta, { color: colors.homeMuted, fontSize: 11 }]} numberOfLines={2}>
+                    {it.matched_pinhunt_id ? pin : `Suggested: ${pin}`}
+                  </Text>
+                ) : null}
+                {it.status === 'failed' && it.error ? (
+                  <Text style={[styles.meta, { color: colors.destructive, fontSize: 11 }]} numberOfLines={2}>{it.error}</Text>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      )}
+      {list.length > shown && <Btn label={`Show more (${list.length - shown} left)`} onPress={() => setShown((n) => n + ALL_PAGE)} />}
+    </View>
+  );
+}
+
+// ── Matching ─────────────────────────────────────────────────────────────────
+
+/**
+ * Photos waiting for a match: the ones being matched now (with how long
+ * they've taken so far) and the queue behind them. A couple are matched at
+ * once and each takes ~20 s, so a big drop takes a while to reach Review.
+ */
+/** Queued tiles shown at once (a big drop would otherwise load hundreds of thumbnails). */
+const QUEUE_SHOWN = 40;
+
+function MatchingPanel({ batchId, items, running, paused, configured, reload }: {
+  batchId: string; items: ListItem[]; running: boolean; paused: boolean; configured: boolean; reload: () => void;
+}) {
+  const colors = useColors();
+  const api = useApi();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [starting, setStarting] = useState(false);
+  const view = useMemo(() => matchingView(items, nowMs), [items, nowMs]);
+  const active = view.now.length > 0;
+  // Tick the "matching for N s" counters once a second while something is matching.
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+
+  const total = view.now.length + view.queued.length;
+  if (total === 0) {
+    return <Text style={[styles.meta, { color: colors.homeMuted }]}>Nothing waiting to be matched. New photos show up here as soon as they're uploaded.</Text>;
+  }
+  // Queued photos but nothing matching and no loop running here: matching never started (or stopped).
+  const stalled = configured && !paused && !running && !active && view.queued.length > 0;
+  const start = async () => {
+    setStarting(true);
+    try { await api(`/admin/bulk-images/batches/${batchId}/process`, { method: 'POST', body: {} }); } catch { /* shown on reload */ }
+    setStarting(false);
+    reload();
+  };
+
+  const tile = (it: ListItem, caption: string, captionColor: string, busy: boolean) => (
+    <View key={it.id} style={[styles.publishTile, { backgroundColor: colors.homeSurface, borderColor: busy ? colors.homeCoral : colors.homeLine }]}>
+      <View style={[styles.pickImg, { backgroundColor: colors.homeAqua }]}>
+        {it.originalUrl ? <Image source={{ uri: it.originalUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
+      </View>
+      <Text style={[styles.meta, { color: colors.homeInk }]} numberOfLines={1}>{it.original_filename ?? it.id}</Text>
+      <View style={styles.rowWrap}>
+        {busy ? <ActivityIndicator size="small" color={colors.homeCoral} /> : null}
+        <Text style={[styles.meta, { color: captionColor }]}>{caption}</Text>
+      </View>
+    </View>
+  );
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={[styles.quickBar, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+        {active ? <ActivityIndicator size="small" color={colors.homeCoral} /> : null}
+        <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>
+          {view.now.length} matching now · {view.queued.length} queued
+        </Text>
+        {(active || running) && (
+          <Text style={[styles.meta, { color: colors.homeMuted }]}>
+            {roughDuration(view.etaSeconds)} left (each photo takes ~{TYPICAL_MATCH_S} s)
+          </Text>
+        )}
+        <View style={{ flex: 1 }} />
+        {stalled && <Btn kind="primary" icon="play" label={starting ? 'Starting…' : 'Start matching'} onPress={start} disabled={starting} />}
+      </View>
+      {stalled && (
+        <Text style={[styles.meta, { color: colors.wanted }]}>
+          These photos are queued but nothing is matching them right now (the server may have restarted). Start matching to carry on.
+        </Text>
+      )}
+      <Text style={[styles.meta, { color: colors.homeMuted }]}>
+        Matched photos move to Review on their own; this page checks every few seconds.
+      </Text>
+      {view.now.length > 0 && (
+        <View style={{ gap: 6 }}>
+          <Text style={[styles.photoLabel, { color: colors.homeInk }]}>Matching now</Text>
+          <View style={styles.grid}>
+            {view.now.map(({ item, seconds }) => tile(item, seconds == null ? 'Matching…' : `Matching · ${seconds} s`, colors.homeCoral, true))}
+          </View>
+        </View>
+      )}
+      {view.queued.length > 0 && (
+        <View style={{ gap: 6 }}>
+          <Text style={[styles.photoLabel, { color: colors.homeInk }]}>Queued</Text>
+          <View style={styles.grid}>
+            {view.queued.slice(0, QUEUE_SHOWN).map((it, i) => tile(it, i === 0 ? 'Next' : `#${i + 1} in queue`, colors.homeMuted, false))}
+          </View>
+          {view.queued.length > QUEUE_SHOWN && (
+            <Text style={[styles.meta, { color: colors.homeMuted }]}>…and {view.queued.length - QUEUE_SHOWN} more queued.</Text>
+          )}
         </View>
       )}
     </View>
@@ -1647,7 +1923,8 @@ function PublishPanel({ batchId, items, canPublish, services, publishing, patchI
   const [cropping, setCropping] = useState<ListItem | null>(null);
 
   const ready = items.filter((i) => i.status === 'cleaned');
-  const waiting = items.length - ready.length;
+  const cleaning = items.filter((i) => i.status === 'confirmed' || i.status === 'cleaning');
+  const waiting = cleaning.length;
   const testMode = !!services.pixianTestMode;
   const runningAll = !!publishing?.running;
 
@@ -1742,6 +2019,29 @@ function PublishPanel({ batchId, items, canPublish, services, publishing, patchI
         )
       )}
       {bulkError && <Text style={{ color: colors.destructive, fontSize: 13 }}>{bulkError}</Text>}
+
+      {cleaning.length > 0 && (
+        <View style={{ gap: 6 }}>
+          <Text style={[styles.photoLabel, { color: colors.homeInk }]}>Being cleaned ({cleaning.length})</Text>
+          <View style={styles.pickGrid}>
+            {cleaning.map((item) => (
+              <View key={item.id} style={[styles.publishTile, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+                <View style={[styles.pickImg, { backgroundColor: colors.homeAqua }]}>
+                  {item.originalUrl ? <Image source={{ uri: item.originalUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
+                </View>
+                <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold', fontSize: 11 }]} numberOfLines={2}>
+                  {item.matchedTitle ?? item.matched_pinhunt_id}
+                </Text>
+                <View style={styles.rowWrap}>
+                  {item.status === 'cleaning' ? <ActivityIndicator size="small" color={colors.homeCoral} /> : null}
+                  <Text style={[styles.meta, { color: colors.homeMuted, fontSize: 11 }]}>{statusLabel(item)}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+          {ready.length > 0 && <Text style={[styles.photoLabel, { color: colors.homeInk }]}>Ready to publish ({ready.length})</Text>}
+        </View>
+      )}
 
       <View style={styles.pickGrid}>
         {ready.map((item) => (

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canUseFeature, setBoardDbForTests } from "./store";
 
@@ -57,3 +58,28 @@ describe("canUseFeature", () => {
     await expect(canUseFeature("admin", "collector_board_scan")).rejects.toThrow(/feature flag/);
   });
 });
+
+describe("canUseFeature stays in step with the database", () => {
+  // If a migration changes can_access_feature() or the audiences a flag can
+  // have, this fails until canUseFeature (store.ts) is updated to match.
+  const dir = new URL("../../../../../supabase/migrations/", import.meta.url);
+  const sql = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort().map((f) => [f, readFileSync(new URL(f, dir), "utf8")] as const);
+
+  it("the audiences are still admin, contributor and public", () => {
+    const checks = sql.flatMap(([f, t]) => [...t.matchAll(/audience\s+in\s*\(([^)]*)\)/gi)].map((m) => [f, m[1]] as const));
+    expect(checks.length).toBeGreaterThan(0);
+    for (const [, list] of checks) {
+      expect(list.replace(/[\s']/g, "").split(",").sort()).toEqual(["admin", "contributor", "public"]);
+    }
+  });
+
+  it("can_access_feature() is defined only in 039, with the rule canUseFeature copies", () => {
+    const defs = sql.filter(([, t]) => /function\s+(public\.)?can_access_feature\s*\(/i.test(t)).map(([f]) => f);
+    expect(defs).toEqual(["039_access_tiers_and_catalogue_contributions.sql"]);
+    const body = sql.find(([f]) => f === defs[0])![1];
+    expect(body).toMatch(/when 'public'\s+then auth\.uid\(\) is not null/);
+    expect(body).toMatch(/when 'contributor' then is_contributor\(\)/);
+    expect(body).toMatch(/when 'admin'\s+then is_admin\(\)/);
+  });
+});
+

@@ -212,3 +212,32 @@ export async function publishContributedImage(
     replacedImageUrl: currentUrl && !currentIsOurs ? currentUrl : null,
   };
 }
+
+/**
+ * Take a published contribution back off the catalogue: clear the pin's
+ * photo (only while it is still this contribution's public copy, so a photo
+ * someone published since is left alone), delete the public copy, and delete
+ * the photo record (its look-alike index row goes with it, migration 085).
+ * The private cleaned photo stays, so it can be published again to the right
+ * pin. The photo the pin showed before isn't restored: it isn't kept.
+ * Returns whether the pin's photo was cleared.
+ */
+export async function unpublishContributedImage(
+  image: Pick<ContributedPinImage, "id" | "pinId" | "pinhuntId">,
+  deps: { serviceClient: SupabaseClient; pinRepo: PinRepository },
+): Promise<{ clearedPinPhoto: boolean }> {
+  const publicPath = contributedPublicPath(image);
+  let clearedPinPhoto = false;
+  if (image.pinhuntId) {
+    const currentUrl = (await deps.pinRepo.getPinByPinhuntId(image.pinhuntId))?.imageUrl || null;
+    if (currentUrl && currentUrl.includes(`/pin-catalogue/${publicPath}`)) {
+      if (!deps.pinRepo.setPinImageIfCurrent) throw new Error("This catalogue can't clear a pin's photo.");
+      clearedPinPhoto = await deps.pinRepo.setPinImageIfCurrent(image.pinhuntId, null, currentUrl);
+    }
+  }
+  const { error: deleteError } = await deps.serviceClient.from("pin_images").delete().eq("id", image.id);
+  if (deleteError) throw new Error(`Could not delete the photo record: ${deleteError.message}`);
+  const { error: removeError } = await deps.serviceClient.storage.from("pin-catalogue").remove([publicPath]);
+  if (removeError) console.error(`[contributed-images] public copy not removed (image ${image.id}):`, removeError.message);
+  return { clearedPinPhoto };
+}

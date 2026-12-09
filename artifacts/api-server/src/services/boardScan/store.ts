@@ -138,6 +138,8 @@ export const COLLECTOR_FEATURE = "collector_board_scan";
  * database's can_access_feature() (migration 039), which can't be called
  * here because it reads auth.uid() and this is the service role. Unknown
  * flag: false. A read that fails throws (the caller fails closed).
+ * store.feature.test.ts fails if a migration changes that function or the
+ * audiences a flag can have, so the two can't drift apart unnoticed.
  */
 export async function canUseFeature(userId: string, key: string): Promise<boolean> {
   const db = boardDb();

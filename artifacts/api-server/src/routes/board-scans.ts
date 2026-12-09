@@ -12,6 +12,7 @@
  * POST   /admin/board-scans/:id/items/:itemId/clean    Pixian clean-up on request ({ force } lifts the judgement calls).
  * POST   /admin/board-scans/:id/items/:itemId/rotate   Turn the cleaned photo: { degrees } clockwise, or { degrees: "auto" } to straighten.
  * POST   /admin/board-scans/:id/items/:itemId/approve  Publish the cleaned photo to its pin ({ pinId?, replaceExisting? }).
+ * POST   /admin/board-scans/:id/items/:itemId/unpublish Take a published photo off its pin; the pin goes back to review.
  * POST   /admin/board-scans/:id/approve-ready       Publish every cleaned, confident photo of a pin with no photo.
  * POST   /admin/board-scans/:id/rescan              Scan the same photo again from the start ({ setHint? }); refused once anything is published.
  * DELETE /admin/board-scans/:id                     Delete the board, its pins and their images; refused once anything is published.
@@ -31,6 +32,7 @@ import {
   addManualItem,
   approveItem,
   approveReady,
+  unpublishItem,
   catalogueRepository,
   cleanSetName,
   deleteBoard,
@@ -743,6 +745,18 @@ router.post("/admin/board-scans/:id/items/:itemId/approve", requireAdmin, async 
       replaceExisting: body.replaceExisting === true,
     });
     res.json({ item: updated });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+router.post("/admin/board-scans/:id/items/:itemId/unpublish", requireAdmin, async (req: AdminRequest, res: Response) => {
+  try {
+    const scan = await loadScan(req, res);
+    if (!scan) return;
+    const item = await loadItem(req, res, scan);
+    if (!item) return;
+    res.json(await unpublishItem(item));
   } catch (err) {
     fail(res, err);
   }

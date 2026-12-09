@@ -69,7 +69,8 @@ export default function BoardScanResults() {
   useEffect(() => () => { void deleteCachedCrops(cachedCrops.current); }, []);
 
   const load = useCallback(async () => {
-    if (!token || !id) return null;
+    // Nothing is fetched until the flag is known to be on.
+    if (!token || !id || !feature.enabled) return null;
     try {
       const next = await getBoardScan(String(id), token);
       setView(next);
@@ -82,7 +83,7 @@ export default function BoardScanResults() {
       setFailure(f);
       return null;
     }
-  }, [id, token, userId]);
+  }, [id, token, userId, feature.enabled]);
 
   // Poll while the board is processing, only while this screen is in front.
   useFocusEffect(useCallback(() => {

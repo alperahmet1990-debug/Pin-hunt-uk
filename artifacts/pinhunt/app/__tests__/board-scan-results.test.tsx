@@ -70,11 +70,12 @@ beforeEach(() => {
 afterAll(() => { globalThis.fetch = realFetch; });
 
 describe('board scan results (#924)', () => {
-  it('a link to a board does nothing with the feature off', async () => {
+  it('a link to a board leaves, and fetches nothing, with the feature off', async () => {
     mockFlag = { enabled: false, loading: false };
     answers = [{ status: 200, body: DONE }];
     const screen = await render(<BoardScanResults />);
     expect(screen.getByText('feature-off')).toBeTruthy();
+    expect(calls).toEqual([]);
   });
 
   it('shows progress while the board is processing', async () => {

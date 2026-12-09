@@ -231,7 +231,7 @@ export function BoardProgress({ imageUrl, found, checked, onLeave }: { imageUrl:
       <View style={[styles.track, { backgroundColor: colors.homeLine }]} accessibilityRole="progressbar" accessibilityLabel={found ? `${checked} of ${found} pins checked` : 'Finding pins'}>
         <View style={[styles.fill, { width: `${Math.max(pct, 6)}%`, backgroundColor: colors.homeCoral }]} />
       </View>
-      <Text style={[styles.hint, styles.centerText, { color: colors.homeMuted }]}>You can leave this screen. Your board stays under Find, Scan a board.</Text>
+      <Text style={[styles.hint, styles.centerText, { color: colors.homeMuted }]}>You can leave this screen. Your board is kept under Your boards on the board scan screen.</Text>
       <Button label="Leave for now" variant="text" onPress={onLeave} />
     </View>
   );

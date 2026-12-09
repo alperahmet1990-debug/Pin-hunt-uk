@@ -214,6 +214,17 @@ describe("collector board scans (#923)", () => {
     expect((await request(app).get("/api/scan/board/b1").set("Authorization", "Bearer t")).status).toBe(200);
   });
 
+  it("the per-minute limits run before the flag check, so refused accounts can't make unlimited reads", async () => {
+    state.featureAllowed = false;
+    for (let i = 0; i < 6; i++) expect((await upload()).status).toBe(404);
+    expect((await upload()).status).toBe(429);
+    expect(state.featureChecks).toHaveLength(6);
+    const send = () => request(app).post("/api/scan/board/b1/pins/i1/send").set("Authorization", "Bearer t").send({ pinId: "PHUK-1", consentGranted: true });
+    for (let i = 0; i < 30; i++) expect((await send()).status).toBe(404);
+    expect((await send()).status).toBe(429);
+    expect(state.featureChecks).toHaveLength(36);
+  });
+
   it("a flag check that fails is a 503, never let through", async () => {
     state.featureAllowed = "error";
     const res = await upload();

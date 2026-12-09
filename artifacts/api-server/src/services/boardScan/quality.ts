@@ -91,9 +91,37 @@ export const ORIGINAL_MAX_SIDE = 6000;
  */
 export async function cropBox(board: Buffer, width: number, height: number, box: Box, padFrac = 0.06, maxSide = CROP_MAX_SIDE): Promise<Buffer> {
   const region = boxToPixels(box, width, height, padFrac);
-  return sharp(board, { sequentialRead: true }).extract(region)
+  return oneDecodeAtATime(() => sharp(board, { sequentialRead: true }).extract(region)
     .resize(maxSide, maxSide, { fit: "inside", withoutEnlargement: true })
-    .jpeg({ quality: 92 }).toBuffer();
+    .jpeg({ quality: 92 }).toBuffer());
+}
+
+/**
+ * Crops decode the board photo (full-size originals are up to 6000 px, ~80 MB
+ * decoded), and several run at once: matching four pins, a reviewer drawing
+ * boxes, bulk images. Together they pushed the production API over its 512 MB
+ * limit (Render restarts, 8–9 Dec 2026). So crops take turns, across the
+ * whole server; each takes well under a second, while the AI calls around
+ * them still run side by side. A crop still running after `releaseAfterMs`
+ * stops holding up the queue (it carries on, and its caller still gets its
+ * result), so one stuck photo can't stall every later crop.
+ */
+const DECODE_RELEASE_MS = 30_000;
+let decodeChain: Promise<unknown> = Promise.resolve();
+export function oneDecodeAtATime<T>(fn: () => Promise<T>, releaseAfterMs = DECODE_RELEASE_MS): Promise<T> {
+  const turn = decodeChain;
+  const run = turn.then(fn, fn);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // The clock starts when this crop's turn comes, not when it was queued.
+  const released = turn.then(() => new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn(`[board-scan] a crop is still running after ${releaseAfterMs} ms; letting the next one start.`);
+      resolve();
+    }, releaseAfterMs);
+  }));
+  decodeChain = Promise.race([run.then(() => undefined, () => undefined), released])
+    .finally(() => clearTimeout(timer));
+  return run;
 }
 
 /** A smaller copy for the AI steps: they don't use more than this, and it keeps requests light. */

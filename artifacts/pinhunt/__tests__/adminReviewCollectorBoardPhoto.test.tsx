@@ -97,6 +97,13 @@ describe("a collector's board photo: the card", () => {
     expect(screen.getByLabelText('Open')).toBeTruthy();
   });
 
+  it('offers no batch approval on a collector photo (with only collector scanning on, there is none)', async () => {
+    laneItems = [sent()];
+    await render(<ReviewRunScreen />);
+    expect(await screen.findByText('Board photo 1 of 1')).toBeTruthy();
+    expect(screen.queryByTestId('open-batch')).toBeNull();
+  });
+
   it('says when the board has been deleted', async () => {
     laneItems = [sent({ context: { kind: 'collector_sent', boardImageUrl: null, boardScanId: null, boardItemId: null } })];
     await render(<ReviewRunScreen />);
@@ -122,5 +129,6 @@ describe("a collector's board photo: the card", () => {
     expect(screen.queryByTestId('board-context')).toBeNull();
     expect(screen.getByText(/isn't cleaned yet/)).toBeTruthy();
     expect(screen.getByLabelText('Different pin')).toBeTruthy();
+    expect(screen.getByTestId('open-batch')).toBeTruthy();
   });
 });

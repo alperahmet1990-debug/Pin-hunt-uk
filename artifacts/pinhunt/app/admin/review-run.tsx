@@ -245,7 +245,8 @@ export default function ReviewRunScreen() {
         ) : (
           <>
             <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md }}>
-              {BATCH_LANES.includes(item.lane) ? (
+              {/* Collectors' photos are never batched (the server has no confident list for them). */}
+              {BATCH_LANES.includes(item.lane) && !isCollectorBoardPhoto(item) ? (
                 <TouchableOpacity
                   testID="open-batch"
                   onPress={() => { flush(); router.push({ pathname: '/admin/review-batch', params: { lane: item.lane } } as never); }}

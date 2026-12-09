@@ -591,3 +591,68 @@ describe('matchingView', () => {
     expect(roughDuration(600)).toBe('about 10 min');
   });
 });
+
+describe('All photos', () => {
+  const mixed = {
+    ...batch,
+    summary: {
+      ...batch.summary, total: 5, awaitingReview: 1, published: 1,
+      counts: { ...batch.summary.counts, suggested: 1, cleaning: 1, published: 1, failed: 1, uploaded: 1 },
+    },
+    items: [
+      item('r1', 'Castle Mickey', { original_filename: 'review-me.jpg' }),
+      item('c1', 'x', { status: 'cleaning', matched_pinhunt_id: 'PHUK-c1', matchedTitle: 'Stitch Pin', original_filename: 'cleaning.jpg' }),
+      item('p1', 'x', { status: 'published', matched_pinhunt_id: 'PHUK-p1', matchedTitle: 'Witch Minnie', original_filename: 'done.jpg' }),
+      item('f1', 'x', { status: 'failed', failed_stage: 'clean', error: 'Pixian timed out', original_filename: 'broken.jpg' }),
+      item('u1', 'x', { status: 'uploaded', original_filename: 'queued.jpg' }),
+    ],
+  };
+  beforeEach(() => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? mixed : url.includes('/items/') ? detail('r1', 'Castle Mickey') : {}),
+    }));
+  });
+
+  it('the Published chip lists the batch\'s published photos', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Published 1'));
+    expect(await screen.findByText('done.jpg')).toBeTruthy();
+    expect(screen.getByText('Witch Minnie')).toBeTruthy();
+    expect(screen.queryByText('broken.jpg')).toBeNull();
+  });
+
+  it('shows every photo with its status, and finds one by filename', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('All photos 5'));
+    expect(await screen.findByText('Failed at clean-up')).toBeTruthy();
+    expect(screen.getByText('Pixian timed out')).toBeTruthy();
+    expect(screen.getByText('Queued')).toBeTruthy();
+    expect(screen.getByText('Matched · to review')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Find a photo'), 'stitch');
+    expect(screen.getByText('cleaning.jpg')).toBeTruthy();
+    expect(screen.queryByText('done.jpg')).toBeNull();
+  });
+
+  it('shows confirmed photos being cleaned in Publish, not just a count', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText(/^Cleaning \d/));
+    expect(await screen.findByText('Being cleaned (1)')).toBeTruthy();
+    expect(screen.getByText('Stitch Pin')).toBeTruthy();
+  });
+});
+
+describe('filterAll', () => {
+  const { filterAll } = jest.requireActual('../app/admin/bulk-images/[batchId]');
+  it('groups statuses into stages and searches filename and pin', () => {
+    const rows = [
+      { status: 'flagged', original_filename: 'a.jpg', matchedTitle: null, matched_pinhunt_id: null, topCandidate: { pinhuntId: 'PHUK-1', title: 'Dumbo' } },
+      { status: 'skipped', original_filename: 'b.jpg', matchedTitle: null, matched_pinhunt_id: null, topCandidate: null },
+      { status: 'confirmed', original_filename: 'c.jpg', matchedTitle: 'Dumbo LE', matched_pinhunt_id: 'PHUK-2', topCandidate: null },
+    ];
+    expect(filterAll(rows, 'review', '')).toHaveLength(1);
+    expect(filterAll(rows, 'problems', '')).toHaveLength(1);
+    expect(filterAll(rows, 'cleaning', '')).toHaveLength(1);
+    expect(filterAll(rows, 'everything', 'dumbo')).toHaveLength(2);
+  });
+});

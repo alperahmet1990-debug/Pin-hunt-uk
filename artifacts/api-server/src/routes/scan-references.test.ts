@@ -93,6 +93,18 @@ describe("scan photo comparison with Pin & Pop reference images", () => {
     // The app never sees the reference URL.
     expect(JSON.stringify(res.body)).not.toContain("pinandpop.com");
   });
+
+  it("returns the stage durations for the app's admin scan details", async () => {
+    create
+      .mockResolvedValueOnce(reply('{"characters":["Stitch"],"keywords":["stitch"]}'))
+      .mockResolvedValueOnce(reply('[{"pinId":"PHUK-10000001","confidence":60,"reasoning":"Surf"}]'))
+      .mockResolvedValueOnce(reply('[{"pinId":"PHUK-10000001","confidence":92,"reasoning":"Matches"}]'));
+    const res = await scan();
+    expect(res.status).toBe(200);
+    for (const stage of ["auth", "describe", "rank", "verify", "total"]) {
+      expect(typeof res.body.timings[stage]).toBe("number");
+    }
+  });
 });
 
 describe("scan confidence rules (shared with board scanning)", () => {

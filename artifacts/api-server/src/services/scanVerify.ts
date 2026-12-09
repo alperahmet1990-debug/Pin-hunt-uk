@@ -48,8 +48,8 @@ export function verifyDecision(matches: ReadonlyArray<{ confidence: unknown }>):
 
 /** With at least this much time left, the comparison gets more pictures (some at high detail). */
 export const RICH_VERIFY_MIN_MS = 14_000;
-/** Pictures in a rich comparison (SCAN_MAX_REFERENCES, 1–8). */
-export const SCAN_RICH_REFERENCES = 5;
+/** Pictures in a rich comparison (SCAN_MAX_REFERENCES, 1–8). Was 5; 3 since 9 Dec 2026, for speed. */
+export const SCAN_RICH_REFERENCES = 3;
 /** Of those, the first this many (the ranking's best) are sent at high detail. */
 export const HIGH_DETAIL_REFERENCES = 3;
 

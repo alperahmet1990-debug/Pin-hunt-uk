@@ -96,9 +96,16 @@ begin
   update storage.objects set name = name where bucket_id = 'pin-contributed-raw';
   get diagnostics n = row_count;
   assert n = 0, '3c a signed-in collector can update raw photos';
-  delete from storage.objects where bucket_id = 'pin-contributed-raw';
-  get diagnostics n = row_count;
-  assert n = 0, '3d a signed-in collector can delete raw photos';
+  -- Hosted Supabase refuses any direct delete from storage tables
+  -- (storage.protect_delete, SQLSTATE 42501) before RLS is reached; that
+  -- refusal is a pass too. Local replays have no such trigger, so RLS decides.
+  begin
+    delete from storage.objects where bucket_id = 'pin-contributed-raw';
+    get diagnostics n = row_count;
+    assert n = 0, '3d a signed-in collector can delete raw photos';
+  exception when insufficient_privilege then
+    null;
+  end;
 end $$;
 reset role;
 

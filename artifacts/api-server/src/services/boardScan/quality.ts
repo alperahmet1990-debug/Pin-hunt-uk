@@ -260,8 +260,17 @@ export async function isBlankPhoto(image: Buffer): Promise<boolean> {
  * coordinates match what people see), cap the size, and re-encode — which
  * also strips EXIF metadata such as GPS location from what we store.
  */
-export async function normaliseBoardPhoto(input: Buffer, maxSide = 4096): Promise<{ image: Buffer; width: number; height: number }> {
-  const { data, info } = await sharp(input)
+export async function normaliseBoardPhoto(
+  input: Buffer,
+  maxSide = 4096,
+  opts: { limitInputPixels?: number; failOn?: "none" | "truncated" | "error" | "warning" } = {},
+): Promise<{ image: Buffer; width: number; height: number }> {
+  // sharp checks limitInputPixels against the file's header, before decoding,
+  // so an oversized photo costs no full decode.
+  const { data, info } = await sharp(input, {
+    ...(opts.limitInputPixels !== undefined ? { limitInputPixels: opts.limitInputPixels } : {}),
+    ...(opts.failOn !== undefined ? { failOn: opts.failOn } : {}),
+  })
     .rotate()
     // A board photo's transparency means nothing, and JPEG turns transparent
     // pixels black: some exports (e.g. a cropped PNG) store the picture with

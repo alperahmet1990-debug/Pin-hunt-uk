@@ -8,18 +8,25 @@ const mem = vi.hoisted(() => ({
   objects: new Set<string>(),
   deleted: [] as string[],
   failDelete: new Set<string>(),
+  failList: new Set<string>(),
   listedBefore: [] as string[],
 }));
 
 vi.mock("@workspace/integrations-openai-ai-server", () => ({ isAiConfigured: () => true, getOpenAIClient: () => ({}) }));
 vi.mock("./store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./store")>()),
-  listCollectorScansBefore: async (before: string) => {
+  // Like the real query: before `before`, from `from` (inclusive), oldest first, `limit` rows.
+  listCollectorScansBefore: async (before: string, limit = 100, from?: string) => {
     mem.listedBefore.push(before);
-    return mem.scans.filter((s) => String(s.created_at) < before);
+    return mem.scans
+      .filter((s) => String(s.created_at) < before && (!from || String(s.created_at) >= from))
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)))
+      .slice(0, limit);
   },
-  listObjects: async (bucket: string, folder: string) =>
-    [...mem.objects].filter((k) => k.startsWith(`${bucket}/${folder}/`)).map((k) => k.slice(bucket.length + 1)),
+  listObjects: async (bucket: string, folder: string) => {
+    if (mem.failList.has(folder.split("/")[0])) throw new Error("Could not list images: storage unavailable");
+    return [...mem.objects].filter((k) => k.startsWith(`${bucket}/${folder}/`)).map((k) => k.slice(bucket.length + 1));
+  },
   removeObjects: async (bucket: string, paths: string[]) => { for (const p of paths) mem.objects.delete(`${bucket}/${p}`); },
   deleteScan: async (id: string) => {
     if (mem.failDelete.has(id)) throw new Error("delete failed");
@@ -49,15 +56,16 @@ beforeEach(() => {
   ]);
   mem.deleted = [];
   mem.failDelete = new Set();
+  mem.failList = new Set();
   mem.listedBefore = [];
 });
 
 describe("retention: collector boards go after 30 days", () => {
   it("deletes boards over 30 days old with their photo, original and crops; keeps sent-in copies", async () => {
     const result = await purgeExpiredCollectorBoards(NOW);
-    expect(mem.listedBefore).toEqual([daysAgo(30)]);
+    expect(mem.listedBefore[0]).toBe(daysAgo(30));
     expect(result).toEqual({ deleted: 2, failed: 0 });
-    expect(mem.deleted).toEqual(["old", "sent"]);
+    expect(mem.deleted).toEqual(["sent", "old"]); // oldest first
     expect([...mem.objects].sort()).toEqual([
       "board-scans/admin/board.jpg",
       "board-scans/recent/board.jpg",
@@ -77,6 +85,30 @@ describe("retention: collector boards go after 30 days", () => {
     mem.failDelete.add("old");
     expect(await purgeExpiredCollectorBoards(NOW)).toEqual({ deleted: 1, failed: 1 });
     expect(mem.deleted).toEqual(["sent"]);
+  });
+
+  it("keeps a board whose crops can't be listed, so its crops aren't orphaned (security review of #1012)", async () => {
+    mem.failList.add("old");
+    expect(await purgeExpiredCollectorBoards(NOW)).toEqual({ deleted: 1, failed: 1 });
+    expect(mem.deleted).toEqual(["sent"]);
+    // Nothing of the kept board was removed: the next sweep can still find and delete it all.
+    expect(mem.objects.has("board-scans/old/board.jpg")).toBe(true);
+    expect(mem.objects.has("board-scans/old/crops/001.jpg")).toBe(true);
+    mem.failList.clear();
+    mem.scans = mem.scans.filter((s) => !mem.deleted.includes(String(s.id)));
+    expect(await purgeExpiredCollectorBoards(NOW)).toEqual({ deleted: 1, failed: 0 });
+    expect(mem.objects.has("board-scans/old/crops/001.jpg")).toBe(false);
+  });
+
+  it("pages past boards it can't delete, so newer expired boards are still reached", async () => {
+    // A full page of failing boards, oldest first, then one deletable board.
+    mem.scans = [
+      ...Array.from({ length: 3 }, (_, i) => ({ id: `stuck-${i}`, mode: "collector", created_at: daysAgo(60 - i), image_path: `stuck-${i}/board.jpg`, stats: {} })),
+      { id: "newer", mode: "collector", created_at: daysAgo(35), image_path: "newer/board.jpg", stats: {} },
+    ];
+    for (let i = 0; i < 3; i++) mem.failDelete.add(`stuck-${i}`);
+    expect(await purgeExpiredCollectorBoards(NOW, 3)).toEqual({ deleted: 1, failed: 3 });
+    expect(mem.deleted).toEqual(["newer"]);
   });
 
   it("is safe to run again", async () => {

@@ -480,11 +480,15 @@ export async function setItemImageIfUnset(itemId: string, pinImageId: string): P
 }
 
 /** Collector boards created before a time, oldest first (the retention sweep). */
-export async function listCollectorScansBefore(beforeIso: string, limit = 100): Promise<BoardScan[]> {
+export async function listCollectorScansBefore(beforeIso: string, limit = 100, fromIso?: string): Promise<BoardScan[]> {
+  let q = boardDb().from("board_scans").select("*")
+    .eq("mode", "collector").lt("created_at", beforeIso);
+  // Paging (security review of #1012): the sweep moves past boards it could
+  // not delete, so newer expired boards are still reached. gte, not gt: the
+  // caller skips ids it has already seen, so a timestamp tie loses nothing.
+  if (fromIso) q = q.gte("created_at", fromIso);
   return check(
-    await boardDb().from("board_scans").select("*")
-      .eq("mode", "collector").lt("created_at", beforeIso)
-      .order("created_at", { ascending: true }).limit(limit),
+    await q.order("created_at", { ascending: true }).order("id", { ascending: true }).limit(limit),
     "Could not list old collector boards",
   ) ?? [];
 }

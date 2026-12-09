@@ -278,24 +278,39 @@ export async function sendCrop(
  * full-size original), every crop, and the rows. Sent crops survive as their
  * own copies in the contributions bucket. Idempotent; returns counts only.
  */
-export async function purgeExpiredCollectorBoards(now = Date.now(), batch = 100): Promise<{ deleted: number; failed: number }> {
+export async function purgeExpiredCollectorBoards(
+  now = Date.now(),
+  batch = 100,
+  maxPages = 50,
+): Promise<{ deleted: number; failed: number }> {
   const before = new Date(now - COLLECTOR_RETENTION_DAYS * DAY_MS).toISOString();
-  const scans = await store.listCollectorScansBefore(before, batch);
   let deleted = 0;
   let failed = 0;
-  for (const scan of scans) {
-    if (scan.mode !== "collector") continue; // belt and braces: never an admin's board
-    try {
-      const crops = await store.listObjects(store.BOARD_BUCKET, `${scan.id}/crops`).catch(() => [] as string[]);
-      const paths = [scan.image_path, ...(scan.stats?.original ? [scan.stats.original.path] : []), ...crops]
-        .filter((p) => p && p !== "pending");
-      await store.removeObjects(store.BOARD_BUCKET, paths);
-      await store.deleteScan(scan.id);
-      deleted += 1;
-    } catch (err) {
-      failed += 1;
-      console.warn("[board-scan] collector board not deleted:", err instanceof Error ? err.message : err);
+  const seen = new Set<string>();
+  let from: string | undefined;
+  // Pages oldest first. A board that fails stays for the next run, and the
+  // paging means a run of failures can't hide newer expired boards.
+  for (let page = 0; page < maxPages; page++) {
+    const scans = (await store.listCollectorScansBefore(before, batch, from)).filter((s) => !seen.has(s.id));
+    if (scans.length === 0) break;
+    for (const scan of scans) {
+      seen.add(scan.id);
+      if (scan.mode !== "collector") continue; // belt and braces: never an admin's board
+      try {
+        // Not caught (security review of #1012): if the crops can't be listed,
+        // the board row stays, so its crops aren't left with nothing to find them.
+        const crops = await store.listObjects(store.BOARD_BUCKET, `${scan.id}/crops`);
+        const paths = [scan.image_path, ...(scan.stats?.original ? [scan.stats.original.path] : []), ...crops]
+          .filter((p) => p && p !== "pending");
+        await store.removeObjects(store.BOARD_BUCKET, paths);
+        await store.deleteScan(scan.id);
+        deleted += 1;
+      } catch (err) {
+        failed += 1;
+        console.warn("[board-scan] collector board not deleted:", err instanceof Error ? err.message : err);
+      }
     }
+    from = String(scans[scans.length - 1].created_at);
   }
   return { deleted, failed };
 }

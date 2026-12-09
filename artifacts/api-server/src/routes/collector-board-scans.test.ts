@@ -11,6 +11,7 @@ const SUPABASE = "https://proj.supabase.test";
 const state = vi.hoisted(() => ({
   userId: "collector-1",
   mine: 0,
+  mineByUser: {} as Record<string, number>,
   everyone: 0,
   countFails: false,
   reserveFails: false,
@@ -31,7 +32,14 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
-    auth: { getUser: async () => ({ data: { user: { id: state.userId } }, error: null }) },
+    // A "user:<id>" token signs in as that collector, so parallel requests can
+    // be different people; any other token is state.userId.
+    auth: {
+      getUser: async (token?: string) => ({
+        data: { user: { id: token?.startsWith("user:") ? token.slice(5) : state.userId } },
+        error: null,
+      }),
+    },
   }),
 }));
 vi.mock("@workspace/integrations-openai-ai-server", () => ({
@@ -62,7 +70,8 @@ vi.mock("../services/boardScan/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/boardScan/store")>()),
   countCollectorScansSince: async (_since: string, createdBy?: string) => {
     if (state.countFails) throw new Error("database down");
-    return createdBy ? state.mine : state.everyone;
+    if (!createdBy) return state.everyone;
+    return createdBy === state.userId ? state.mine : (state.mineByUser[createdBy] ?? 0);
   },
   findScanByHash: async () => state.existing,
   insertScan: async (row: Record<string, unknown>) => {
@@ -75,9 +84,13 @@ vi.mock("../services/boardScan/store", async (importOriginal) => ({
     state.reserveCalls.push(input);
     await new Promise((r) => setTimeout(r, 1)); // let parallel requests interleave up to here
     if (state.reserveFails) throw new Error("database down");
-    if (state.mine >= input.userLimit) return { outcome: "user_cap" };
+    // Each collector has their own count: state.mine for the default collector,
+    // state.mineByUser for anyone else.
+    const mine = input.userId === state.userId ? state.mine : (state.mineByUser[input.userId] ?? 0);
+    if (mine >= input.userLimit) return { outcome: "user_cap" };
     if (state.everyone >= input.globalLimit) return { outcome: "global_cap" };
-    state.mine += 1;
+    if (input.userId === state.userId) state.mine += 1;
+    else state.mineByUser[input.userId] = mine + 1;
     state.everyone += 1;
     const row = {
       created_by: input.userId, mode: "collector", status: "queued", image_path: "pending",
@@ -145,7 +158,7 @@ beforeEach(() => {
   vi.stubEnv("BOARD_SCAN_COLLECTOR_ENABLED", "true");
   vi.stubEnv("SUPABASE_URL", SUPABASE);
   Object.assign(state, {
-    userId: "collector-1", mine: 0, everyone: 0, countFails: false, reserveFails: false, reserveCalls: [],
+    userId: "collector-1", mine: 0, mineByUser: {}, everyone: 0, countFails: false, reserveFails: false, reserveCalls: [],
     existing: null, inserted: [], uploads: [], enqueued: [],
     itemUpdates: [], photoCapOk: true, pending: false, contributions: [], published: 0, removed: [],
   });
@@ -266,15 +279,41 @@ describe("collector board scans (#923)", () => {
     it("parallel uploads can't get past everyone's daily budget", async () => {
       state.everyone = 64; // two boards left for everyone today
       const users = ["c-a", "c-b", "c-c", "c-d"];
-      const results = [];
-      // Each request signs in as a different collector.
-      for (const u of users) {
-        state.userId = u;
-        results.push(upload());
-      }
-      const statuses = (await Promise.all(results)).map((r) => r.status).sort();
+      // Each request carries its own token, so each signs in as a different
+      // collector, none of whom is near their own limit.
+      const results = await Promise.all(users.map((u) =>
+        request(app).post("/api/scan/board").set("Authorization", `Bearer user:${u}`).send({ imageBase64: photo, permission })));
+      const statuses = results.map((r) => r.status).sort();
       expect(statuses).toEqual([202, 202, 429, 429]);
+      expect(results.filter((r) => r.status === 429).every((r) => r.body.code === "global_board_cap")).toBe(true);
+      // Four different collectors reached the reservation, and only two boards exist.
+      expect(new Set(state.reserveCalls.map((c) => c.userId))).toEqual(new Set(users));
       expect(state.inserted).toHaveLength(2);
+      expect(new Set(state.inserted.map((r) => r.created_by)).size).toBe(2);
+    });
+
+    it("refuses a photo over the pixel limit from its header, before any full decode", async () => {
+      // A PNG whose header says 9,000 x 9,000 (81 MP) but carries no real image
+      // data: sharp can only refuse it from the header.
+      const { crc32 } = await import("node:zlib");
+      const chunk = (type: string, data: Buffer) => {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+        const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+        const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body) >>> 0);
+        return Buffer.concat([len, body, crc]);
+      };
+      const ihdr = Buffer.alloc(13);
+      ihdr.writeUInt32BE(9000, 0); ihdr.writeUInt32BE(9000, 4);
+      ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+      const png = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        chunk("IHDR", ihdr), chunk("IDAT", Buffer.alloc(0)), chunk("IEND", Buffer.alloc(0)),
+      ]);
+      const res = await upload({ imageBase64: png.toString("base64") });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("photo_too_large");
+      expect(state.reserveCalls).toEqual([]);
+      expect(state.inserted).toEqual([]);
     });
 
     it("a collector at their limit costs no photo decode", async () => {

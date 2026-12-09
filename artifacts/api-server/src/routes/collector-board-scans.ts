@@ -72,6 +72,8 @@ function fail(res: Response, err: unknown) {
 }
 
 const MAX_IMAGE_BASE64_CHARS = 18_000_000; // ~13MB photo; app.ts accepts 20mb bodies
+/** Largest collector photo, in pixels (about 50 MP; a 48 MP phone photo fits). */
+export const COLLECTOR_MAX_INPUT_PIXELS = 50_000_000;
 
 router.post("/scan/board", collectorGate, requireUser, limitUploads, async (req: UserRequest, res: Response) => {
   try {
@@ -101,10 +103,17 @@ router.post("/scan/board", collectorGate, requireUser, limitUploads, async (req:
     let normalised;
     const raw = Buffer.from(imageBase64, "base64");
     try {
-      normalised = await normaliseBoardPhoto(raw);
-    } catch {
+      // An explicit, conservative pixel limit for collectors (security review
+      // of #1012): checked from the header, so a huge image is refused before
+      // any full decode. The app sends photos at up to 4000 px.
+      normalised = await normaliseBoardPhoto(raw, undefined, { limitInputPixels: COLLECTOR_MAX_INPUT_PIXELS, failOn: "error" });
+    } catch (err) {
+      const tooLarge = err instanceof Error && /pixel limit/i.test(err.message);
       res.status(400).json({
-        error: isHeicPhoto(raw) ? "This photo format can't be read yet. Please send it as a JPEG." : "That file couldn't be read as a photo.",
+        error: tooLarge
+          ? "That photo is too large. Please send a smaller one."
+          : isHeicPhoto(raw) ? "This photo format can't be read yet. Please send it as a JPEG." : "That file couldn't be read as a photo.",
+        ...(tooLarge ? { code: "photo_too_large" } : {}),
       });
       return;
     }

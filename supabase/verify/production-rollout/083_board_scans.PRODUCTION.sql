@@ -51,8 +51,10 @@ end $$;
 -- Rollback (safe — nothing else references these):
 --   drop table if exists board_scan_items;
 --   drop table if exists board_scans;
---   delete from storage.objects where bucket_id = 'board-scans';
---   delete from storage.buckets where id = 'board-scans';
+--   -- Hosted Supabase refuses SQL deletes from storage.objects and
+--   -- storage.buckets (storage.protect_delete). Empty and then delete the
+--   -- 'board-scans' bucket in the dashboard (Storage) or with the Storage
+--   -- API (service role) instead.
 --   -- only if no pin_images row uses it:
 --   delete from catalogue_sources where id = 'pinhunt_board_scan';
 -- ============================================================

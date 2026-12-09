@@ -43,7 +43,8 @@ async function setup(extraBatch: Record<string, unknown> = {}) {
   return { fake, pinRepo, clean, lines, print: (l: string) => lines.push(l) };
 }
 
-const env = { PIXIAN_API_ID: "id", PIXIAN_API_SECRET: "secret" };
+// BULK_MIN_PIN_PX off: the photos here are tiny generated images (the size gate has its own tests).
+const env = { PIXIAN_API_ID: "id", PIXIAN_API_SECRET: "secret", BULK_MIN_PIN_PX: "0" };
 const status = (fake: ReturnType<typeof createFakeDb>) => Object.fromEntries(fake.tables.bulk_image_items.map((i) => [i.id, i.status]));
 
 describe("parsePublishArgs", () => {

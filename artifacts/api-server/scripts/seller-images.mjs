@@ -405,6 +405,16 @@ function repo(db) {
       if (error) throw new Error(`catalogue query failed: ${error.message}`);
       return data ?? [];
     },
+    /**
+     * Whether a profile is an admin (profiles.is_admin, read with the service
+     * client). The only gate on `drafts --submitted-by`: drafts are submitted
+     * in that profile's name.
+     */
+    async isAdminProfile(profileId) {
+      const { data, error } = await db.from("profiles").select("is_admin").eq("id", profileId).maybeSingle();
+      if (error) throw new Error(`profiles: ${error.message}`);
+      return data?.is_admin === true;
+    },
     /** Possible-new-pin listings with their photos, minus those already drafted (pin_submissions.seller_item_id, 092). */
     async itemsForDrafts(sellerId, limit) {
       const items = must(await db.from("seller_items")

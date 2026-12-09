@@ -19,6 +19,8 @@
  *   BULK_CLEAN_DAILY_LIMIT      Pixian clean-ups per rolling 24 h     (1000)
  *   BULK_PIXIAN_MAX_PER_ITEM    Pixian calls one photo may use        (4)
  *   BULK_AUTO_CROP              crop to the main pin before Pixian    (true)
+ *   BULK_MIN_PIN_PX             smallest pin, in source pixels, that is
+ *                               cleaned without "Use anyway"          (480; 0 = off)
  * A photo is only cleaned after a match is confirmed, and its cleaned result
  * is kept: changing the match later reuses it instead of calling Pixian again.
  *
@@ -144,6 +146,47 @@ export async function cropToBox(photo: Buffer, box: PinBox, margin = 0.08): Prom
 
 export const isManualCrop = (path: string) => /\/cropped-\d+\.jpg$/.test(path);
 
+// ── Size gate: photos too small to publish sharply ───────────────────────────
+
+/**
+ * How many pixels across the pin is drawn in a published photo: Pixian's
+ * fixed 1200 px square with a 12% margin on each side (services/pixian.ts).
+ */
+export const PUBLISHED_PIN_PX = Math.round(1200 / 1.24);
+export const DEFAULT_MIN_PIN_PX = 480;
+/** Start of the error a too-small photo fails with (the admin's Problems list groups on it). */
+export const SMALL_PHOTO_ERROR = "Photo too small";
+
+/** The smallest pin (long side, source pixels) cleaned without "Use anyway". 0 turns the check off. */
+export function minPinPx(env: NodeJS.ProcessEnv): number {
+  const raw = env.BULK_MIN_PIN_PX;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_MIN_PIN_PX;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_MIN_PIN_PX;
+}
+
+/**
+ * The pin's long side in the photo's own pixels: the describe step's box
+ * when there is one, else the whole photo (an admin's crop is the pin).
+ */
+export function pinPixels(width: number, height: number, box?: PinBox | null): number {
+  if (!box) return Math.max(width, height);
+  const [l, t, r, b] = box;
+  return Math.round(Math.max((r - l) * width, (b - t) * height));
+}
+
+/**
+ * Why a photo is too small to publish, or null. Small eBay photos (often
+ * 500-1000 px, with the pin a fraction of that) are enlarged to fill the
+ * published square and look soft; this stops them before Pixian.
+ */
+export function smallPhotoMessage(pinPx: number, minPx: number): string | null {
+  if (!minPx || !pinPx || pinPx >= minPx) return null;
+  const factor = (PUBLISHED_PIN_PX / pinPx).toFixed(1);
+  return `${SMALL_PHOTO_ERROR}: the pin is about ${pinPx} px across, so publishing would enlarge it ${factor}× and it would look soft. ` +
+    `Find a sharper photo, or choose "Use anyway".`;
+}
+
 // ── Stage: match ─────────────────────────────────────────────────────────────
 
 async function countSince(db: SupabaseClient, column: string, sinceMs: number): Promise<number> {
@@ -252,7 +295,7 @@ export async function matchItem(
 export async function cleanItem(
   item: {
     id: string; batch_id: string; original_path: string; cleaned_path: string | null; pixian_calls: number;
-    description?: { box?: PinBox } | null;
+    description?: { box?: PinBox; allowSmallPhoto?: boolean } | null;
   },
   deps: PipelineDeps,
 ): Promise<"cleaned" | "failed" | "skipped"> {
@@ -288,6 +331,12 @@ export async function cleanItem(
   try {
     let original = await download(deps.db, item.original_path, deps.retry);
     const box = item.description?.box;
+    // Too small to publish well? Checked before Pixian, so it costs no credit.
+    if (!item.description?.allowSmallPhoto) {
+      const { width = 0, height = 0 } = await sharp(original).metadata();
+      const small = smallPhotoMessage(pinPixels(width, height, isManualCrop(item.original_path) ? null : box), minPinPx(env));
+      if (small) return fail(small);
+    }
     if (box && !isManualCrop(item.original_path) && (env.BULK_AUTO_CROP ?? "true").toLowerCase() !== "false") {
       original = await cropToBox(original, box);
     }

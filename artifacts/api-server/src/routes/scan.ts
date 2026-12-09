@@ -373,11 +373,14 @@ router.post("/scan/identify", requireUser, async (req, res) => {
   // waiting (services/scanBudget.ts). Steps it had to skip are logged.
   const budget = createScanBudget();
   const skipped: string[] = [];
-  const logTimings = (outcome: string) => console.log("[scan] timings:", JSON.stringify({
-    outcome,
+  const stageTimings = () => ({
     auth: (req as Request & { authMs?: number }).authMs ?? null,
     ...timer.summary(),
     ...(skipped.length ? { skipped } : {}),
+  });
+  const logTimings = (outcome: string) => console.log("[scan] timings:", JSON.stringify({
+    outcome,
+    ...stageTimings(),
   }));
 
   try {
@@ -823,7 +826,9 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
       scanId: randomUUID(),
     };
     void recordUsage(userId, "scan", photoHash, result);
-    res.json(result);
+    // Stage durations (ms) for the app's admin scan details. Not stored with
+    // the result, so a repeat of this photo (cached) doesn't show stale ones.
+    res.json({ ...result, timings: stageTimings() });
   } catch (err) {
     // The upstream calls were still made (and billed), so they count.
     void recordUsage(userId, "scan", photoHash);

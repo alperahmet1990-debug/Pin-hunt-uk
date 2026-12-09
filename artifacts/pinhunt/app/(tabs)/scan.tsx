@@ -22,7 +22,7 @@ import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
 import { useCollection } from '@/context/CollectionContext';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
-import { identifyPin, recordScanOutcome, type IdentifyOptions, type ImageInsights } from '@/utils/identifyPin';
+import { identifyPin, recordScanOutcome, type IdentifyOptions, type ImageInsights, type ScanTiming } from '@/utils/identifyPin';
 import { prepareScanPhoto, type ScanPhoto } from '@/utils/scanPhoto';
 import {
   RETAKE_TIPS,
@@ -45,6 +45,7 @@ import { resolveScanMatches } from '@/utils/resolveScanMatches';
 import { toUserError, type UserError } from '@/utils/userError';
 import { tabScreenBottomPad } from '@/utils/tabBarSpace';
 import { setScanPhotoForContribution } from '@/utils/scanPhotoHandoff';
+import { setScanPick } from '@/utils/scanPickHandoff';
 
 /** Live camera on the Find tab (UX-009, #117); web keeps the photo picker. */
 const LIVE_CAMERA = Platform.OS !== 'web';
@@ -114,6 +115,16 @@ function RecoveryOption({ icon, label, detail, onPress, colors }: {
 // ─── Main screen ─────────────────────────────────────────────────────────────
 
 export default function ScanScreen() {
+  return <ScanView />;
+}
+
+/**
+ * The scanner. `pick` (app/scan-pick.tsx, #988): opened from the catalogue's
+ * search box to find one pin. There is no tab bar, a Close button goes back,
+ * and "That's it" hands the pin back (utils/scanPickHandoff) instead of
+ * adding it here.
+ */
+export function ScanView({ pick = false }: { pick?: boolean }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -132,6 +143,9 @@ export default function ScanScreen() {
   const [insights, setInsights] = useState<ImageInsights | null>(null);
   // When the photo was sent, so the progress steps start from then (not while the permission sheet is up).
   const [sentAt, setSentAt] = useState(0);
+  // How long the latest scan took (admin scan details).
+  const [scanTiming, setScanTiming] = useState<ScanTiming | null>(null);
+  const prepareMsRef = useRef<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // A failed identify (offline, timeout, server…) in plain words (UX-046).
   const [failure, setFailure] = useState<UserError | null>(null);
@@ -190,9 +204,9 @@ export default function ScanScreen() {
     recordScanOutcome(scanIdRef.current, chosenPinId, session?.access_token);
   };
 
-  const topPad = Platform.OS === 'web' ? Math.max(insets.top, 67) : insets.top;
-  // Clears the floating web tab bar (#260).
-  const botPad = tabScreenBottomPad(insets.bottom + 80);
+  const topPad = Platform.OS === 'web' && !pick ? Math.max(insets.top, 67) : insets.top;
+  // Clears the floating web tab bar (#260). Pick mode has no tab bar.
+  const botPad = pick ? insets.bottom + 24 : tabScreenBottomPad(insets.bottom + 80);
   // Before a photo (no live camera), the card gives way so all three actions
   // fit above the tab bar on a 320×568 screen (WP3).
   const idleHeight = idleViewfinderHeight(screenHeight, topPad + 16, botPad);
@@ -227,8 +241,10 @@ export default function ScanScreen() {
 
     // Shrink before upload (UX-050): the preview keeps the original photo.
     let photo: ScanPhoto;
+    const prepareStart = Date.now();
     try {
       photo = await prepareScanPhoto(asset.uri, asset.width, asset.height);
+      prepareMsRef.current = Date.now() - prepareStart;
     } catch (err) {
       if (run !== identifyRun.current) return;
       toUserError(err, 'scan-photo');
@@ -323,11 +339,16 @@ export default function ScanScreen() {
       return;
     }
     if (run !== identifyRun.current) return;
-    setSentAt(Date.now());
+    const requestStart = Date.now();
+    setSentAt(requestStart);
+    // Only the first identify of a freshly shrunk photo counts its shrinking.
+    const prepareMs = prepareMsRef.current;
+    prepareMsRef.current = null;
+    setScanTiming(null);
 
     try {
       scanIdRef.current = null;
-      const { matches: rawMatches, imageInsights, scanId, notSure: unsure, severalPins: several, pinCount } = await identifyPin(
+      const { matches: rawMatches, imageInsights, scanId, notSure: unsure, severalPins: several, pinCount, serverTimings, cached } = await identifyPin(
         image.base64,
         image.mimeType,
         session?.access_token,
@@ -365,6 +386,7 @@ export default function ScanScreen() {
         return;
       }
 
+      setScanTiming({ prepareMs, requestMs: Date.now() - requestStart, server: serverTimings, cached });
       setMatches(resolved);
       setNotSure(unsure);
       setResultKey(k => k + 1);
@@ -423,8 +445,21 @@ export default function ScanScreen() {
     sendOutcome(pin.id);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     markViewed(pin.id);
+    if (pick) {
+      // Back to the catalogue, which shows and selects it (#988).
+      setScanPick({ id: pin.id, title: pin.title });
+      router.back();
+      return;
+    }
     setQuickAddPin(pin);
   };
+
+  // Pick mode: back to where the scanner was opened, nothing changed there.
+  const closePick = () => router.back();
+  // "Search by name": in pick mode the catalogue's search is right behind.
+  const searchByName = () => (pick ? closePick() : router.push('/search'));
+  // …so it says where it goes.
+  const searchLabel = pick ? 'Back to search' : 'Search by name';
 
   // Tapping the match always opens Pin detail, photo or not.
   const handleOpenPin = (pin: CataloguePin) => {
@@ -478,6 +513,7 @@ export default function ScanScreen() {
   };
 
   const searchFromScan = () => {
+    if (pick) return closePick();
     const q = recoveryQuery(insights);
     router.push(q ? { pathname: '/search', params: { q } } : '/search');
   };
@@ -520,16 +556,34 @@ export default function ScanScreen() {
           controlsBottom={botPad}
         />
         <View pointerEvents="box-none" style={[styles.fullTop, { top: topPad + 8 }]}>
-          <Text accessibilityRole="header" style={styles.fullTitle}>Find a Pin</Text>
-          <TouchableOpacity
-            onPress={() => router.push('/search')}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            style={styles.fullSearch}
-          >
-            <Feather name="search" size={16} color="#fff" />
-            <Text style={styles.fullSearchText}>Search by name</Text>
-          </TouchableOpacity>
+          {pick ? (
+            <View style={styles.fullPickBar}>
+              <Text accessibilityRole="header" style={[styles.fullTitle, { flex: 1 }]}>Scan a pin</Text>
+              <TouchableOpacity
+                onPress={closePick}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Close scanner"
+                hitSlop={8}
+                style={styles.fullClose}
+              >
+                <Feather name="x" size={20} color="#fff" />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <>
+              <Text accessibilityRole="header" style={styles.fullTitle}>Find a Pin</Text>
+              <TouchableOpacity
+                onPress={searchByName}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                style={styles.fullSearch}
+              >
+                <Feather name="search" size={16} color="#fff" />
+                <Text style={styles.fullSearchText}>Search by name</Text>
+              </TouchableOpacity>
+            </>
+          )}
           {errorMsg && (
             <View style={[styles.errorBanner, styles.fullError, { backgroundColor: colors.homeSurface, borderColor: colors.destructive + '40' }]}>
               <Feather name="alert-circle" size={14} color={colors.destructive} />
@@ -551,17 +605,30 @@ export default function ScanScreen() {
         {/* ── Header ── */}
         <View style={[styles.headerRow, styles.headerWithAction, scanState === 'results' && styles.headerResults]}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.headerTitle, { color: colors.homeInk }]}>Find a Pin</Text>
+            <Text accessibilityRole="header" style={[styles.headerTitle, { color: colors.homeInk }]}>{pick ? 'Scan a pin' : 'Find a Pin'}</Text>
             {/* The how-to line only helps before a scan; after it, it crowds the result. */}
             {scanState === 'idle' && (
               <Text style={[styles.headerSub, { color: colors.homeMuted }]}>
-                Scan, upload or search for a pin
+                {pick ? 'Take or choose a photo of one pin' : 'Scan, upload or search for a pin'}
               </Text>
             )}
           </View>
-          {/* Done with this scan: back to the camera in one tap (#354). */}
-          {scanState !== 'idle' && (
+          {/* Done with this scan: back to the camera in one tap (#354). In
+              pick mode Close sits here, and Retake / "Scan another pin" do this. */}
+          {scanState !== 'idle' && !pick && (
             <Button label="Start again" icon="x" variant="secondary" size="compact" fullWidth={false} onPress={handleReset} />
+          )}
+          {pick && (
+            <TouchableOpacity
+              onPress={closePick}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Close scanner"
+              hitSlop={8}
+              style={[styles.pickClose, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}
+            >
+              <Feather name="x" size={18} color={colors.homeInk} />
+            </TouchableOpacity>
           )}
         </View>
 
@@ -629,7 +696,7 @@ export default function ScanScreen() {
             compact
             error={failure}
             onRetry={canRetry ? handleIdentify : undefined}
-            secondary={{ label: 'Search by name', icon: 'search', onPress: searchFromScan }}
+            secondary={{ label: searchLabel, icon: 'search', onPress: searchFromScan }}
             style={styles.failure}
           />
         )}
@@ -678,7 +745,7 @@ export default function ScanScreen() {
               onPress={identifyAnyway}
               colors={colors}
             />
-            <RecoveryOption icon="search" label="Search by name" onPress={searchFromScan} colors={colors} />
+            <RecoveryOption icon="search" label={searchLabel} onPress={searchFromScan} colors={colors} />
           </View>
         )}
 
@@ -689,7 +756,7 @@ export default function ScanScreen() {
               {/* With the live camera, its shutter is the scan button. */}
               {!LIVE_CAMERA && <Button label="Scan Pin" icon="camera" onPress={handleScanPin} />}
               <Button label="Choose Photo" icon="image" variant="secondary" onPress={handleChoosePhoto} />
-              <Button label="Search by name" icon="search" variant="text" fullWidth onPress={() => router.push('/search')} />
+              <Button label={searchLabel} icon="search" variant="text" fullWidth onPress={searchByName} />
             </>
           )}
 
@@ -702,7 +769,7 @@ export default function ScanScreen() {
                 <Button label="Identify Pin" icon="cpu" onPress={handleIdentify} style={styles.identifyBtn} />
               </View>
               {/* The way round after "Not now" on the photo consent. */}
-              <Button label="Search by name" icon="search" variant="text" fullWidth onPress={() => router.push('/search')} />
+              <Button label={searchLabel} icon="search" variant="text" fullWidth onPress={searchByName} />
             </>
           )}
           {scanState === 'captured' && failure && !dailyLimit && (
@@ -729,6 +796,7 @@ export default function ScanScreen() {
                 candidates={matches}
                 insights={insights}
                 showDetails={access.isAdmin || access.isAppCreator}
+                timing={scanTiming}
                 onConfirm={handleConfirm}
                 onOpenPin={handleOpenPin}
                 onAddPhoto={handleAddPhoto}
@@ -828,6 +896,9 @@ const styles = StyleSheet.create({
   fullCamera: { backgroundColor: '#0a0a18' },
   fullTop: { position: 'absolute', left: 16, right: 16, gap: 10 },
   fullTitle: { color: '#fff', fontSize: 24, fontFamily: 'Inter_700Bold', textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 6 },
+  fullPickBar: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  fullClose: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' },
+  pickClose: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   fullSearch: {
     flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'stretch', minHeight: 44,
     paddingHorizontal: 14, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.45)',

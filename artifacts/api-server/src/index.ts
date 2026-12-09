@@ -8,6 +8,9 @@ import { onBoardFinished } from "./services/boardScan/pipeline";
 import { createClient } from "@supabase/supabase-js";
 import { startAutoResume } from "./services/pictureIndex/indexer";
 import { pictureIndexConfigured } from "./services/pictureIndex/vertex";
+import { limitSharpMemory } from "./lib/sharp-memory";
+
+limitSharpMemory();
 
 const rawPort = process.env["PORT"];
 

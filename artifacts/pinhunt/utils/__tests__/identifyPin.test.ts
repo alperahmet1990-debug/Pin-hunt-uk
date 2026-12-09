@@ -1,5 +1,6 @@
 import {
   identifyPin,
+  parseServerTimings,
   recordScanOutcome,
   SCAN_NETWORK_MESSAGE,
   SCAN_SERVER_UNREACHABLE_MESSAGE,
@@ -176,5 +177,36 @@ describe('recordScanOutcome', () => {
     expect(() => recordScanOutcome('scan-1', 'p1', 'tok')).not.toThrow();
     await new Promise<void>(r => setImmediate(() => r()));
     jest.restoreAllMocks();
+  });
+});
+
+describe('parseServerTimings', () => {
+  it('keeps only numeric stage durations', () => {
+    expect(parseServerTimings({ auth: 180, describe: 2400, total: 9000, skipped: ['verify:confident'], auth2: null, bad: NaN }))
+      .toEqual({ auth: 180, describe: 2400, total: 9000 });
+  });
+
+  it('is null for a missing, empty or non-object value', () => {
+    expect(parseServerTimings(undefined)).toBeNull();
+    expect(parseServerTimings(null)).toBeNull();
+    expect(parseServerTimings({})).toBeNull();
+    expect(parseServerTimings('12 s')).toBeNull();
+    expect(parseServerTimings({ skipped: ['verify'] })).toBeNull();
+  });
+});
+
+describe('identifyPin timings', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = realFetch; });
+
+  const answer = (body: object) => {
+    globalThis.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => body })) as unknown as typeof fetch;
+  };
+
+  it('returns the server timings and whether the answer was cached', async () => {
+    answer({ matches: [], timings: { describe: 2400, total: 9000 } });
+    expect(await identifyPin('abc', 'image/jpeg')).toMatchObject({ serverTimings: { describe: 2400, total: 9000 }, cached: false });
+    answer({ matches: [], cached: true });
+    expect(await identifyPin('abc', 'image/jpeg')).toMatchObject({ serverTimings: null, cached: true });
   });
 });

@@ -1,7 +1,8 @@
 /**
  * ScanResult — the single-answer scan result (UX-005, #112): the collector's
  * photo beside the best match (labelled "Your photo" / "Our match", #298),
- * the pin's name and set, then "That's it" and "Not it".
+ * the pin's name and set, then "That's it" and "Not it", and "View pin details"
+ * (also the match picture) for a look at the pin without adding it.
  * "Not it" rejects that pin: it leaves the comparison and "That's it" goes
  * until the collector taps one of the other candidates in the strip (#299),
  * or "None of these". Confidence %, AI reasoning and
@@ -20,7 +21,7 @@ import { PinImage } from '@/components/ui/PinImage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useCollection } from '@/context/CollectionContext';
 import { getPinImageSource } from '@/utils/pinImage';
-import type { ImageInsights } from '@/utils/identifyPin';
+import type { ImageInsights, ScanTiming } from '@/utils/identifyPin';
 import { radius, spacing } from '@/constants/theme';
 import { alternatives, awaitingPick, initialResult, notIt, promote, resultHeading } from './scanResult';
 
@@ -36,6 +37,8 @@ interface ScanResultProps {
   insights: ImageInsights | null;
   /** Admins (and the app creator) can expand the scan details. */
   showDetails: boolean;
+  /** How long this scan took, shown in the admin scan details. */
+  timing?: ScanTiming | null;
   /** "That's it": add this pin (QuickAddSheet), staying on the scan. */
   onConfirm: (pin: CataloguePin) => void;
   /** Tap the matched pin's picture: Pin detail. */
@@ -53,7 +56,7 @@ interface ScanResultProps {
 const GAP = spacing.md;
 const STRIP_TILE = 88;
 
-export function ScanResult({ photoUri, candidates, insights, showDetails, onConfirm, onOpenPin, onAddPhoto, onNoneOfThese, recoveryOpen, notSure = false }: ScanResultProps) {
+export function ScanResult({ photoUri, candidates, insights, showDetails, timing, onConfirm, onOpenPin, onAddPhoto, onNoneOfThese, recoveryOpen, notSure = false }: ScanResultProps) {
   const colors = useColors();
   const { getEntry } = useCollection();
   const { width } = useWindowDimensions();
@@ -114,6 +117,10 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
             style={[styles.panelImage, { width: panel, height: panel, backgroundColor: colors.homeAqua }]}
             contentFit="contain"
           />
+          {/* Says the picture opens the pin, not just shows it. */}
+          <View style={[styles.openBadge, { backgroundColor: colors.homeSurface + 'E6' }]} pointerEvents="none">
+            <Feather name="maximize-2" size={14} color={colors.homeInk} />
+          </View>
           <Text style={[styles.panelLabel, { color: colors.homeMuted }]}>Our match</Text>
         </TouchableOpacity>
         )}
@@ -140,6 +147,17 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
             <Button label="Not it" icon="x" variant="secondary" onPress={handleNotIt} style={styles.actionHalf} />
             <Button label="That's it" icon="check" onPress={() => onConfirm(best.pin)} style={styles.actionHalf} />
           </View>
+
+          {/* Look before (or instead of) adding: the full Pin detail, result kept on return. */}
+          <Button
+            label="View pin details"
+            icon="info"
+            trailingIcon="chevron-right"
+            variant="text"
+            fullWidth
+            onPress={() => onOpenPin(best.pin)}
+            testID="scan-view-details"
+          />
 
           {onAddPhoto && !best.pin.imageUrl && (
             <View
@@ -219,6 +237,7 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
           </TouchableOpacity>
           {detailsOpen && (
             <View style={styles.detailsBody}>
+              {timing && <TimingLines timing={timing} colors={colors} />}
               {candidates.map((c, i) => (
                 <View key={`${c.pin.id}-${i}`} style={styles.detailRow}>
                   <Text style={[styles.detailLabel, { color: colors.homeInk }]} numberOfLines={1}>
@@ -234,6 +253,54 @@ export function ScanResult({ photoUri, candidates, insights, showDetails, onConf
           )}
         </View>
       )}
+    </View>
+  );
+}
+
+/** Server stages in the order they run, in plain words. */
+const STAGE_LABELS: Array<[string, string]> = [
+  ['auth', 'Sign-in check'],
+  ['describe', 'Describe photo (AI)'],
+  ['visionWait', 'Google Vision wait'],
+  ['lookalikes', 'Picture search wait'],
+  ['candidates', 'Catalogue search'],
+  ['rank', 'Rank matches (AI)'],
+  ['siblings', 'Same-set lookup'],
+  ['references', 'Reference lookup'],
+  ['download', 'Download photos'],
+  ['verify', 'Compare photos (AI)'],
+];
+
+export function formatSeconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+function TimingLines({ timing, colors }: { timing: ScanTiming; colors: ReturnType<typeof useColors> }) {
+  const rows: Array<[string, string]> = [];
+  if (timing.prepareMs !== null) rows.push(['Shrink photo', formatSeconds(timing.prepareMs)]);
+  rows.push(['Request, all in', formatSeconds(timing.requestMs)]);
+  const server = timing.server;
+  if (server) {
+    for (const [key, label] of STAGE_LABELS) {
+      if (typeof server[key] === 'number') rows.push([label, formatSeconds(server[key])]);
+    }
+    if (typeof server.total === 'number') {
+      rows.push(['Server total', formatSeconds(server.total)]);
+      rows.push(['Upload, network, pin lookup', formatSeconds(Math.max(0, timing.requestMs - server.total - (server.auth ?? 0)))]);
+    }
+  }
+  const total = timing.requestMs + (timing.prepareMs ?? 0);
+  return (
+    <View style={styles.insights} testID="scan-timing">
+      <Text style={[styles.detailLabel, { color: colors.homeInk }]}>
+        How long it took: {formatSeconds(total)}{timing.cached ? ' (same photo, earlier answer)' : ''}
+      </Text>
+      {rows.map(([label, value]) => (
+        <View key={label} style={styles.insightRow}>
+          <Text style={[styles.insightLabel, styles.timingLabel, { color: colors.homeMuted }]}>{label}</Text>
+          <Text style={[styles.detailText, styles.insightValue, { color: colors.homeInk }]}>{value}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -266,6 +333,10 @@ const styles = StyleSheet.create({
   panelImage: { borderRadius: radius.lg },
   emptyPanel: { borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 6, padding: spacing.sm },
   emptyText: { fontSize: 12, lineHeight: 16, fontFamily: 'Inter_600SemiBold', textAlign: 'center' },
+  openBadge: {
+    position: 'absolute', top: spacing.sm, right: spacing.sm, width: 28, height: 28,
+    borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+  },
   panelLabel: { fontSize: 12, fontFamily: 'Inter_600SemiBold', textAlign: 'center', marginTop: 6 },
   identity: { gap: 2 },
   title: { fontSize: 17, lineHeight: 22, fontFamily: 'Inter_700Bold' },
@@ -292,4 +363,5 @@ const styles = StyleSheet.create({
   insightRow: { flexDirection: 'row', gap: spacing.sm },
   insightLabel: { width: 82, fontSize: 12, fontFamily: 'Inter_500Medium' },
   insightValue: { flex: 1 },
+  timingLabel: { width: 150 },
 });

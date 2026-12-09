@@ -29,9 +29,13 @@
  *   POST /admin/bulk-images/items/:id/skip | flag | reopen   { notes? }
  *   POST /admin/bulk-images/items/:id/reclean       reject the Pixian result, clean again
  *   POST /admin/bulk-images/items/:id/crop          { box } crop to the pin, then clean again
- *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only
+ *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only; { allowSmall: true } = "Use anyway" for a too-small photo
  *   POST /admin/bulk-images/items/:id/rematch       match an undecided photo again from the start
  *   POST /admin/bulk-images/items/:id/publish       { replaceExisting? }
+ * Published photos (services/bulkImages/publishedPhotos.ts)
+ *   GET  /admin/bulk-images/published?filter=flagged|all&offset=   photos pins still show, with problem flags
+ *   POST /admin/bulk-images/items/:id/take-down     { reason } pin goes back to its earlier photo or none
+ *   (crop accepts a published photo: cleaned again, the pin keeps the old one until it is published)
  * Search
  *   GET  /admin/bulk-images/search?q=&set=&offset=  manual catalogue search; with set, browse it 30 at a time
  */
@@ -47,11 +51,12 @@ import {
   type PinRepository,
 } from "@workspace/pin-repository";
 import { pixianConfigured } from "../services/pixian";
-import { BUCKET, cropToBox, download, forMatching, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
+import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
 import { parseBox } from "../services/bulkImages/match";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
+import { listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
 
 /** Pixian's free test mode returns watermarked results: fine for staging trials, never for production images. */
 const pixianTestMode = () => (process.env.PIXIAN_TEST_MODE ?? "").toLowerCase() === "true";
@@ -60,7 +65,7 @@ import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
 import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
-import { autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 
 const router: IRouter = Router();
@@ -760,29 +765,32 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
     }
     const pins = new Map((await getPinRepo().getPinsByIds([...new Set(strong.map((r) => autoConfirmTarget(r)!))]).catch(() => [] as CataloguePin[])).map((p) => [p.id, p]));
     const reasons: Record<string, number> = {};
-    const ready: Array<{ row: Row; pinhuntId: string }> = [];
+    const ready: Array<{ row: Row; pinhuntId: string; via: "listing_top" | "ambiguous_top_n" }> = [];
     for (const r of rows) {
       const top = autoConfirmTarget(r);
       const v = autoConfirmVerdict(r, listings.get(r.id) ?? null, top ? pins.get(top) ?? null : null);
-      if (v.ok) ready.push({ row: r, pinhuntId: v.pinhuntId });
+      if (v.ok) ready.push({ row: r, pinhuntId: v.pinhuntId, via: v.via });
       else reasons[v.reason] = (reasons[v.reason] ?? 0) + 1;
     }
     let confirmed = 0;
     if (apply) {
-      for (const { row, pinhuntId } of ready) {
+      for (const { row, pinhuntId, via } of ready) {
         const nextStatus = row.cleaned_path ? "cleaned" : "confirmed";
         const { data: done, error: upErr } = await db.from("bulk_image_items").update({
           status: nextStatus, failed_stage: null, error: null,
           matched_pinhunt_id: pinhuntId, match_method: "suggested_top",
           confirmed_by: req.adminId, confirmed_at: new Date().toISOString(),
-          review_notes: "Auto-confirmed: photo match 99% or more, checked against a reference picture, and the seller's listing points to the same pin.",
+          // [ambiguous_top_n] marks photos let through only by the vague-title rule, so they can be found and re-checked.
+          review_notes: via === "ambiguous_top_n"
+            ? `Auto-confirmed [ambiguous_top_n]: photo match 99% or more, checked against a reference picture, and the pin is in the vague seller listing's top ${ambiguousTopN()}.`
+            : "Auto-confirmed: photo match 99% or more, checked against a reference picture, and the seller's listing points to the same pin.",
         }).eq("id", row.id).eq("status", "suggested").select("id");
         if (upErr) throw new Error(upErr.message);
         confirmed += (done ?? []).length;
       }
       if (confirmed) void kick(batch.id, ["clean"]).catch(() => {});
     }
-    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length });
+    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length, viaVagueTitle: ready.filter((r) => r.via === "ambiguous_top_n").length });
   } catch (err) { fail(res, err); }
 });
 
@@ -925,7 +933,7 @@ router.post("/admin/bulk-images/items/:id/reclean", guard, async (req, res) => {
  * pins in frame that Pixian can't separate. The upload itself is kept; the
  * crop becomes the photo that is cleaned and published.
  */
-const CROPPABLE = ["suggested", "unmatched", "flagged", "skipped", "confirmed", "cleaned", "failed"];
+const CROPPABLE = ["suggested", "unmatched", "flagged", "skipped", "confirmed", "cleaned", "failed", "published"];
 
 router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
   try {
@@ -954,7 +962,8 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
     if (upErr) throw new Error(`Could not store the crop: ${upErr.message}`);
 
     // Matched photos go straight back to clean-up; unmatched ones keep their review state.
-    const needsClean = ["confirmed", "cleaned", "failed"].includes(item.status) && !!item.matched_pinhunt_id;
+    // A published photo goes back to clean-up too; its pin keeps the old photo until the new one is published.
+    const needsClean = ["confirmed", "cleaned", "failed", "published"].includes(item.status) && !!item.matched_pinhunt_id;
     const { error } = await db.from("bulk_image_items").update({
       original_path: croppedPath,
       cleaned_path: null,
@@ -967,15 +976,33 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
-router.post("/admin/bulk-images/items/:id/retry", guard, async (req, res) => {
+router.post("/admin/bulk-images/items/:id/retry", guard, async (req: AdminRequest, res) => {
   try {
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
     if (item.status !== "failed" || !item.failed_stage) { res.status(409).json({ error: "Only a failed photo can be retried." }); return; }
     const to = RETRY_TO[item.failed_stage];
-    const { error } = await getServiceClient().from("bulk_image_items")
-      .update({ status: to, failed_stage: null, error: null }).eq("id", item.id).eq("status", "failed");
+    // "Use anyway": the admin accepts a photo the size check stopped (pipeline.ts
+    // smallPhotoMessage). Only that failure: any other clean failure is retried
+    // as usual and the size check stays on for it.
+    const allowSmall = req.body?.allowSmall === true && item.failed_stage === "clean"
+      && typeof item.error === "string" && item.error.startsWith(SMALL_PHOTO_ERROR);
+    // The write below is conditional on updated_at: without one it can't be done safely.
+    const seenAt = typeof item.updated_at === "string" && item.updated_at ? item.updated_at : null;
+    if (allowSmall && !seenAt) {
+      res.status(409).json({ error: "This photo's record has no change time, so \"Use anyway\" can't be saved safely. Reload and try again." });
+      return;
+    }
+    const description = allowSmall
+      ? { ...((item.description as Record<string, unknown> | null) ?? {}), allowSmallPhoto: true, allowSmallBy: req.adminId ?? null, allowSmallAt: new Date().toISOString() }
+      : undefined;
+    let update = getServiceClient().from("bulk_image_items")
+      .update({ status: to, failed_stage: null, error: null, ...(description ? { description } : {}) }).eq("id", item.id).eq("status", "failed");
+    // The description is merged from what was read: write it only if the row hasn't changed since.
+    if (description) update = update.eq("updated_at", seenAt!);
+    const { data: updated, error } = await update.select("id");
     if (error) throw new Error(error.message);
+    if (!updated?.length) { res.status(409).json({ error: "This photo changed while you were looking at it. Reload and try again." }); return; }
     if (to !== "cleaned") void kick(item.batch_id, [to === "uploaded" ? "match" : "clean"]).catch(() => {});
     res.json({ status: to });
   } catch (err) { fail(res, err); }
@@ -1087,6 +1114,52 @@ router.post("/admin/bulk-images/items/:id/publish", guard, async (req: AdminRequ
         status: "failed", failed_stage: "publish", error: (err instanceof Error ? err.message : String(err)).slice(0, 500),
       }).eq("id", itemId).eq("status", "cleaned");
     }
+    fail(res, err);
+  }
+});
+
+// ── Published photos ─────────────────────────────────────────────────────────
+
+router.get("/admin/bulk-images/published", guard, async (req, res) => {
+  try {
+    const db = getServiceClient();
+    const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0);
+    const flaggedOnly = req.query.filter !== "all";
+    const { photos, nextOffset } = await listPublishedPhotos(db, { flaggedOnly, offset });
+    const urls = await signed(db, photos.flatMap((p) => [p.item.original_path, p.state === "live" ? "" : p.item.cleaned_path ?? ""]));
+    res.json({
+      nextOffset,
+      photos: photos.map((p) => ({
+        id: p.item.id,
+        batchId: p.item.batch_id,
+        status: p.item.status,
+        state: p.state,
+        error: p.item.error ?? null,
+        problems: p.problems,
+        pinhuntId: p.pin.pinhuntId,
+        pinTitle: p.pin.title,
+        supplier: p.supplier,
+        imageUrl: p.pin.imageUrl,
+        originalUrl: urls.get(p.item.original_path) ?? null,
+        cleanedUrl: p.state !== "live" && p.item.cleaned_path ? urls.get(p.item.cleaned_path) ?? null : null,
+        width: p.item.width ?? null,
+        height: p.item.height ?? null,
+        pixian_calls: Number(p.item.pixian_calls ?? 0),
+        hasEarlierPhoto: !!p.item.replaced_image_url,
+        publishedAt: p.item.published_at ?? null,
+      })),
+    });
+  } catch (err) { fail(res, err); }
+});
+
+router.post("/admin/bulk-images/items/:id/take-down", guard, async (req, res) => {
+  try {
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 200) : "";
+    if (!reason) { res.status(400).json({ error: "Say why the photo is coming down." }); return; }
+    const result = await takeDownPhoto(getServiceClient(), getPinRepo(), String(req.params.id), reason);
+    res.json({ status: "skipped", ...result });
+  } catch (err) {
+    if (err instanceof TakeDownError) { res.status(err.status).json({ error: err.message }); return; }
     fail(res, err);
   }
 });

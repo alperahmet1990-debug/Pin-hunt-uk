@@ -277,6 +277,8 @@ export default function AdminBoardScanScreen() {
   /** A picture opened full size (tap any picture on a card). */
   const [zoom, setZoom] = useState<{ uri: string; label: string; reference?: boolean } | null>(null);
   const [replaceFor, setReplaceFor] = useState<string | null>(null);
+  /** The published pin whose "Unpublish" is waiting for confirmation. */
+  const [unpublishFor, setUnpublishFor] = useState<string | null>(null);
   /** In-page confirmations (native alerts don't run their buttons on the web). */
   const [boardAction, setBoardAction] = useState<'rescan' | 'delete' | null>(null);
   const [rescanSet, setRescanSet] = useState('');
@@ -383,6 +385,14 @@ export default function AdminBoardScanScreen() {
       if ((e as { code?: string }).code === 'pin_has_photo') { setReplaceFor(itemId); return; }
       throw e;
     }
+  });
+  const unpublish = (itemId: string) => act(`${itemId}:unpublish`, async () => {
+    const r = await api(`/${id}/items/${itemId}/unpublish`, { method: 'POST' });
+    setUnpublishFor(null);
+    setNotice(r.clearedPinPhoto
+      ? 'Unpublished. The photo is off the catalogue pin, and this pin is back in review.'
+      : "Unpublished. The catalogue pin's photo had already changed, so it was left alone; this pin is back in review.");
+    await load();
   });
   const approveReady = () => act('approve-ready', async () => {
     const r = await api(`/${id}/approve-ready`, { method: 'POST' });
@@ -818,7 +828,9 @@ export default function AdminBoardScanScreen() {
               {i.image_review === 'approved' ? <Text style={[styles.small, { color: '#2E8B57' }]}>Published to the catalogue.</Text> : null}
 
               <View style={styles.actions}>
-                {i.decision === 'excluded' ? btn(`${i.id}:reset`, 'Restore', () => patch(i.id, { action: 'reset' })) : i.image_review === 'approved' ? null : (
+                {i.decision === 'excluded' ? btn(`${i.id}:reset`, 'Restore', () => patch(i.id, { action: 'reset' })) : i.image_review === 'approved' ? (
+                  unpublishFor === i.id ? null : btn(`${i.id}:unpublish-ask`, 'Unpublish', () => setUnpublishFor(i.id), 'danger')
+                ) : (
                   <>
                     {i.decision === 'undecided' && i.suggested_pin_id
                       ? i.match_status === 'unmatched'
@@ -844,6 +856,15 @@ export default function AdminBoardScanScreen() {
                   </>
                 )}
               </View>
+              {unpublishFor === i.id && i.image_review === 'approved' ? (
+                <View style={styles.actions}>
+                  <Text style={[styles.small, { color: colors.homeInk, flexBasis: '100%' }]}>
+                    Take this photo off {targetTitle ?? 'its catalogue pin'}? The pin may be left with no photo (its previous one can't be brought back). This board pin goes back to review so you can publish it to the right pin.
+                  </Text>
+                  {btn(`${i.id}:unpublish`, 'Unpublish', () => unpublish(i.id), 'danger')}
+                  {btn(`${i.id}:unpublish-cancel`, 'Keep it', () => setUnpublishFor(null))}
+                </View>
+              ) : null}
               {replaceFor === i.id ? (
                 <View style={styles.actions}>
                   <Text style={[styles.small, { color: colors.homeInk, flexBasis: '100%' }]}>This pin already has a catalogue photo.</Text>

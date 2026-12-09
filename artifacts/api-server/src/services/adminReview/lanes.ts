@@ -387,7 +387,9 @@ const notBoardScan = "source.is.null,source.neq.pinhunt_board_scan";
  * `{userId}/{pinId}/board-{boardItemId}.jpg`. No other upload uses that name.
  */
 export const COLLECTOR_BOARD_SEND = "%/board-%.jpg";
-const BOARD_SEND_ITEM = /\/board-([^/]+)\.jpg$/;
+// Item ids are uuids (`board_scan_items.id`): any other name is not a send, and must
+// never reach the lookup, where a non-uuid would fail the whole lane.
+const BOARD_SEND_ITEM = /\/board-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jpg$/i;
 
 /** The board pin a collector's sent photo came from, read from its file name. */
 export function boardSendItemId(imageUrl: unknown): string | null {

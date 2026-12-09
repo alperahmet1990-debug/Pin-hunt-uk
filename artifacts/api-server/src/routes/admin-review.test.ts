@@ -26,7 +26,7 @@ vi.mock("@supabase/supabase-js", () => ({
 
 import app from "../app";
 import { encodeCursor, MAX_PAGE } from "./admin-review";
-import { REPORT_READ_PAGE } from "../services/adminReview/lanes";
+import { boardSendItemId, REPORT_READ_PAGE } from "../services/adminReview/lanes";
 
 const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
 
@@ -337,19 +337,29 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
 
 // #929: photos collectors send from their own board scans.
 describe("admin review queue: collectors' board photos", () => {
-  const SENT = `${USER}/PHUK-2/board-ci-1.jpg`;
+  const CI1 = "0b1d5e2a-7c1f-4c3e-9a51-3f0e6d1c0a01";
+  const CI3 = "0b1d5e2a-7c1f-4c3e-9a51-3f0e6d1c0a03";
+  const SENT = `${USER}/PHUK-2/board-${CI1}.jpg`;
+
+  it("reads the board item only from a uuid file name, so an odd name can't break the board lookup", () => {
+    expect(boardSendItemId(SENT)).toBe(CI1);
+    expect(boardSendItemId(`${USER}/PHUK-1/board-gone.jpg`)).toBeNull();
+    expect(boardSendItemId(`${USER}/PHUK-1/board-${CI1}x.jpg`)).toBeNull();
+    expect(boardSendItemId(`${USER}/PHUK-1/board-${CI1}/extra.jpg`)).toBeNull();
+    expect(boardSendItemId(null)).toBeNull();
+  });
   function withCollectorBoard() {
     const w = world();
     (w.pin_images as Record<string, unknown>[]).push(
-      // Sent from board cb-1 (pin ci-1), still waiting.
+      // Sent from board cb-1 (item CI1), still waiting.
       { id: "img-sent", pin_id: "pin-2", image_url: SENT, uploaded_by: USER, status: "pending", source: null, created_at: at(8) },
       // Sent from a board that has since been deleted (30-day retention).
       { id: "img-old", pin_id: "pin-1", image_url: `${USER}/PHUK-1/board-gone.jpg`, uploaded_by: USER, status: "pending", source: null, created_at: at(7) },
       // Already reviewed: not waiting.
-      { id: "img-done", pin_id: "pin-1", image_url: `${USER}/PHUK-1/board-ci-3.jpg`, uploaded_by: USER, status: "approved", source: null, created_at: at(9) },
+      { id: "img-done", pin_id: "pin-1", image_url: `${USER}/PHUK-1/board-${CI3}.jpg`, uploaded_by: USER, status: "approved", source: null, created_at: at(9) },
     );
     (w.board_scan_items as Record<string, unknown>[]).push(
-      { id: "ci-1", board_scan_id: "cb-1", crop_path: "cb-1/crops/ci-1.jpg", pin_image_id: "img-sent", match_confidence: 88, decision: "undecided", image_review: "none", created_at: at(0),
+      { id: CI1, board_scan_id: "cb-1", crop_path: "cb-1/crops/ci-1.jpg", pin_image_id: "img-sent", match_confidence: 88, decision: "undecided", image_review: "none", created_at: at(0),
         board_scans: { status: "ready", mode: "collector", image_path: "cb-1/board.jpg", permission_public_display: false } },
       // Not sent: the collector kept it to themselves.
       { id: "ci-2", board_scan_id: "cb-1", crop_path: "cb-1/crops/ci-2.jpg", pin_image_id: null, match_confidence: 95, decision: "undecided", image_review: "none", created_at: at(0),
@@ -368,7 +378,7 @@ describe("admin review queue: collectors' board photos", () => {
       lane: "board_photos", title: "Maleficent", confidence: 0.88, source: "Board: @sam",
       theirImageUrl: `https://signed.test/pin-contributed-images/${SENT}`,
       pin: { pinhuntId: "PHUK-2" },
-      context: { kind: "collector_sent", boardImageUrl: "https://signed.test/board-scans/cb-1/board.jpg", boardScanId: "cb-1", boardItemId: "ci-1", pinHasPhoto: true },
+      context: { kind: "collector_sent", boardImageUrl: "https://signed.test/board-scans/cb-1/board.jpg", boardScanId: "cb-1", boardItemId: CI1, pinHasPhoto: true },
     });
     // A board that is gone: still reviewed here, without the board.
     expect(res.body.items[0]).toMatchObject({ id: "img-old", confidence: null, context: { kind: "collector_sent", boardImageUrl: null, boardScanId: null } });

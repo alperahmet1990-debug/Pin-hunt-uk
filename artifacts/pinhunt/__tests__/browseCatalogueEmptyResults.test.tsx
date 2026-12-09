@@ -19,6 +19,7 @@ jest.mock('@/hooks/useCatalogueBrowseIndex', () => ({ useCatalogueBrowseIndex: (
 jest.mock('@/context/CollectionContext', () => ({ useCollection: () => ({ collection: {}, setStatuses: jest.fn() }) }));
 jest.mock('@/hooks/useFeature', () => ({ useFeature: () => ({ enabled: false, loading: false }) }));
 jest.mock('@/hooks/useCatalogueCoverage', () => ({ useCoverageFor: () => ({ rows: [] }) }));
+jest.mock('@/hooks/useOwnedPins', () => ({ useOwnedPins: () => ({ pins: [], ids: [] }) }));
 jest.mock('@/context/BoardsContext', () => ({ useBoards: () => ({ customBoards: [], createBoard: jest.fn(), addPinsToBoard: jest.fn() }) }));
 
 beforeEach(() => jest.clearAllMocks());
@@ -42,7 +43,10 @@ describe('Browse Catalogue: no results (#977)', () => {
 
   it('a search with no filters offers to add the pin', async () => {
     await render(<BrowseCatalogueScreen />);
-    await fireEvent.changeText(screen.getByPlaceholderText('Search pins, sets or Pin & Pop ID'), 'Moana sunset');
+    // The search box opens the full-screen search (#987); the Search key goes back to the list.
+    await fireEvent.press(screen.getByTestId('catalogue-search-open'));
+    await fireEvent.changeText(screen.getByTestId('catalogue-search-input'), 'Moana sunset');
+    await fireEvent(screen.getByTestId('catalogue-search-input'), 'submitEditing');
     expect(screen.getByText('No pins match "Moana sunset"')).toBeTruthy();
     await fireEvent.press(screen.getByText(/Can.t find it\?/));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/add-pin', params: { name: 'Moana sunset' } });

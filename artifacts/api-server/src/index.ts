@@ -3,8 +3,13 @@ import { logger } from "./lib/logger";
 import { recoverOrphanedImportBatches } from "./routes/catalogue-import";
 import { startDraftCleanup } from "./services/contributed-drafts-cleanup";
 import { startCollectorRetention } from "./services/boardScan/collector";
+import { startPushWorker, supabasePushStore } from "./services/push/outbox";
+import { createClient } from "@supabase/supabase-js";
 import { startAutoResume } from "./services/pictureIndex/indexer";
 import { pictureIndexConfigured } from "./services/pictureIndex/vertex";
+import { limitSharpMemory } from "./lib/sharp-memory";
+
+limitSharpMemory();
 
 const rawPort = process.env["PORT"];
 
@@ -38,6 +43,12 @@ app.listen(port, (err) => {
 
   // Delete collectors' board scans after 30 days (#923); sent-in crops are kept.
   startCollectorRetention(logger);
+
+  // Push notifications (#34): send what migration 114 queues. Off unless
+  // PUSH_NOTIFICATIONS_ENABLED=true (and needs the service role).
+  if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    startPushWorker(logger, () => supabasePushStore(createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)));
+  }
 
   // Picture index: carry on an unfinished build after a restart, and top up daily
   // (only with PICTURE_INDEX_AUTO_RESUME=true).

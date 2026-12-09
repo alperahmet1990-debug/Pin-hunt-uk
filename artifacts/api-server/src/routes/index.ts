@@ -26,6 +26,7 @@ import bulkImagesRouter from "./bulk-images";
 import boardScansRouter from "./board-scans";
 import collectorBoardScansRouter from "./collector-board-scans";
 import pinAndPopSyncRouter from "./pinandpop-sync";
+import pushTokensRouter from "./push-tokens";
 const router: IRouter = Router();
 
 router.use(healthRouter);
@@ -56,5 +57,6 @@ router.use(boardScansRouter);
 router.use(collectorBoardScansRouter);
 
 router.use(pinAndPopSyncRouter);
+router.use(pushTokensRouter);
 
 export default router;

@@ -22,7 +22,7 @@ import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
 import { useCollection } from '@/context/CollectionContext';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
-import { identifyPin, recordScanOutcome, type IdentifyOptions, type ImageInsights } from '@/utils/identifyPin';
+import { identifyPin, recordScanOutcome, type IdentifyOptions, type ImageInsights, type ScanTiming } from '@/utils/identifyPin';
 import { prepareScanPhoto, type ScanPhoto } from '@/utils/scanPhoto';
 import {
   RETAKE_TIPS,
@@ -143,6 +143,9 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
   const [insights, setInsights] = useState<ImageInsights | null>(null);
   // When the photo was sent, so the progress steps start from then (not while the permission sheet is up).
   const [sentAt, setSentAt] = useState(0);
+  // How long the latest scan took (admin scan details).
+  const [scanTiming, setScanTiming] = useState<ScanTiming | null>(null);
+  const prepareMsRef = useRef<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // A failed identify (offline, timeout, server…) in plain words (UX-046).
   const [failure, setFailure] = useState<UserError | null>(null);
@@ -238,8 +241,10 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
 
     // Shrink before upload (UX-050): the preview keeps the original photo.
     let photo: ScanPhoto;
+    const prepareStart = Date.now();
     try {
       photo = await prepareScanPhoto(asset.uri, asset.width, asset.height);
+      prepareMsRef.current = Date.now() - prepareStart;
     } catch (err) {
       if (run !== identifyRun.current) return;
       toUserError(err, 'scan-photo');
@@ -334,11 +339,16 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
       return;
     }
     if (run !== identifyRun.current) return;
-    setSentAt(Date.now());
+    const requestStart = Date.now();
+    setSentAt(requestStart);
+    // Only the first identify of a freshly shrunk photo counts its shrinking.
+    const prepareMs = prepareMsRef.current;
+    prepareMsRef.current = null;
+    setScanTiming(null);
 
     try {
       scanIdRef.current = null;
-      const { matches: rawMatches, imageInsights, scanId, notSure: unsure, severalPins: several, pinCount } = await identifyPin(
+      const { matches: rawMatches, imageInsights, scanId, notSure: unsure, severalPins: several, pinCount, serverTimings, cached } = await identifyPin(
         image.base64,
         image.mimeType,
         session?.access_token,
@@ -376,6 +386,7 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
         return;
       }
 
+      setScanTiming({ prepareMs, requestMs: Date.now() - requestStart, server: serverTimings, cached });
       setMatches(resolved);
       setNotSure(unsure);
       setResultKey(k => k + 1);
@@ -785,6 +796,7 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
                 candidates={matches}
                 insights={insights}
                 showDetails={access.isAdmin || access.isAppCreator}
+                timing={scanTiming}
                 onConfirm={handleConfirm}
                 onOpenPin={handleOpenPin}
                 onAddPhoto={handleAddPhoto}

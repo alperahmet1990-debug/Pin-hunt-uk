@@ -27,6 +27,30 @@ export interface IdentifyResult {
   severalPins: boolean;
   /** How many pins the server counted when severalPins is true, else null. */
   pinCount: number | null;
+  /** The server's stage durations in ms (admin scan details); null from older servers or a cached answer. */
+  serverTimings: Record<string, number> | null;
+  /** The server answered from an earlier scan of the same photo. */
+  cached: boolean;
+}
+
+/** How long one scan took, for the admin scan details. */
+export interface ScanTiming {
+  /** Shrinking the photo on the phone; null when the photo was already prepared (Try again). */
+  prepareMs: number | null;
+  /** From sending the photo to the matches being ready (upload, server, download, pin lookup). */
+  requestMs: number;
+  server: Record<string, number> | null;
+  cached: boolean;
+}
+
+/** Only the numeric stage durations from the server's timings. */
+export function parseServerTimings(raw: unknown): Record<string, number> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 export interface IdentifyOptions {
@@ -137,6 +161,8 @@ export async function identifyPin(
       status?: unknown;
       severalPins?: unknown;
       pinCount?: unknown;
+      timings?: unknown;
+      cached?: unknown;
     };
     const severalPins = data.severalPins === true;
     const pinCount = Number(data.pinCount);
@@ -147,6 +173,8 @@ export async function identifyPin(
       scanId: typeof data.scanId === 'string' ? data.scanId : null,
       severalPins,
       pinCount: severalPins && Number.isInteger(pinCount) && pinCount >= 2 ? pinCount : null,
+      serverTimings: parseServerTimings(data.timings),
+      cached: data.cached === true,
     };
   } catch (err) {
     if (timedOut) throw new Error(SCAN_TIMEOUT_MESSAGE);

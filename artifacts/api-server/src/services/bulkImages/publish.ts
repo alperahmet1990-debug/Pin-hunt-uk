@@ -25,12 +25,14 @@
  * Re-running after a partial failure is safe: storage uses upsert, and an
  * existing pin_images row for this item is reused.
  */
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PinRepository } from "@workspace/pin-repository";
 import { watermarkPinPhoto } from "../watermark";
 import { BUCKET, download } from "./pipeline";
 import { logRetry, withRetry, type RetryOptions } from "./retry";
 import { queuePublishedPhoto } from "../pictureIndex/queue";
+import { isOwnPublicUrl } from "./ownUrl";
 
 export const BULK_SOURCE = "pinhunt_bulk_upload";
 /** The credit on a matcher photo that isn't from an authorised seller ("Photo: PinHunt admin"). */
@@ -50,6 +52,25 @@ export interface PublishableItem {
   matched_pinhunt_id: string | null;
   cleaned_path: string | null;
   cleaned_sha256: string | null;
+  /** Set once the item has been published: a later publish is a replacement (crop & clean again). */
+  published_image_url?: string | null;
+}
+
+/**
+ * The public file for this publish. The first is bulk-<item>.jpg (what the
+ * recrop tooling and audit SQL expect); a re-cleaned photo published later
+ * gets bulk-<item>-<hash>.jpg, so phones and the CDN don't keep showing the
+ * cached old one, and a retry of the same file reuses the same path.
+ */
+export function publicPathFor(
+  pinId: string,
+  item: Pick<PublishableItem, "id" | "cleaned_sha256" | "published_image_url"> & { cleaned_path?: string | null },
+): string {
+  if (!item.published_image_url) return `${pinId}/bulk-${item.id}.jpg`;
+  // No stored hash (older rows): name it after the cleaned file instead, so a retry still reuses the path.
+  const tag = (item.cleaned_sha256 ?? "").slice(0, 12)
+    || createHash("sha256").update(item.cleaned_path ?? `${item.id}:${item.published_image_url}`).digest("hex").slice(0, 12);
+  return `${pinId}/bulk-${item.id}-${tag}.jpg`;
 }
 
 /**
@@ -129,8 +150,8 @@ export async function publishItem(
   const pinRow = pin as { id: string; image_url: string | null };
 
   // Is the current image one this item already published (a retry)?
-  const ownPrefix = `/pin-catalogue/${pinRow.id}/bulk-${item.id}.jpg`;
-  const currentIsOurs = !!pinRow.image_url && pinRow.image_url.includes(ownPrefix);
+  // Any of this item's own files (first publish, -crop, or a re-cleaned -<hash>).
+  const currentIsOurs = isOwnPublicUrl(pinRow.image_url, pinRow.id, item.id);
   if (pinRow.image_url && !currentIsOurs && !opts.replaceExisting) {
     throw new PublishBlockedError(
       "This pin already has a catalogue photo. Confirm the replacement to publish.",
@@ -142,7 +163,7 @@ export async function publishItem(
   const storage = deps.db.storage;
   const cleaned = await download(deps.db, item.cleaned_path, deps.retry);
   const watermarked = await watermarkPinPhoto(cleaned);
-  const publicPath = `${pinRow.id}/bulk-${item.id}.jpg`;
+  const publicPath = publicPathFor(pinRow.id, item);
   await withRetry(async () => {
     const { error: upErr } = await storage.from("pin-catalogue")
       .upload(publicPath, watermarked, { contentType: "image/jpeg", upsert: true });
@@ -184,10 +205,18 @@ export async function publishItem(
     }
     if (insErr) throw new Error(`Could not record image provenance: ${insErr.message}`);
     pinImageId = (inserted as { id: string }).id;
-  } else if (credit) {
-    // A retry: make sure the existing row carries the credit (ignored before 092).
-    await deps.db.from("pin_images").update({ attribution_text: credit, attribution_required: true })
-      .eq("id", pinImageId).is("attribution_text", null);
+  } else {
+    // A retry, or a re-cleaned photo replacing this item's earlier one (or
+    // putting back one that was taken down): the row follows the new file.
+    const { error: upErr } = await deps.db.from("pin_images").update({
+      image_url: publicUrl, content_hash: item.cleaned_sha256, status: "approved",
+    }).eq("id", pinImageId);
+    if (upErr) throw new Error(`Could not update image provenance: ${upErr.message}`);
+    if (credit) {
+      // Make sure the existing row carries the credit (ignored before 092).
+      await deps.db.from("pin_images").update({ attribution_text: credit, attribution_required: true })
+        .eq("id", pinImageId).is("attribution_text", null);
+    }
   }
 
   await withRetry(() => deps.pinRepo.updatePin(item.matched_pinhunt_id!, { imageUrl: publicUrl, needsFrontImage: false }), retry);

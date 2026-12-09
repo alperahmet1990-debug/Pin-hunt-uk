@@ -184,7 +184,9 @@ async function kick(batchId: string, stages: Array<"match" | "clean"> = ["match"
 
 const ITEM_LIST_COLUMNS =
   "id, status, failed_stage, error, original_filename, original_path, cleaned_path, top_confidence, match_band, " +
-  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, width, height, created_at, updated_at";
+  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, width, height, created_at, updated_at, " +
+  // The Matching view shows how long each photo has been matching.
+  "matching_started_at";
 
 export const COUNT_KEYS = [
   "uploaded", "matching", "suggested", "unmatched", "flagged", "skipped",

@@ -7,7 +7,7 @@ Numbering: 079 is `079_market_price_requests.sql` on main (merged while this PR 
 ## Status
 
 - **Staging:** applied 9 Dec 2026 (at the maintainer's request, through a copy with a project guard) and verified: `ALL 080 CHECKS PASSED`.
-- **Production:** not applied.
+- **Production:** applied 9 Dec 2026 (at the maintainer's request, through a copy with a project guard; restore point: the 07:24 UTC daily backup that day). Checked with read-only queries instead of `080_verify.sql`, which writes test users: column, private JPEG-only bucket, exactly one admin-only read policy and no write policy, account deletion lists the bucket, and only `service_role` can call `list_account_storage_objects`.
 - Check 3d (a collector can't delete raw photos) also passes when hosted Supabase refuses the delete outright: its `storage.protect_delete` trigger blocks every direct delete from storage tables in SQL (SQLSTATE 42501). Local PGlite replays have no such trigger.
 
 ## Why

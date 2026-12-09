@@ -28,6 +28,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useCommunity } from '@/hooks/useCommunity';
+import { usePushPrompt } from '@/hooks/usePushPrompt';
 import { Avatar } from '@/components/Avatar';
 import { radius, spacing } from '@/constants/theme';
 import { formatMatchSummary, matchOpeningMessage, MATCH_PINS_LIMIT } from '@/utils/tradeMatch';
@@ -51,6 +52,7 @@ export default function StartConversationScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { repo, userId } = useCommunity();
+  const askForPush = usePushPrompt();
 
   const { collection } = useCollection();
   const matchTheyHave = Number(params.matchTheyHave ?? 0);
@@ -133,6 +135,7 @@ export default function StartConversationScreen() {
           // The conversation and text went through; the pins can be shared again from chat.
         }
       }
+      askForPush();
       // Replace this screen with the chat screen
       router.replace({ pathname: '/community/chat/[id]' as any, params: { id: conv.id } });
     } catch (e) {

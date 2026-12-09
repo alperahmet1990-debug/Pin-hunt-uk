@@ -1,0 +1,180 @@
+/**
+ * Push notifications, app side (#35): permission is never asked at launch,
+ * only once after a first message or trade; the token is registered with the
+ * API; a tap opens the right screen; sign-out removes the device.
+ */
+import React from 'react';
+import { act, render, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Notifications from 'expo-notifications';
+import { ASKED_KEY, askOnce, forgetDevice, pushRoute, registerIfAllowed, TOKEN_KEY } from '@/lib/pushNotifications';
+
+const mockPush = jest.fn();
+let mockNavKey: string | undefined = 'root';
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush }),
+  useRootNavigationState: () => (mockNavKey ? { key: mockNavKey } : undefined),
+}));
+
+let mockSession: { access_token: string; user: { id: string } } | null = null;
+jest.mock('@/context/AuthContext', () => ({
+  useAuth: () => ({ session: mockSession }),
+}));
+
+import { PushNotificationsHandler } from '@/components/PushNotificationsHandler';
+
+const N = Notifications as unknown as typeof Notifications & { __tap: (data: unknown) => void };
+const TOKEN = 'ExponentPushToken[testtesttesttesttestte]';
+const push = () => (globalThis as unknown as { __push: Record<string, unknown> }).__push;
+const fetchMock = jest.fn();
+const perm = () => Notifications.getPermissionsAsync as unknown as jest.Mock;
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  (globalThis as unknown as { __push: Record<string, unknown> }).__push = {};
+  await AsyncStorage.clear();
+  fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ registered: true }) });
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  mockSession = null;
+  mockNavKey = 'root';
+  perm().mockReset().mockResolvedValue({ granted: false, canAskAgain: true, status: 'undetermined' });
+});
+
+const granted = { granted: true, canAskAgain: true, status: 'granted' };
+const undetermined = { granted: false, canAskAgain: true, status: 'undetermined' };
+
+describe('pushRoute: where a tap opens', () => {
+  it('a message opens its chat, a trade its trade, an admin alert its lane', () => {
+    expect(pushRoute({ conversationId: 'c0ffee00-0000-4000-8000-000000000001', kind: 'message' }))
+      .toBe('/community/chat/c0ffee00-0000-4000-8000-000000000001');
+    expect(pushRoute({ tradeId: 't-1', kind: 'trade' })).toBe('/trade/t-1');
+    expect(pushRoute({ screen: 'admin-review', lane: 'board_photos' }))
+      .toEqual({ pathname: '/admin/review-run', params: { lane: 'board_photos' } });
+    expect(pushRoute({ screen: 'admin-review' })).toBe('/admin/review-hub');
+  });
+
+  it('ignores anything it does not recognise or that is not an id', () => {
+    expect(pushRoute(null)).toBeNull();
+    expect(pushRoute({})).toBeNull();
+    expect(pushRoute({ conversationId: '../../admin' })).toBeNull();
+    expect(pushRoute({ tradeId: 42 })).toBeNull();
+    expect(pushRoute({ screen: 'admin-review', lane: 'nope' })).toBe('/admin/review-hub');
+    expect(pushRoute({ screen: 'settings' })).toBeNull();
+  });
+});
+
+describe('askOnce: the permission prompt', () => {
+  it('asks the first time, then registers the token with the API', async () => {
+    push().answer = granted;
+    perm()
+      .mockResolvedValueOnce(undetermined)
+      .mockResolvedValue(granted) as never;
+    expect(await askOnce('access-1')).toBe(true);
+    expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/push\/tokens$/);
+    expect(init.method).toBe('POST');
+    expect(init.headers.Authorization).toBe('Bearer access-1');
+    expect(JSON.parse(init.body)).toEqual({ token: TOKEN, platform: 'ios' });
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBe(TOKEN);
+  });
+
+  it('never asks twice, whatever the answer was', async () => {
+    perm().mockResolvedValue(undetermined) as never;
+    push().answer = { granted: false, canAskAgain: true, status: 'denied' };
+    expect(await askOnce('access-1')).toBe(false);
+    expect(await askOnce('access-1')).toBe(false);
+    expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not ask when the phone will not show the prompt again', async () => {
+    perm().mockResolvedValue({ granted: false, canAskAgain: false, status: 'denied' }) as never;
+    expect(await askOnce('access-1')).toBe(false);
+    expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem(ASKED_KEY)).toBe('1');
+  });
+
+  it('signed out: nothing at all', async () => {
+    expect(await askOnce(undefined)).toBe(false);
+    expect(Notifications.getPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it('a failed registration is not an error the collector sees', async () => {
+    perm().mockResolvedValue(granted) as never;
+    fetchMock.mockRejectedValue(new Error('offline'));
+    await expect(askOnce('access-1')).resolves.toBe(false);
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+});
+
+describe('registerIfAllowed and forgetDevice', () => {
+  it('without permission, no token is read and nothing is sent', async () => {
+    perm().mockResolvedValue(undetermined) as never;
+    expect(await registerIfAllowed('access-1')).toBe(false);
+    expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sign-out removes this device from the account', async () => {
+    await AsyncStorage.setItem(TOKEN_KEY, TOKEN);
+    await forgetDevice('access-1');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/push\/tokens$/);
+    expect(init.method).toBe('DELETE');
+    expect(JSON.parse(init.body)).toEqual({ token: TOKEN });
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
+  it('sign-out with no registered device sends nothing, and never throws', async () => {
+    await forgetDevice('access-1');
+    expect(fetchMock).not.toHaveBeenCalled();
+    await AsyncStorage.setItem(TOKEN_KEY, TOKEN);
+    fetchMock.mockRejectedValue(new Error('offline'));
+    await expect(forgetDevice('access-1')).resolves.toBeUndefined();
+  });
+});
+
+describe('PushNotificationsHandler', () => {
+  it('never asks for permission at launch', async () => {
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    perm().mockResolvedValue(undetermined) as never;
+    await render(<PushNotificationsHandler />);
+    await waitFor(() => expect(Notifications.getPermissionsAsync).toHaveBeenCalled());
+    expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('registers on sign-in when permission was already given', async () => {
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    perm().mockResolvedValue(granted) as never;
+    await render(<PushNotificationsHandler />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+  });
+
+  it('a tap opens the conversation', async () => {
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    await render(<PushNotificationsHandler />);
+    await act(async () => N.__tap({ conversationId: 'conv-9', kind: 'message' }));
+    expect(mockPush).toHaveBeenCalledWith('/community/chat/conv-9');
+  });
+
+  it('the tap that launched the app opens its trade, once', async () => {
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    push().launch = { notification: { request: { content: { data: { tradeId: 'tr-1' } } } } };
+    const { rerender } = await render(<PushNotificationsHandler />);
+    await act(async () => { await rerender(<PushNotificationsHandler />); });
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith('/trade/tr-1');
+  });
+
+  it('a tap before sign-in waits until someone is signed in', async () => {
+    const { rerender } = await render(<PushNotificationsHandler />);
+    await act(async () => N.__tap({ tradeId: 'tr-2' }));
+    expect(mockPush).not.toHaveBeenCalled();
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    await act(async () => { await rerender(<PushNotificationsHandler />); });
+    expect(mockPush).toHaveBeenCalledWith('/trade/tr-2');
+  });
+});

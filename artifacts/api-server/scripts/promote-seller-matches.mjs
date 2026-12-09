@@ -29,6 +29,8 @@
  * (same PinHunt id) before its photo. Existing production pins are never changed.
  *
  * Prints counts only. Never publishes, never replaces a pin's photo.
+ * import --apply is refused while bulk publishing is paused (the default since
+ * 9 Dec 2026): it needs BULK_AUTOMATION_ENABLED=true in the settings file.
  */
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -281,6 +283,10 @@ async function inProduction(o, env, log, confirm) {
 
 export async function main(argv = process.argv.slice(2), env = process.env, { log = (m) => console.log(m), confirm = confirmWrite, createClient, exit } = {}) {
   const o = parseArgs(argv);
+  // Paused with the matcher's bulk confirming (services/bulkImages/automation.ts): check and dry runs still work.
+  if (o.apply && env.BULK_AUTOMATION_ENABLED !== "true") {
+    throw new Error("importing is paused while seller additions are reviewed (9 Dec 2026). Set BULK_AUTOMATION_ENABLED=true in the production settings file to lift the pause.");
+  }
   if (o.mode === "export") return exportFromStaging(o, env, log, { createClient, exit });
   return inProduction(o, env, log, confirm);
 }

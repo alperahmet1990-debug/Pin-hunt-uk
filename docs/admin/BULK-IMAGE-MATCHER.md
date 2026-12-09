@@ -88,6 +88,18 @@ Admin → Bulk Image Matcher → **Published photos** lists every matcher photo 
 
 Picture-index entries (look-alike search) for a taken-down photo are left in place: the photo still shows the right pin.
 
+## Reviewing eBay additions (migration 115)
+
+Since 9 Dec 2026, bulk confirming and publishing are **paused**: the batch screen hides **Auto-confirm**, **Confirm all confident** and **Publish all**, the server refuses them (409 `automation_paused`), and `promote-seller-matches.mjs import --apply` and `bulk-images-publish.mjs --apply` stop before connecting. Counting with Auto-confirm, dry runs and one-at-a-time Confirm and Publish still work. Set `BULK_AUTOMATION_ENABLED=true` on the API (and in the shell for the scripts) to lift the pause.
+
+Admin → Bulk Image Matcher → **Review eBay additions**:
+
+- **Photos**: seller photos (any matcher item linked from `seller_photos`) that a pin page still shows, newest first, with the seller, the eBay listing and counts per seller. **Confirm** keeps one and takes it out of the queue. **Remove** (pick a reason) takes it down exactly as Published photos does: the pin goes back to its earlier photo or to none. A removed photo can only be reopened in its batch.
+- **Waiting to go live**: seller photos confirmed but never published. **Publish** one at a time (asks before replacing a photo the pin already has) or **Reject** it.
+- **New pins**: live pins made from a seller listing (`external_identifiers.sellerListingUrl`; drafts stay in their batch's Drafts tab). **Remove** hides the pin (`is_searchable=false`, `catalogue_status='archived'`); collectors who own it still see it. **Undo** puts back exactly what it was.
+
+Decisions are kept in `catalogue_addition_reviews` (service role only). Without migration 115 the screen says so and changes nothing.
+
 ## Not done yet / next
 
 - **Not yet run against real photos or staging.** This container had no credentials.

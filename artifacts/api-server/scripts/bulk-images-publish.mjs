@@ -9,6 +9,9 @@
  *            a pin_images row with the seller credit
  * Never matches, never confirms a match, never replaces a pin's existing photo.
  *
+ * --apply is refused while bulk publishing is paused (the default since
+ * 9 Dec 2026): it needs BULK_AUTOMATION_ENABLED=true in the settings file.
+ *
  * Dry run without --apply (reads only; agents may run it). Staging by default
  * (staging guard); --production <ref> targets production through
  * lib/production-guard.mjs, and --apply there also asks for the ref to be
@@ -42,6 +45,10 @@ try {
   opts = core.parsePublishArgs(process.argv.slice(2));
 } catch (err) {
   fail(`${err.message}\nUsage: see the header of scripts/bulk-images-publish.mjs.`);
+}
+// Paused with the matcher's Publish all (services/bulkImages/automation.ts): dry runs still work.
+if (opts.apply && process.env.BULK_AUTOMATION_ENABLED !== "true") {
+  fail("Bulk publishing is paused while seller additions are reviewed (9 Dec 2026). Publish photos one at a time in Admin, or set BULK_AUTOMATION_ENABLED=true in the settings file to lift the pause.");
 }
 
 // A guard always runs before any client exists: staging by default, or

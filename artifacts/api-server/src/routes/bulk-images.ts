@@ -57,6 +57,10 @@ import { publishItem, PublishBlockedError } from "../services/bulkImages/publish
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
 import { listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
+import {
+  confirmPhoto, confirmPin, loadPhotoQueue, loadPinQueue, pagePhotos, pagePins, photoCounts, pinCounts,
+  removePhoto, removePin, REVIEW_STATES, ReviewError, undoDecision, type ReviewState,
+} from "../services/bulkImages/additionsReview";
 
 /** Pixian's free test mode returns watermarked results: fine for staging trials, never for production images. */
 const pixianTestMode = () => (process.env.PIXIAN_TEST_MODE ?? "").toLowerCase() === "true";
@@ -66,6 +70,7 @@ import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
 import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
 import { autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { AUTOMATION_PAUSED_CODE, AUTOMATION_PAUSED_MESSAGE, bulkAutomationPaused } from "../services/bulkImages/automation";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 
 const router: IRouter = Router();
@@ -119,6 +124,13 @@ async function guard(req: AdminRequest, res: Response, next: NextFunction) {
   } catch {
     res.status(500).json({ error: "Auth check failed" });
   }
+}
+
+/** 409 when bulk confirming/publishing is paused (services/bulkImages/automation.ts). Returns true if it refused. */
+function refusePaused(res: Response): boolean {
+  if (!bulkAutomationPaused()) return false;
+  res.status(409).json({ error: AUTOMATION_PAUSED_MESSAGE, code: AUTOMATION_PAUSED_CODE });
+  return true;
 }
 
 const fail = (res: Response, err: unknown) => {
@@ -309,7 +321,7 @@ router.get("/admin/bulk-images/batches/:id", guard, async (req, res) => {
       running: isRunning(batch.id),
       accuracyRunning: batchAccuracyRunning(batch.id),
       paused: pausedReasons(batch.id),
-      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode() },
+      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode(), bulkAutomationPaused: bulkAutomationPaused() },
       publishing: publishProgress(batch.id),
       items: items.map(({ original_path, cleaned_path, candidates, ...rest }) => {
         const list = (Array.isArray(candidates) ? candidates : []) as Array<{ pinhuntId: string; title: string }>;
@@ -739,10 +751,12 @@ router.post("/admin/bulk-images/drafts/:pinhuntId/reject", guard, async (_req, r
  */
 router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: AdminRequest, res) => {
   try {
+    // Counting what would be confirmed still works while paused; applying doesn't.
+    const apply = (req.body ?? {}).apply === true;
+    if (apply && refusePaused(res)) return;
     const db = getServiceClient();
     const batch = await loadBatch(String(req.params.id));
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
-    const apply = (req.body ?? {}).apply === true;
     const { data, error } = await db.from("bulk_image_items")
       .select("id, status, match_band, match_verified, top_confidence, candidates, description, cleaned_path")
       .eq("batch_id", batch.id).eq("status", "suggested").limit(5000);
@@ -853,6 +867,7 @@ async function confirmOne(
  */
 router.post("/admin/bulk-images/batches/:id/confirm-confident", guard, async (req: AdminRequest, res) => {
   try {
+    if (refusePaused(res)) return;
     const batch = await loadBatch(String(req.params.id));
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
     const ids = (Array.isArray(req.body?.itemIds) ? req.body.itemIds : []).filter((x: unknown): x is string => typeof x === "string").slice(0, 500);
@@ -1051,7 +1066,7 @@ router.get("/admin/bulk-images/batches/:id/summary", guard, async (req, res) => 
       accuracyRunning: batchAccuracyRunning(batch.id),
       paused: pausedReasons(batch.id),
       publishing: publishProgress(batch.id),
-      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode() },
+      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode(), bulkAutomationPaused: bulkAutomationPaused() },
     });
   } catch (err) { fail(res, err); }
 });
@@ -1064,6 +1079,7 @@ router.get("/admin/bulk-images/batches/:id/summary", guard, async (req, res) => 
  */
 router.post("/admin/bulk-images/batches/:id/publish-all", guard, async (req: AdminRequest, res) => {
   try {
+    if (refusePaused(res)) return;
     const batch = await loadBatch(String(req.params.id));
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
     if (!batch.permission_public_display) {
@@ -1232,6 +1248,95 @@ interface SellerListingRow {
  * by `q`) a page at a time (`offset`), so a pin titled only by character can
  * be picked from its set's pictures.
  */
+// ── Review eBay additions (services/bulkImages/additionsReview.ts) ───────────
+
+const reviewFail = (res: Response, err: unknown) => {
+  if (err instanceof ReviewError || err instanceof TakeDownError) { res.status(err.status).json({ error: err.message }); return; }
+  fail(res, err);
+};
+const reviewState = (v: unknown): ReviewState => (REVIEW_STATES.includes(v as ReviewState) ? v as ReviewState : "to_review");
+const offsetOf = (v: unknown) => Math.max(0, Number.parseInt(String(v ?? "0"), 10) || 0);
+const reasonOf = (body: unknown) => {
+  const r = (body as { reason?: unknown } | undefined)?.reason;
+  return typeof r === "string" ? r.trim().slice(0, 200) : "";
+};
+
+router.get("/admin/bulk-images/review/summary", guard, async (_req, res) => {
+  try {
+    const db = getServiceClient();
+    const [photos, pins] = await Promise.all([loadPhotoQueue(db), loadPinQueue(db)]);
+    res.json({ photos: photoCounts(photos), pins: pinCounts(pins), bulkAutomationPaused: bulkAutomationPaused() });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/photos", guard, async (req, res) => {
+  try {
+    const seller = typeof req.query.seller === "string" && req.query.seller ? req.query.seller : null;
+    const page = pagePhotos(await loadPhotoQueue(getServiceClient()), { state: reviewState(req.query.state), seller, offset: offsetOf(req.query.offset) });
+    res.json(page);
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/waiting", guard, async (_req, res) => {
+  try {
+    const db = getServiceClient();
+    const { waiting } = await loadPhotoQueue(db);
+    const page = waiting.slice(0, 100);
+    const urls = await signed(db, page.flatMap((w) => [w.originalPath, w.cleanedPath ?? ""]));
+    res.json({
+      total: waiting.length,
+      photos: page.map(({ originalPath, cleanedPath, ...w }) => ({
+        ...w,
+        originalUrl: urls.get(originalPath) ?? null,
+        cleanedUrl: cleanedPath ? urls.get(cleanedPath) ?? null : null,
+      })),
+    });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/pins", guard, async (req, res) => {
+  try {
+    res.json(pagePins(await loadPinQueue(getServiceClient()), { state: reviewState(req.query.state), offset: offsetOf(req.query.offset) }));
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/photos/:itemId/confirm", guard, async (req: AdminRequest, res) => {
+  try {
+    await confirmPhoto(getServiceClient(), String(req.params.itemId), req.adminId!);
+    res.json({ state: "confirmed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/photos/:itemId/remove", guard, async (req: AdminRequest, res) => {
+  try {
+    const result = await removePhoto(getServiceClient(), getPinRepo(), String(req.params.itemId), req.adminId!, reasonOf(req.body));
+    res.json({ state: "removed", ...result });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/pins/:pinId/confirm", guard, async (req: AdminRequest, res) => {
+  try {
+    await confirmPin(getServiceClient(), String(req.params.pinId), req.adminId!);
+    res.json({ state: "confirmed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/pins/:pinId/remove", guard, async (req: AdminRequest, res) => {
+  try {
+    await removePin(getServiceClient(), String(req.params.pinId), req.adminId!, reasonOf(req.body));
+    res.json({ state: "removed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/:kind/:id/undo", guard, async (req, res) => {
+  try {
+    const kind = req.params.kind === "photos" ? "photo" : req.params.kind === "pins" ? "pin" : null;
+    if (!kind) { res.status(404).json({ error: "Not found" }); return; }
+    await undoDecision(getServiceClient(), kind, String(req.params.id));
+    res.json({ state: "to_review" });
+  } catch (err) { reviewFail(res, err); }
+});
+
 router.get("/admin/bulk-images/search", guard, async (req, res) => {
   try {
     const raw = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 300) : "";

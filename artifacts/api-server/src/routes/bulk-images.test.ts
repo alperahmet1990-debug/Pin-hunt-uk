@@ -2,7 +2,7 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Gates for the bulk image matcher routes. All upstreams are mocked.
-const state = vi.hoisted(() => ({ isAppCreator: true, inserted: [] as unknown[], pageCalls: [] as unknown[], items: [] as Array<Record<string, unknown>> }));
+const state = vi.hoisted(() => ({ isAppCreator: true, inserted: [] as unknown[], pageCalls: [] as unknown[], items: [] as Array<Record<string, unknown>>, catalogue: [] as string[], wordSearches: [] as string[] }));
 
 vi.mock("@workspace/pin-repository", async (importOriginal) => {
   const real = await importOriginal<typeof import("@workspace/pin-repository")>();
@@ -11,8 +11,9 @@ vi.mock("@workspace/pin-repository", async (importOriginal) => {
     ...real,
     createSupabasePinRepository: () => ({
       searchPinsPage: async (q: string, f: unknown) => { state.pageCalls.push({ q, f }); return { pins: [pin("PHUK-10000001"), pin("PHUK-10000002")], total: 45 }; },
-      searchPins: async () => [pin("PHUK-10000003")],
+      searchPins: async (q: string) => { state.wordSearches.push(q); return [pin("PHUK-10000003")]; },
       getPinByPinhuntId: async (id: string) => pin(id),
+      getPinsByIds: async (ids: string[]) => ids.filter((id) => state.catalogue.includes(id)).map(pin),
     }),
     createSupabaseUserRepository: () => ({ getPinAndPopReferences: async () => ({}) }),
   };
@@ -24,6 +25,9 @@ vi.mock("@supabase/supabase-js", () => ({
     from: (table: string) => table === "bulk_image_items" ? itemsTable() : ({
       select: () => ({
         eq: () => ({
+          // Pin & Pop link lookups (services/pinAndPopIdSearch.ts): no linked pins here.
+          limit: async () => ({ data: [], error: null }),
+          eq: () => ({ limit: async () => ({ data: [], error: null }) }),
           single: async () => ({ data: { is_app_creator: state.isAppCreator }, error: null }),
           maybeSingle: async () => ({ data: table === "bulk_image_batches" ? { id: "B", status: "open" } : null, error: null }),
         }),
@@ -76,6 +80,8 @@ describe("bulk image matcher routes", () => {
     state.isAppCreator = true;
     state.inserted = [];
     state.pageCalls = [];
+    state.catalogue = [];
+    state.wordSearches = [];
   });
   afterEach(() => { delete process.env.BULK_IMAGE_MATCHER_ENABLED; });
 
@@ -117,6 +123,41 @@ describe("bulk image matcher routes", () => {
     // Without a set: the plain search, as before.
     const plain = await request(app).get("/api/admin/bulk-images/search").query({ q: "lumiere" }).set("Authorization", "Bearer t");
     expect(plain.body).toMatchObject({ more: false, results: [{ pinhuntId: "PHUK-10000003" }] });
+  });
+
+  it("finds a pin by its Pin & Pop id: just the number, a named id, or a pasted page", async () => {
+    const search = (q: string) => request(app).get("/api/admin/bulk-images/search").query({ q }).set("Authorization", "Bearer t");
+    state.catalogue = ["PHUK-10102829"];
+
+    // Just the number: that pin first, then the word search (numbers are in some titles).
+    const bare = await search("102829");
+    expect(bare.status).toBe(200);
+    expect(bare.body.results.map((r: { pinhuntId: string }) => r.pinhuntId)).toEqual(["PHUK-10102829", "PHUK-10000003"]);
+    expect(bare.body.pinAndPopLink).toEqual({ id: "102829", found: true, pageUrl: "https://pinandpop.com/pins/102829" });
+    expect(state.wordSearches).toEqual(["102829"]);
+
+    // Named or pasted: that pin only.
+    for (const q of ["P&P 102829", "https://pinandpop.com/pins/102829"]) {
+      const res = await search(q);
+      expect(res.body.results.map((r: { pinhuntId: string }) => r.pinhuntId)).toEqual(["PHUK-10102829"]);
+      expect(res.body.pinAndPopLink).toMatchObject({ id: "102829", found: true });
+    }
+    expect(state.wordSearches).toEqual(["102829"]);
+
+    // A named id with no pin says so; a number with no pin is just words, no Pin & Pop claim.
+    expect((await search("P&P 555")).body).toMatchObject({ results: [], pinAndPopLink: { id: "555", found: false } });
+    const words = await search("#1783");
+    expect(words.body.results.map((r: { pinhuntId: string }) => r.pinhuntId)).toEqual(["PHUK-10000003"]);
+    expect(words.body.pinAndPopLink).toBeUndefined();
+  });
+
+  it("still finds a pin by its PinHunt id, and searches a number inside a set as words", async () => {
+    state.catalogue = ["PHUK-00000042"];
+    const res = await request(app).get("/api/admin/bulk-images/search").query({ q: "PHUK-00000042" }).set("Authorization", "Bearer t");
+    expect(res.body.results.map((r: { pinhuntId: string }) => r.pinhuntId)).toEqual(["PHUK-00000042"]);
+    expect(res.body.pinAndPopLink).toBeUndefined();
+    await request(app).get("/api/admin/bulk-images/search").query({ set: "Beauty and the Beast", q: "12" }).set("Authorization", "Bearer t");
+    expect(state.pageCalls).toEqual([{ q: "12", f: { status: "active", collection: "Beauty and the Beast", limit: 30, offset: 0 } }]);
   });
 
   it("Match again sends an undecided photo back to be matched, and refuses confirmed or busy ones", async () => {

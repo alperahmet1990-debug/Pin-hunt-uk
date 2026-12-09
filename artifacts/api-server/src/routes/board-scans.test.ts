@@ -42,7 +42,12 @@ vi.mock("@workspace/integrations-openai-ai-server", () => ({
 vi.mock("../services/boardScan/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/boardScan/store")>()),
   boardDb: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { is_admin: state.isAdmin, is_app_creator: state.isAppCreator }, error: null }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({
+      single: async () => ({ data: { is_admin: state.isAdmin, is_app_creator: state.isAppCreator }, error: null }),
+      // Pin & Pop link lookups (services/pinAndPopIdSearch.ts): no linked pins here.
+      limit: async () => ({ data: [], error: null }),
+      eq: () => ({ limit: async () => ({ data: [], error: null }) }),
+    }) }) }),
   }),
   countScansSince: async () => state.todayCount,
   findScanByHash: async () => state.existing,
@@ -262,6 +267,24 @@ describe("board review extras", () => {
     state.isAppCreator = true;
     const creator = await search();
     expect(creator.body.pins[0]).toMatchObject({ pinId: "PHUK-1", referenceUrl: "https://pinandpop.example/1.jpg" });
+  });
+
+  it("finds a pin by its Pin & Pop id: just the number, a named id, or a pasted page", async () => {
+    const search = (q: string) => request(app).get("/api/admin/board-scans-pin-search").query({ q }).set("Authorization", "Bearer t");
+    state.pageQueries = [];
+    // Just the number: the imported pin first, then the word search's first page.
+    const bare = await search("102829");
+    expect(bare.status).toBe(200);
+    expect(bare.body.pins[0]).toMatchObject({ pinId: "PHUK-10102829" });
+    expect(bare.body.pins).toHaveLength(30);
+    expect(bare.body.more).toBe(false);
+    expect(state.pageQueries).toEqual([expect.objectContaining({ q: "102829", offset: 0, limit: 30 })]);
+    // Named or pasted: that pin only, no word search.
+    for (const q of ["P&P 102829", "https://pinandpop.com/pins/102829"]) {
+      const res = await search(q);
+      expect(res.body.pins.map((p: { pinId: string }) => p.pinId)).toEqual(["PHUK-10102829"]);
+    }
+    expect(state.pageQueries).toHaveLength(1);
   });
 
   it("browses a set page by page, with or without words", async () => {

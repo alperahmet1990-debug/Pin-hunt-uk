@@ -58,6 +58,7 @@ import * as store from "../services/boardScan/store";
 import type { BoardScan, BoardScanItem, ExcludeReason } from "../services/boardScan/store";
 import { pixianConfigured } from "../services/pixian";
 import { describeAdminRefusal, describeTokenRejection } from "../services/auth/tokenDiagnostics";
+import { idQuery, mergeById, pinhuntIdsFor } from "../services/pinAndPopIdSearch";
 
 /** An HEIC/HEIF photo (iPhone's default), which the server's image library can't decode. */
 export function isHeicPhoto(buf: Buffer): boolean {
@@ -347,8 +348,21 @@ router.get("/admin/board-scans-pin-search", requireAdmin, async (req: AdminReque
     const q = cleanText(req.query.q, 100) ?? "";
     const set = cleanText(req.query.set, 120);
     const offset = Math.max(0, Math.min(Number(req.query.offset) || 0, 5_000));
+    // An id rather than words (services/pinAndPopIdSearch.ts): a pasted Pin & Pop
+    // page, "P&P 12345", just "12345", or a PHUK id. Inside a set it's words.
+    const byId = set ? null : idQuery(q);
+    if (byId) {
+      const repo = catalogueRepository();
+      const ids = await pinhuntIdsFor(byId, store.boardDb());
+      const idPins = ids.length ? await repo.getPinsByIds(ids) : [];
+      // Just a number can also be in titles (FiGPiN "Stitch (#1783)").
+      const wordPins = byId.alsoWords ? (await repo.searchPinsPage(q, { status: "active", limit: PICK_PAGE, offset: 0 })).pins : [];
+      const pins = mergeById(idPins, wordPins, PICK_PAGE);
+      res.json({ pins: await pickRows(pins, req.isAppCreator === true), total: pins.length, more: false });
+      return;
+    }
     if (!set && q.length < 2) { res.json({ pins: [], total: 0, more: false }); return; }
-    const exact = !set && /^PHUK-\d+$/i.test(q) ? await catalogueRepository().getPinByPinhuntId(q.toUpperCase()) : null;
+    const exact =!set && /^PHUK-\d+$/i.test(q) ? await catalogueRepository().getPinByPinhuntId(q.toUpperCase()) : null;
     const page = exact
       ? { pins: [exact], total: 1 }
       : await catalogueRepository().searchPinsPage(q, { status: "active", limit: PICK_PAGE, offset, ...(set ? { collection: set } : {}) });

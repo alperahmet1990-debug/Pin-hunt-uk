@@ -122,6 +122,17 @@ export default function BulkImageBatchesScreen() {
           </Text>
         </TouchableOpacity>
 
+        <TouchableOpacity testID="published-today-link" onPress={() => router.push('/admin/bulk-images/published-today' as Href)}
+          style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.h2, { color: colors.homeInk, flex: 1 }]}>Published today</Text>
+            <Feather name="chevron-right" size={18} color={colors.homeMuted} />
+          </View>
+          <Text style={[styles.meta, { color: colors.homeMuted }]}>
+            Every pin photo that went live today: bulk matcher, board scans, admin and contributor photos, with counts per route.
+          </Text>
+        </TouchableOpacity>
+
         <TouchableOpacity testID="seller-photos-link" onPress={() => router.push('/admin/bulk-images/seller-photos' as Href)}
           style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
           <View style={styles.rowBetween}>

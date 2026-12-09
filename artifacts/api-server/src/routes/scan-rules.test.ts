@@ -46,10 +46,10 @@ describe("scanTextTerms", () => {
 import { referencePlan, shouldCompare } from "../services/scanVerify";
 
 describe("app-scan PR 2: compare more, within the time", () => {
-  it("compares confident rankings only with SCAN_ALWAYS_COMPARE=true; never implausible ones", () => {
+  it("compares confident rankings too unless SCAN_ALWAYS_COMPARE=false; never implausible ones", () => {
     expect(shouldCompare("compare", {})).toBe(true);
-    expect(shouldCompare("confident", {})).toBe(false);
-    expect(shouldCompare("confident", { SCAN_ALWAYS_COMPARE: "true" })).toBe(true);
+    expect(shouldCompare("confident", {})).toBe(true);
+    expect(shouldCompare("confident", { SCAN_ALWAYS_COMPARE: "false" })).toBe(false);
     expect(shouldCompare("implausible", {})).toBe(false);
   });
 

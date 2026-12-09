@@ -4,6 +4,12 @@ Migration: `supabase/migrations/080_contributed_image_raw.sql`. Verify: `supabas
 
 Numbering: 079 is `079_market_price_requests.sql` on main (merged while this PR was open, so this was renumbered from 079), 078 is taken by the board-scanning branch (`078_board_scans.sql`) and 076 is used twice on main. 080 depends on none of them. If 080 is taken by the time this merges, renumber this file, the migration and the verify script.
 
+## Status
+
+- **Staging:** applied 9 Dec 2026 (at the maintainer's request, through a copy with a project guard) and verified: `ALL 080 CHECKS PASSED`.
+- **Production:** applied 9 Dec 2026 (at the maintainer's request, through a copy with a project guard; restore point: the 07:24 UTC daily backup that day). Checked with read-only queries instead of `080_verify.sql`, which writes test users: column, private JPEG-only bucket, exactly one admin-only read policy and no write policy, account deletion lists the bucket, and only `service_role` can call `list_account_storage_objects`.
+- Check 3d (a collector can't delete raw photos) also passes when hosted Supabase refuses the delete outright: its `storage.protect_delete` trigger blocks every direct delete from storage tables in SQL (SQLSTATE 42501). Local PGlite replays have no such trigger.
+
 ## Why
 
 The photo-to-catalogue flow (scan → "Add your photo" → Pixian clean-up → admin review → catalogue image) now keeps the photo **as the collector took it**, so the admin review page can show **raw | cleaned | Pin & Pop** side by side. The raw photo must be admin-only.

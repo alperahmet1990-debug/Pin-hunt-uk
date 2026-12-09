@@ -88,7 +88,7 @@ export interface PublishProgress {
   running: boolean; total: number; published: number; needsReplaceDecision: number; failed: number;
   startedAt: string; finishedAt: string | null; lastError: string | null;
 }
-interface Services { matching: boolean; pixian: boolean; pixianTestMode?: boolean }
+interface Services { matching: boolean; pixian: boolean; pixianTestMode?: boolean; bulkAutomationPaused?: boolean }
 interface BatchData {
   batch: {
     id: string; title: string; supplier_name: string; permission_public_display: boolean; permission_notes?: string | null;
@@ -330,10 +330,15 @@ export default function BulkImageBatchScreen() {
         {data.paused.match && <Notice text={data.paused.match} />}
         {data.paused.clean && <Notice text={data.paused.clean} />}
 
-        {tab === 'review' && (
+        {data.services.bulkAutomationPaused && (tab === 'review' || tab === 'publish') && (
+          <Notice text="Auto-confirm, Confirm all confident and Publish all are paused while seller additions are reviewed. Confirm and publish photos one at a time." />
+        )}
+        {tab === 'review' && !data.services.bulkAutomationPaused && (
           <AutoConfirmBar batchId={data.batch.id} suggested={data.items.filter((i) => i.status === 'suggested').length} reload={load} />
         )}
-        {tab === 'review' && <ReviewPanel batchId={data.batch.id} items={data.items} patchItem={patchItem} reload={load} />}
+        {tab === 'review' && (
+          <ReviewPanel batchId={data.batch.id} items={data.items} patchItem={patchItem} reload={load} bulkPaused={!!data.services.bulkAutomationPaused} />
+        )}
         {tab === 'drafts' && <DraftsPanel batchId={data.batch.id} reload={load} />}
         {tab === 'publish' && (
           <PublishPanel batchId={data.batch.id} items={data.items.filter((i) => i.status === 'cleaned' || i.status === 'confirmed' || i.status === 'cleaning')}
@@ -664,8 +669,8 @@ function UploadPanel({ batchId, token, onUploaded }: { batchId: string; token?: 
  * several pins), S skips, F flags, / opens search. Confident suggestions can
  * be confirmed together from a grid.
  */
-function ReviewPanel({ batchId, items, patchItem, reload }: {
-  batchId: string; items: ListItem[]; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void;
+function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: {
+  batchId: string; items: ListItem[]; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void; bulkPaused?: boolean;
 }) {
   const colors = useColors();
   const api = useApi();
@@ -838,7 +843,7 @@ function ReviewPanel({ batchId, items, patchItem, reload }: {
         <View style={{ flex: 1 }} />
         <ModeButton label="Quick review" on={mode === 'quick'} onPress={() => setMode('quick')} />
         <ModeButton label="One at a time" on={mode === 'detail'} onPress={() => setMode('detail')} />
-        {mode === 'detail' && confident.length > 0 && (
+        {mode === 'detail' && confident.length > 0 && !bulkPaused && (
           <Btn kind="primary" icon="check-square" label={`Confirm all ${confident.length} confident…`} onPress={() => setGridOpen(true)} disabled={busy} />
         )}
       </View>
@@ -1722,7 +1727,7 @@ function PublishPanel({ batchId, items, canPublish, services, publishing, patchI
 
       {ready.length === 0 ? (
         <Text style={[styles.meta, { color: colors.homeMuted }]}>No cleaned photos waiting.</Text>
-      ) : canPublish && (
+      ) : canPublish && !services.bulkAutomationPaused && (
         bulk === 'confirming' ? (
           <View style={[styles.notice, { borderColor: colors.homeCoral }]}>
             <Text style={[styles.meta, { color: colors.homeInk, flex: 1 }]}>

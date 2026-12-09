@@ -1,5 +1,5 @@
 // Builds PRODUCTION copies of the migrations that carry a staging-only guard
-// (075, 076 search, 077, 088, 089, 091, 097, 098, 096, 099, 101, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 114), with the production guard from
+// (075, 076 search, 077, 088, 089, 091, 097, 098, 096, 099, 101, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 114, 115), with the production guard from
 // artifacts/api-server/scripts/PINANDPOP.md ("Production rollout", step 2) in
 // its place. Everything else is byte-for-byte the original; the test checks it.
 //   node scripts/catalogue-gap/build-production-migrations.mjs
@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-export const SOURCES = ["075_pinandpop_catalogue_search.sql", "076_search_catalogue_pins.sql", "077_catalogue_coverage_paged.sql", "088_coverage_newest_sort.sql", "089_coverage_page_limit.sql", "091_coverage_search_path.sql", "097_coverage_revoke_anon.sql", "098_ebay_live_sources.sql", "096_seller_photo_credit_hardening.sql", "099_photo_credits.sql", "101_seller_pipeline_io.sql", "103_shared_list_pages.sql", "104_shared_list_fixes.sql", "105_scan_similar_titles.sql", "106_coverage_forgiving_search.sql", "107_coverage_search_park_phrases.sql", "108_photo_contribution_safety.sql", "109_catalogue_browse_facets.sql", "110_catalogue_forgiving_search.sql", "111_catalogue_search_speed.sql", "112_collector_board_scans.sql", "114_push_notifications.sql"];
+export const SOURCES = ["075_pinandpop_catalogue_search.sql", "076_search_catalogue_pins.sql", "077_catalogue_coverage_paged.sql", "088_coverage_newest_sort.sql", "089_coverage_page_limit.sql", "091_coverage_search_path.sql", "097_coverage_revoke_anon.sql", "098_ebay_live_sources.sql", "096_seller_photo_credit_hardening.sql", "099_photo_credits.sql", "101_seller_pipeline_io.sql", "103_shared_list_pages.sql", "104_shared_list_fixes.sql", "105_scan_similar_titles.sql", "106_coverage_forgiving_search.sql", "107_coverage_search_park_phrases.sql", "108_photo_contribution_safety.sql", "109_catalogue_browse_facets.sql", "110_catalogue_forgiving_search.sql", "111_catalogue_search_speed.sql", "112_collector_board_scans.sql", "114_push_notifications.sql", "115_catalogue_addition_reviews.sql"];
 export const OUT_DIR = "supabase/verify/production-rollout/";
 
 export const STAGING_GUARD = `  if not exists (select 1 from storage.buckets where id = 'pinhunt-staging-marker') then

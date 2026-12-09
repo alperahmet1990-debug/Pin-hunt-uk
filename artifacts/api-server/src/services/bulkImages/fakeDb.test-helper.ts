@@ -102,6 +102,9 @@ export function createFakeDb(tables: Record<string, Row[]> = {}, opts: { missing
           const f = files.get(`${bucket}/${path}`);
           return f ? { data: new Blob([new Uint8Array(f)]), error: null } : { data: null, error: { message: "not found" } };
         },
+        async createSignedUrls(paths: string[]) {
+          return { data: paths.map((path) => ({ path, signedUrl: `https://signed.test/${bucket}/${path}` })), error: null };
+        },
         getPublicUrl(path: string) { return { data: { publicUrl: `https://cdn.test/storage/v1/object/public/${bucket}/${path}` } }; },
         async remove() { return { data: [], error: null }; },
       };

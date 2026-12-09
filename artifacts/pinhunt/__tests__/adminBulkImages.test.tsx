@@ -150,6 +150,76 @@ describe('crop & clean (pin photographed on a board)', () => {
   });
 });
 
+describe('editing a saved crop (like a board scan\'s box)', () => {
+  const cleaned = item('c', 'Chez Remy Restaurant Sign', {
+    status: 'cleaned', cleanedUrl: 'https://signed/c-clean.jpg', matched_pinhunt_id: 'PHUK-10080740',
+    matchedTitle: 'Chez Remy Restaurant Sign', pixian_calls: 2, originalUrl: 'https://signed/c-cropped.jpg',
+  });
+  const serve = (crop: unknown) => fetchMock.mockImplementation((url: string) => Promise.resolve({
+    ok: true, status: 200,
+    json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? { ...batch, items: [cleaned] }
+      : url.endsWith('/items/c') ? { item: cleaned, crop }
+      : { status: 'confirmed' }),
+  }));
+  const cropCall = () => fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/c/crop'));
+  const openCrop = async () => {
+    await openScreen();
+    await fireEvent.press(await screen.findByText(/^Publish \d/));
+    await fireEvent.press(await screen.findByLabelText('Crop & clean'));
+  };
+
+  beforeEach(() => { jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(1000, 800)); });
+
+  it('opens on the first upload with the saved box and its corner handles; unchanged, it can\'t be saved', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.3, 0.3, 0.6, 0.7], saved: true });
+    await openCrop();
+    expect(await screen.findByText('Edit the crop')).toBeTruthy();
+    expect(screen.getByLabelText('Drag the bottom-right corner')).toBeTruthy();
+    expect(screen.getByLabelText('Move the crop')).toBeTruthy();
+    expect(screen.getByText(/This is the crop now/)).toBeTruthy();
+    // The first upload is shown, not the last crop.
+    expect(Image.getSize).toHaveBeenCalledWith('https://signed/c-original.jpg', expect.any(Function), expect.any(Function));
+    await fireEvent.press(screen.getByText('Save crop & clean'));
+    expect(cropCall()).toBeUndefined();
+  });
+
+  it('widens the crop to the whole photo and sends it as drawn on the first upload', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.3, 0.3, 0.6, 0.7], saved: true });
+    await openCrop();
+    await fireEvent.press(await screen.findByText('Whole photo'));
+    expect(screen.getByText('Undo changes')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Save crop & clean'));
+    await waitFor(() => expect(cropCall()).toBeTruthy());
+    expect(JSON.parse(cropCall()![1].body)).toEqual({ box: [0, 0, 1, 1], on: 'source' });
+  });
+
+  it('a newly drawn box replaces the saved one', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.3, 0.3, 0.6, 0.7], saved: true });
+    await openCrop();
+    const surface = await screen.findByTestId('crop-surface');
+    const frame = surface.parent!;
+    const { width, height } = frame.props.style as { width: number; height: number };
+    await fireEvent(surface, 'responderGrant', { nativeEvent: { locationX: width * 0.1, locationY: height * 0.1 } });
+    await fireEvent(surface, 'responderMove', { nativeEvent: { locationX: width * 0.5, locationY: height * 0.6 } });
+    await fireEvent.press(screen.getByText('Save crop & clean'));
+    await waitFor(() => expect(cropCall()).toBeTruthy());
+    const { box, on } = JSON.parse(cropCall()![1].body);
+    expect(on).toBe('source');
+    expect(box.map((n: number) => Math.round(n * 100) / 100)).toEqual([0.1, 0.1, 0.5, 0.6]);
+  });
+
+  it('starts from the describe box on a photo never cropped, and it can be saved as it is', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.2, 0.2, 0.8, 0.8], saved: false });
+    await openCrop();
+    expect(await screen.findByText('Crop to the pin')).toBeTruthy();
+    expect(await screen.findByLabelText('Drag the top-left corner')).toBeTruthy();
+    const buttons = screen.getAllByText('Crop & clean');
+    await fireEvent.press(buttons[buttons.length - 1]);
+    await waitFor(() => expect(cropCall()).toBeTruthy());
+    expect(JSON.parse(cropCall()![1].body)).toEqual({ box: [0.2, 0.2, 0.8, 0.8], on: 'source' });
+  });
+});
+
 describe('sets and the accuracy check', () => {
   const serve = (b: unknown, other: (url: string) => unknown = () => ({ status: 'confirmed' })) => fetchMock.mockImplementation((url: string) => Promise.resolve({
     ok: true, status: 200,

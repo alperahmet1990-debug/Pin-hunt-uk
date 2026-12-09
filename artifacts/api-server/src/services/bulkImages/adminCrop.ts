@@ -1,0 +1,104 @@
+/**
+ * Bulk Image Matcher — the admin's crop box, edited like a board scan's box.
+ *
+ * The crop editor (components/admin/BulkCropModal.tsx) always shows the
+ * FIRST upload ({batch}/{item}/original.jpg, never overwritten) with the
+ * current crop drawn on it, so a crop that was too tight can be widened
+ * again. The box is kept in description.adminCrop (fractions of that first
+ * upload) and the cut-out becomes the photo that is cleaned and published
+ * (a "cropped-<ms>.jpg" original_path, as before: pipeline.ts uses it as-is).
+ *
+ * Cropping goes through boardScan/quality.ts cropBox, which takes its turn in
+ * the server-wide decode queue (the 512 MB limit, 8–9 Dec 2026).
+ */
+import sharp from "sharp";
+import { cropBox, type Box } from "../boardScan/quality";
+import type { PinBox } from "./match";
+import { isManualCrop } from "./pipeline";
+
+export interface AdminCrop {
+  /** [left, top, right, bottom] as fractions of the first upload. */
+  box: PinBox;
+  by: string | null;
+  at: string;
+}
+
+/** Largest side kept for a crop: bulk uploads are stored at most 2400 px, so nothing is lost. */
+export const ADMIN_CROP_MAX_SIDE = 2400;
+
+/** The first upload: every bulk item's photo starts at this path and it is never replaced. */
+export function sourcePathFor(item: { id: string; batch_id: string }): string {
+  return `${item.batch_id}/${item.id}/original.jpg`;
+}
+
+function asPinBox(v: unknown): PinBox | null {
+  if (!Array.isArray(v) || v.length !== 4 || !v.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  return v as PinBox;
+}
+
+/** The admin's saved crop, if any. */
+export function savedAdminCrop(description: unknown): AdminCrop | null {
+  const c = (description as { adminCrop?: { box?: unknown; by?: unknown; at?: unknown } } | null | undefined)?.adminCrop;
+  const box = asPinBox(c?.box);
+  if (!box) return null;
+  return { box, by: typeof c?.by === "string" ? c.by : null, at: typeof c?.at === "string" ? c.at : "" };
+}
+
+/**
+ * The box the editor starts from, on the first upload: the admin's saved
+ * crop; else the pin box the describe step found (only while the photo
+ * hasn't been cropped: after a crop, a new describe box is on the crop);
+ * else null (the whole photo).
+ */
+export function startingBox(item: { original_path: string; description?: unknown }): PinBox | null {
+  const saved = savedAdminCrop(item.description);
+  if (saved) return saved.box;
+  if (isManualCrop(item.original_path)) return null;
+  return asPinBox((item.description as { box?: unknown } | null | undefined)?.box);
+}
+
+/** Within ~half a pixel of a 1000 px photo: dragging and letting go in the same place is "no change". */
+export function sameCropBox(a: PinBox | null, b: PinBox | null): boolean {
+  if (!a || !b) return false;
+  return a.every((v, i) => Math.abs(v - b[i]) < 5e-4);
+}
+
+/** The description with the new crop recorded (everything else kept). */
+export function withAdminCrop(description: unknown, box: PinBox, by: string | null, at: string): Record<string, unknown> {
+  const base = description && typeof description === "object" ? (description as Record<string, unknown>) : {};
+  return { ...base, adminCrop: { box, by, at } satisfies AdminCrop };
+}
+
+/** Cut the box out of the first upload (no padding: the admin drew it), as a JPEG. */
+export async function cropFromSource(source: Buffer, box: PinBox): Promise<Buffer> {
+  const { width = 0, height = 0 } = await sharp(source).metadata();
+  if (!width || !height) throw new Error("The first upload couldn't be read.");
+  const [l, t, r, b] = box;
+  const asBox: Box = { x: l, y: t, w: r - l, h: b - t };
+  return cropBox(source, width, height, asBox, 0, ADMIN_CROP_MAX_SIDE);
+}
+
+/** `inner` (fractions of a crop) as fractions of the photo that crop was cut from with `outer`. */
+export function composeBox(outer: PinBox, inner: PinBox): PinBox {
+  const [l, t, r, b] = outer;
+  const w = r - l;
+  const h = b - t;
+  return [l + inner[0] * w, t + inner[1] * h, l + inner[2] * w, t + inner[3] * h];
+}
+
+/**
+ * The box to cut from the first upload. The editor sends it on the first
+ * upload (`on: "source"`). An older app draws it on the photo it was shown
+ * (the current one): that is the first upload while the photo hasn't been
+ * cropped, else it is mapped through the saved crop. null: an older crop
+ * with no saved box, so the box can only be cut from the current photo.
+ */
+export function sourceBoxFor(
+  item: { original_path: string; description?: unknown },
+  box: PinBox,
+  on: unknown,
+): PinBox | null {
+  if (on === "source" || !isManualCrop(item.original_path)) return box;
+  const saved = savedAdminCrop(item.description);
+  return saved ? composeBox(saved.box, box) : null;
+}

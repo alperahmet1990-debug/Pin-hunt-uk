@@ -2613,6 +2613,496 @@
     "click": "Publish 2"
   },
   {
+    "name": "admin-bulk-crop-edit",
+    "path": "/admin/bulk-images/demo-batch?demo_admin=1",
+    "api": {
+      "/admin/bulk-images/items/c1": {"status": 200, "body": {"item": {"id": "c1"}, "crop": {"sourceUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC", "box": [0.2, 0.15, 0.75, 0.8], "saved": true}}},
+      "/admin/bulk-images/batches/demo-batch": {
+        "status": 200,
+        "body": {
+          "batch": {
+            "id": "demo-batch",
+            "title": "DisneyPinLocators23 · 2026-11-30 (50)",
+            "supplier_name": "DisneyPinLocators23",
+            "permission_public_display": true,
+            "permission_notes": "Authorised seller ebay:disneypinlocators23 (authorised_sellers demo). Evidence: eBay message"
+          },
+          "summary": {
+            "total": 11,
+            "awaitingMatching": 0,
+            "awaitingReview": 3,
+            "confirmed": 6,
+            "cleaned": 6,
+            "awaitingPublish": 2,
+            "published": 4,
+            "counts": {
+              "uploaded": 0,
+              "matching": 0,
+              "suggested": 3,
+              "unmatched": 0,
+              "flagged": 0,
+              "skipped": 1,
+              "confirmed": 0,
+              "cleaning": 0,
+              "cleaned": 2,
+              "published": 4,
+              "failed": 1
+            },
+            "failedByStage": {
+              "match": 0,
+              "clean": 0,
+              "publish": 1
+            }
+          },
+          "running": {
+            "match": false,
+            "clean": false
+          },
+          "paused": {},
+          "services": {
+            "matching": true,
+            "pixian": true,
+            "pixianTestMode": true
+          },
+          "publishing": {
+            "running": false,
+            "total": 6,
+            "published": 4,
+            "needsReplaceDecision": 0,
+            "failed": 1,
+            "startedAt": "x",
+            "finishedAt": "y",
+            "lastError": null
+          },
+          "items": [
+            {
+              "id": "198590069503",
+              "status": "suggested",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-100000012",
+                "title": "Statler and Waldorf",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "196131639229",
+              "status": "suggested",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-100000012",
+                "title": "Sorcerer Mickey 95th Anniversary",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "194960335776",
+              "status": "suggested",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|194960335776|0 · Rapunzel Stained Glass",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 62,
+              "match_band": "possible",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-100000012",
+                "title": "Rapunzel Stained Glass",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "c1",
+              "status": "cleaned",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|c1|0 · The Swedish Chef",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABVElEQVR4nO3XwYnEUAwE0clXESuavxnMxZiyd16BzoauLzX+HKR82s+DgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgC/ruAnXn13A0BQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4NqAPcZ2gPsjVAe+cu/EnPASc+pXbgOmDdoKmD1sHzPNGCQ8Bl6gD3F/fAHyHgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgg4LX8ZQ7mumufTpgAAAABJRU5ErkJggg==",
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": "PHUK-10123538",
+              "matchedTitle": "The Swedish Chef",
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "The Swedish Chef",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "c2",
+              "status": "cleaned",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|c2|0 · The Great Gonzo",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABVElEQVR4nO3XwYnEUAwE0clXESuavxnMxZiyd16BzoauLzX+HKR82s+DgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgC/ruAnXn13A0BQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4NqAPcZ2gPsjVAe+cu/EnPASc+pXbgOmDdoKmD1sHzPNGCQ8Bl6gD3F/fAHyHgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgiIISCGgBgCYgg4LX8ZQ7mumufTpgAAAABJRU5ErkJggg==",
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": "PHUK-10123539",
+              "matchedTitle": "The Great Gonzo",
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "The Great Gonzo",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "f1",
+              "status": "failed",
+              "failed_stage": "publish",
+              "error": "Temporary error (retried): Could not publish image: Too many connections issued to the database",
+              "original_filename": "eBay v1|f1|0 · Haunted Mansion Mystery Set",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "Haunted Mansion Mystery Set",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            },
+            {
+              "id": "s1",
+              "status": "skipped",
+              "failed_stage": null,
+              "error": null,
+              "original_filename": "eBay v1|s1|0 · Job lot 10 pins",
+              "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+              "cleanedUrl": null,
+              "top_confidence": 96,
+              "match_band": "confident",
+              "match_verified": true,
+              "matched_pinhunt_id": null,
+              "matchedTitle": null,
+              "topCandidate": {
+                "pinhuntId": "PHUK-10000002",
+                "title": "Job lot 10 pins",
+                "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+              },
+              "pixian_calls": 0,
+              "published_image_url": null
+            }
+          ]
+        }
+      },
+      "/admin/bulk-images/batches/demo-batch/process": {
+        "status": 200,
+        "body": {}
+      },
+      "/admin/bulk-images/items/198590069503": {
+        "status": 200,
+        "body": {
+          "item": {
+            "id": "198590069503",
+            "status": "suggested",
+            "failed_stage": null,
+            "error": null,
+            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+            "cleanedUrl": null,
+            "top_confidence": 96,
+            "match_band": "confident",
+            "match_verified": true,
+            "matched_pinhunt_id": null,
+            "matchedTitle": null,
+            "topCandidate": {
+              "pinhuntId": "PHUK-100000012",
+              "title": "Statler and Waldorf",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+            },
+            "pixian_calls": 0,
+            "published_image_url": null,
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 96,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123543",
+                "title": "Muppet Labs",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 22,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123540",
+                "title": "Fozzie's Stand-Up",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 15,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ],
+            "review_notes": null
+          },
+          "pinAndPop": {
+            "PHUK-10123544": {
+              "externalId": "125501",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg==",
+              "pageUrl": "https://pinandpop.com/pins/125501"
+            },
+            "PHUK-10123543": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            },
+            "PHUK-10123540": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            }
+          },
+          "multiPin": false,
+          "listing": {
+            "source": "ebay_active",
+            "externalId": "v1|198590069503|0",
+            "url": "https://www.ebay.co.uk/itm/198590069503",
+            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "itemSpecifics": {},
+            "photoPosition": 0,
+            "check": "missing_image",
+            "read": {
+              "pinName": "Statler & Waldorf",
+              "characters": [],
+              "franchise": null,
+              "year": 2026,
+              "editionType": "Limited Edition",
+              "editionSize": 400,
+              "location": null,
+              "series": null,
+              "set": null
+            },
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123542",
+                "title": "The Electric Mayhem",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ]
+          }
+        }
+      },
+      "/admin/bulk-images/items/196131639229": {
+        "status": 200,
+        "body": {
+          "item": {
+            "id": "198590069503",
+            "status": "suggested",
+            "failed_stage": null,
+            "error": null,
+            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
+            "cleanedUrl": null,
+            "top_confidence": 96,
+            "match_band": "confident",
+            "match_verified": true,
+            "matched_pinhunt_id": null,
+            "matchedTitle": null,
+            "topCandidate": {
+              "pinhuntId": "PHUK-100000012",
+              "title": "Statler and Waldorf",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
+            },
+            "pixian_calls": 0,
+            "published_image_url": null,
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 96,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123543",
+                "title": "Muppet Labs",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 22,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123540",
+                "title": "Fozzie's Stand-Up",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": 15,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ],
+            "review_notes": null
+          },
+          "pinAndPop": {
+            "PHUK-10123544": {
+              "externalId": "125501",
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg==",
+              "pageUrl": "https://pinandpop.com/pins/125501"
+            },
+            "PHUK-10123543": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            },
+            "PHUK-10123540": {
+              "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwcuc4TCmi2adgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmD2++q5GwKWgFO/chuwfdBO0PZh64B93ijhJeASdYBjA/oQxwnqgxwd8M65G3/CS8CpX7kN2D5oJ2j7sHXAPm+U8BJwiTrAsQF9iOME9UGODnjn3I0/4SXg1K/cBmwftBO0fdg6YJ83SngJuEQd4NiAPsRxgvogRwe8c+7Gn/AScOpXbgO2D9oJ2j5sHbDPGyW8BFyiDnBsQB/iOEF9kKMD3jl34094CTj1K7cB2wftBG0ftg7Y540SXgIuUQc4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFfBonbgYD/XQAAAABJRU5ErkJggg=="
+            }
+          },
+          "multiPin": false,
+          "listing": {
+            "source": "ebay_active",
+            "externalId": "v1|198590069503|0",
+            "url": "https://www.ebay.co.uk/itm/198590069503",
+            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "itemSpecifics": {},
+            "photoPosition": 0,
+            "check": "missing_image",
+            "read": {
+              "pinName": "Statler & Waldorf",
+              "characters": [],
+              "franchise": null,
+              "year": 2026,
+              "editionType": "Limited Edition",
+              "editionSize": 400,
+              "location": null,
+              "series": null,
+              "set": null
+            },
+            "candidates": [
+              {
+                "pinhuntId": "PHUK-10123544",
+                "title": "Statler and Waldorf",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              },
+              {
+                "pinhuntId": "PHUK-10123542",
+                "title": "The Electric Mayhem",
+                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
+                "brand": "Disney",
+                "edition": "Limited Edition",
+                "characters": [],
+                "imageUrl": null,
+                "confidence": null,
+                "reasoning": "Same frame, same characters and colours as the reference picture.",
+                "releaseYear": 2026,
+                "limitedEditionSize": 400,
+                "origin": "Walt Disney Imagineering"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "click": ["Publish 2", "Crop & clean"]
+  },
+  {
     "name": "admin-bulk-problems",
     "path": "/admin/bulk-images/demo-batch?demo_admin=1",
     "api": {

@@ -31,7 +31,7 @@
  *   POST /admin/bulk-images/items/:id/confirm       { pinhuntId, method }
  *   POST /admin/bulk-images/items/:id/skip | flag | reopen   { notes? }
  *   POST /admin/bulk-images/items/:id/reclean       reject the Pixian result, clean again
- *   POST /admin/bulk-images/items/:id/crop          { box } crop to the pin, then clean again
+ *   POST /admin/bulk-images/items/:id/crop          { box, on: "source" } crop the first upload to the pin, then clean again
  *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only; { allowSmall: true } = "Use anyway" for a too-small photo
  *   POST /admin/bulk-images/items/:id/rematch       match an undecided photo again from the start
  *   POST /admin/bulk-images/items/:id/publish       { replaceExisting? }
@@ -54,8 +54,9 @@ import {
   type PinRepository,
 } from "@workspace/pin-repository";
 import { pixianConfigured } from "../services/pixian";
-import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
+import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isManualCrop, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
 import { parseBox } from "../services/bulkImages/match";
+import { cropFromSource, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "../services/bulkImages/adminCrop";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
@@ -517,7 +518,8 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
     const db = getServiceClient();
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
-    const urls = await signed(db, [item.original_path, item.cleaned_path ?? ""]);
+    const sourcePath = sourcePathFor(item);
+    const urls = await signed(db, [item.original_path, item.cleaned_path ?? "", sourcePath]);
     const listing = await sellerListing(db, item.id).catch(() => null);
     const hint = (item.description as { hint?: { candidates?: string[] } } | null)?.hint;
     const scores = new Map(((listing?.catalogue_candidates ?? []) as Array<{ pinhuntId?: string; score?: number }>)
@@ -540,6 +542,13 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
         candidates: ((rest.candidates as Array<{ pinhuntId: string }> | undefined) ?? []).map(enrich),
         originalUrl: urls.get(original_path) ?? null,
         cleanedUrl: cleaned_path ? urls.get(cleaned_path) ?? null : null,
+      },
+      // The crop editor: the first upload, with the box to start from (null: the whole photo);
+      // saved: that box is the admin's crop already, so saving it unchanged does nothing.
+      crop: {
+        sourceUrl: urls.get(sourcePath) ?? null,
+        box: startingBox(item),
+        saved: !!savedAdminCrop(item.description) && isManualCrop(item.original_path),
       },
       // The photo shows several pins (a set or group shot): never one pin's photo. Skip it (splitting is coming).
       multiPin: ((item.description as { pinCount?: number } | null)?.pinCount ?? 1) > 1
@@ -951,14 +960,15 @@ router.post("/admin/bulk-images/items/:id/reclean", guard, async (req, res) => {
 });
 
 /**
- * Crop the photo to the pin (box drawn by the admin, as fractions of the
- * photo shown) and clean it again. For photos with neighbouring
- * pins in frame that Pixian can't separate. The upload itself is kept; the
- * crop becomes the photo that is cleaned and published.
+ * Crop the photo to the pin and clean it again. For photos with neighbouring
+ * pins in frame that Pixian can't separate. The box is drawn on the first
+ * upload (services/bulkImages/adminCrop.ts), which is kept; the crop becomes
+ * the photo that is cleaned and published, and the box is saved so the editor
+ * reopens on it and it can be widened or moved later.
  */
 const CROPPABLE = ["suggested", "unmatched", "flagged", "skipped", "confirmed", "cleaned", "failed", "published"];
 
-router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
+router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest, res) => {
   try {
     const db = getServiceClient();
     const item = await loadItem(String(req.params.id));
@@ -976,9 +986,19 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
       return;
     }
 
-    // The box is drawn on the photo the admin sees: the current one (an
-    // earlier crop, if any). The first upload stays in storage untouched.
-    const cropped = await cropToBox(await download(db, item.original_path), box, 0);
+    // The box is on the first upload (never overwritten), so a crop that was
+    // too tight can be widened again. Kept in description.adminCrop, so the
+    // editor reopens on it and re-matching keeps it (pipeline.ts matchItem).
+    const sourceBox = sourceBoxFor(item, box, req.body?.on);
+    const saved = savedAdminCrop(item.description);
+    if (sourceBox && saved && isManualCrop(item.original_path) && sameCropBox(sourceBox, saved.box)) {
+      res.status(409).json({ error: "That's the crop already. Move a corner to change it." });
+      return;
+    }
+    const cropped = sourceBox
+      ? await cropFromSource(await download(db, sourcePathFor(item)), sourceBox)
+      // An older crop with no saved box: cut from the current photo, as before.
+      : await cropToBox(await download(db, item.original_path), box, 0);
     const croppedPath = `${item.batch_id}/${item.id}/cropped-${Date.now()}.jpg`;
     const { error: upErr } = await db.storage.from(BUCKET)
       .upload(croppedPath, cropped, { contentType: "image/jpeg", upsert: false });
@@ -991,6 +1011,7 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
       original_path: croppedPath,
       cleaned_path: null,
       cleaned_sha256: null,
+      ...(sourceBox ? { description: withAdminCrop(item.description, sourceBox, req.adminId ?? null, new Date().toISOString()) } : {}),
       ...(needsClean ? { status: "confirmed", failed_stage: null, error: null } : {}),
     }).eq("id", item.id).eq("status", item.status);
     if (error) throw new Error(error.message);

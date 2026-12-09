@@ -6,59 +6,59 @@
  * POST /scan/board/:id/pins/:itemId/send        "Send this photo": { pinId, consentGranted: true }
  *                                               → a pending contributed photo (review queue).
  *
- * Any signed-in collector (same Bearer-token check as scan.ts). Off unless
- * BOARD_SCAN_COLLECTOR_ENABLED=true: every route 404s otherwise, so the AI
- * spend can't start on a server by accident.
+ * Any signed-in collector (the shared requireUser middleware). Off unless
+ * BOARD_SCAN_COLLECTOR_ENABLED=true: every route 404s otherwise, checked
+ * before sign-in, so the AI spend can't start on a server by accident.
+ *
+ * Uploads are also limited per collector per minute (in memory, per server
+ * process), and the daily caps are checked once cheaply before the photo is
+ * decoded, so a collector at their limit can't keep the server busy decoding
+ * photos. The binding cap check stores the board in one locked step.
  *
  * Limits (services/boardScan/collectorLimits.ts, from the #921 decision):
  * 60 pins and $0.15 of AI per board, a per-collector and a global daily
  * board cap that fail closed. No Pixian and no publishing, ever
  * (services/boardScan/collector.ts). Boards are deleted after 30 days.
  */
-import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { Router, type IRouter, type Response, type NextFunction } from "express";
 import { isAiConfigured } from "@workspace/integrations-openai-ai-server";
+import { requireUser, type AuthedRequest } from "../middlewares/auth";
+import { createRateLimiter, type RateLimiter } from "../services/market/price-request/rate-limit";
 import { enqueue } from "../services/boardScan/pipeline";
 import { isBlankPhoto, normaliseBoardPhoto, sha256 } from "../services/boardScan/quality";
 import * as store from "../services/boardScan/store";
 import { collectorEnabled } from "../services/boardScan/collectorLimits";
-import { assertWithinCaps, CollectorError, collectorView, ownBoard, sendCrop } from "../services/boardScan/collector";
+import { assertWithinCaps, CollectorError, collectorView, ownBoard, reserveBoard, sendCrop } from "../services/boardScan/collector";
 import { isHeicPhoto } from "./board-scans";
 
 const router: IRouter = Router();
 
-interface UserRequest extends Request {
-  userId?: string;
-}
+type UserRequest = AuthedRequest;
 
-let anonClient: SupabaseClient | null = null;
-function getAnonClient(): SupabaseClient {
-  if (!anonClient) anonClient = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);
-  return anonClient;
-}
-
-async function requireCollector(req: UserRequest, res: Response, next: NextFunction) {
+/** Flag off: every route is a 404 for everyone, before sign-in is checked. */
+function collectorGate(_req: UserRequest, res: Response, next: NextFunction) {
   if (!collectorEnabled()) {
     res.status(404).json({ error: "Not found" });
     return;
   }
-  const auth = req.headers.authorization ?? "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : null;
-  if (!token) {
-    res.status(401).json({ error: "Sign in to scan a board" });
+  next();
+}
+
+/** Board uploads per collector per minute (each one decodes a large photo). */
+export const UPLOADS_PER_MINUTE = 6;
+let uploadLimit: RateLimiter = createRateLimiter(UPLOADS_PER_MINUTE, 60_000);
+
+/** For tests. */
+export function resetCollectorUploadLimitForTests() {
+  uploadLimit = createRateLimiter(UPLOADS_PER_MINUTE, 60_000);
+}
+
+function limitUploads(req: UserRequest, res: Response, next: NextFunction) {
+  if (!uploadLimit.take(req.userId ?? "")) {
+    res.status(429).json({ error: "Too many photos at once. Please wait a minute and try again.", code: "rate_limited" });
     return;
   }
-  try {
-    const { data: { user }, error } = await getAnonClient().auth.getUser(token);
-    if (error || !user) {
-      res.status(401).json({ error: "Invalid or expired session" });
-      return;
-    }
-    req.userId = user.id;
-    next();
-  } catch {
-    res.status(401).json({ error: "Authentication failed" });
-  }
+  next();
 }
 
 function fail(res: Response, err: unknown) {
@@ -73,7 +73,7 @@ function fail(res: Response, err: unknown) {
 
 const MAX_IMAGE_BASE64_CHARS = 18_000_000; // ~13MB photo; app.ts accepts 20mb bodies
 
-router.post("/scan/board", requireCollector, async (req: UserRequest, res: Response) => {
+router.post("/scan/board", collectorGate, requireUser, limitUploads, async (req: UserRequest, res: Response) => {
   try {
     const userId = req.userId!;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -92,6 +92,11 @@ router.post("/scan/board", requireCollector, async (req: UserRequest, res: Respo
       res.status(400).json({ error: "Confirm the photo isn't taken from Pin & Pop or another catalogue or website.", code: "permission_required" });
       return;
     }
+
+    // Cheap count first, so a collector at a daily limit costs no photo decode.
+    // A photo they already scanned is refused here too while they're at their
+    // limit; under it, the same photo still returns the earlier board below.
+    await assertWithinCaps(userId);
 
     let normalised;
     const raw = Buffer.from(imageBase64, "base64");
@@ -116,21 +121,8 @@ router.post("/scan/board", requireCollector, async (req: UserRequest, res: Respo
       return;
     }
 
-    await assertWithinCaps(userId);
-
-    const scan = await store.insertScan({
-      created_by: userId,
-      mode: "collector",
-      status: "queued",
-      image_path: "pending",
-      image_sha256: sha,
-      image_width: normalised.width,
-      image_height: normalised.height,
-      permission_basis: "own_photo",
-      permission_processing: true,
-      permission_public_display: false,
-      not_third_party_catalogue: true,
-    });
+    // The caps and the new board in one locked step (migration 112).
+    const scan = await reserveBoard(userId, { sha256: sha, width: normalised.width, height: normalised.height });
     const imagePath = `${scan.id}/board.jpg`;
     try {
       await store.uploadObject(store.BOARD_BUCKET, imagePath, normalised.image);
@@ -146,7 +138,7 @@ router.post("/scan/board", requireCollector, async (req: UserRequest, res: Respo
   }
 });
 
-router.get("/scan/board/:id", requireCollector, async (req: UserRequest, res: Response) => {
+router.get("/scan/board/:id", collectorGate, requireUser, async (req: UserRequest, res: Response) => {
   try {
     const scan = await ownBoard(req.userId!, String(req.params.id));
     res.json(await collectorView(scan));
@@ -155,7 +147,7 @@ router.get("/scan/board/:id", requireCollector, async (req: UserRequest, res: Re
   }
 });
 
-router.post("/scan/board/:id/pins/:itemId/send", requireCollector, async (req: UserRequest, res: Response) => {
+router.post("/scan/board/:id/pins/:itemId/send", collectorGate, requireUser, async (req: UserRequest, res: Response) => {
   try {
     const scan = await ownBoard(req.userId!, String(req.params.id));
     const result = await sendCrop(req.userId!, scan, String(req.params.itemId), (req.body ?? {}) as Record<string, unknown>);

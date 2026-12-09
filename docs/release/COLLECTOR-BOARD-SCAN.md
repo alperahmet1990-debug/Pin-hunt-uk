@@ -32,20 +32,29 @@ nothing until the steps below are done. The app screens are a separate issue.
 | `BOARD_SCAN_USD_PER_M_INPUT` / `_OUTPUT` | 0.20 / 1.20 | Token prices used for the ceiling. |
 
 Both daily caps **fail closed**: if the boards can't be counted, no board is
-started (503). The daily photo cap (`CONTRIBUTOR_DAILY_PHOTOS`) applies to
+started (503). They are enforced in the database: `reserve_collector_board_scan`
+(migration 112) counts and stores the new board in one locked step, so
+parallel uploads can't get past either cap. A cheap count also runs before the
+photo is decoded, and uploads are limited to 6 a minute per collector (in
+memory, per server process), so a collector at their limit can't keep the
+server busy decoding photos. The daily photo cap (`CONTRIBUTOR_DAILY_PHOTOS`) applies to
 "Send this photo" as it does to any contribution.
 
 ## Staging
 
 1. Run `supabase/migrations/112_collector_board_scans.sql` in the staging
-   SQL editor. Its guard stops on any other project. The two checks at the
-   end should each return 1 row.
+   SQL editor. Its guard stops on any other project. The three checks at the
+   end should each return 1 row. The last one, for
+   `reserve_collector_board_scan`, should show `security_definer = false`,
+   `anon_can_execute = false`, `authenticated_can_execute = false` and
+   `service_role_can_execute = true`.
 2. On the staging API (Render), set `BOARD_SCAN_COLLECTOR_ENABLED=true`.
    Leave the limits at their defaults unless you've decided otherwise.
    `BOARD_SCAN_ENABLED` is not needed for collectors.
 3. Try it: upload a board as a non-admin test account, read it back, send
    one crop, and check it appears in Admin → Contributed Photos as pending.
-   A 4th board in a day should be refused.
+   A 4th board in a day should be refused. Optional: start two uploads at
+   once from an account with one board left; only one should be accepted.
 
 ## Production
 
@@ -60,4 +69,5 @@ Only after staging has been checked, and when the app screens are ready:
 - Switch off: unset `BOARD_SCAN_COLLECTOR_ENABLED` (every route returns
   404). The 30-day sweep keeps running, so existing boards still go on time.
 - Database: the rollback SQL is in the header of migration 112 (drops the
-  check and the index). Nothing else depends on them.
+  function, the check and the index). Only this feature's API route calls
+  the function; with it gone, uploads fail closed (503).

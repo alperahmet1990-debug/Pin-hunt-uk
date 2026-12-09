@@ -13,18 +13,21 @@
  * of routes/contribute-pin-image.ts. The crop is sent as cut from the board
  * (no Pixian); an admin reviews it like any other contribution.
  *
- * Caps (collectorLimits.ts), checked before a board is stored, fail closed:
- * if the boards can't be counted, no board is started.
+ * Caps (collectorLimits.ts) fail closed: if the boards can't be counted, no
+ * board is started. A cheap count (assertWithinCaps) runs before the photo
+ * is decoded; the binding check is reserveBoard, which counts and stores the
+ * new board in one locked database step (migration 112), so parallel
+ * uploads can't get past either daily cap.
  *
  * Retention: a collector's board, its photo and its crops are deleted 30
  * days after upload. A crop that was sent in was copied into the
  * contributions bucket when it was sent, so it is kept with its contribution.
  */
-import { createSupabasePinRepository, createSupabaseUserRepository } from "@workspace/pin-repository";
-import { withinPhotoCap, dailyLimit } from "../usage-caps";
+import { createSupabaseUserRepository } from "@workspace/pin-repository";
+import { contributionBlock, createKeyedLock } from "../contributionRules";
 import * as store from "./store";
 import type { BoardScan, BoardScanItem } from "./store";
-import { isRunning, reconcileStale } from "./pipeline";
+import { COST_LIMIT_NOTE, isRunning, reconcileStale } from "./pipeline";
 import {
   COLLECTOR_RETENTION_DAYS,
   collectorGlobalDailyBoards,
@@ -42,9 +45,22 @@ export class CollectorError extends Error {
 
 // ── Caps ─────────────────────────────────────────────────────────────────────
 
+const CAP_UNAVAILABLE = "Board scanning isn't available right now. Please try again later.";
+const BUSY_TODAY = "Board scanning is busy today. Please try again tomorrow.";
+
+function userCapError(): CollectorError {
+  const perUser = collectorUserDailyBoards();
+  return new CollectorError(
+    `You've scanned ${perUser} board${perUser === 1 ? "" : "s"} today, the most for one day. You can scan more tomorrow.`,
+    429, "daily_board_cap",
+  );
+}
+
 /**
- * Throws a CollectorError unless this collector may start another board now:
- * under their own daily limit and under everyone's together. Fails closed.
+ * A cheap early check, run before the photo is decoded: throws a
+ * CollectorError when this collector, or everyone together, is already at
+ * the daily limit. Fails closed. Not atomic on its own; reserveBoard is the
+ * check that counts.
  */
 export async function assertWithinCaps(userId: string, now = Date.now()): Promise<void> {
   const since = new Date(now - DAY_MS).toISOString();
@@ -57,18 +73,39 @@ export async function assertWithinCaps(userId: string, now = Date.now()): Promis
     ]);
   } catch (err) {
     console.warn("[board-scan] collector cap check failed, refusing:", err instanceof Error ? err.message : err);
-    throw new CollectorError("Board scanning isn't available right now. Please try again later.", 503, "cap_unavailable");
+    throw new CollectorError(CAP_UNAVAILABLE, 503, "cap_unavailable");
   }
-  const perUser = collectorUserDailyBoards();
-  if (mine >= perUser) {
-    throw new CollectorError(
-      `You've scanned ${perUser} board${perUser === 1 ? "" : "s"} today, the most for one day. You can scan more tomorrow.`,
-      429, "daily_board_cap",
-    );
+  if (mine >= collectorUserDailyBoards()) throw userCapError();
+  if (everyone >= collectorGlobalDailyBoards()) throw new CollectorError(BUSY_TODAY, 429, "global_board_cap");
+}
+
+/**
+ * Store a new queued collector board, only if both daily caps allow it,
+ * in one locked database step. Throws a CollectorError (429) at a cap, or
+ * 503 when the database can't answer (fails closed).
+ */
+export async function reserveBoard(
+  userId: string,
+  photo: { sha256: string; width: number; height: number },
+): Promise<BoardScan> {
+  let result: store.CollectorReservation;
+  try {
+    result = await store.reserveCollectorScan({
+      userId,
+      imageSha256: photo.sha256,
+      width: photo.width,
+      height: photo.height,
+      userLimit: collectorUserDailyBoards(),
+      globalLimit: collectorGlobalDailyBoards(),
+    });
+  } catch (err) {
+    console.warn("[board-scan] collector board reservation failed, refusing:", err instanceof Error ? err.message : err);
+    throw new CollectorError(CAP_UNAVAILABLE, 503, "cap_unavailable");
   }
-  if (everyone >= collectorGlobalDailyBoards()) {
-    throw new CollectorError("Board scanning is busy today. Please try again tomorrow.", 429, "global_board_cap");
+  if (result.outcome !== "ok") {
+    throw result.outcome === "user_cap" ? userCapError() : new CollectorError(BUSY_TODAY, 429, "global_board_cap");
   }
+  return result.scan;
 }
 
 // ── Loading ──────────────────────────────────────────────────────────────────
@@ -99,6 +136,38 @@ export function isPublicCatalogueUrl(url: string | null | undefined, supabaseUrl
 
 export const COLLECTOR_CANDIDATES = 5;
 
+/**
+ * What a collector is told about a board's problem. The stored text is for
+ * admins and the server log (it can hold provider, storage or database
+ * errors), so collectors only ever see one of these.
+ */
+export const COLLECTOR_BOARD_NOTES = {
+  noPins: "No pins were found in this photo. Try a closer, brighter photo of the board.",
+  failed: "This board couldn't be scanned. Please try again with a new photo.",
+  someUnmatched: "Some pins on this board couldn't be matched.",
+} as const;
+
+export const COLLECTOR_PIN_NOTES = {
+  costLimit: COST_LIMIT_NOTE,
+  failed: "We couldn't match this pin.",
+  notPictureChecked: "This match wasn't checked against a picture.",
+} as const;
+
+export function collectorBoardNote(scan: Pick<BoardScan, "status" | "error">): string | null {
+  if (!scan.error) return null;
+  if (scan.error.startsWith("No pins were found")) return COLLECTOR_BOARD_NOTES.noPins;
+  if (scan.status === "failed") return COLLECTOR_BOARD_NOTES.failed;
+  return COLLECTOR_BOARD_NOTES.someUnmatched;
+}
+
+export function collectorPinNote(item: Pick<BoardScanItem, "match_status" | "error">): string | null {
+  if (!item.error) return null;
+  if (item.error === COST_LIMIT_NOTE) return COLLECTOR_PIN_NOTES.costLimit;
+  if (item.match_status === "failed") return COLLECTOR_PIN_NOTES.failed;
+  if (item.error.includes("checked against a picture")) return COLLECTOR_PIN_NOTES.notPictureChecked;
+  return null;
+}
+
 /** A collector's board as the app shows it: no permission record, costs, Pin & Pop pictures or admin fields. */
 export async function collectorView(scan: BoardScan) {
   const items = (await store.listItems(scan.id)).filter((i) => i.decision !== "excluded");
@@ -111,7 +180,7 @@ export async function collectorView(scan: BoardScan) {
       id: scan.id,
       status: scan.status,
       processing: isRunning(scan.id),
-      error: scan.error ?? null,
+      error: collectorBoardNote(scan),
       createdAt: scan.created_at,
       imageUrl: boardUrls[scan.image_path] ?? null,
       pinCount: items.length,
@@ -133,7 +202,7 @@ function collectorItem(i: BoardScanItem, cropUrls: Record<string, string>) {
     box: i.box,
     cropUrl: i.crop_path ? cropUrls[i.crop_path] ?? null : null,
     matchStatus: i.match_status,
-    note: i.error ?? null,
+    note: collectorPinNote(i),
     candidates: (i.candidates ?? []).slice(0, COLLECTOR_CANDIDATES).map((c) => ({
       pinId: c.pinId,
       title: c.title,
@@ -148,11 +217,19 @@ function collectorItem(i: BoardScanItem, cropUrls: Record<string, string>) {
 
 // ── "Send this photo" ────────────────────────────────────────────────────────
 
+/** One "Send this photo" at a time per collector in this server process. */
+const sendLock = createKeyedLock();
+
 /**
  * Turn one crop from the collector's board into a pending contributed photo
- * of `pinId` (a pinhunt id). Same rules as any contribution: the rights tick,
- * the daily photo cap (fails closed), the pin must exist, one pending photo
- * per pin per collector. Never publishes.
+ * of `pinId` (a pinhunt id). Same rules as any contribution
+ * (services/contributionRules.ts): the rights tick, the daily photo cap
+ * (fails closed), the pin must exist, one pending photo per pin per
+ * collector. Never publishes.
+ *
+ * A collector's sends run one at a time, so two parallel requests can't both
+ * pass the "already sent" and "already pending" checks. The item's photo is
+ * also recorded with a conditional update, as a backstop across servers.
  */
 export async function sendCrop(
   userId: string,
@@ -164,40 +241,34 @@ export async function sendCrop(
   if (!pinId || pinId.includes("/") || pinId.length > 64) throw new CollectorError("pinId is required");
   if (body.consentGranted !== true) throw new CollectorError("Rights consent is required to contribute a pin image.", 400, "consent_required");
 
-  const item = await store.getItem(scan.id, itemId);
-  if (!item || item.decision === "excluded" || !item.crop_path) throw new CollectorError("Pin not found on this board", 404, "not_found");
-  if (item.pin_image_id) throw new CollectorError("You've already sent this photo.", 409, "already_sent");
+  return sendLock(userId, async () => {
+    const item = await store.getItem(scan.id, itemId);
+    if (!item || item.decision === "excluded" || !item.crop_path) throw new CollectorError("Pin not found on this board", 404, "not_found");
+    if (item.pin_image_id) throw new CollectorError("You've already sent this photo.", 409, "already_sent");
 
-  if (!(await withinPhotoCap(userId))) {
-    throw new CollectorError(
-      `You've sent ${dailyLimit("photo")} photos today, the most for one day. You can send more tomorrow.`,
-      429, "daily_photo_cap",
-    );
-  }
-  const url = process.env.SUPABASE_URL!;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  if (!(await createSupabasePinRepository(url, key).getPinByPinhuntId(pinId))) {
-    throw new CollectorError("We couldn't find that pin.", 404, "pin_not_found");
-  }
-  const userRepo = createSupabaseUserRepository(url, key);
-  if (await userRepo.hasPendingContributedImage(userId, pinId)) {
-    throw new CollectorError("You've already sent a photo of this pin — it's waiting for review.", 409, "already_pending");
-  }
+    const block = await contributionBlock(userId, pinId);
+    if (block) throw new CollectorError(block.error, block.status, block.code);
 
-  // Copied, not moved: the board keeps its crop until the board is deleted,
-  // and the contribution keeps its own copy after that.
-  const storagePath = `${userId}/${pinId}/board-${item.id}.jpg`;
-  const crop = await store.downloadObject(store.BOARD_BUCKET, item.crop_path);
-  await store.uploadObject(store.CLEANED_BUCKET, storagePath, crop);
-  let image;
-  try {
-    image = await userRepo.createContributedImage(userId, pinId, { storagePath, consentGranted: true });
-  } catch (err) {
-    await store.removeObjects(store.CLEANED_BUCKET, [storagePath]);
-    throw err;
-  }
-  await store.updateItem(item.id, { pin_image_id: image.id });
-  return { imageId: image.id };
+    // Copied, not moved: the board keeps its crop until the board is deleted,
+    // and the contribution keeps its own copy after that.
+    const storagePath = `${userId}/${pinId}/board-${item.id}.jpg`;
+    const crop = await store.downloadObject(store.BOARD_BUCKET, item.crop_path);
+    await store.uploadObject(store.CLEANED_BUCKET, storagePath, crop);
+    const userRepo = createSupabaseUserRepository(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    let image;
+    try {
+      image = await userRepo.createContributedImage(userId, pinId, { storagePath, consentGranted: true });
+    } catch (err) {
+      await store.removeObjects(store.CLEANED_BUCKET, [storagePath]);
+      throw err;
+    }
+    if (!(await store.setItemImageIfUnset(item.id, image.id))) {
+      // Only possible with a parallel send on another server. The photo is
+      // already in the review queue; an admin sees it like any other.
+      console.warn(`[board-scan] board pin ${item.id} was already sent; contribution ${image.id} kept for review`);
+    }
+    return { imageId: image.id };
+  });
 }
 
 // ── Retention ────────────────────────────────────────────────────────────────

@@ -431,6 +431,54 @@ export async function countCollectorScansSince(sinceIso: string, createdBy?: str
   return count;
 }
 
+export type CollectorReservation =
+  | { outcome: "ok"; scan: BoardScan }
+  | { outcome: "user_cap" | "global_cap" };
+
+/**
+ * The daily caps and the new collector board in one locked database step
+ * (reserve_collector_board_scan, migration 112), so parallel uploads can't
+ * all pass the count before any row exists. Throws when the database can't
+ * answer; the caller then refuses the board (fails closed).
+ */
+export async function reserveCollectorScan(input: {
+  userId: string;
+  imageSha256: string;
+  width: number;
+  height: number;
+  userLimit: number;
+  globalLimit: number;
+}): Promise<CollectorReservation> {
+  const { data, error } = await boardDb().rpc("reserve_collector_board_scan", {
+    p_user: input.userId,
+    p_image_sha256: input.imageSha256,
+    p_image_width: input.width,
+    p_image_height: input.height,
+    p_user_limit: input.userLimit,
+    p_global_limit: input.globalLimit,
+  });
+  if (error) throw new Error(`Could not reserve a collector board: ${error.message}`);
+  const result = data as { outcome?: string; scan?: BoardScan } | null;
+  if (result?.outcome === "ok" && result.scan?.id) return { outcome: "ok", scan: result.scan };
+  if (result?.outcome === "user_cap" || result?.outcome === "global_cap") return { outcome: result.outcome };
+  throw new Error("Could not reserve a collector board: unexpected answer");
+}
+
+/**
+ * Record an item's contribution only while it has none (a conditional
+ * update), so one crop can't be recorded as sent twice. False when it
+ * already had one.
+ */
+export async function setItemImageIfUnset(itemId: string, pinImageId: string): Promise<boolean> {
+  const { data, error } = await boardDb().from("board_scan_items")
+    .update({ pin_image_id: pinImageId })
+    .eq("id", itemId)
+    .is("pin_image_id", null)
+    .select("id");
+  if (error) throw new Error(`Could not update board pin: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
 /** Collector boards created before a time, oldest first (the retention sweep). */
 export async function listCollectorScansBefore(beforeIso: string, limit = 100): Promise<BoardScan[]> {
   return check(

@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   mine: 0,
   everyone: 0,
   countFails: false,
+  reserveFails: false,
+  reserveCalls: [] as Array<Record<string, unknown>>,
   existing: null as null | Record<string, unknown>,
   inserted: [] as Array<Record<string, unknown>>,
   uploads: [] as string[],
@@ -48,7 +50,8 @@ vi.mock("@workspace/pin-repository", () => ({
     getPinByPinhuntId: async (id: string) => (id === "PHUK-GONE" ? null : { id, title: id }),
   }),
   createSupabaseUserRepository: () => ({
-    hasPendingContributedImage: async () => state.pending,
+    hasPendingContributedImage: async (userId: string, pinId: string) =>
+      state.pending || state.contributions.some((c) => c.userId === userId && c.pinId === pinId),
     createContributedImage: async (userId: string, pinId: string, o: { storagePath: string; consentGranted: boolean }) => {
       state.contributions.push({ userId, pinId, ...o });
       return { id: `img-${state.contributions.length}`, status: "pending" };
@@ -66,6 +69,25 @@ vi.mock("../services/boardScan/store", async (importOriginal) => ({
     state.inserted.push(row);
     return { id: "scan-new", created_at: new Date().toISOString(), stats: {}, ...row };
   },
+  // Mirrors reserve_collector_board_scan (migration 112): the counts and the
+  // insert happen with nothing in between, as under its advisory lock.
+  reserveCollectorScan: async (input: { userId: string; imageSha256: string; width: number; height: number; userLimit: number; globalLimit: number }) => {
+    state.reserveCalls.push(input);
+    await new Promise((r) => setTimeout(r, 1)); // let parallel requests interleave up to here
+    if (state.reserveFails) throw new Error("database down");
+    if (state.mine >= input.userLimit) return { outcome: "user_cap" };
+    if (state.everyone >= input.globalLimit) return { outcome: "global_cap" };
+    state.mine += 1;
+    state.everyone += 1;
+    const row = {
+      created_by: input.userId, mode: "collector", status: "queued", image_path: "pending",
+      image_sha256: input.imageSha256, image_width: input.width, image_height: input.height,
+      permission_basis: "own_photo", permission_processing: true, permission_public_display: false,
+      not_third_party_catalogue: true,
+    };
+    state.inserted.push(row);
+    return { outcome: "ok", scan: { id: "scan-new", created_at: new Date().toISOString(), stats: {}, ...row } };
+  },
   updateScan: async () => {},
   uploadObject: async (bucket: string, path: string) => { state.uploads.push(`${bucket}/${path}`); },
   downloadObject: async () => Buffer.from("crop"),
@@ -80,6 +102,13 @@ vi.mock("../services/boardScan/store", async (importOriginal) => ({
     state.itemUpdates.push([id, patch]);
     return Object.assign(state.items.get(id)!, patch);
   },
+  setItemImageIfUnset: async (id: string, pinImageId: string) => {
+    const item = state.items.get(id)!;
+    if (item.pin_image_id) return false;
+    state.itemUpdates.push([id, { pin_image_id: pinImageId }]);
+    item.pin_image_id = pinImageId;
+    return true;
+  },
   signedUrls: async (_b: string, paths: string[]) => Object.fromEntries(paths.filter(Boolean).map((p) => [p, `https://signed.test/${p}`])),
 }));
 vi.mock("../services/boardScan/pipeline", async (importOriginal) => ({
@@ -90,6 +119,9 @@ vi.mock("../services/boardScan/pipeline", async (importOriginal) => ({
 }));
 
 import app from "../app";
+import { readFileSync } from "node:fs";
+import { resetCollectorUploadLimitForTests } from "./collector-board-scans";
+import { COLLECTOR_BOARD_NOTES, COLLECTOR_PIN_NOTES } from "../services/boardScan/collector";
 
 let photo = "";
 beforeAll(async () => {
@@ -113,11 +145,13 @@ beforeEach(() => {
   vi.stubEnv("BOARD_SCAN_COLLECTOR_ENABLED", "true");
   vi.stubEnv("SUPABASE_URL", SUPABASE);
   Object.assign(state, {
-    userId: "collector-1", mine: 0, everyone: 0, countFails: false, existing: null, inserted: [], uploads: [], enqueued: [],
+    userId: "collector-1", mine: 0, everyone: 0, countFails: false, reserveFails: false, reserveCalls: [],
+    existing: null, inserted: [], uploads: [], enqueued: [],
     itemUpdates: [], photoCapOk: true, pending: false, contributions: [], published: 0, removed: [],
   });
   state.scans.clear();
   state.items.clear();
+  resetCollectorUploadLimitForTests();
   board("b1", { stats: { inputTokens: 5000, outputTokens: 900, costLimitStopped: 2 }, detection_truncated: true });
   board("admin-board", { mode: "catalogue_capture", created_by: "collector-1" });
   board("other", { created_by: "collector-2" });
@@ -166,6 +200,20 @@ describe("collector board scans (#923)", () => {
     expect(state.uploads).toEqual(["board-scans/scan-new/board.jpg"]);
     expect(state.enqueued).toEqual(["scan-new"]);
     expect(res.body.board).toMatchObject({ id: "scan-new", maxPins: 60 });
+    // The caps and the row are one database step, with the configured limits.
+    expect(state.reserveCalls).toEqual([expect.objectContaining({ userId: "collector-1", userLimit: 3, globalLimit: 66 })]);
+  });
+
+  it("migration 112 stores only a private collector board, and only the API can call it", () => {
+    const sql = readFileSync(new URL("../../../../supabase/migrations/112_collector_board_scans.sql", import.meta.url), "utf8");
+    const fn = sql.slice(sql.indexOf("create or replace function reserve_collector_board_scan"));
+    expect(fn).toContain("pg_advisory_xact_lock");
+    expect(fn).toMatch(/values \(\s*p_user, 'collector', 'queued', 'pending', p_image_sha256, p_image_width, p_image_height,\s*'own_photo', true, false, true\s*\)/);
+    expect(fn).not.toMatch(/security definer/i);
+    expect(fn).toContain("set search_path = public, pg_temp");
+    expect(fn).toMatch(/revoke all on function reserve_collector_board_scan\([^)]*\)\s*from public, anon, authenticated;/);
+    expect(fn).toMatch(/grant execute on function reserve_collector_board_scan\([^)]*\)\s*to service_role;/);
+    expect(sql).toContain("--   drop function if exists reserve_collector_board_scan(uuid, text, integer, integer, integer, integer);");
   });
 
   describe("daily caps", () => {
@@ -195,13 +243,66 @@ describe("collector board scans (#923)", () => {
       expect(state.enqueued).toEqual([]);
     });
 
-    it("the same photo again returns the earlier board without using a scan", async () => {
+    it("fails closed when the board can't be reserved", async () => {
+      state.reserveFails = true;
+      const res = await upload();
+      expect(res.status).toBe(503);
+      expect(res.body.code).toBe("cap_unavailable");
+      expect(state.inserted).toEqual([]);
+      expect(state.uploads).toEqual([]);
+      expect(state.enqueued).toEqual([]);
+    });
+
+    it("parallel uploads can't get past a collector's daily limit", async () => {
+      state.mine = 1; // two left today
+      const results = await Promise.all(Array.from({ length: 5 }, () => upload()));
+      const statuses = results.map((r) => r.status).sort();
+      expect(statuses).toEqual([202, 202, 429, 429, 429]);
+      expect(results.filter((r) => r.status === 429).every((r) => r.body.code === "daily_board_cap")).toBe(true);
+      expect(state.inserted).toHaveLength(2);
+      expect(state.enqueued).toHaveLength(2);
+    });
+
+    it("parallel uploads can't get past everyone's daily budget", async () => {
+      state.everyone = 64; // two boards left for everyone today
+      const users = ["c-a", "c-b", "c-c", "c-d"];
+      const results = [];
+      // Each request signs in as a different collector.
+      for (const u of users) {
+        state.userId = u;
+        results.push(upload());
+      }
+      const statuses = (await Promise.all(results)).map((r) => r.status).sort();
+      expect(statuses).toEqual([202, 202, 429, 429]);
+      expect(state.inserted).toHaveLength(2);
+    });
+
+    it("a collector at their limit costs no photo decode", async () => {
       state.mine = 3;
+      const res = await upload({ imageBase64: Buffer.from("not a photo at all").toString("base64") });
+      expect(res.status).toBe(429); // not 400: refused before the photo is read
+      expect(res.body.code).toBe("daily_board_cap");
+      expect(state.reserveCalls).toEqual([]);
+    });
+
+    it("limits uploads per collector per minute", async () => {
+      state.mine = 3; // refused cheaply, but each still counts as an upload attempt
+      const statuses: number[] = [];
+      for (let i = 0; i < 7; i += 1) statuses.push((await upload()).status);
+      expect(statuses.slice(0, 6).every((s) => s === 429)).toBe(true);
+      const last = await upload();
+      expect(last.status).toBe(429);
+      expect(last.body.code).toBe("rate_limited");
+    });
+
+    it("the same photo again returns the earlier board without using a scan", async () => {
+      state.mine = 2;
       state.existing = state.scans.get("b1")!;
       const res = await upload();
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ duplicate: true, board: { id: "b1" } });
       expect(state.inserted).toEqual([]);
+      expect(state.reserveCalls).toEqual([]);
     });
   });
 
@@ -228,6 +329,36 @@ describe("collector board scans (#923)", () => {
         `${SUPABASE}/storage/v1/object/public/pin-catalogue/PHUK-1.jpg`, null, null,
       ]);
       expect(res.body.pins[0].candidates[0]).toMatchObject({ pinId: "PHUK-1", checkedAgainstPhoto: true });
+    });
+
+    it("never shows a collector the stored error text, only short notes", async () => {
+      board("broken", { status: "failed", error: "OpenAI 500: upstream connect error at 10.0.0.7" });
+      state.items.set("f1", {
+        id: "f1", board_scan_id: "broken", position: 1, box: {}, crop_path: "broken/crops/001.jpg", decision: "undecided",
+        match_status: "failed", error: "duplicate key value violates unique constraint \"pin_images_pkey\"", candidates: [],
+      });
+      state.items.set("f2", {
+        id: "f2", board_scan_id: "broken", position: 2, box: {}, crop_path: "broken/crops/002.jpg", decision: "undecided",
+        match_status: "suggested", error: "Couldn't look up reference pictures, so the match wasn't checked against a picture.", candidates: [],
+      });
+      state.items.set("f3", {
+        id: "f3", board_scan_id: "broken", position: 3, box: {}, crop_path: "broken/crops/003.jpg", decision: "undecided",
+        match_status: "unmatched", error: "Not matched: this board reached its scanning limit.", candidates: [],
+      });
+      const res = await get("broken");
+      expect(res.status).toBe(200);
+      expect(res.body.board.error).toBe(COLLECTOR_BOARD_NOTES.failed);
+      expect(res.body.pins.map((p: { note: string | null }) => p.note)).toEqual([
+        COLLECTOR_PIN_NOTES.failed, COLLECTOR_PIN_NOTES.notPictureChecked, COLLECTOR_PIN_NOTES.costLimit,
+      ]);
+      const text = JSON.stringify(res.body);
+      for (const raw of ["OpenAI", "10.0.0.7", "duplicate key", "pin_images_pkey"]) expect(text).not.toContain(raw);
+    });
+
+    it("a board with no pins says so in collector words", async () => {
+      board("empty", { status: "ready", error: "No pins were found in this photo. You can add pins by hand." });
+      const res = await get("empty");
+      expect(res.body.board.error).toBe(COLLECTOR_BOARD_NOTES.noPins);
     });
   });
 
@@ -281,9 +412,24 @@ describe("collector board scans (#923)", () => {
       expect(state.contributions).toEqual([]);
     });
 
+    it("two parallel sends of the same crop record one contribution", async () => {
+      const [a, b] = await Promise.all([send({ pinId: "PHUK-1", consentGranted: true }), send({ pinId: "PHUK-1", consentGranted: true })]);
+      expect([a.status, b.status].sort()).toEqual([200, 409]);
+      expect([a.body.code, b.body.code]).toContain("already_sent");
+      expect(state.contributions).toHaveLength(1);
+    });
+
+    it("two parallel sends of the same pin from different crops leave one waiting for review", async () => {
+      state.items.set("i3", { ...state.items.get("i1")!, id: "i3", position: 3, crop_path: "b1/crops/003.jpg", pin_image_id: null });
+      const [a, b] = await Promise.all([send({ pinId: "PHUK-1", consentGranted: true }), send({ pinId: "PHUK-1", consentGranted: true }, "i3")]);
+      expect([a.status, b.status].sort()).toEqual([200, 409]);
+      expect([a.body.code, b.body.code]).toContain("already_pending");
+      expect(state.contributions).toHaveLength(1);
+    });
+
     it("removes the copied photo if the contribution can't be recorded", async () => {
       const repo = await import("@workspace/pin-repository");
-      const spy = vi.spyOn(repo, "createSupabaseUserRepository").mockReturnValueOnce({
+      const spy = vi.spyOn(repo, "createSupabaseUserRepository").mockReturnValue({
         hasPendingContributedImage: async () => false,
         createContributedImage: async () => { throw new Error("insert failed"); },
       } as never);

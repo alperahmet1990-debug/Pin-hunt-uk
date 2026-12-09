@@ -294,3 +294,14 @@ describe("oneDecodeAtATime", () => {
     expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected", "fulfilled", "fulfilled"]);
   });
 });
+
+describe("oneDecodeAtATime release", () => {
+  it("lets the next crop start when one is stuck past the time limit", async () => {
+    let finishStuck: () => void = () => {};
+    const stuck = oneDecodeAtATime(() => new Promise<string>((r) => { finishStuck = () => r("late"); }), 20);
+    const next = await oneDecodeAtATime(async () => "next", 20);
+    expect(next).toBe("next");
+    finishStuck();
+    expect(await stuck).toBe("late");
+  });
+});

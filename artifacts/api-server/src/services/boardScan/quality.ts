@@ -102,12 +102,20 @@ export async function cropBox(board: Buffer, width: number, height: number, box:
  * boxes, bulk images. Together they pushed the production API over its 512 MB
  * limit (Render restarts, 8–9 Dec 2026). So crops take turns, across the
  * whole server; each takes well under a second, while the AI calls around
- * them still run side by side.
+ * them still run side by side. A crop still running after `releaseAfterMs`
+ * stops holding up the queue (it carries on, and its caller still gets its
+ * result), so one stuck photo can't stall every later crop.
  */
+const DECODE_RELEASE_MS = 30_000;
 let decodeChain: Promise<unknown> = Promise.resolve();
-export function oneDecodeAtATime<T>(fn: () => Promise<T>): Promise<T> {
-  const run = decodeChain.then(fn, fn);
-  decodeChain = run.catch(() => undefined);
+export function oneDecodeAtATime<T>(fn: () => Promise<T>, releaseAfterMs = DECODE_RELEASE_MS): Promise<T> {
+  const turn = decodeChain;
+  const run = turn.then(fn, fn);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // The clock starts when this crop's turn comes, not when it was queued.
+  const released = turn.then(() => new Promise<void>((resolve) => { timer = setTimeout(resolve, releaseAfterMs); }));
+  decodeChain = Promise.race([run.then(() => undefined, () => undefined), released])
+    .finally(() => clearTimeout(timer));
   return run;
 }
 

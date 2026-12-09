@@ -571,7 +571,55 @@ describe('Matching view', () => {
     });
     await render(<BulkImageBatchScreen />);
     await fireEvent.press(await screen.findByText('Start matching'));
+    // Two calls: opening the batch always resumes work (one), then the button (two).
     await waitFor(() => expect(fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith('/batches/batch-1/process') && i?.method === 'POST').length).toBe(2));
+  });
+});
+
+describe('uploading switches to Matching', () => {
+  const upload = jest.requireMock('@/utils/bulkImageUpload');
+  const realPick = upload.pickPhotos;
+  const realUpload = upload.uploadAll;
+  afterEach(() => { upload.pickPhotos = realPick; upload.uploadAll = realUpload; });
+
+  it('opens the Matching tab as uploads start, and refreshes after the first photo lands', async () => {
+    let finish!: () => void;
+    upload.pickPhotos = async () => [{ key: 'k1', name: 'one.jpg', source: 'file://one.jpg' }, { key: 'k2', name: 'two.jpg', source: 'file://two.jpg' }];
+    upload.uploadAll = async (_b: string, _t: string, list: Array<{ key: string }>, onResult: (k: string, o: string) => void) => {
+      onResult(list[0].key, 'uploaded');
+      await new Promise<void>((r) => { finish = r; });
+    };
+    await render(<BulkImageBatchScreen />);
+    await screen.findByText('Choose photos');
+    const loads = () => fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith('/batches/batch-1') && !i?.method || String(u).endsWith('/batches/batch-1') && i?.method === 'GET').length;
+    const before = loads();
+    // Not awaited: the uploads stay in flight until finish() below.
+    const pressed = fireEvent.press(screen.getByText('Choose photos'));
+    // Switched straight away, before the uploads finish…
+    expect(await screen.findByText(/Nothing waiting to be matched/)).toBeTruthy();
+    // …and the batch was reloaded after the first photo, not after five.
+    await waitFor(() => expect(loads()).toBeGreaterThan(before));
+    finish();
+    await pressed;
+  });
+});
+
+describe('polling', () => {
+  it('checks every 4 s while photos await matching (10 s otherwise)', async () => {
+    const spy = jest.spyOn(globalThis, 'setInterval');
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? {
+        ...batch,
+        summary: { ...batch.summary, awaitingMatching: 1, counts: { ...batch.summary.counts, uploaded: 1 } },
+        items: [...batch.items, item('q', 'x', { status: 'uploaded' })],
+      } : url.includes('/items/') ? detail('a', 'Castle Mickey') : {}),
+    }));
+    await render(<BulkImageBatchScreen />);
+    await screen.findByText(/^Matching 1/);
+    await waitFor(() => expect(spy.mock.calls.some((c) => c[1] === 4_000)).toBe(true));
+    expect(spy.mock.calls.some((c) => c[1] === 10_000)).toBe(false);
+    spy.mockRestore();
   });
 });
 

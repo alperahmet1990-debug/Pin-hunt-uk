@@ -494,6 +494,7 @@ function StageBar({ summary: s, running, publishing, tab, allFilter, onTab }: {
       <View style={styles.rowWrap}>
         {stages.map((x) => {
           const on = !!x.tab && x.tab === tab && (x.key !== 'clean' || tab !== 'publish')
+            // In All photos, the chip matching the filter is the selected one (All photos for any other filter).
             && (x.tab !== 'all' || (x.filter === 'published') === (allFilter === 'published'));
           const label = `${x.label} ${x.n}`;
           return x.tab ? (

@@ -146,7 +146,7 @@ vi.mock("./store", async (importOriginal) => {
   };
 });
 
-import { approveItem, approveReady, cleanItem, cleanSetName, deleteBoard, enqueue, isRunning, learnSet, MAX_SET_HINTS, processBoardScan, redrawItems, refineBox, limitShrink, rescanBoard } from "./pipeline";
+import { approveItem, approveReady, cleanItem, cleanSetName, COST_LIMIT_NOTE, deleteBoard, enqueue, isRunning, learnSet, MAX_SET_HINTS, processBoardScan, redrawItems, refineBox, limitShrink, rescanBoard } from "./pipeline";
 import type { BoardScan, BoardScanItem } from "./store";
 
 /** A 2000×1500 "board": three sharp, textured pins and one tiny one. */
@@ -670,5 +670,67 @@ describe("refineBox", () => {
   it("rejects a box on a different pin, or one far smaller or bigger", () => {
     expect(refineBox(detected, { x: 0, y: 0, w: 0.15, h: 0.15 }, 1000, 1000)).toBeNull();
     expect(refineBox(detected, { x: 0.48, y: 0.48, w: 0.04, h: 0.04 }, 1000, 1000)).toBeNull();
+  });
+});
+
+describe("collector boards (#923)", () => {
+  beforeEach(async () => {
+    vi.unstubAllEnvs();
+    vi.stubEnv("BOARD_MIN_SHARPNESS", "10");
+    vi.stubEnv("BOARD_DETECT_TILES", "1");
+    vi.stubEnv("BOARD_MIN_CROP_SIDE_PX", "200");
+    // public display set on purpose: even then a collector board is never cleaned.
+    await setup(true);
+    Object.assign(mem.scans.get("s1")!, { mode: "collector", created_by: "collector-1" });
+    mem.create.mockImplementation(model({ G1: rank("PHUK-1", 92), R2: rank("PHUK-2", 90), W3: rank("PHUK-3", 91), "": rank("PHUK-3", 20) }));
+  });
+
+  it("matches but never sends anything to Pixian", async () => {
+    await processBoardScan("s1");
+    const items = [...mem.items.values()] as unknown as BoardScanItem[];
+    expect(mem.scans.get("s1")!.status).toBe("ready");
+    expect(items.map((i) => i.suggested_pin_id)).toEqual(["PHUK-1", "PHUK-2", "PHUK-3", "PHUK-3"]);
+    expect(items.every((i) => i.cleanup_status === "none")).toBe(true);
+    expect(mem.pixianCalls).toBe(0);
+  });
+
+  it("keeps only the first pins up to the board's pin limit", async () => {
+    vi.stubEnv("BOARD_SCAN_COLLECTOR_MAX_PINS", "2");
+    await processBoardScan("s1");
+    expect(mem.items.size).toBe(2);
+    expect(mem.scans.get("s1")!.detection_truncated).toBe(true);
+  });
+
+  it("stops matching at the board's cost ceiling and leaves the rest unmatched", async () => {
+    // One model call here costs $0.00032; the detection alone is over this ceiling.
+    vi.stubEnv("BOARD_SCAN_COLLECTOR_MAX_USD", "0.0001");
+    await processBoardScan("s1");
+    const items = [...mem.items.values()] as unknown as BoardScanItem[];
+    expect(items).toHaveLength(4);
+    expect(items.every((i) => i.match_status === "unmatched" && i.error === COST_LIMIT_NOTE)).toBe(true);
+    expect(mem.create).toHaveBeenCalledTimes(1);
+    expect(mem.scans.get("s1")!.stats).toMatchObject({ costLimitStopped: 4, openaiCalls: 1 });
+    expect(mem.scans.get("s1")!.status).toBe("ready");
+  });
+
+  it("catalogue boards keep their usual limits", async () => {
+    vi.stubEnv("BOARD_SCAN_COLLECTOR_MAX_PINS", "2");
+    vi.stubEnv("BOARD_SCAN_COLLECTOR_MAX_USD", "0.0001");
+    Object.assign(mem.scans.get("s1")!, { mode: "catalogue_capture" });
+    await processBoardScan("s1");
+    expect(mem.items.size).toBe(4);
+    expect([...mem.items.values()].some((i) => i.error === COST_LIMIT_NOTE)).toBe(false);
+  });
+
+  it("has no publish path: clean-up, approval and approve-ready all refuse it", async () => {
+    await processBoardScan("s1");
+    const scan = mem.scans.get("s1") as unknown as BoardScan;
+    const items = [...mem.items.values()] as unknown as BoardScanItem[];
+    Object.assign(items[0], { decision: "confirmed", decided_pin_id: "PHUK-1", cleanup_status: "done", cleaned_path: "x/y.jpg" });
+    await expect(cleanItem(scan, items[1], items, {}, { force: true })).rejects.toMatchObject({ status: 409, code: "collector_board" });
+    await expect(approveItem(scan, items[0], "admin-1")).rejects.toMatchObject({ status: 409, code: "collector_board" });
+    await expect(approveReady(scan, "admin-1")).rejects.toMatchObject({ status: 409, code: "collector_board" });
+    expect(mem.published).toEqual([]);
+    expect(mem.pixianCalls).toBe(0);
   });
 });

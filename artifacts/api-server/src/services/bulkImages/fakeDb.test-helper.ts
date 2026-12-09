@@ -60,6 +60,11 @@ export function createFakeDb(tables: Record<string, Row[]> = {}) {
         return b;
       },
       neq(col: string, v: unknown) { filters.push((r) => r[col] !== v); return b; },
+      not(col: string, op: string, v: unknown) {
+        if (op !== "is") throw new Error(`fake db: not(${op}) unsupported`);
+        filters.push((r) => (r[col] ?? null) !== v);
+        return b;
+      },
       lt(col: string, v: string) { filters.push((r) => r[col] != null && String(r[col]) < v); return b; },
       gte(col: string, v: string) { filters.push((r) => r[col] != null && String(r[col]) >= v); return b; },
       order(col: string, o?: { ascending?: boolean }) { orderCol = col; orderAsc = o?.ascending ?? true; return b; },

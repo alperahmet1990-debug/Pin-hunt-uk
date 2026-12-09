@@ -374,6 +374,23 @@ describe('faster review and reliable publishing (#824)', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/items/y/retry') && i?.method === 'POST')).toBe(true));
   });
 
+  it('groups too-small photos with "Use anyway" and Skip instead of a Retry that would only stop again', async () => {
+    const small = { ...batch, items: [
+      item('s', 'S', { status: 'failed', failed_stage: 'clean', error: 'Photo too small: the pin is about 300 px across, so publishing would enlarge it 3.2× and it would look soft.' }),
+    ] };
+    serve(small, () => ({ status: 'confirmed' }));
+    await openScreen();
+    await fireEvent.press(await screen.findByText(/^Problems \d/));
+    expect(screen.getByText('Photo too small (would look soft) (1)')).toBeTruthy();
+    expect(screen.queryByText('Retry')).toBeNull();
+    expect(screen.getByText('Skip')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Use anyway'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/items/s/retry') && i?.method === 'POST');
+      expect(JSON.parse(call![1].body)).toEqual({ allowSmall: true });
+    });
+  });
+
   it('hides the upload box for seller batches', async () => {
     serve({ ...batch, batch: { ...batch.batch, permission_notes: 'Authorised seller ebay:disneypinlocators23 (authorised_sellers 1). Evidence: x' } },
       (url) => (url.includes('/items/') ? detail('a', 'Castle Mickey') : {}));

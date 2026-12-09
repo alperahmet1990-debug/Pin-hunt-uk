@@ -2,7 +2,7 @@
  * Browse the Catalogue — multi-select add for collectors.
  *
  * Lists every publicly browsable catalogue pin grouped by set, with search
- * and filters (set, year, edition, hide pins I have). Collectors tap pins
+ * and filters (maker, set, year, edition, hide pins I have). Collectors tap pins
  * to select them — or "Select all" on a set — then add the whole selection
  * to their collection (owned) or ISO (wanted) in one go, or onto an existing
  * or new board (which also marks them owned — boards only hold pins the
@@ -40,7 +40,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import type { CatalogueBrowsePin } from '@workspace/pin-repository';
+import { catalogueMaker, type CatalogueBrowsePin } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { ADD_PINS_LABEL } from '@/utils/addPinsOnboarding';
 import { useToast } from '@/components/ui/Toast';
@@ -50,7 +50,7 @@ import { useBoards } from '@/context/BoardsContext';
 import { useFeature } from '@/hooks/useFeature';
 import { useCoverageFor } from '@/hooks/useCatalogueCoverage';
 import { needsPhoto } from '@/utils/photoGaps';
-import { SearchBar } from '@/components/SearchBar';
+import { CatalogueSearchScreen, CATALOGUE_SEARCH_PLACEHOLDER } from '@/components/CatalogueSearchScreen';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { EmptyState } from '@/components/EmptyState';
 import { PinTile } from '@/components/ui/PinTile';
@@ -59,6 +59,7 @@ import { CatalogueFiltersSheet, type CatalogueFilterChoice } from '@/components/
 import { pinGridColumns, pinTileSize, PIN_GRID_GUTTER } from '@/components/ui/PinGrid';
 import { radius, spacing } from '@/constants/theme';
 import { editionLabel } from '@/utils/editionLabel';
+import { subscribeScanPick, type ScanPick } from '@/utils/scanPickHandoff';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -87,6 +88,7 @@ export default function BrowseCatalogueScreen() {
   const [setFilter, setSetFilter] = useState<string | null>(null);
   const [yearFilter, setYearFilter] = useState<number | null>(null);
   const [editionFilter, setEditionFilter] = useState<string | null>(null);
+  const [makerFilter, setMakerFilter] = useState<string | null>(null);
   // Search runs on the server, so wait for a pause in typing.
   const [debouncedQuery, setDebouncedQuery] = useState('');
   useEffect(() => {
@@ -94,8 +96,8 @@ export default function BrowseCatalogueScreen() {
     return () => clearTimeout(t);
   }, [query]);
   const browseFilters = useMemo(
-    () => ({ query: debouncedQuery, setName: setFilter, year: yearFilter, edition: editionFilter }),
-    [debouncedQuery, setFilter, yearFilter, editionFilter],
+    () => ({ query: debouncedQuery, setName: setFilter, year: yearFilter, edition: editionFilter, ...(makerFilter ? { maker: makerFilter } : {}) }),
+    [debouncedQuery, setFilter, yearFilter, editionFilter, makerFilter],
   );
   const {
     rows, total, catalogueTotal, loading, loadingMore, hasMore, error, loadMore, refresh, loadSetNames, loadFacets,
@@ -114,6 +116,9 @@ export default function BrowseCatalogueScreen() {
   const targetBoard = boardParam ? customBoards.find(b => b.id === boardParam) ?? null : null;
   const screenTitle = targetBoard ? 'Add to board' : addMode ? ADD_PINS_LABEL : 'Catalogue';
   const [hideHave, setHideHave] = useState(false);
+  // The full-screen search (#987), opened from the search box.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const setsForSearch = useRef<ReadonlyArray<readonly [string, number | null]> | null>(null);
   // The Filters sheet; each opening starts a fresh draft (#986).
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filtersSession, setFiltersSession] = useState(0);
@@ -165,7 +170,7 @@ export default function BrowseCatalogueScreen() {
     () => Object.entries(collection).filter(([, e]) => e.status === 'owned' || e.status === 'for_trade').map(([id]) => id),
     [collection],
   );
-  const applied: CatalogueFilterChoice = { setName: setFilter, year: yearFilter, edition: editionFilter, hideHave };
+  const applied: CatalogueFilterChoice = { setName: setFilter, year: yearFilter, edition: editionFilter, maker: makerFilter, hideHave };
   /**
    * How many pins I have match these filters: those among the loaded rows
    * (when the filters are the list's own) plus those the device can match
@@ -173,8 +178,8 @@ export default function BrowseCatalogueScreen() {
    * pins" count them the same way, so the two numbers agree.
    */
   const hiddenCount = (f: CatalogueFilterChoice) => {
-    const ids = new Set(matchingIds ? matchingIds(heldIds, { query: debouncedQuery, setName: f.setName, year: f.year, edition: f.edition }) : []);
-    if (f.setName === setFilter && f.year === yearFilter && f.edition === editionFilter) {
+    const ids = new Set(matchingIds ? matchingIds(heldIds, { query: debouncedQuery, setName: f.setName, year: f.year, edition: f.edition, ...(f.maker ? { maker: f.maker } : {}) }) : []);
+    if (f.setName === setFilter && f.year === yearFilter && f.edition === editionFilter && f.maker === makerFilter) {
       for (const r of rows) if (isLocked(r.id)) ids.add(r.id);
     }
     return ids.size;
@@ -198,7 +203,7 @@ export default function BrowseCatalogueScreen() {
     const hidden = hideHave ? hiddenCount(applied) : 0;
     return { sections: out, matchCount: Math.max(0, (total ?? rows.length) - hidden) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, total, hideHave, collection, columns, matchingIds, heldIds, debouncedQuery, setFilter, yearFilter, editionFilter]);
+  }, [rows, total, hideHave, collection, columns, matchingIds, heldIds, debouncedQuery, setFilter, yearFilter, editionFilter, makerFilter]);
 
   const openSet = (collectionName: string) => router.push({ pathname: '/set/[collection]', params: { collection: collectionName } });
   const openPin = (id: string) => router.push({ pathname: '/pin/[id]', params: { id } });
@@ -292,19 +297,41 @@ export default function BrowseCatalogueScreen() {
     setSetFilter(null);
     setYearFilter(null);
     setEditionFilter(null);
+    setMakerFilter(null);
     setHideHave(false);
     setQuery('');
   };
 
-  const anyFilter = !!(setFilter || yearFilter || editionFilter || hideHave || query.trim());
+  const anyFilter = !!(setFilter || yearFilter || editionFilter || makerFilter || hideHave || query.trim());
   // The filters that are on (not the typed search), each removable in one tap
   // from the no-results view (#977).
   const activeFilters: Array<{ key: string; label: string; remove: () => void }> = [
+    ...(makerFilter ? [{ key: 'maker', label: `Remove ${catalogueMaker(makerFilter)?.label ?? makerFilter}`, remove: () => setMakerFilter(null) }] : []),
     ...(setFilter ? [{ key: 'set', label: `Remove set ${setFilter}`, remove: () => setSetFilter(null) }] : []),
     ...(yearFilter ? [{ key: 'year', label: `Remove ${yearFilter}`, remove: () => setYearFilter(null) }] : []),
     ...(editionFilter ? [{ key: 'edition', label: `Remove ${editionLabel(editionFilter)}`, remove: () => setEditionFilter(null) }] : []),
     ...(hideHave ? [{ key: 'have', label: 'Show pins I have', remove: () => setHideHave(false) }] : []),
   ];
+
+  // "Scan a pin" (#988): the scanner (/scan-pick) hands back the pin the
+  // collector confirmed. Show it (search by its name, no filter that could
+  // hide it) and select it for adding; owned/For Trade pins can't be.
+  const onScanPick = useRef<(pick: ScanPick) => void>(() => {});
+  onScanPick.current = pick => {
+    setQuery(pick.title);
+    setSetFilter(null);
+    setYearFilter(null);
+    setEditionFilter(null);
+    setMakerFilter(null);
+    setHideHave(false);
+    if (isLocked(pick.id)) {
+      toast.show({ message: `You already have ${pick.title}` });
+      return;
+    }
+    setSelected(prev => new Set(prev).add(pick.id));
+    toast.show({ message: `Selected ${pick.title}` });
+  };
+  useEffect(() => subscribeScanPick(pick => onScanPick.current(pick)), []);
 
   // Full-screen spinner only on first open; while filtering, the search bar
   // stays put and the list shows the spinner.
@@ -323,11 +350,28 @@ export default function BrowseCatalogueScreen() {
 
   // The filters on show under the search bar, each removable in one tap (#986).
   const appliedChips: Array<{ key: string; label: string; remove: () => void }> = [
+    ...(makerFilter ? [{ key: 'maker', label: catalogueMaker(makerFilter)?.label ?? makerFilter, remove: () => setMakerFilter(null) }] : []),
     ...(setFilter ? [{ key: 'set', label: `Set: ${setFilter}`, remove: () => setSetFilter(null) }] : []),
     ...(editionFilter ? [{ key: 'edition', label: editionLabel(editionFilter), remove: () => setEditionFilter(null) }] : []),
     ...(yearFilter ? [{ key: 'year', label: String(yearFilter), remove: () => setYearFilter(null) }] : []),
     ...(hideHave ? [{ key: 'have', label: 'Hide pins I have', remove: () => setHideHave(false) }] : []),
   ];
+
+  // Every set with its size, for the search's set suggestions: the whole
+  // catalogue's counts (109), else the names alone. Kept for the visit.
+  const loadSetsForSearch = async (): Promise<ReadonlyArray<readonly [string, number | null]>> => {
+    if (setsForSearch.current) return setsForSearch.current;
+    const facets = await loadFacets({ query: '', setName: null, year: null, edition: null }).catch(() => null);
+    const sets: ReadonlyArray<readonly [string, number | null]> = facets
+      ? facets.sets.map(s => [s.value, s.count] as const)
+      : (await loadSetNames()).filter(n => n && n !== 'Uncategorised').map(n => [n, null] as const);
+    setsForSearch.current = sets;
+    return sets;
+  };
+  const closeSearch = (q: string) => {
+    setQuery(q);
+    setSearchOpen(false);
+  };
 
   const openFilters = () => {
     setFiltersSession(n => n + 1);
@@ -337,6 +381,7 @@ export default function BrowseCatalogueScreen() {
     setSetFilter(f.setName);
     setYearFilter(f.year);
     setEditionFilter(f.edition);
+    setMakerFilter(f.maker);
     setHideHave(f.hideHave);
     setFiltersOpen(false);
   };
@@ -348,7 +393,46 @@ export default function BrowseCatalogueScreen() {
           Tap pins to select them. Tap a name to see the pin.
         </Text>
       )}
-      <SearchBar value={query} onChangeText={setQuery} placeholder="Search pins, characters or sets" inset={false} />
+      {/* Tapping the search box opens the full-screen search (#987). */}
+      <View style={[styles.searchBox, { backgroundColor: colors.homeAqua, borderColor: colors.homeLine }]}>
+        <TouchableOpacity
+          onPress={() => setSearchOpen(true)}
+          activeOpacity={0.7}
+          style={styles.searchBoxTap}
+          accessibilityRole="search"
+          accessibilityLabel={query.trim() ? `Search: ${query.trim()}. Tap to change` : CATALOGUE_SEARCH_PLACEHOLDER}
+          testID="catalogue-search-open"
+        >
+          <Feather name="search" size={16} color={colors.homeMuted} />
+          <Text
+            style={[styles.searchBoxText, { color: query.trim() ? colors.homeInk : colors.homeMuted }]}
+            numberOfLines={1}
+          >
+            {query.trim() || CATALOGUE_SEARCH_PLACEHOLDER}
+          </Text>
+        </TouchableOpacity>
+        {query.length > 0 && (
+          <TouchableOpacity
+            onPress={() => setQuery('')}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+          >
+            <Feather name="x-circle" size={16} color={colors.homeMuted} />
+          </TouchableOpacity>
+        )}
+        {/* The pin in hand: scan it instead of typing (#988). */}
+        <TouchableOpacity
+          onPress={() => router.push('/scan-pick')}
+          hitSlop={{ top: 10, bottom: 10, left: 6, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel="Scan a pin"
+          testID="catalogue-scan-pin"
+          style={[styles.scanButton, { borderLeftColor: colors.homeLine }]}
+        >
+          <Feather name="camera" size={18} color={colors.homeCoral} />
+        </TouchableOpacity>
+      </View>
       {photoNeededIds.size > 0 && (
         <View style={styles.photoKey}>
           <View style={[styles.photoTag, { position: 'relative', left: 0, top: 0, backgroundColor: colors.homeSurface, borderColor: colors.homeCoral }]}>
@@ -680,6 +764,27 @@ export default function BrowseCatalogueScreen() {
         onClose={() => setBoardSheetOpen(false)}
       />
 
+      <CatalogueSearchScreen
+        visible={searchOpen}
+        initialQuery={query}
+        onQueryChange={setQuery}
+        resultsQuery={debouncedQuery}
+        rows={rows}
+        total={total}
+        loading={loading}
+        loadSets={loadSetsForSearch}
+        onCancel={closeSearch}
+        onSeeAll={closeSearch}
+        onPickSet={name => {
+          setSetFilter(name);
+          closeSearch('');
+        }}
+        onPickCharacter={closeSearch}
+        onOpenPin={id => {
+          setSearchOpen(false);
+          openPin(id);
+        }}
+      />
       <CatalogueFiltersSheet
         key={filtersSession}
         visible={filtersOpen}
@@ -773,6 +878,13 @@ function BoardSheet({ visible, count, boards, onPickBoard, onCreateBoard, onClos
 }
 
 const styles = StyleSheet.create({
+  searchBox: {
+    flexDirection: 'row', alignItems: 'center', height: 44, borderWidth: 1,
+    borderRadius: radius.lg, paddingHorizontal: spacing.md, gap: spacing.sm,
+  },
+  scanButton: { alignSelf: 'stretch', justifyContent: 'center', paddingLeft: spacing.sm, borderLeftWidth: StyleSheet.hairlineWidth },
+  searchBoxTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'stretch' },
+  searchBoxText: { flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular' },
   root: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
   loadingText: { fontSize: 13, fontFamily: 'Inter_500Medium' },

@@ -199,6 +199,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(newSession);
       if (event === 'PASSWORD_RECOVERY') setIsRecovery(true);
       else if (event === 'USER_UPDATED' || event === 'SIGNED_OUT') setIsRecovery(false);
+      // #1030: a session can end without signOut() (expired or revoked refresh
+      // token, signed out elsewhere). Clear recents then too, in the background.
+      if (event === 'SIGNED_OUT') void clearAllCatalogueRecents();
     });
 
     // Password-reset deep link: establish the recovery session from the URL.

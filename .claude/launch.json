@@ -18,7 +18,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "PORT=60053 pnpm --filter @workspace/pinhunt run dev:staging"
+        "cd ../PinHunt-bulk-matcher && PORT=60053 pnpm --filter @workspace/pinhunt run dev:staging"
       ],
       "port": 60053,
       "autoPort": false
@@ -28,9 +28,89 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "cd artifacts/api-server && pnpm run build && BULK_IMAGE_MATCHER_ENABLED=true pnpm run start:staging"
+        "cd ../PinHunt-bulk-matcher/artifacts/api-server && pnpm run build && BULK_IMAGE_MATCHER_ENABLED=true BOARD_SCAN_ENABLED=true BOARD_CONCURRENT_SCANS=1 pnpm run start:staging"
       ],
       "port": 3000,
+      "autoPort": false
+    },
+    {
+      "name": "pinhunt-web-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd artifacts/pinhunt && EXPO_NO_DOTENV=1 EXPO_PUBLIC_DEMO_MODE=1 EXPO_PUBLIC_SUPABASE_URL= EXPO_PUBLIC_SUPABASE_ANON_KEY= pnpm exec expo start --web --port 60054"
+      ],
+      "port": 60054,
+      "autoPort": false
+    },
+    {
+      "name": "e2e-api-staging",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /private/tmp/claude-502/s/016911394044/scratchpad/wt-e2e/artifacts/api-server && PORT=3001 BOARD_SCAN_ENABLED=true BULK_IMAGE_MATCHER_ENABLED=true pnpm run start:staging"
+      ],
+      "port": 3001,
+      "autoPort": false
+    },
+    {
+      "name": "e2e-web-staging",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /private/tmp/claude-502/s/016911394044/scratchpad/wt-e2e/artifacts/pinhunt && set -a && . ./.env.staging && set +a && export EXPO_PUBLIC_API_BASE_URL=http://localhost:3001/api && exec pnpm exec expo start --web --clear --port 60055"
+      ],
+      "port": 60055,
+      "autoPort": false
+    },
+    {
+      "name": "e2e-web-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /private/tmp/claude-502/s/016911394044/scratchpad/wt-e2e/artifacts/pinhunt && EXPO_NO_DOTENV=1 EXPO_PUBLIC_DEMO_MODE=1 EXPO_PUBLIC_SUPABASE_URL= EXPO_PUBLIC_SUPABASE_ANON_KEY= EXPO_PUBLIC_API_BASE_URL=http://localhost:3001/api pnpm exec expo start --web --clear --port 60056"
+      ],
+      "port": 60056,
+      "autoPort": false
+    },
+    {
+      "name": "e2e-api-944",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /private/tmp/claude-502/s/016911394044/scratchpad/wt-944/artifacts/api-server && PORT=3002 pnpm run start:staging"
+      ],
+      "port": 3002,
+      "autoPort": false
+    },
+    {
+      "name": "describe-api-current",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /private/tmp/claude-502/s/016911394044/scratchpad/wt-describe/artifacts/api-server && pnpm run build >/dev/null && PORT=3011 pnpm run start:staging"
+      ],
+      "port": 3011,
+      "autoPort": false
+    },
+    {
+      "name": "describe-api-gpt55",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /private/tmp/claude-502/s/016911394044/scratchpad/wt-describe/artifacts/api-server && PORT=3012 OPENAI_SCAN_DESCRIBE_MODEL=gpt-5.5 pnpm run start:staging"
+      ],
+      "port": 3012,
+      "autoPort": false
+    },
+    {
+      "name": "describe-api-all55",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /private/tmp/claude-502/s/016911394044/scratchpad/wt-describe/artifacts/api-server && PORT=3013 OPENAI_SCAN_MODEL=gpt-5.5 pnpm run start:staging"
+      ],
+      "port": 3013,
       "autoPort": false
     }
   ]

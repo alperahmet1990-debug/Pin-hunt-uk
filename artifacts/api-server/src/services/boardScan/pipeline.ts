@@ -17,7 +17,7 @@ import { createSupabasePinRepository, createSupabaseUserRepository, type PinRepo
 import { getOpenAIClient, isAiConfigured } from "@workspace/integrations-openai-ai-server";
 import { normalizePinPhoto, pixianConfigured, PixianTimeoutError } from "../pixian";
 import { estimateTilt, rotatePinPhoto, straightenPinPhoto } from "./straighten";
-import { publishContributedImage } from "../contributed-images";
+import { publishContributedImage, unpublishContributedImage } from "../contributed-images";
 import { pinAndPopReferenceImagesOrThrow } from "../scanReferenceImages";
 import { detectPins, emptyUsage, type DetectedPin, type TokenUsage } from "./detect";
 import { describeCrop, matchCrop, type MatchDeps } from "./match";
@@ -808,4 +808,32 @@ export async function approveReady(scan: BoardScan, reviewerId: string) {
     }
   }
   return { approved, skipped };
+}
+
+/**
+ * Undo a published board photo (e.g. approved on the wrong pin): the photo
+ * comes off its catalogue pin and the board pin goes back to review with its
+ * cleaned photo kept, so it can be matched and published again. The pin's
+ * previous photo isn't restored. A pin whose photo was changed since is left
+ * alone; only the board's record is removed.
+ */
+export async function unpublishItem(item: BoardScanItem): Promise<{ item: BoardScanItem; clearedPinPhoto: boolean }> {
+  if (item.image_review !== "approved") throw new ReviewError("This photo isn't published.");
+  let clearedPinPhoto = false;
+  // The photo comes off first, then the board pin is reset. If the reset
+  // fails, Unpublish is still offered and a retry finds no photo record and
+  // only resets. Resetting first would leave a live photo with no Unpublish.
+  if (item.pin_image_id) {
+    const { userRepo, pinRepo } = writeRepositories();
+    const image = await userRepo.getContributedImage(item.pin_image_id);
+    if (image) {
+      ({ clearedPinPhoto } = await unpublishContributedImage(image, { serviceClient: store.boardDb(), pinRepo }));
+    }
+  }
+  const patch: Partial<BoardScanItem> = {
+    image_review: "none", pin_image_id: null, pin_has_image: null,
+    decision: "undecided", decided_pin_id: null, exclude_reason: null,
+  };
+  const updated = await store.updateItem(item.id, { ...patch, priority: itemPriority({ ...item, ...patch }) });
+  return { item: updated, clearedPinPhoto };
 }

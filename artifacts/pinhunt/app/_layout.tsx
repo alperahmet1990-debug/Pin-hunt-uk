@@ -128,6 +128,7 @@ function RootLayoutNav() {
       <Stack.Screen name="edit-submission/[id]" options={{ title: 'Edit Submission' }} />
       <Stack.Screen name="catalogue" options={{ title: 'Catalogue' }} />
       <Stack.Screen name="browse-catalogue" options={{ title: 'Catalogue' }} />
+      <Stack.Screen name="scan-pick" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
       <Stack.Screen name="new-pins" options={{ title: 'New in the catalogue' }} />
       <Stack.Screen name="traders/[pinId]" options={{ title: 'Traders' }} />
       <Stack.Screen name="trade/[id]" options={{ title: 'Trade' }} />

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
 import { matchBand, matchPhoto, parseBox, type BulkMatchResult } from "./match";
-import { cleanItem, cropToBox, matchItem, processBatch, releaseStaleClaims, BUCKET } from "./pipeline";
+import { cleanItem, cropToBox, matchItem, minPinPx, pinPixels, processBatch, releaseStaleClaims, smallPhotoMessage, BUCKET, DEFAULT_MIN_PIN_PX } from "./pipeline";
 import { publishItem, PublishBlockedError, sellerCreditForBulkItem } from "./publish";
 import { createFakeDb } from "./fakeDb.test-helper";
 
@@ -400,6 +400,59 @@ describe("cropping to the main pin", () => {
     expect(sizes).toEqual([1000]);
   });
 
+});
+
+// ── Size gate: too small to publish sharply ──────────────────────────────────
+
+describe("photos too small to publish", () => {
+  const img = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 3, background: "#888" } }).jpeg().toBuffer();
+  const seed = async (w: number, h: number, extra: Record<string, unknown> = {}) => {
+    const fake = createFakeDb({ bulk_image_items: [{
+      id: "a", batch_id: "B", status: "confirmed", original_path: "B/a/original.jpg", cleaned_path: null, pixian_calls: 0, ...extra,
+    }] });
+    await fake.db.storage.from(BUCKET).upload(String(extra.original_path ?? "B/a/original.jpg"), await img(w, h));
+    return fake;
+  };
+  const on = { BULK_MIN_PIN_PX: "" }; // the default threshold
+
+  it("measures the pin by its box, or the whole photo", () => {
+    expect(pinPixels(1000, 800, [0.25, 0.25, 0.75, 0.75])).toBe(500);
+    expect(pinPixels(1000, 800, [0.4, 0, 0.6, 1])).toBe(800);
+    expect(pinPixels(1000, 800, null)).toBe(1000);
+    expect(minPinPx({})).toBe(DEFAULT_MIN_PIN_PX);
+    expect(minPinPx({ BULK_MIN_PIN_PX: "0" })).toBe(0);
+    expect(minPinPx({ BULK_MIN_PIN_PX: "600" })).toBe(600);
+    expect(minPinPx({ BULK_MIN_PIN_PX: "lots" })).toBe(DEFAULT_MIN_PIN_PX);
+    expect(smallPhotoMessage(300, 480)).toMatch(/^Photo too small: the pin is about 300 px across, so publishing would enlarge it 3\.2×/);
+    expect(smallPhotoMessage(480, 480)).toBeNull();
+    expect(smallPhotoMessage(100, 0)).toBeNull();
+  });
+
+  it("stops a small pin before Pixian, spending no clean-up", async () => {
+    // A 1000 px eBay photo whose pin fills 30% of it: 300 px of pin.
+    const fake = await seed(1000, 1000, { description: { box: [0.35, 0.35, 0.65, 0.65] } });
+    const clean = vi.fn(async (b: Buffer) => b);
+    expect(await cleanItem({ ...fake.tables.bulk_image_items[0] } as never, { db: fake.db, match: vi.fn(), clean, env: on })).toBe("failed");
+    expect(clean).not.toHaveBeenCalled();
+    expect(fake.tables.bulk_image_items[0]).toMatchObject({ status: "failed", failed_stage: "clean", pixian_calls: 0 });
+    expect(String(fake.tables.bulk_image_items[0].error)).toMatch(/^Photo too small: the pin is about 300 px/);
+  });
+
+  it("cleans a big enough pin, and a small one the admin accepted", async () => {
+    const big = await seed(1600, 1600, { description: { box: [0.2, 0.2, 0.8, 0.8] } });
+    const clean = vi.fn(async (b: Buffer) => b);
+    expect(await cleanItem({ ...big.tables.bulk_image_items[0] } as never, { db: big.db, match: vi.fn(), clean, env: on })).toBe("cleaned");
+
+    const accepted = await seed(400, 400, { description: { allowSmallPhoto: true } });
+    expect(await cleanItem({ ...accepted.tables.bulk_image_items[0] } as never, { db: accepted.db, match: vi.fn(), clean, env: on })).toBe("cleaned");
+    expect(clean).toHaveBeenCalledTimes(2);
+  });
+
+  it("measures an admin's crop as the pin, ignoring the old box", async () => {
+    const fake = await seed(700, 600, { original_path: "B/a/cropped-1.jpg", description: { box: [0.45, 0.45, 0.55, 0.55] } });
+    const clean = vi.fn(async (b: Buffer) => b);
+    expect(await cleanItem({ ...fake.tables.bulk_image_items[0] } as never, { db: fake.db, match: vi.fn(), clean, env: on })).toBe("cleaned");
+  });
 });
 
 describe("sellerCreditForBulkItem", () => {

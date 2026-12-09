@@ -1879,6 +1879,9 @@ function CropModal({ item, onClose, onDone }: { item: ListItem; onClose: () => v
 
 // ── Problems ─────────────────────────────────────────────────────────────────
 
+/** Stopped by the server's size check before Pixian (api-server bulkImages/pipeline.ts SMALL_PHOTO_ERROR). */
+export const isTooSmall = (item: Pick<ListItem, 'error'>) => (item.error ?? '').startsWith('Photo too small');
+
 /** Why a photo is in Problems, grouped so temporary trouble can be retried in one go. */
 export function problemReason(item: Pick<ListItem, 'status' | 'failed_stage' | 'error'>): { key: string; label: string; temporary: boolean } {
   if (item.status === 'skipped') return { key: 'skipped', label: 'Skipped', temporary: false };
@@ -1887,6 +1890,7 @@ export function problemReason(item: Pick<ListItem, 'status' | 'failed_stage' | '
     return { key: 'temporary', label: 'Temporary database or storage error', temporary: true };
   }
   if (/picture check couldn't run/i.test(e)) return { key: 'picture', label: "Picture check couldn't run", temporary: true };
+  if (item.failed_stage === 'clean' && isTooSmall(item)) return { key: 'small', label: 'Photo too small (would look soft)', temporary: false };
   if (item.failed_stage === 'clean') return { key: 'clean', label: 'Pixian clean-up failed', temporary: false };
   if (item.failed_stage === 'publish') return { key: 'publish', label: 'Publishing failed', temporary: false };
   return { key: 'match', label: 'Matching failed', temporary: false };
@@ -1910,9 +1914,9 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
     return [...m.entries()].sort(([, a], [, b]) => Number(b.temporary) - Number(a.temporary));
   }, [inProblems]);
 
-  const run = async (path: string) => {
+  const run = async (path: string, body: Record<string, unknown> = {}) => {
     setBusy(true);
-    try { await api(path, { method: 'POST', body: {} }); } catch { /* shown on reload */ }
+    try { await api(path, { method: 'POST', body }); } catch { /* shown on reload */ }
     setBusy(false);
     reload();
   };
@@ -1946,7 +1950,7 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
               <View style={[styles.altImg, { backgroundColor: colors.homeAqua }]}>
                 {item.originalUrl ? <Image source={{ uri: item.originalUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
               </View>
-              <View style={{ flex: 1, gap: 2 }}>
+              <View style={styles.problemText}>
                 <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]} numberOfLines={1}>
                   {item.original_filename ?? item.id}
                 </Text>
@@ -1957,9 +1961,17 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
               {item.status === 'failed' && item.failed_stage === 'clean' && (
                 <Btn icon="crop" label="Crop & clean" disabled={busy} onPress={() => setCropping(item)} />
               )}
-              {item.status === 'failed'
-                ? <Btn icon="refresh-cw" label="Retry" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${item.id}/retry`)} />
-                : <Btn icon="rotate-ccw" label="Back to review" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${item.id}/reopen`)} />}
+              {item.status === 'failed' && item.failed_stage === 'clean' && isTooSmall(item) && (
+                <Btn icon="check" label="Use anyway" disabled={busy}
+                  onPress={() => run(`/admin/bulk-images/items/${item.id}/retry`, { allowSmall: true })} />
+              )}
+              {item.status !== 'failed'
+                ? <Btn icon="rotate-ccw" label="Back to review" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${item.id}/reopen`)} />
+                : isTooSmall(item)
+                  // Retrying would only stop again: skip it, or "Use anyway" above.
+                  ? <Btn icon="x" label="Skip" disabled={busy}
+                      onPress={() => run(`/admin/bulk-images/items/${item.id}/skip`, { notes: 'Photo too small to publish sharply.' })} />
+                  : <Btn icon="refresh-cw" label="Retry" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${item.id}/retry`)} />}
             </View>
           ))}
         </View>
@@ -2010,7 +2022,9 @@ const styles = StyleSheet.create({
   cropBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   cropSheet: { borderRadius: radius.lg, padding: 16, gap: 10, maxWidth: 680, width: '100%' },
   cropRect: { position: 'absolute', borderWidth: 2, backgroundColor: 'rgba(255,255,255,0.15)' },
-  problem: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: radius.md, padding: 10 },
+  // Wraps: on a phone the buttons go under the text instead of squeezing it to nothing.
+  problem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: radius.md, padding: 10 },
+  problemText: { flex: 1, minWidth: 180, gap: 2 },
   stageTrack: { flexDirection: 'row', height: 8, borderRadius: 999, overflow: 'hidden' },
   stageChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   stageDot: { width: 8, height: 8, borderRadius: 4 },

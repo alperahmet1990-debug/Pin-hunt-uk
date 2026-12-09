@@ -222,6 +222,22 @@ describe("admin photo review", () => {
       expect(state.updatedPins).toHaveLength(1);
     });
 
+    it("replaces a missing-photo pin's new photo once the admin confirms the photo they saw", async () => {
+      state.pinImageUrl = `${PUBLIC_BASE}pin-uuid/bulk-9.jpg`;
+      const res = await approve({ replaceExisting: false, seenImageUrl: `${PUBLIC_BASE}pin-uuid/bulk-9.jpg` });
+      expect(res.status).toBe(200);
+      expect(res.body.image.replacedImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/bulk-9.jpg`);
+      expect(state.updatedPins).toHaveLength(1);
+    });
+
+    it("still stops a missing-photo approval when the pin's photo differs from the one confirmed", async () => {
+      state.pinImageUrl = `${PUBLIC_BASE}pin-uuid/newer.jpg`;
+      const res = await approve({ replaceExisting: false, seenImageUrl: `${PUBLIC_BASE}pin-uuid/bulk-9.jpg` });
+      expect(res.status).toBe(409);
+      expect(res.body.existingImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/newer.jpg`);
+      expect(state.updatedPins).toEqual([]);
+    });
+
     it("keeps the old behaviour for admin builds that don't send seenImageUrl", async () => {
       state.image = pendingImage({ proposalReason: "poor_quality" });
       state.pinImageUrl = `${PUBLIC_BASE}pin-uuid/old.jpg`;

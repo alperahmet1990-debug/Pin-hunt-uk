@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { dedupeDetections, detectPins, isDetectionAnswer, mergeQuarterDetections, parseDetection, quartersHelp, sortReadingOrder, type DetectedPin } from "./detect";
-import { assessCrop, boxToPixels, differenceHash, hammingDistance, isBlankPhoto, laplacianVariance, normaliseBoardPhoto, touchesEdge } from "./quality";
+import { assessCrop, boxToPixels, differenceHash, hammingDistance, isBlankPhoto, laplacianVariance, normaliseBoardPhoto, oneDecodeAtATime, touchesEdge } from "./quality";
 import { boardMetrics, bulkApproveBlock, cleanupBlock, itemPriority } from "./rules";
 import type { BoardScanItem } from "./store";
 import { parseMatches } from "../pinRank";
@@ -276,3 +276,21 @@ describe("board photo upload", () => {
   });
 });
 
+
+describe("oneDecodeAtATime", () => {
+  it("runs crops one after another, and a failed one doesn't block the next", async () => {
+    let running = 0;
+    let most = 0;
+    const job = (fail = false) => oneDecodeAtATime(async () => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      if (fail) throw new Error("bad photo");
+      return "ok";
+    });
+    const results = await Promise.allSettled([job(), job(true), job(), job()]);
+    expect(most).toBe(1);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected", "fulfilled", "fulfilled"]);
+  });
+});

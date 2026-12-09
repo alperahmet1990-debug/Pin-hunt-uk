@@ -4,6 +4,9 @@ import { recoverOrphanedImportBatches } from "./routes/catalogue-import";
 import { startDraftCleanup } from "./services/contributed-drafts-cleanup";
 import { startAutoResume } from "./services/pictureIndex/indexer";
 import { pictureIndexConfigured } from "./services/pictureIndex/vertex";
+import { limitSharpMemory } from "./lib/sharp-memory";
+
+limitSharpMemory();
 
 const rawPort = process.env["PORT"];
 

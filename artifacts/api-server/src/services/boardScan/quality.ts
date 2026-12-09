@@ -91,9 +91,24 @@ export const ORIGINAL_MAX_SIDE = 6000;
  */
 export async function cropBox(board: Buffer, width: number, height: number, box: Box, padFrac = 0.06, maxSide = CROP_MAX_SIDE): Promise<Buffer> {
   const region = boxToPixels(box, width, height, padFrac);
-  return sharp(board, { sequentialRead: true }).extract(region)
+  return oneDecodeAtATime(() => sharp(board, { sequentialRead: true }).extract(region)
     .resize(maxSide, maxSide, { fit: "inside", withoutEnlargement: true })
-    .jpeg({ quality: 92 }).toBuffer();
+    .jpeg({ quality: 92 }).toBuffer());
+}
+
+/**
+ * Crops decode the board photo (full-size originals are up to 6000 px, ~80 MB
+ * decoded), and several run at once: matching four pins, a reviewer drawing
+ * boxes, bulk images. Together they pushed the production API over its 512 MB
+ * limit (Render restarts, 8–9 Dec 2026). So crops take turns, across the
+ * whole server; each takes well under a second, while the AI calls around
+ * them still run side by side.
+ */
+let decodeChain: Promise<unknown> = Promise.resolve();
+export function oneDecodeAtATime<T>(fn: () => Promise<T>): Promise<T> {
+  const run = decodeChain.then(fn, fn);
+  decodeChain = run.catch(() => undefined);
+  return run;
 }
 
 /** A smaller copy for the AI steps: they don't use more than this, and it keeps requests light. */

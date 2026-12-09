@@ -57,6 +57,7 @@ import { publishItem, PublishBlockedError } from "../services/bulkImages/publish
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
 import { listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
+import { idQueryFor, mergeById, pinAndPopPageUrl, pinhuntIdsFor } from "../services/pinAndPopIdSearch";
 
 /** Pixian's free test mode returns watermarked results: fine for staging trials, never for production images. */
 const pixianTestMode = () => (process.env.PIXIAN_TEST_MODE ?? "").toLowerCase() === "true";
@@ -65,7 +66,7 @@ import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
 import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
-import { autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 
 const router: IRouter = Router();
@@ -765,29 +766,32 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
     }
     const pins = new Map((await getPinRepo().getPinsByIds([...new Set(strong.map((r) => autoConfirmTarget(r)!))]).catch(() => [] as CataloguePin[])).map((p) => [p.id, p]));
     const reasons: Record<string, number> = {};
-    const ready: Array<{ row: Row; pinhuntId: string }> = [];
+    const ready: Array<{ row: Row; pinhuntId: string; via: "listing_top" | "ambiguous_top_n" }> = [];
     for (const r of rows) {
       const top = autoConfirmTarget(r);
       const v = autoConfirmVerdict(r, listings.get(r.id) ?? null, top ? pins.get(top) ?? null : null);
-      if (v.ok) ready.push({ row: r, pinhuntId: v.pinhuntId });
+      if (v.ok) ready.push({ row: r, pinhuntId: v.pinhuntId, via: v.via });
       else reasons[v.reason] = (reasons[v.reason] ?? 0) + 1;
     }
     let confirmed = 0;
     if (apply) {
-      for (const { row, pinhuntId } of ready) {
+      for (const { row, pinhuntId, via } of ready) {
         const nextStatus = row.cleaned_path ? "cleaned" : "confirmed";
         const { data: done, error: upErr } = await db.from("bulk_image_items").update({
           status: nextStatus, failed_stage: null, error: null,
           matched_pinhunt_id: pinhuntId, match_method: "suggested_top",
           confirmed_by: req.adminId, confirmed_at: new Date().toISOString(),
-          review_notes: "Auto-confirmed: photo match 99% or more, checked against a reference picture, and the seller's listing points to the same pin.",
+          // [ambiguous_top_n] marks photos let through only by the vague-title rule, so they can be found and re-checked.
+          review_notes: via === "ambiguous_top_n"
+            ? `Auto-confirmed [ambiguous_top_n]: photo match 99% or more, checked against a reference picture, and the pin is in the vague seller listing's top ${ambiguousTopN()}.`
+            : "Auto-confirmed: photo match 99% or more, checked against a reference picture, and the seller's listing points to the same pin.",
         }).eq("id", row.id).eq("status", "suggested").select("id");
         if (upErr) throw new Error(upErr.message);
         confirmed += (done ?? []).length;
       }
       if (confirmed) void kick(batch.id, ["clean"]).catch(() => {});
     }
-    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length });
+    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length, viaVagueTitle: ready.filter((r) => r.via === "ambiguous_top_n").length });
   } catch (err) { fail(res, err); }
 });
 
@@ -1177,31 +1181,8 @@ function pickRow(p: CataloguePin) {
   };
 }
 
-/**
- * A Pin & Pop pin id from what an admin pasted: a pinandpop.com pin page
- * address, or "P&P 12345" / "pin & pop #12345". Null for anything else.
- */
-export function parsePinAndPopRef(input: string): string | null {
-  const s = input.trim();
-  const url = /^(?:https?:\/\/)?(?:www\.)?pinandpop\.com\/pins\/(\d{1,10})(?:[/?#].*)?$/i.exec(s);
-  if (url) return url[1];
-  const named = /^(?:p\s*&\s*p|pnp|pin\s*(?:&|and)\s*pop|pinandpop)\s*#?\s*(\d{1,10})$/i.exec(s);
-  return named ? named[1] : null;
-}
-
-/** Catalogue pins linked to a Pin & Pop pin id (pins.external_identifiers or pin_external_ids). */
-async function pinsForPinAndPopId(db: ReturnType<typeof getServiceClient>, ppId: string): Promise<string[]> {
-  const ids = new Set<string>();
-  const direct = await db.from("pins").select("pinhunt_id").eq("external_identifiers->>pin_and_pop", ppId).limit(5);
-  for (const r of (direct.data ?? []) as Array<{ pinhunt_id: string }>) ids.add(r.pinhunt_id);
-  const links = await db.from("pin_external_ids").select("pin_id").eq("source", "pin_and_pop").eq("external_id", ppId).limit(5);
-  const uuids = ((links.data ?? []) as Array<{ pin_id: string }>).map((r) => r.pin_id);
-  if (uuids.length) {
-    const rows = await db.from("pins").select("pinhunt_id").in("id", uuids);
-    for (const r of (rows.data ?? []) as Array<{ pinhunt_id: string }>) ids.add(r.pinhunt_id);
-  }
-  return [...ids];
-}
+// Moved to services/pinAndPopIdSearch.ts (shared with board scans); kept exported here for existing callers.
+export { parsePinAndPopRef } from "../services/pinAndPopIdSearch";
 
 /**
  * What the seller's listing said about this photo (authorised seller imports,
@@ -1235,31 +1216,35 @@ interface SellerListingRow {
 router.get("/admin/bulk-images/search", guard, async (req, res) => {
   try {
     const raw = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 300) : "";
-    // A pasted Pin & Pop page (or "P&P 12345"): the catalogue pin linked to that Pin & Pop id.
-    const ppId = parsePinAndPopRef(raw);
-    if (ppId) {
-      const ids = await pinsForPinAndPopId(getServiceClient(), ppId);
-      const pins = ids.length ? await getPinRepo().getPinsByIds(ids) : [];
-      const results = pins.map(pickRow);
+    const set = typeof req.query.set === "string" && req.query.set.trim() ? req.query.set.trim().slice(0, 120) : null;
+    // An id rather than words (services/pinAndPopIdSearch.ts): a pasted Pin & Pop
+    // page, "P&P 12345", just "12345", or a PHUK id. Inside a set only a pasted
+    // page or named Pin & Pop id is an id; numbers there are words.
+    const byId = idQueryFor(raw, set);
+    if (byId) {
+      const repo = getPinRepo();
+      const ids = await pinhuntIdsFor(byId, getServiceClient());
+      const idPins = ids.length ? await repo.getPinsByIds(ids) : [];
+      // Just a number can also be in titles (FiGPiN "Stitch (#1783)").
+      // (Two characters at least, as for any word search.)
+      const wordPins = byId.alsoWords && raw.length >= 2 ? await repo.searchPins(raw, { limit: 20 }) : [];
+      const results = mergeById(idPins, wordPins, 20).map(pickRow);
       const pinAndPop = await pinAndPopRefs(results.map((r) => r.pinhuntId)).catch(() => ({}));
-      res.json({
-        results, pinAndPop, total: results.length, more: false,
-        pinAndPopLink: { id: ppId, found: results.length > 0, pageUrl: `https://pinandpop.com/pins/${ppId}` },
-      });
+      const id = byId.pinAndPopId;
+      // "Isn't linked to any catalogue pin" only when the admin clearly meant Pin & Pop.
+      const pinAndPopLink = id && (!byId.alsoWords || idPins.length)
+        ? { pinAndPopLink: { id, found: idPins.length > 0, pageUrl: pinAndPopPageUrl(id) } }
+        : {};
+      res.json({ results, pinAndPop, total: results.length, more: false, ...pinAndPopLink });
       return;
     }
     const q = raw.slice(0, 100);
-    const set = typeof req.query.set === "string" && req.query.set.trim() ? req.query.set.trim().slice(0, 120) : null;
     const offset = Math.max(0, Math.min(Number(req.query.offset) || 0, 5_000));
     if (!set && q.length < 2) { res.json({ results: [], pinAndPop: {}, total: 0, more: false }); return; }
     const repo = getPinRepo();
     let pins: CataloguePin[];
     let total: number;
-    if (!set && /^PHUK-\d{8}$/i.test(q)) {
-      // An exact PinHunt id goes straight to that pin.
-      pins = [await repo.getPinByPinhuntId(q.toUpperCase())].filter((p): p is CataloguePin => !!p);
-      total = pins.length;
-    } else if (set) {
+    if (set) {
       ({ pins, total } = await repo.searchPinsPage(q, { status: "active", collection: set, limit: BROWSE_PAGE, offset }));
     } else {
       pins = await repo.searchPins(q, { limit: 20 });

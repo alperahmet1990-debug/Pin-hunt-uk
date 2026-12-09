@@ -642,8 +642,8 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
     let verified = false;
     let pictured = new Set<string>();
     let formatMismatch = new Set<string>();
-    // Always compared now (SCAN_ALWAYS_COMPARE), confident rankings too:
-    // only a picture can make a match confident. Nothing plausible: skipped.
+    // Compared when the ranking is unsure; a confident ranking only with
+    // SCAN_ALWAYS_COMPARE=true (off by default, for speed). Nothing plausible: skipped.
     const verifyPlan = verifyDecision(matches);
     const compare = shouldCompare(verifyPlan);
     if (!compare) skipped.push(`verify:${verifyPlan}`);

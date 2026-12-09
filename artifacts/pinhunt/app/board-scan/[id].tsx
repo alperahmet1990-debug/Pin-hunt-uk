@@ -9,9 +9,7 @@
  * tick as any contribution; it is reviewed, never published straight away.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import * as FileSystem from 'expo-file-system/legacy';
 import { useAuth } from '@/context/AuthContext';
 import { useCollection } from '@/context/CollectionContext';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
@@ -34,13 +32,7 @@ import {
   type BoardView,
 } from '@/utils/boardScan';
 import { forgetBoard } from '@/lib/recentBoardScans';
-
-/** A local copy of a crop for Add Pin (native can't read a signed URL as a photo). */
-async function cropForAddPin(url: string, boardPinId: string): Promise<string> {
-  if (Platform.OS === 'web' || !FileSystem.cacheDirectory) return url;
-  const { uri } = await FileSystem.downloadAsync(url, `${FileSystem.cacheDirectory}board-crop-${boardPinId}.jpg`);
-  return uri;
-}
+import { cropForAddPin, deleteCachedCrops } from '@/utils/boardCrop';
 
 export default function BoardScanResults() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -60,6 +52,17 @@ export default function BoardScanResults() {
   const [confirmSend, setConfirmSend] = useState<string | null>(null);
   /** Board pins already offered for ticking, so a later poll doesn't re-tick one the collector unticked. */
   const offered = useRef<Set<string>>(new Set());
+  /** Crops copied to the cache for Add Pin; deleted once this screen is back in front, or closes. */
+  const cachedCrops = useRef<Set<string>>(new Set());
+
+  // Add Pin makes its own compressed copy, so by the time this screen is in
+  // front again (or has closed) the cached crop is no longer needed.
+  useFocusEffect(useCallback(() => {
+    const done = [...cachedCrops.current];
+    cachedCrops.current.clear();
+    void deleteCachedCrops(done);
+  }, []));
+  useEffect(() => () => { void deleteCachedCrops(cachedCrops.current); }, []);
 
   const load = useCallback(async () => {
     if (!token || !id) return null;
@@ -148,6 +151,7 @@ export default function BoardScanResults() {
     const pin = view?.pins.find((p) => p.id === key);
     let frontUri: string | undefined;
     if (pin?.cropUrl) frontUri = await cropForAddPin(pin.cropUrl, key).catch(() => undefined);
+    if (frontUri && frontUri !== pin?.cropUrl) cachedCrops.current.add(frontUri);
     router.push({ pathname: '/add-pin', params: frontUri ? { frontUri } : {} });
   };
 

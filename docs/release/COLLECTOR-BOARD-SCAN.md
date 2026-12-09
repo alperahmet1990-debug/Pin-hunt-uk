@@ -55,6 +55,17 @@ server busy decoding photos. The daily photo cap (`CONTRIBUTOR_DAILY_PHOTOS`) ap
    one crop, and check it appears in Admin → Contributed Photos as pending.
    A 4th board in a day should be refused. Optional: start two uploads at
    once from an account with one board left; only one should be accepted.
+4. For the app screens (#924), run `supabase/migrations/113_collector_board_scan_flag.sql`
+   by hand in the SQL editor. It adds the `collector_board_scan` feature flag,
+   admin-only, so only admins see "Scan a whole board" in the Find tab. Check
+   with `select key, audience from feature_flags where key = 'collector_board_scan';`
+   (expect `collector_board_scan, admin`).
+
+   113 is applied after 114 and 115, so out of number order. That is fine:
+   migrations here are hand-written SQL applied manually in the SQL editor,
+   nothing runs them by number, and 113 doesn't depend on 114 or 115 (or they
+   on it). Just make sure it has been run on each project before the app
+   build that has the board-scan screens goes out.
 
 ## Production
 
@@ -63,6 +74,18 @@ Only after staging has been checked, and when the app screens are ready:
 1. Run `supabase/verify/production-rollout/112_collector_board_scans.PRODUCTION.sql`
    in the production SQL editor (its guard refuses anything but production).
 2. Set `BOARD_SCAN_COLLECTOR_ENABLED=true` on `pinhunt-api-production`.
+3. Run `113_collector_board_scan_flag.sql` by hand in the production SQL
+   editor (out of number order, as on staging). Widen the flag's audience
+   only when the rollout is agreed.
+
+## Known gap: the flag is only checked in the app
+
+The `collector_board_scan` flag (113) hides the screens in the app, but
+`POST /scan/board` and the send-crop route don't check it: any signed-in
+account can call them once `BOARD_SCAN_COLLECTOR_ENABLED=true`, within the
+per-account and global limits. Follow-up: check
+`can_access_feature('collector_board_scan')` for the caller on both routes,
+so the admin-only rollout is enforced on the server too.
 
 ## Rollback
 

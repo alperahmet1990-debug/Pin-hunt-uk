@@ -859,7 +859,7 @@ export default function AdminBoardScanScreen() {
               {unpublishFor === i.id && i.image_review === 'approved' ? (
                 <View style={styles.actions}>
                   <Text style={[styles.small, { color: colors.homeInk, flexBasis: '100%' }]}>
-                    Take this photo off {targetTitle ?? 'its catalogue pin'}? The pin will have no photo (its previous one can't be brought back). This board pin goes back to review so you can publish it to the right pin.
+                    Take this photo off {targetTitle ?? 'its catalogue pin'}? The pin may be left with no photo (its previous one can't be brought back). This board pin goes back to review so you can publish it to the right pin.
                   </Text>
                   {btn(`${i.id}:unpublish`, 'Unpublish', () => unpublish(i.id), 'danger')}
                   {btn(`${i.id}:unpublish-cancel`, 'Keep it', () => setUnpublishFor(null))}

@@ -339,6 +339,19 @@ describe("processBoardScan", () => {
     await expect(unpublishItem({ ...stored, image_review: "none" } as unknown as BoardScanItem)).rejects.toThrow(/isn't published/);
   });
 
+  it("finishes an unpublish whose photo was already removed (a retry)", async () => {
+    await processBoardScan("s1");
+    const scan = mem.scans.get("s1") as unknown as BoardScan;
+    const stored = [...mem.items.values()][0];
+    Object.assign(stored, { cleanup_status: "done", cleaned_path: "x.jpg", decision: "confirmed", decided_pin_id: "PHUK-3" });
+    await approveItem(scan, { ...stored } as unknown as BoardScanItem, "admin-1");
+    mem.images = []; // an earlier attempt deleted the record, then failed to reset the item
+    const r = await unpublishItem({ ...stored } as unknown as BoardScanItem);
+    expect(r.clearedPinPhoto).toBe(false);
+    expect(mem.unpublished).toEqual([]);
+    expect(stored).toMatchObject({ image_review: "none", decision: "undecided", pin_image_id: null });
+  });
+
   it("never publishes a watermarked test-mode photo once test mode is off", async () => {
     vi.stubEnv("PIXIAN_TEST_MODE", "true");
     await processBoardScan("s1");

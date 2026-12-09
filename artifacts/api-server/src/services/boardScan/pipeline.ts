@@ -820,6 +820,9 @@ export async function approveReady(scan: BoardScan, reviewerId: string) {
 export async function unpublishItem(item: BoardScanItem): Promise<{ item: BoardScanItem; clearedPinPhoto: boolean }> {
   if (item.image_review !== "approved") throw new ReviewError("This photo isn't published.");
   let clearedPinPhoto = false;
+  // The photo comes off first, then the board pin is reset. If the reset
+  // fails, Unpublish is still offered and a retry finds no photo record and
+  // only resets. Resetting first would leave a live photo with no Unpublish.
   if (item.pin_image_id) {
     const { userRepo, pinRepo } = writeRepositories();
     const image = await userRepo.getContributedImage(item.pin_image_id);

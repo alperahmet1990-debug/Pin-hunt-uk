@@ -270,21 +270,45 @@ describe("board review extras", () => {
   });
 
   it("finds a pin by its Pin & Pop id: just the number, a named id, or a pasted page", async () => {
-    const search = (q: string) => request(app).get("/api/admin/board-scans-pin-search").query({ q }).set("Authorization", "Bearer t");
+    const search = (q: string, offset = 0) => request(app).get("/api/admin/board-scans-pin-search").query({ q, offset }).set("Authorization", "Bearer t");
     state.pageQueries = [];
-    // Just the number: the imported pin first, then the word search's first page.
+    // Just the number: the imported pin ahead of the first page of title matches, which still pages.
     const bare = await search("102829");
     expect(bare.status).toBe(200);
     expect(bare.body.pins[0]).toMatchObject({ pinId: "PHUK-10102829" });
-    expect(bare.body.pins).toHaveLength(30);
-    expect(bare.body.more).toBe(false);
-    expect(state.pageQueries).toEqual([expect.objectContaining({ q: "102829", offset: 0, limit: 30 })]);
+    expect(bare.body.pins).toHaveLength(31);
+    expect(bare.body).toMatchObject({ total: 46, more: true });
+    const next = await search("102829", 30);
+    expect(next.body.pins.map((p: { pinId: string }) => p.pinId)).not.toContain("PHUK-10102829");
+    expect(next.body.pins).toHaveLength(15);
+    expect(next.body.more).toBe(false);
+    expect(state.pageQueries).toEqual([
+      expect.objectContaining({ q: "102829", offset: 0, limit: 30 }),
+      expect.objectContaining({ q: "102829", offset: 30, limit: 30 }),
+    ]);
     // Named or pasted: that pin only, no word search.
     for (const q of ["P&P 102829", "https://pinandpop.com/pins/102829"]) {
       const res = await search(q);
+      expect(res.body).toMatchObject({ total: 1, more: false });
       expect(res.body.pins.map((p: { pinId: string }) => p.pinId)).toEqual(["PHUK-10102829"]);
     }
-    expect(state.pageQueries).toHaveLength(1);
+    expect(state.pageQueries).toHaveLength(2);
+  });
+
+  it("still finds a pin by its PinHunt id, and searches a number inside a set as words", async () => {
+    state.pageQueries = [];
+    const search = (query: Record<string, string>) => request(app).get("/api/admin/board-scans-pin-search").query(query).set("Authorization", "Bearer t");
+    // An 8-digit PHUK id: that pin (through the id lookup).
+    const full = await search({ q: "PHUK-00000042" });
+    expect(full.body).toMatchObject({ total: 1, more: false });
+    expect(full.body.pins.map((p: { pinId: string }) => p.pinId)).toEqual(["PHUK-00000042"]);
+    // A shorter PHUK id: the exact match, as before.
+    const short = await search({ q: "PHUK-1" });
+    expect(short.body.pins.map((p: { pinId: string }) => p.pinId)).toEqual(["PHUK-1"]);
+    expect(state.pageQueries).toEqual([]);
+    // A number inside a set: words in that set.
+    await search({ q: "12", set: "Tails of Friendship" });
+    expect(state.pageQueries).toEqual([expect.objectContaining({ q: "12", collection: "Tails of Friendship", offset: 0 })]);
   });
 
   it("browses a set page by page, with or without words", async () => {

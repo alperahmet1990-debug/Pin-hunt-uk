@@ -23,7 +23,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { radius, spacing } from '@/constants/theme';
 import {
-  approveFor, BATCH_LANES, cardFacts, failureNote, fetchLane, fetchSummary, LANE_SPECS, PICK_SEARCH_DELAY_MS, rejectFor, ReviewActionError, searchCatalogue, UNDO_MS,
+  approveFor, BATCH_LANES, cardFacts, failureNote, fetchLane, fetchSummary, isCollectorBoardPhoto, LANE_SPECS, PICK_SEARCH_DELAY_MS, rejectFor, ReviewActionError, searchCatalogue, specFor, UNDO_MS,
   type ActionContext, type LaneKey, type LaneSummary, type PinPick, type ReviewItem, type Suggestion,
 } from '@/lib/adminReview';
 
@@ -183,7 +183,7 @@ export default function ReviewRunScreen() {
 
   const item = state?.items[0] ?? null;
   const lane = lanes && state ? lanes[state.index] : null;
-  const spec = item ? LANE_SPECS[item.lane] : null;
+  const spec = item ? specFor(item) : null;
   const botPad = Platform.OS === 'web' ? 16 : insets.bottom + 12;
 
   const heading = item && spec && state
@@ -360,7 +360,9 @@ function Card({ item }: { item: ReviewItem }) {
         </View>
       ) : null}
 
-      {item.lane === 'board_photos' && item.context.cleaned !== true ? (
+      {isCollectorBoardPhoto(item) ? <BoardContext uri={typeof item.context.boardImageUrl === 'string' ? item.context.boardImageUrl : null} /> : null}
+
+      {item.lane === 'board_photos' && !isCollectorBoardPhoto(item) && item.context.cleaned !== true ? (
         <Text style={[styles.facts, { color: colors.homeMuted }]}>The photo isn't cleaned yet: Approve confirms the match, and the photo waits for clean-up.</Text>
       ) : null}
 
@@ -378,11 +380,28 @@ function Card({ item }: { item: ReviewItem }) {
   );
 }
 
+/** #929: the whole board a collector's photo came from, so the crop can be judged in context. */
+function BoardContext({ uri }: { uri: string | null }) {
+  const colors = useColors();
+  return (
+    <View testID="board-context" style={[styles.box, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+      <Text style={[styles.boxTitle, { color: colors.homeInk }]}>Sent from their board</Text>
+      {uri ? (
+        <View style={[styles.board, { backgroundColor: colors.homeLine }]}>
+          <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="Their whole board" />
+        </View>
+      ) : (
+        <Text style={[styles.boxText, { color: colors.homeMuted }]}>The board has been deleted (boards are kept for 30 days).</Text>
+      )}
+    </View>
+  );
+}
+
 // ─── Buttons ──────────────────────────────────────────────────────────────────
 
 function Buttons({ item, onReject, onMiddle, onApprove }: { item: ReviewItem; onReject: () => void; onMiddle: () => void; onApprove: () => void }) {
   const colors = useColors();
-  const spec = LANE_SPECS[item.lane];
+  const spec = specFor(item);
   const approve = approveFor(item);
   const reject = rejectFor(item);
   const middleLabel = spec.middle.kind === 'open' ? spec.middle.label : 'Different pin';
@@ -533,6 +552,7 @@ const styles = StyleSheet.create({
   box:        { borderWidth: 1, borderRadius: radius.md, padding: spacing.md, gap: 4 },
   boxTitle:   { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   boxText:    { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 19 },
+  board:      { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.sm, overflow: 'hidden', marginTop: 4 },
   bar:        { paddingHorizontal: spacing.lg, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth },
   buttons:    { flexDirection: 'row', gap: spacing.sm },
   btn:        { flex: 1, minHeight: 64, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },

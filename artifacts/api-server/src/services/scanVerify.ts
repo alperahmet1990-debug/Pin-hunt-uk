@@ -38,12 +38,10 @@ export function verifyDecision(matches: ReadonlyArray<{ confidence: unknown }>):
 // ── Always compare, with more pictures when there's time (app-scan PR 2) ──
 //
 // Only a picture comparison can make a match confident (applyConfidenceRules
-// in routes/scan.ts). SCAN_ALWAYS_COMPARE=true also runs it on "confident"
-// rankings (a confident text ranking is still the wrong pin when the art is
-// shared across formats). Off by default since 9 Dec 2026, for speed: the
-// comparison is the slowest step, and a confident ranking left unchecked is
-// still suggested, capped at 60%. "implausible" is always skipped: no
-// reference can find a pin that isn't there.
+// in routes/scan.ts), so the comparison now runs on "confident" rankings too
+// (SCAN_ALWAYS_COMPARE, default on): a confident text ranking is still the
+// wrong pin when the art is shared across formats. "implausible" is still
+// skipped: no reference can find a pin that isn't there.
 //
 // The board scanner shows every candidate's picture at high detail; the
 // collector scan has a 30 s budget, so it scales with the time left.
@@ -56,7 +54,7 @@ export const SCAN_RICH_REFERENCES = 3;
 export const HIGH_DETAIL_REFERENCES = 3;
 
 export function alwaysCompare(env: NodeJS.ProcessEnv = process.env): boolean {
-  return (env.SCAN_ALWAYS_COMPARE ?? "false").toLowerCase() === "true";
+  return (env.SCAN_ALWAYS_COMPARE ?? "true").toLowerCase() !== "false";
 }
 
 /** Whether to run the comparison for this ranking. */

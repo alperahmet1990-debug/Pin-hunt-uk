@@ -83,7 +83,7 @@ describe("bulk image matcher routes", () => {
     state.catalogue = [];
     state.wordSearches = [];
   });
-  afterEach(() => { delete process.env.BULK_IMAGE_MATCHER_ENABLED; });
+  afterEach(() => { delete process.env.BULK_IMAGE_MATCHER_ENABLED; delete process.env.BULK_AUTOMATION_ENABLED; });
 
   it("is off (404) unless explicitly enabled", async () => {
     delete process.env.BULK_IMAGE_MATCHER_ENABLED;
@@ -228,6 +228,7 @@ describe("bulk image matcher routes", () => {
   });
 
   it("Confirm confident confirms only the photos sent, never the batch's other confident ones", async () => {
+    process.env.BULK_AUTOMATION_ENABLED = "true"; // paused by default (bulk-images.review.test.ts)
     const confident = { batch_id: "B", status: "suggested", match_band: "confident", match_verified: true, cleaned_path: null, description: null, candidates: [{ pinhuntId: "PHUK-10000001" }] };
     state.items = [
       { id: "a", ...confident },

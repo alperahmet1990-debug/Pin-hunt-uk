@@ -22,6 +22,7 @@ import { pinAndPopReferenceImagesOrThrow } from "../scanReferenceImages";
 import { detectPins, emptyUsage, type DetectedPin, type TokenUsage } from "./detect";
 import { describeCrop, matchCrop, type MatchDeps } from "./match";
 import { assessCrop, boxToPixels, cropBox, differenceHash, forAi, sha256, type Box } from "./quality";
+import { collectorBoardCeilingUsd, collectorMaxPins, usageUsd } from "./collectorLimits";
 import { bulkApproveBlock, CLEANUP_BLOCK_TEXT, cleanupBlock, itemPriority, type PinState } from "./rules";
 import * as store from "./store";
 import type { BoardScan, BoardScanItem, BoardScanStats } from "./store";
@@ -73,6 +74,9 @@ function mergeUsage(stats: BoardScanStats, usage: TokenUsage): BoardScanStats {
     outputTokens: (stats.outputTokens ?? 0) + usage.outputTokens,
   };
 }
+
+/** Shown on a collector's pin left unmatched at the board's cost ceiling (#923). */
+export const COST_LIMIT_NOTE = "Not matched: this board reached its scanning limit.";
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 500);
 
@@ -371,6 +375,7 @@ export async function cleanItem(
   pins: Record<string, PinState>,
   opts: { force?: boolean; stats?: BoardScanStats } = {},
 ): Promise<BoardScanItem> {
+  if (scan.mode === "collector") throw new ReviewError("A collector's board is never cleaned or published.", 409, "collector_board");
   const target = store.targetPinId(item);
   const block = cleanupBlock(scan, item, siblings, target ? pins[target] : undefined, opts.force);
   if (block) {
@@ -431,7 +436,9 @@ export async function processBoardScan(scanId: string): Promise<void> {
     if (items.length === 0) {
       await setStatus("detecting", { error: null });
       const t = Date.now();
-      const detection = await detectPins(getOpenAIClient(), scanModel(), { image: board, width: scan.image_width, height: scan.image_height });
+      // A collector's board stops at its pin limit (#923); catalogue boards use the usual limit.
+      const detection = await detectPins(getOpenAIClient(), scanModel(), { image: board, width: scan.image_width, height: scan.image_height },
+        scan.mode === "collector" ? { maxPins: collectorMaxPins() } : {});
       stats = mergeUsage(stats, detection.usage);
       stats.rawDetections = detection.rawCount;
       // Crops come from the full-size photo when there is one (two at a time: it's big).
@@ -457,7 +464,20 @@ export async function processBoardScan(scanId: string): Promise<void> {
       const t = Date.now();
       const usage = emptyUsage();
       const src = await cropSource(scan, board);
-      const updated = await mapLimit(toMatch, MATCH_CONCURRENCY, (i) => matchItem(scan!, src, i, usage));
+      // A collector's board stops matching at its cost ceiling (#923): the pins left
+      // stay unmatched rather than going over. Checked before each pin, so at
+      // most the pins already in flight finish past it (about $0.004 each).
+      const ceiling = scan.mode === "collector" ? collectorBoardCeilingUsd() : Infinity;
+      const spentBefore = usageUsd({ inputTokens: stats.inputTokens ?? 0, outputTokens: stats.outputTokens ?? 0 });
+      let stopped = 0;
+      const updated = await mapLimit(toMatch, MATCH_CONCURRENCY, async (i) => {
+        if (spentBefore + usageUsd(usage) >= ceiling) {
+          stopped += 1;
+          return store.updateItem(i.id, { match_status: "unmatched", attempts: MAX_MATCH_ATTEMPTS, error: COST_LIMIT_NOTE });
+        }
+        return matchItem(scan!, src, i, usage);
+      });
+      if (stopped) stats.costLimitStopped = (stats.costLimitStopped ?? 0) + stopped;
       const byId = new Map(updated.map((u) => [u.id, u]));
       items = items.map((i) => byId.get(i.id) ?? i);
       stats = mergeUsage(stats, usage);
@@ -473,7 +493,8 @@ export async function processBoardScan(scanId: string): Promise<void> {
     const candidates = items.filter((i) =>
       i.cleanup_status === "none" || i.cleanup_status === "failed" ||
       (i.cleanup_status === "skipped" && i.image_review !== "rejected"));
-    if (candidates.length > 0 && scan.permission_public_display) {
+    // Never for a collector's board (#923): no Pixian, nothing to publish.
+    if (candidates.length > 0 && scan.permission_public_display && scan.mode !== "collector") {
       await setStatus("cleaning");
       const t = Date.now();
       const pins = await pinStates(items);
@@ -703,6 +724,7 @@ export async function approveItem(
   reviewerId: string,
   opts: { pinId?: string; replaceExisting?: boolean } = {},
 ): Promise<BoardScanItem> {
+  if (scan.mode === "collector") throw new ReviewError("A collector's board is never cleaned or published.", 409, "collector_board");
   if (!scan.permission_public_display) {
     throw new ReviewError("This board's owner hasn't allowed public display, so it can't be published.", 409, "no_public_permission");
   }
@@ -762,6 +784,7 @@ export async function approveItem(
 
 /** Publish every cleaned crop that is ready and needs no judgement call (rules.bulkApproveBlock). */
 export async function approveReady(scan: BoardScan, reviewerId: string) {
+  if (scan.mode === "collector") throw new ReviewError("A collector's board is never cleaned or published.", 409, "collector_board");
   const items = await store.listItems(scan.id);
   const pins = await pinStates(items);
   const approved: string[] = [];

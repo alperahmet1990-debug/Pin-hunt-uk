@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { recoverOrphanedImportBatches } from "./routes/catalogue-import";
 import { startDraftCleanup } from "./services/contributed-drafts-cleanup";
+import { startCollectorRetention } from "./services/boardScan/collector";
 import { startPushWorker, supabasePushStore } from "./services/push/outbox";
 import { createClient } from "@supabase/supabase-js";
 import { startAutoResume } from "./services/pictureIndex/indexer";
@@ -39,6 +40,9 @@ app.listen(port, (err) => {
 
   // Delete contribution previews nobody submitted, after 24 hours.
   startDraftCleanup(logger);
+
+  // Delete collectors' board scans after 30 days (#923); sent-in crops are kept.
+  startCollectorRetention(logger);
 
   // Push notifications (#34): send what migration 114 queues. Off unless
   // PUSH_NOTIFICATIONS_ENABLED=true (and needs the service role).

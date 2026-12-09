@@ -113,7 +113,12 @@ export function oneDecodeAtATime<T>(fn: () => Promise<T>, releaseAfterMs = DECOD
   const run = turn.then(fn, fn);
   let timer: ReturnType<typeof setTimeout> | undefined;
   // The clock starts when this crop's turn comes, not when it was queued.
-  const released = turn.then(() => new Promise<void>((resolve) => { timer = setTimeout(resolve, releaseAfterMs); }));
+  const released = turn.then(() => new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn(`[board-scan] a crop is still running after ${releaseAfterMs} ms; letting the next one start.`);
+      resolve();
+    }, releaseAfterMs);
+  }));
   decodeChain = Promise.race([run.then(() => undefined, () => undefined), released])
     .finally(() => clearTimeout(timer));
   return run;

@@ -205,6 +205,18 @@ describe('eBay seller photos, by seller', () => {
     await waitFor(() => expect(bodies('/review/photos/a/remove')).toEqual([{ reason: 'Poor quality' }]));
   });
 
+  it('a held Remove is sent at once, with keepalive, when the whole panel goes away (tab switch or leaving the screen)', async () => {
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByTestId('viewer-remove'));
+    await fireEvent.press(screen.getByLabelText('Remove: Poor quality'));
+    expect(calls('/remove')).toHaveLength(0);
+    await act(async () => { screen.unmount(); });
+    expect(bodies('/review/photos/a/remove')).toEqual([{ reason: 'Poor quality' }]);
+    expect((calls('/review/photos/a/remove')[0][1] as { keepalive?: boolean }).keepalive).toBe(true);
+  });
+
   it('Select + "Keep N" keeps several photos in one call', async () => {
     await openSeller();
     await screen.findByText('Pin a');

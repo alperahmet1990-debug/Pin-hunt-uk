@@ -195,6 +195,8 @@ Decisions are kept in `catalogue_addition_reviews` (service role only). Without 
 
 Built and in use (migration 085, `services/pictureIndex/`). It holds Google Vertex AI image embeddings in pgvector, as an internal-only index: the Pin & Pop reference pictures, and each catalogue photo as it's published (matcher and seller publishes, `pictureIndex/queue.ts`, [issue #945](https://github.com/alperahmet1990-debug/Pin-hunt-uk/issues/945)). With `PICTURE_INDEX_ENABLED` on, matching adds the pins that look most like each photo to the text-search candidates, and **Which pin is it?** and **Find pin** show look-alikes. How to build and run it: `artifacts/api-server/scripts/BOARD-SCANNING.md` → Picture index.
 
+**Licence:** the index stores derived embeddings of Pin & Pop's pictures (not the pictures themselves, which can't be rebuilt from them). That is only acceptable if the Pin & Pop licence allows storing derived embeddings of their images. If it doesn't, index PinHunt-owned photos only.
+
 ## Not done yet / next
 
 - Possible later addition: keyboard shortcuts on the publish grid.

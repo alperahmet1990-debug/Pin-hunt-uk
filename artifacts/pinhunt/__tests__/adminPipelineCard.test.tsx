@@ -1,6 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { PipelineCard, pipelineLines, type PipelineStatus } from '../components/admin/PipelineCard';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { PipelineCard, pipelineLines, readPipelineStatus, type PipelineStatus } from '../components/admin/PipelineCard';
 
 // #931: the image pipeline card on Admin home, reading GET /admin/pipeline/status (#968).
 
@@ -59,6 +59,19 @@ describe('pipelineLines', () => {
   });
 });
 
+describe('readPipelineStatus', () => {
+  it('keeps a well-formed answer as it is', () => {
+    expect(readPipelineStatus(healthy)).toEqual(healthy);
+  });
+
+  it('a part in the wrong shape becomes unreadable; the others still show', () => {
+    const odd = readPipelineStatus({ ...healthy, sellerNightly: { state: 'ok', lastPhotoAt: 'yesterday' }, matchesWaiting: '12' });
+    expect(odd).toEqual({ sellerNightly: null, matchesWaiting: null, pinAndPop: healthy.pinAndPop });
+    expect(readPipelineStatus('<html>')).toBeNull();
+    expect(readPipelineStatus({})).toEqual({ sellerNightly: null, matchesWaiting: null, pinAndPop: null });
+  });
+});
+
 describe('PipelineCard', () => {
   const realFetch = globalThis.fetch;
   beforeEach(() => mockPush.mockReset());
@@ -74,6 +87,21 @@ describe('PipelineCard', () => {
     expect(within(screen.getByTestId('pipeline-matches')).getByText('Matches waiting')).toBeTruthy();
     fireEvent.press(screen.getByTestId('pipeline-matches'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/admin/review-run', params: { lane: 'seller_matches' } });
+  });
+
+  it('an unexpected answer shows the rows as unreadable instead of breaking the screen', async () => {
+    globalThis.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ sellerNightly: { state: 'ok' } }) })) as unknown as typeof fetch;
+    await render(<PipelineCard token="tok" />);
+    await waitFor(() => expect(screen.getAllByText('Couldn’t read it')).toHaveLength(2));
+  });
+
+  it('leaving the screen aborts the request, and its answer is ignored', async () => {
+    let signal: AbortSignal | undefined;
+    globalThis.fetch = jest.fn((_u: string, init?: RequestInit) => { signal = init?.signal ?? undefined; return new Promise(() => {}); }) as unknown as typeof fetch;
+    const { unmount } = await render(<PipelineCard token="tok" />);
+    expect(signal?.aborted).toBe(false);
+    await act(async () => { await unmount(); });
+    expect(signal?.aborted).toBe(true);
   });
 
   it('a refused or failed request shows each row as unreadable, not a blank card', async () => {

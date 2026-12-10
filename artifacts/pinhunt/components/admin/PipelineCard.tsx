@@ -40,6 +40,31 @@ export interface PipelineLine {
   href?: Href;
 }
 
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isTime = (v: unknown): v is string | null => v === null || (typeof v === 'string' && !Number.isNaN(Date.parse(v)));
+
+/**
+ * Checks the server's answer part by part. A part that isn't the expected
+ * shape becomes null ("Couldn't read it") rather than breaking Admin home.
+ */
+export function readPipelineStatus(raw: unknown): PipelineStatus | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const s = r.sellerNightly as Record<string, unknown> | null | undefined;
+  const p = r.pinAndPop as Record<string, unknown> | null | undefined;
+  return {
+    sellerNightly: s && typeof s === 'object' && ['ok', 'failed', 'quiet', 'never'].includes(s.state as string)
+      && isTime(s.lastPhotoAt) && isNum(s.newPhotos24h) && isNum(s.failedPhotos24h)
+      ? { state: s.state as 'ok' | 'failed' | 'quiet' | 'never', lastPhotoAt: s.lastPhotoAt, newPhotos24h: s.newPhotos24h, failedPhotos24h: s.failedPhotos24h }
+      : null,
+    matchesWaiting: isNum(r.matchesWaiting) ? r.matchesWaiting : null,
+    pinAndPop: p && typeof p === 'object' && ['ok', 'attention', 'not_configured'].includes(p.state as string)
+      && isNum(p.pins) && isTime(p.lastAddedAt) && typeof p.tokenConfigured === 'boolean'
+      ? { state: p.state as 'ok' | 'attention' | 'not_configured', pins: p.pins, lastAddedAt: p.lastAddedAt, tokenConfigured: p.tokenConfigured }
+      : null,
+  };
+}
+
 const SELLER_MATCHES: Href = { pathname: '/admin/review-run', params: { lane: 'seller_matches' } } as Href;
 
 /** The three rows. `data` null: the status couldn't be read at all. */
@@ -102,21 +127,30 @@ export function PipelineCard({ token }: { token?: string }) {
   const market = useFormatMarket();
   const [data, setData] = useState<PipelineStatus | null | undefined>(undefined);
 
-  const load = useCallback(async () => {
-    if (!token) return;
+  // Each focus starts one request; leaving the screen (or focusing again)
+  // aborts it, and an aborted request never sets the card.
+  useFocusEffect(useCallback(() => {
+    if (!token) return undefined;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8000);
-    try {
-      const r = await fetch(`${API_BASE}/admin/pipeline/status`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal });
-      setData(r.ok ? ((await r.json()) as PipelineStatus) : null);
-    } catch {
-      setData(null);
-    } finally {
+    let active = true;
+    (async () => {
+      try {
+        const r = await fetch(`${API_BASE}/admin/pipeline/status`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal });
+        const next = r.ok ? readPipelineStatus(await r.json()) : null;
+        if (active) setData(next);
+      } catch {
+        if (active) setData(null);
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    return () => {
+      active = false;
       clearTimeout(timer);
-    }
-  }, [token]);
-
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+      ctrl.abort();
+    };
+  }, [token]));
 
   const toneColor: Record<Tone, string> = { ok: colors.owned, warn: colors.homeSandInk, bad: colors.destructive, muted: colors.homeMuted };
 

@@ -34,7 +34,7 @@ import { openListingUrl } from '@/utils/openListingUrl';
 import { prefetchImages, useApi, useUndoableAction, type UndoState } from '@/components/admin/bulkMatcher';
 import { BulkUndoBar } from '@/components/admin/BulkUndoBar';
 import { Btn, FilterChip, MIN_TOUCH, linkHitSlop, liveStyles } from './shared';
-import { gridLayout, PHOTO_REMOVE_REASONS, sellerCounts, sellerProgress, TILE_GAP, viewerKey, type SellerRow } from './sellerReview';
+import { gridLayout, PHOTO_REMOVE_REASONS, sellerCounts, sellerName, sellerProgress, sellerQuery, sellerTestId, TILE_GAP, viewerKey, type SellerRow } from './sellerReview';
 import type { ReviewPhoto, ReviewState } from './EbayReviewPanel';
 
 export interface SellerPhoto extends ReviewPhoto {
@@ -62,7 +62,7 @@ export function SellerPhotoReview({ onChanged }: { onChanged: () => void }) {
   const undo = useUndoableAction();
   const [sellers, setSellers] = useState<SellerRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ seller: string | null } | null>(null);
 
   const loadSellers = useCallback(async () => {
     try {
@@ -76,13 +76,13 @@ export function SellerPhotoReview({ onChanged }: { onChanged: () => void }) {
   useEffect(() => { loadSellers(); }, [loadSellers]);
   const changed = useCallback(() => { loadSellers(); onChanged(); }, [loadSellers, onChanged]);
 
-  const row = open ? sellers?.find((s) => s.seller === open) ?? { seller: open, to_review: 0, confirmed: 0, removed: 0, samples: [] } : null;
+  const row = open ? sellers?.find((s) => s.seller === open.seller) ?? { seller: open.seller, to_review: 0, confirmed: 0, removed: 0, samples: [] } : null;
 
   return (
     <View style={{ gap: 12 }}>
       {error && <Text style={[liveStyles.note, { color: colors.destructive }]}>{error}</Text>}
       {row ? (
-        <SellerGrid key={row.seller} row={row} api={api} undo={undo}
+        <SellerGrid key={sellerTestId(row.seller)} row={row} api={api} undo={undo}
           onBack={() => setOpen(null)} onChanged={changed} />
       ) : (
         <>
@@ -96,7 +96,7 @@ export function SellerPhotoReview({ onChanged }: { onChanged: () => void }) {
 
 // ── Seller list ──────────────────────────────────────────────────────────────
 
-function SellerList({ sellers, onOpen }: { sellers: SellerRow[] | null; onOpen: (seller: string) => void }) {
+function SellerList({ sellers, onOpen }: { sellers: SellerRow[] | null; onOpen: (open: { seller: string | null }) => void }) {
   const colors = useColors();
   if (!sellers) return <ActivityIndicator style={{ marginTop: 16 }} color={colors.homeCoral} />;
   if (!sellers.length) return <Text style={[liveStyles.note, { color: colors.homeMuted }]}>No seller photos yet.</Text>;
@@ -108,15 +108,15 @@ function SellerList({ sellers, onOpen }: { sellers: SellerRow[] | null; onOpen: 
       {sellers.map((s) => {
         const done = sellerProgress(s);
         return (
-          <Pressable key={s.seller} testID={`seller-row-${s.seller}`} onPress={() => onOpen(s.seller)}
-            accessibilityRole="button" accessibilityLabel={`${s.seller}: ${sellerCounts(s)}`}
+          <Pressable key={sellerTestId(s.seller)} testID={`seller-row-${sellerTestId(s.seller)}`} onPress={() => onOpen({ seller: s.seller })}
+            accessibilityRole="button" accessibilityLabel={`${sellerName(s.seller)}: ${sellerCounts(s)}`}
             style={[styles.sellerRow, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
             <View style={styles.sellerHead}>
-              <Text style={[styles.sellerName, { color: colors.homeInk }]} numberOfLines={1}>{s.seller}</Text>
+              <Text style={[styles.sellerName, { color: colors.homeInk }]} numberOfLines={1}>{sellerName(s.seller)}</Text>
               <Feather name="chevron-right" size={18} color={colors.homeMuted} />
             </View>
             <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>{sellerCounts(s)}</Text>
-            <View testID={`seller-progress-${s.seller}`} style={[styles.track, { backgroundColor: colors.homeAqua }]}
+            <View testID={`seller-progress-${sellerTestId(s.seller)}`} style={[styles.track, { backgroundColor: colors.homeAqua }]}
               accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(done * 100) }}>
               <View style={[styles.fill, { width: `${Math.round(done * 100)}%`, backgroundColor: colors.owned }]} />
             </View>
@@ -153,7 +153,7 @@ function SellerGrid({ row, api, undo, onBack, onChanged }: {
   const ahead = useRef<{ offset: number; page: Promise<Page> } | null>(null);
 
   const url = useCallback((offset: number) =>
-    `${base}?state=${state}&seller=${encodeURIComponent(row.seller)}&offset=${offset}`, [state, row.seller]);
+    `${base}?state=${state}&${sellerQuery(row.seller)}&offset=${offset}`, [state, row.seller]);
 
   const prefetch = useCallback((offset: number | null) => {
     if (offset === null) { ahead.current = null; return; }
@@ -275,7 +275,7 @@ function SellerGrid({ row, api, undo, onBack, onChanged }: {
           <Text style={[liveStyles.note, { color: colors.homeCoralDeep, fontFamily: 'Inter_600SemiBold' }]}>All sellers</Text>
         </Pressable>
       </View>
-      <Text style={[styles.sellerName, { color: colors.homeInk }]} accessibilityRole="header">{row.seller}</Text>
+      <Text style={[styles.sellerName, { color: colors.homeInk }]} accessibilityRole="header">{sellerName(row.seller)}</Text>
       <View style={liveStyles.wrap}>
         {STATES.map(([s, label, key]) => (
           <FilterChip key={s} label={`${label} · ${row[key].toLocaleString()}`} on={state === s}
@@ -330,7 +330,7 @@ function SellerGrid({ row, api, undo, onBack, onChanged }: {
       {loading ? <ActivityIndicator style={{ marginTop: 8 }} color={colors.homeCoral} />
         : visible.length === 0 ? (
           <Text style={[liveStyles.note, { color: colors.homeMuted }]}>
-            {state === 'to_review' ? `Nothing left to check for ${row.seller}.` : `No ${state === 'confirmed' ? 'kept' : 'removed'} photos.`}
+            {state === 'to_review' ? `Nothing left to check for ${sellerName(row.seller)}.` : `No ${state === 'confirmed' ? 'kept' : 'removed'} photos.`}
           </Text>
         ) : nextOffset !== null ? (
           <View style={{ alignSelf: 'center' }}><Btn label="Show more" onPress={more} testID="seller-more" /></View>
@@ -412,7 +412,7 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
             <Feather name="x" size={22} color={colors.homeInk} />
           </Pressable>
           <Text style={[liveStyles.meta, { color: colors.homeMuted, flex: 1, textAlign: 'center' }]}>
-            {p.seller ?? ''} · {index + 1} of {photos.length}
+            {sellerName(p.seller)} · {index + 1} of {photos.length}
           </Text>
           <Pressable onPress={previous} disabled={index === 0} accessibilityRole="button" accessibilityLabel="Previous photo"
             accessibilityState={{ disabled: index === 0 }} style={[styles.iconBtn, { opacity: index === 0 ? 0.4 : 1 }]} testID="viewer-previous">

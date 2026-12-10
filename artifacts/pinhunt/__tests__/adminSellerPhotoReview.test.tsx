@@ -31,6 +31,7 @@ const SELLERS = [
 ];
 let toCheck: ReturnType<typeof photo>[] = [];
 let keepAnswer: ((ids: string[]) => unknown) | null = null;
+let keepRefused: { status: number; error: string } | null = null;
 
 const fetchMock = jest.fn();
 beforeEach(() => {
@@ -38,6 +39,7 @@ beforeEach(() => {
   mockPush.mockReset();
   fetchMock.mockReset();
   keepAnswer = null;
+  keepRefused = null;
   toCheck = [
     photo('a', { hasEarlierPhoto: true, earlierImageUrl: 'https://cdn.test/earlier-a.jpg', pinSet: 'Paris Castle Classics', pinYear: 2019 }),
     photo('b'),
@@ -46,6 +48,10 @@ beforeEach(() => {
   fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => {
     const u = String(url);
     let body: unknown = {};
+    if (keepRefused && u.endsWith('/confirm-many')) {
+      const { status, error } = keepRefused;
+      return Promise.resolve({ ok: false, status, json: () => Promise.resolve({ error }) });
+    }
     if (u.includes('/review/sellers')) body = { sellers: SELLERS };
     else if (u.includes('/review/photos?state=to_review')) body = { total: toCheck.length, nextOffset: null, photos: toCheck };
     else if (u.includes('/review/photos?state=confirmed')) body = { total: 1, nextOffset: null, photos: [photo('k', { state: 'confirmed', reviewedAt: '2026-12-09T10:00:00Z' })] };
@@ -185,6 +191,40 @@ describe('eBay seller photos, by seller', () => {
     expect(await screen.findByText(/Couldn't keep 1 \(That isn't a seller photo\.\)\. It's back in To check\./)).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId('seller-tile-c')).toBeTruthy());
     expect(screen.queryByTestId('seller-tile-a')).toBeNull();
+  });
+
+  it('when the server refuses the whole Keep, the photos come back with the reason', async () => {
+    keepRefused = { status: 503, error: "Reviews can't be saved yet: run migration 115." };
+    await openSeller();
+    await screen.findByText('Pin a');
+    await fireEvent.press(screen.getByTestId('select-mode'));
+    await fireEvent.press(screen.getByText('Tick all shown'));
+    await fireEvent.press(screen.getByText('Keep 3'));
+    expect(await screen.findByText(/Couldn't keep them \(.*run migration 115.*\)\. They're back in To check\./)).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('seller-tile-a')).toBeTruthy());
+    expect(screen.getByTestId('seller-tile-c')).toBeTruthy();
+  });
+
+  it('photos with no seller have their own row, and its grid asks for them by noSeller, not by a name', async () => {
+    const sellers = [...SELLERS, { seller: null, to_review: 1, confirmed: 0, removed: 0, samples: [] }];
+    fetchMock.mockImplementation((url: string) => {
+      const u = String(url);
+      const body = u.includes('/review/sellers') ? { sellers }
+        : u.includes('/review/photos?state=to_review&noSeller=1') ? { total: 1, nextOffset: null, photos: [photo('n', { seller: null })] }
+        : { total: 0, nextOffset: null, photos: [] };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    await render(<SellerPhotoReview onChanged={jest.fn()} />);
+    const row = await screen.findByTestId('seller-row-none');
+    expect(within(row).getByText('No seller')).toBeTruthy();
+    expect(row.props.accessibilityLabel).toBe('No seller: 1 to check · 0 kept · 0 removed');
+    await fireEvent.press(row);
+    await fireEvent(await screen.findByTestId('seller-grid'), 'layout', { nativeEvent: { layout: { width: 358, height: 800 } } });
+    expect(await screen.findByText('Pin n')).toBeTruthy();
+    expect(calls('/review/photos?state=to_review&noSeller=1&offset=0')).toHaveLength(1);
+    expect(calls('seller=')).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId('seller-tile-n'));
+    expect(screen.getByText('No seller · 1 of 1')).toBeTruthy();
   });
 
   it('kept and removed photos show what was decided; a kept one can go back to To check', async () => {

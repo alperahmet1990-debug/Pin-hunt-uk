@@ -174,16 +174,22 @@ describe("by seller (#1062)", () => {
         photo("a1", "SampleSellerA", "to_review"), photo("a2", "SampleSellerA", "confirmed"), photo("a3", "SampleSellerA", "removed", false),
         ...Array.from({ length: 8 }, (_, i) => photo(`b${i}`, "SampleSellerB", "to_review")),
         photo("u1", null, "confirmed"),
+        photo("k1", "Unknown", "confirmed"),
       ],
     };
     const rows = sellerSummaries(q);
+    // No seller is its own row (null), never merged with a seller that happens to be called "Unknown".
     expect(rows.map((r) => [r.seller, r.to_review, r.confirmed, r.removed])).toEqual([
-      ["SampleSellerB", 8, 0, 0], ["SampleSellerA", 1, 1, 1], ["Unknown", 0, 1, 0],
+      ["SampleSellerB", 8, 0, 0], ["SampleSellerA", 1, 1, 1], ["Unknown", 0, 1, 0], [null, 0, 1, 0],
     ]);
     expect(rows[0].samples).toHaveLength(SELLER_SAMPLES);
     // Samples are photos still to check that the pin shows.
     expect(rows[1].samples).toEqual(["https://cdn.test/a1.jpg"]);
-    expect(rows[2].samples).toEqual([]);
+    expect(rows[3].samples).toEqual([]);
+    // Each row's photos can be paged: by name, or null for no seller; leaving it out is every seller.
+    expect(pagePhotos(q, { state: "confirmed", seller: null }).photos.map((p) => p.itemId)).toEqual(["u1"]);
+    expect(pagePhotos(q, { state: "confirmed", seller: "Unknown" }).photos.map((p) => p.itemId)).toEqual(["k1"]);
+    expect(pagePhotos(q, { state: "confirmed" }).total).toBe(3);
   });
 
   it("Keep N: keeps each photo the same way as one at a time and reports the ones it couldn't", async () => {

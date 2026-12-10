@@ -240,7 +240,8 @@ export function photoCounts(q: PhotoQueue) {
 export const SELLER_SAMPLES = 6;
 
 export interface SellerSummary {
-  seller: string;
+  /** null: photos whose batch has no seller (asked for with `noSeller=1`, never by name). */
+  seller: string | null;
   to_review: number;
   confirmed: number;
   removed: number;
@@ -253,20 +254,25 @@ export interface SellerSummary {
  * photos still to check. Sellers with the most left to check come first.
  */
 export function sellerSummaries(q: PhotoQueue): SellerSummary[] {
-  const bySeller = new Map<string, SellerSummary>();
+  const bySeller = new Map<string | null, SellerSummary>();
   for (const p of q.published) {
-    const name = p.seller ?? "Unknown";
+    const name = p.seller ?? null;
     const row = bySeller.get(name) ?? { seller: name, to_review: 0, confirmed: 0, removed: 0, samples: [] };
     row[p.state]++;
     if (p.state === "to_review" && p.live && p.pinImageUrl && row.samples.length < SELLER_SAMPLES) row.samples.push(p.pinImageUrl);
     bySeller.set(name, row);
   }
-  return [...bySeller.values()].sort((a, b) => b.to_review - a.to_review || a.seller.localeCompare(b.seller));
+  // The no-seller row goes last among equals.
+  return [...bySeller.values()].sort((a, b) => b.to_review - a.to_review
+    || (a.seller === null ? 1 : 0) - (b.seller === null ? 1 : 0) || (a.seller ?? "").localeCompare(b.seller ?? ""));
 }
 
-/** One page of photos in a state, optionally for one seller. */
+/**
+ * One page of photos in a state. `seller`: leave it out for every seller, a
+ * name for that seller, or null for photos with no seller.
+ */
 export function pagePhotos(q: PhotoQueue, opts: { state: ReviewState; seller?: string | null; offset?: number; limit?: number }) {
-  const all = q.published.filter((p) => p.state === opts.state && (!opts.seller || p.seller === opts.seller));
+  const all = q.published.filter((p) => p.state === opts.state && (opts.seller === undefined || (p.seller ?? null) === opts.seller));
   const offset = Math.max(0, opts.offset ?? 0);
   const limit = opts.limit ?? REVIEW_PAGE;
   const page = all.slice(offset, offset + limit);

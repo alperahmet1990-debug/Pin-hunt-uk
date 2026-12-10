@@ -93,6 +93,9 @@ describe("review eBay additions routes", () => {
     expect(res.body).toMatchObject({ total: 1, nextOffset: null, photos: [{ itemId: "b" }] });
     res = await get("/review/photos?state=confirmed");
     expect(res.body.photos.map((p: { itemId: string }) => p.itemId)).toEqual(["c"]);
+    // noSeller=1: only photos with no seller (none here), not every seller (#1062).
+    res = await get("/review/photos?state=to_review&noSeller=1");
+    expect(res.body).toMatchObject({ total: 0, photos: [] });
     res = await get("/review/photos?state=nonsense");
     expect(res.body.total).toBe(2);
 

@@ -21,8 +21,6 @@
  *   GET  /admin/bulk-images/batches/:id/drafts      draft pins for no-match photos (services/bulkImages/drafts.ts)
  *   POST /admin/bulk-images/batches/:id/drafts      make drafts for no-match photos with a listing
  *   POST /admin/bulk-images/drafts/:pinhuntId/approve | use-existing { pinhuntId } | reject
- *   GET  /admin/bulk-images/review/sellers                 per-seller counts and sample photos (#1062)
- *   POST /admin/bulk-images/review/photos/confirm-many     { itemIds } keep up to 100 seller photos (#1062)
  *   POST /admin/bulk-images/batches/:id/auto-confirm { apply?, onlyIds? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
  * Seller photos (read only)
  *   GET  /admin/bulk-images/seller-photos/sellers   sellers with photo counts by status
@@ -43,6 +41,10 @@
  *   GET  /admin/bulk-images/published?filter=flagged|all&offset=   photos pins still show, with problem flags
  *   POST /admin/bulk-images/items/:id/take-down     { reason } pin goes back to its earlier photo or none
  *   (crop accepts a published photo: cleaned again, the pin keeps the old one until it is published)
+ * eBay, to check by seller (#1062; services/bulkImages/additionsReview.ts)
+ *   GET  /admin/bulk-images/review/sellers          per-seller counts and sample photos (seller null = no seller)
+ *   GET  /admin/bulk-images/review/photos           ?state=&seller=|noSeller=1&offset=  one page, with photoUrl
+ *   POST /admin/bulk-images/review/photos/confirm-many  { itemIds } keep up to 100 seller photos
  * Search
  *   GET  /admin/bulk-images/search?q=&set=&offset=  manual catalogue search; with set, browse it 30 at a time
  */
@@ -1384,7 +1386,9 @@ router.get("/admin/bulk-images/review/summary", guard, async (_req, res) => {
 router.get("/admin/bulk-images/review/photos", guard, async (req, res) => {
   try {
     const db = getServiceClient();
-    const seller = typeof req.query.seller === "string" && req.query.seller ? req.query.seller : null;
+    // ?seller=<name> one seller; ?noSeller=1 photos with no seller (#1062); neither: all.
+    const seller = req.query.noSeller === "1" ? null
+      : typeof req.query.seller === "string" && req.query.seller ? req.query.seller : undefined;
     const page = pagePhotos(await loadPhotoQueue(db), { state: reviewState(req.query.state), seller, offset: offsetOf(req.query.offset) });
     // photoUrl: the seller photo itself. While it is live that is the pin's photo; once it
     // is off the pin (removed), a short-lived signed link to the stored file (#1062).

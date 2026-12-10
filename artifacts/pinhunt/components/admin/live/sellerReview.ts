@@ -20,13 +20,24 @@ export function gridLayout(width: number, min = MIN_TILE, gap = TILE_GAP) {
 }
 
 export interface SellerRow {
-  seller: string;
+  /** null: photos whose batch has no seller. */
+  seller: string | null;
   to_review: number;
   confirmed: number;
   removed: number;
   /** A few photos still to check (public URLs). */
   samples: string[];
 }
+
+/** What the seller row is called on screen. */
+export const sellerName = (seller: string | null) => seller ?? 'No seller';
+
+/** Test id part for a seller row ("none" for no seller, so it can't clash with a real name). */
+export const sellerTestId = (seller: string | null) => (seller === null ? 'none' : seller);
+
+/** The /review/photos query for one seller (a seller literally named "No seller" stays separate). */
+export const sellerQuery = (seller: string | null) =>
+  (seller === null ? 'noSeller=1' : `seller=${encodeURIComponent(seller)}`);
 
 /** How far through a seller is: decided of all, 0–1. */
 export function sellerProgress(row: Pick<SellerRow, 'to_review' | 'confirmed' | 'removed'>) {

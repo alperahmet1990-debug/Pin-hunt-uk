@@ -142,15 +142,23 @@ export const CHECK_STATUSES: Status[] = ['suggested', 'flagged'];
 /** Needs fixing: failed steps (too small included), skipped photos, and photos with no match. */
 export const PROBLEM_STATUSES: Status[] = ['failed', 'skipped', 'unmatched'];
 
+/**
+ * Counts for the header and the switch, all from the same list of photos so
+ * "N of M done" and "All M" always agree (the server's summary is worked out
+ * from this same list). Photos waiting for Undo are left out of Check and
+ * Problems only: they are still in the batch.
+ */
 export function viewCounts(items: Array<Pick<ListItem, 'id' | 'status'>>, hidden: ReadonlySet<string> = new Set()) {
   let check = 0;
   let problems = 0;
+  let done = 0;
   for (const i of items) {
+    if (i.status === 'published') done++;
     if (hidden.has(i.id)) continue;
     if (CHECK_STATUSES.includes(i.status)) check++;
     else if (PROBLEM_STATUSES.includes(i.status)) problems++;
   }
-  return { check, problems, all: items.length };
+  return { check, problems, all: items.length, done };
 }
 
 // ── Plain reasons instead of percentages ────────────────────────────────────

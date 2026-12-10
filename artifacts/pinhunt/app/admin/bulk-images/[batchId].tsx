@@ -318,8 +318,8 @@ export default function BulkImageBatchScreen() {
   const header = (
     <View style={{ gap: 14 }}>
       <BulkBatchHeader
-        done={s.published}
-        total={s.total}
+        done={counts.done}
+        total={counts.all}
         matching={s.awaitingMatching}
         counts={counts}
         view={view}

@@ -165,6 +165,21 @@ describe('one switch: Check / Problems / All', () => {
   });
 });
 
+describe('the batch total', () => {
+  it('"All" counts every photo in the batch, the same M as "N of M done", even while a Yes waits', async () => {
+    jest.useFakeTimers();
+    // A summary that lags behind the list (e.g. between polls) must not split the two numbers.
+    serve(batch({ summary: { ...summary, total: 11, published: 4 } }));
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText('1 of 6 done')).toBeTruthy();
+    expect(screen.getByText('All 6')).toBeTruthy();
+    await fireEvent.press(await yesBar(1));
+    expect(screen.getByText('1 of 6 done')).toBeTruthy();
+    expect(screen.getByText('All 6')).toBeTruthy();
+    expect(screen.getByText('Check 1')).toBeTruthy();
+  });
+});
+
 describe('Check cards', () => {
   it('shows both pictures and two reasons in words, no percentages; confident matches start ticked', async () => {
     await render(<BulkImageBatchScreen />);
@@ -370,8 +385,9 @@ describe('plain-words logic', () => {
       { id: '1', status: 'suggested' }, { id: '2', status: 'flagged' }, { id: '3', status: 'failed' },
       { id: '4', status: 'skipped' }, { id: '5', status: 'unmatched' }, { id: '6', status: 'cleaned' },
     ] as const;
-    expect(viewCounts([...rows])).toEqual({ check: 2, problems: 3, all: 6 });
-    expect(viewCounts([...rows], new Set(['1']))).toEqual({ check: 1, problems: 3, all: 6 });
+    expect(viewCounts([...rows])).toEqual({ check: 2, problems: 3, all: 6, done: 0 });
+    expect(viewCounts([...rows], new Set(['1']))).toEqual({ check: 1, problems: 3, all: 6, done: 0 });
+    expect(viewCounts([...rows, { id: '7', status: 'published' }]).done).toBe(1);
   });
   it('pictureReason', () => {
     expect(pictureReason({ match_band: 'confident', match_verified: true }, true).label).toBe('Picture matches');

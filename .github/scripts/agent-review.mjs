@@ -216,7 +216,7 @@ async function fetchImages(urls) {
   return blocks;
 }
 
-function qaComment(r, pass, sha, advisory) {
+export function qaComment(r, pass, sha, advisory) {
   const rows = r.criteria.map(c => `| ${c.criterion.replaceAll('|', '\\|')} | ${{ met: 'Met', not_met: '**Not met**', not_verifiable: 'Not verifiable' }[c.status]} | ${c.evidence.replaceAll('|', '\\|')} |`);
   return [
     `<!-- agent-review:qa:${sha} -->`,
@@ -227,11 +227,11 @@ function qaComment(r, pass, sha, advisory) {
     `**Screenshots:** ${r.screenshots}`, '', `**Scope:** ${r.scope}`, '',
     r.required_fixes.length ? `**Required fixes**\n${r.required_fixes.map(f => `1. ${f}`).join('\n')}` : '**Required fixes:** none',
     r.notes.length ? `\n**Notes**\n${r.notes.map(n => `- ${n}`).join('\n')}` : '',
-    '', `_Independent review by the Agent review workflow (${MODEL}). CI results are enforced separately by branch protection._`,
+    '', `_Independent review by the Agent review workflow (${QA_MODEL}). CI results are enforced separately by branch protection._`,
   ].join('\n');
 }
 
-function securityComment(r, pass, sha) {
+export function securityComment(r, pass, sha) {
   const findings = r.findings.length
     ? r.findings.map(f => `- **${f.severity}** \`${f.file}\`: ${f.issue} **Fix:** ${f.fix}`).join('\n')
     : 'No findings.';
@@ -240,7 +240,7 @@ function securityComment(r, pass, sha) {
     '## Security review — 🛡️ Baymax (automated)',
     `**Verdict: ${pass ? 'PASS' : 'CHANGES REQUIRED'}** · head \`${sha.slice(0, 7)}\``,
     '', r.summary, '', findings,
-    '', `_Independent review by the Agent review workflow (${MODEL})._`,
+    '', `_Independent review by the Agent review workflow (${SECURITY_MODEL})._`,
   ].join('\n');
 }
 

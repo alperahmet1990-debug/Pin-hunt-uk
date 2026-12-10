@@ -258,3 +258,11 @@ test('agent review: only screenshot-mock image data is left out; at most 6 scree
   assert.equal(QA_EFFORT, 'medium');
   assert.equal(SECURITY_EFFORT, 'high');
 });
+
+test('agent review: verdict comments name the model that wrote them', async () => {
+  const { qaComment, securityComment, QA_MODEL, SECURITY_MODEL } = await import('./agent-review.mjs');
+  const qa = qaComment({ summary: 's', criteria: [{ criterion: 'c', status: 'met', evidence: 'e' }], screenshots: 'n/a', scope: 'ok', required_fixes: [], notes: [] }, true, 'a'.repeat(40), false);
+  assert.match(qa, new RegExp(`\\(${QA_MODEL}\\)`));
+  const sec = securityComment({ summary: 's', findings: [] }, true, 'a'.repeat(40));
+  assert.match(sec, new RegExp(`\\(${SECURITY_MODEL}\\)`));
+});

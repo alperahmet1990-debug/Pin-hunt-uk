@@ -115,10 +115,15 @@ export function useApi() {
   const { session } = useAuth();
   const token = session?.access_token;
   return useCallback(async <T,>(path: string, init?: { method?: string; body?: unknown }): Promise<T> => {
+    const body = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
+    const method = init?.method ?? 'GET';
     const res = await fetch(`${API_BASE}${path}`, {
-      method: init?.method ?? 'GET',
-      headers: { Authorization: `Bearer ${token}`, ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body,
+      // A Yes held for the Undo bar is sent when the web page closes: keepalive lets the
+      // browser finish it after the page is gone (bodies over 64 KB can't use it).
+      ...(method !== 'GET' && (body?.length ?? 0) < 60_000 ? { keepalive: true } : {}),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error ?? `Request failed (${res.status})`), { status: res.status, data });

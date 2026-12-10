@@ -84,6 +84,7 @@ const details: Record<string, unknown> = {
 
 const fetchMock = jest.fn();
 let autoEligible = 0;
+let autoIds: string[] | undefined;
 let failConfirm = false;
 /** Photos skipped or flagged on the "server" during a test. */
 const moved: Record<string, string> = {};
@@ -98,7 +99,7 @@ function serve(b = batch()) {
     if (st) moved[st[1]] = st[2] === 'skip' ? 'skipped' : 'flagged';
     if (u.endsWith('/batches/batch-1')) body = { ...b, items: (b.items as { id: string }[]).map((x) => (moved[x.id] ? { ...x, status: moved[x.id] } : x)) };
     else if (m && details[m[1]]) body = details[m[1]];
-    else if (u.endsWith('/auto-confirm')) body = { eligible: autoEligible, confirmed: autoEligible, suggested: 2, reasons: {} };
+    else if (u.endsWith('/auto-confirm')) body = { eligible: autoEligible, ...(autoIds ? { eligibleIds: autoIds } : {}), confirmed: autoEligible, suggested: 2, reasons: {} };
     else if (u.includes('/search?set=')) body = { results: [pin('PHUK-a', 'Castle Mickey'), pin('PHUK-s1', 'Castle Donald', { limitedEditionSize: 250 })], pinAndPop: {}, total: 12, more: true };
     else if (u.includes('/search?q=')) body = { results: [pin('PHUK-q1', 'Castle Mickey Glow')], pinAndPop: {} };
     else if (u.endsWith('/drafts')) body = { drafts: [], canDraft: 0, unmatched: 1 };
@@ -108,7 +109,7 @@ function serve(b = batch()) {
   });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 }
-beforeEach(() => { for (const k of Object.keys(moved)) delete moved[k]; autoEligible = 0; failConfirm = false; mockPush.mockReset(); serve(); });
+beforeEach(() => { for (const k of Object.keys(moved)) delete moved[k]; autoEligible = 0; autoIds = undefined; failConfirm = false; mockPush.mockReset(); serve(); });
 
 const confirms = () => fetchMock.mock.calls.filter(([u, i]) => /\/items\/\w+\/confirm$/.test(String(u)) && i?.method === 'POST');
 const yesBar = (n: number) => screen.findByText(`Yes to ${n} ticked, then show more`);
@@ -308,6 +309,39 @@ describe('Yes and Undo', () => {
     expect(applied()).toHaveLength(0);
     await passUndo();
     expect(applied()).toHaveLength(1);
+  });
+
+  it('"Yes to all N" sends exactly the photos it counted and hides them during Undo', async () => {
+    jest.useFakeTimers();
+    autoEligible = 1;
+    autoIds = ['a'];
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText("1 sure match also agrees with the seller's listing")).toBeTruthy();
+    expect(card('a')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Yes to all 1'));
+    expect(screen.queryByTestId('check-card-a')).toBeNull();
+    expect(card('b')).toBeTruthy();
+    // Background matching finds more while the Undo bar shows: they are not part of this Yes.
+    autoIds = ['a', 'b'];
+    const applied = () => fetchMock.mock.calls
+      .map(([u, i]) => [String(u), JSON.parse(String(i?.body ?? '{}'))] as const)
+      .filter(([u, b]) => u.endsWith('/auto-confirm') && b.apply === true);
+    await passUndo();
+    expect(applied()).toHaveLength(1);
+    expect(applied()[0][1]).toEqual({ apply: true, onlyIds: ['a'] });
+  });
+
+  it('Undo on "Yes to all N" brings its photos back and sends nothing', async () => {
+    jest.useFakeTimers();
+    autoEligible = 1;
+    autoIds = ['a'];
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Yes to all 1'));
+    expect(screen.queryByTestId('check-card-a')).toBeNull();
+    await fireEvent.press(screen.getByLabelText(/^Undo/));
+    expect(card('a')).toBeTruthy();
+    await passUndo();
+    expect(fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith('/auto-confirm') && JSON.parse(String(i?.body ?? '{}')).apply === true)).toHaveLength(0);
   });
 
   it('hides the sure-matches banner while a Yes waits, so the same photos cannot be sent twice', async () => {

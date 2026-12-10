@@ -118,3 +118,14 @@ export function pickAutoConfirm<T extends { row: { id: string } }>(ready: T[], o
   const want = new Set(onlyIds.filter((x): x is string => typeof x === "string"));
   return ready.filter((r) => want.has(r.row.id));
 }
+
+/** Most ids "Yes to all" may name; the route reads at most 5000 suggested photos per batch. */
+export const MAX_ONLY_IDS = 5000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** onlyIds from the request body: undefined when absent, "invalid" for anything but an array of up to MAX_ONLY_IDS UUIDs. */
+export function parseOnlyIds(raw: unknown): string[] | undefined | "invalid" {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw) || raw.length > MAX_ONLY_IDS) return "invalid";
+  return raw.every((x) => typeof x === "string" && UUID_RE.test(x)) ? (raw as string[]) : "invalid";
+}

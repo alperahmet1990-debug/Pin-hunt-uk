@@ -74,7 +74,7 @@ import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
 import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
-import { ambiguousTopN, autoConfirmTarget, pickAutoConfirm, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { ambiguousTopN, autoConfirmTarget, MAX_ONLY_IDS, parseOnlyIds, pickAutoConfirm, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
 import { AUTOMATION_PAUSED_CODE, AUTOMATION_PAUSED_MESSAGE, bulkAutomationPaused } from "../services/bulkImages/automation";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 import { cleanQuery, listSellerPhotos, listSellers, parseCheck, parseStatus } from "../services/bulkImages/sellerPhotos";
@@ -770,6 +770,8 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
   try {
     // Counting what would be confirmed still works while paused; applying doesn't.
     const apply = (req.body ?? {}).apply === true;
+    const onlyIds = parseOnlyIds((req.body ?? {}).onlyIds);
+    if (onlyIds === "invalid") { res.status(400).json({ error: `onlyIds must be a list of up to ${MAX_ONLY_IDS} photo ids` }); return; }
     if (apply && refusePaused(res)) return;
     const db = getServiceClient();
     const batch = await loadBatch(String(req.params.id));
@@ -806,7 +808,7 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
     let confirmed = 0;
     if (apply) {
       // onlyIds: the photos the admin was shown; ones matched since wait for the next check.
-      for (const { row, pinhuntId, via } of pickAutoConfirm(ready, (req.body ?? {}).onlyIds)) {
+      for (const { row, pinhuntId, via } of pickAutoConfirm(ready, onlyIds)) {
         const nextStatus = row.cleaned_path ? "cleaned" : "confirmed";
         const { data: done, error: upErr } = await db.from("bulk_image_items").update({
           status: nextStatus, failed_stage: null, error: null,

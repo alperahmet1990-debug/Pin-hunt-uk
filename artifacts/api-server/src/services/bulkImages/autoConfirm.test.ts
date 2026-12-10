@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUTO_CONFIRM_AMBIGUOUS_TOP_N, ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, listingBestPin, listingRankedPins, pickAutoConfirm, type AutoConfirmItem, type AutoConfirmListing } from "./autoConfirm";
+import { AUTO_CONFIRM_AMBIGUOUS_TOP_N, ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, listingBestPin, listingRankedPins, MAX_ONLY_IDS, parseOnlyIds, pickAutoConfirm, type AutoConfirmItem, type AutoConfirmListing } from "./autoConfirm";
 
 const item = (over: Partial<AutoConfirmItem> = {}): AutoConfirmItem => ({
   status: "suggested", match_band: "confident", top_confidence: 99, match_verified: true,
@@ -109,5 +109,21 @@ describe("pickAutoConfirm", () => {
   it("confirms nothing for an empty list, and ignores non-string ids", () => {
     expect(pickAutoConfirm(ready, [])).toEqual([]);
     expect(pickAutoConfirm(ready, [1, null, "b"]).map((r) => r.row.id)).toEqual(["b"]);
+  });
+});
+
+describe("parseOnlyIds", () => {
+  const id = "0b9a3c5e-1f2d-4c3b-9a8e-7d6c5b4a3f21";
+  it("is undefined when not sent, and keeps a list of photo ids", () => {
+    expect(parseOnlyIds(undefined)).toBeUndefined();
+    expect(parseOnlyIds(null)).toBeUndefined();
+    expect(parseOnlyIds([id])).toEqual([id]);
+    expect(parseOnlyIds([])).toEqual([]);
+  });
+  it("refuses anything else: not a list, non-ids, or too many", () => {
+    expect(parseOnlyIds("a")).toBe("invalid");
+    expect(parseOnlyIds([id, 1])).toBe("invalid");
+    expect(parseOnlyIds(["../x"])).toBe("invalid");
+    expect(parseOnlyIds(Array(MAX_ONLY_IDS + 1).fill(id))).toBe("invalid");
   });
 });

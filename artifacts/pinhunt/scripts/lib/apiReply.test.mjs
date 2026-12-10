@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiReply, assertApiBaseInlined, metroCacheTag } from './apiReply.mjs';
+import { apiReply } from './apiReply.mjs';
 
 const api = {
   '/market-valuations': { status: 200, body: { valuations: [] } },
@@ -27,17 +27,4 @@ test('a method key wins over a plain key for the same path', () => {
 test('no api, or no matching path, answers nothing (the request stays blocked)', () => {
   assert.equal(apiReply(undefined, 'GET', '/a/x'), null);
   assert.equal(apiReply(api, 'GET', '/api/scan/identify'), null);
-});
-
-test('the Metro cache tag follows the EXPO_PUBLIC_* values and nothing else', () => {
-  const harness = { EXPO_PUBLIC_API_BASE_URL: 'http://127.0.0.1:9/api', EXPO_PUBLIC_DEMO_MODE: '1', HOME: '/a' };
-  assert.equal(metroCacheTag(harness), metroCacheTag({ ...harness, HOME: '/b', PATH: '/x' }));
-  assert.notEqual(metroCacheTag(harness), metroCacheTag({ ...harness, EXPO_PUBLIC_API_BASE_URL: '/api' }));
-  assert.match(metroCacheTag(harness), /^[0-9a-f]{12}$/);
-});
-
-test('a bundle that inlined another API base (stale Metro cache) is refused', () => {
-  const good = 'const t="http://127.0.0.1:9/api"';
-  assert.doesNotThrow(() => assertApiBaseInlined(good, 'http://127.0.0.1:9/api'));
-  assert.throws(() => assertApiBaseInlined('const t="/api"', 'http://127.0.0.1:9/api'), /did not inline/);
 });

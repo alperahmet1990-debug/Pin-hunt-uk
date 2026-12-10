@@ -20,6 +20,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync }
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jwtRole, scanDir } from './lib/webLeakCheck.mjs';
+import { assertInlined, readWebBundle, withOwnMetroCache } from './lib/metroCache.mjs';
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -56,8 +57,16 @@ if (supabaseUrl.protocol !== 'https:' || supabaseUrl.pathname.replace(/\/+$/, ''
 // 2. Web export.
 rmSync(outDir, { recursive: true, force: true });
 const env = { ...process.env, EXPO_PUBLIC_DEMO_MODE: '', EXPO_PUBLIC_DEMO_ADMIN: '', EXPO_PUBLIC_RESEARCH_PREVIEW: '' };
-const r = spawnSync('pnpm', ['exec', 'expo', 'export', '--platform', 'web', '--output-dir', outDir], { cwd: appDir, env, stdio: ['ignore', 'ignore', 'inherit'] });
+// Own Metro cache per EXPO_PUBLIC_* values (scripts/lib/metroCache.mjs): the shared one
+// can hand back another build's inlined backend settings.
+const r = spawnSync('pnpm', ['exec', 'expo', 'export', '--platform', 'web', '--output-dir', outDir], { cwd: appDir, env: withOwnMetroCache(env), stdio: ['ignore', 'ignore', 'inherit'] });
 if (r.status !== 0) fail('expo export failed');
+try {
+  assertInlined(readWebBundle(outDir), Object.fromEntries(required.map(k => [k, process.env[k]])));
+} catch (e) {
+  rmSync(outDir, { recursive: true, force: true });
+  fail(e.message);
+}
 
 // 3. Invite-only: keep it out of search engines.
 const indexPath = path.join(outDir, 'index.html');

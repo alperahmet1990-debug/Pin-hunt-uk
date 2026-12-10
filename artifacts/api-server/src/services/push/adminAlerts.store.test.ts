@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PIN_COUNT_CHUNK, supabaseAdminAlertStore } from "./adminAlerts";
 
-// #930: pinCounts in the Supabase store: chunked, and a failed count throws.
+// #930: the Supabase store: pinCounts is chunked and a failed count throws;
+// admins leaves out suspended accounts.
 function fakeDb(fail = false) {
   const calls: string[][] = [];
   const filters: string[] = [];
@@ -47,5 +48,34 @@ describe("supabaseAdminAlertStore.pinCounts", () => {
   it("a failed count throws instead of reporting 0 pins", async () => {
     const { db } = fakeDb(true);
     await expect(supabaseAdminAlertStore(db).pinCounts(["b1"])).rejects.toThrow(/count board pins/);
+  });
+});
+
+describe("supabaseAdminAlertStore.admins", () => {
+  function db(suspensions: { data: unknown; error: unknown }) {
+    const asked: string[] = [];
+    const from = (table: string) => {
+      asked.push(table);
+      const result = table === "profiles"
+        ? { data: [{ id: "a1", is_admin: true }, { id: "a2", is_app_creator: true }, { id: "a3", is_admin: true }], error: null }
+        : suspensions;
+      const q = { select: () => q, or: () => q, in: () => q, then: (ok: (r: unknown) => unknown) => Promise.resolve(result).then(ok) };
+      return q;
+    };
+    return { db: { from } as unknown as SupabaseClient, asked };
+  }
+
+  it("leaves out suspended admins", async () => {
+    const { db: d, asked } = db({ data: [{ user_id: "a3" }], error: null });
+    expect(await supabaseAdminAlertStore(d).admins()).toEqual([
+      { id: "a1", isAppCreator: false },
+      { id: "a2", isAppCreator: true },
+    ]);
+    expect(asked).toEqual(["profiles", "user_suspensions"]);
+  });
+
+  it("if suspensions can't be read, nobody is listed", async () => {
+    const { db: d } = db({ data: null, error: { message: "denied" } });
+    await expect(supabaseAdminAlertStore(d).admins()).rejects.toThrow(/suspensions/);
   });
 });

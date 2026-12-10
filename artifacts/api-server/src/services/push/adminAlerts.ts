@@ -144,8 +144,15 @@ export function supabaseAdminAlertStore(db: SupabaseClient, env: NodeJS.ProcessE
   };
   return {
     async admins() {
-      const rows = must(await db.from("profiles").select("id, is_admin, is_app_creator").or("is_admin.eq.true,is_app_creator.eq.true"), "Could not list admins") ?? [];
-      return (rows as Array<{ id: string; is_app_creator?: boolean }>).map((r) => ({ id: r.id, isAppCreator: r.is_app_creator === true }));
+      const rows = (must(await db.from("profiles").select("id, is_admin, is_app_creator").or("is_admin.eq.true,is_app_creator.eq.true"), "Could not list admins") ?? []) as
+        Array<{ id: string; is_app_creator?: boolean }>;
+      if (!rows.length) return [];
+      // A suspended account (050) gets no admin pushes. If this can't be read,
+      // nobody is sent one.
+      const suspended = (must(await db.from("user_suspensions").select("user_id").in("user_id", rows.map((r) => r.id)), "Could not read suspensions") ?? []) as
+        Array<{ user_id: string }>;
+      const out = new Set(suspended.map((r) => r.user_id));
+      return rows.filter((r) => !out.has(r.id)).map((r) => ({ id: r.id, isAppCreator: r.is_app_creator === true }));
     },
     async board(scanId) {
       const row = must(await db.from("board_scans").select("id, created_by, mode").eq("id", scanId).maybeSingle(), "Could not read the board") as

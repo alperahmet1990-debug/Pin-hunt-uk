@@ -121,7 +121,7 @@ export default function PublishedTodayScreen() {
 
         {error && <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text>}
         {data?.truncated && (
-          <Text style={[styles.meta, { color: colors.homeMuted }]}>A busy day: showing the newest 500 from each route.</Text>
+          <Text style={[styles.meta, { color: colors.homeMuted }]}>A busy day: the list shows the newest 500 matcher photos and the newest 500 others. The counts cover the whole day.</Text>
         )}
         {data && data.total === 0 && !loading && (
           <Text style={[styles.meta, { color: colors.homeMuted }]}>Nothing published yet today.</Text>

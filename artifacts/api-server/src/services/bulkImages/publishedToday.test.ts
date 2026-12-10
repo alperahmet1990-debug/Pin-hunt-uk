@@ -53,7 +53,10 @@ function fakeDb(tables: Record<string, Array<Record<string, unknown>>>, counts: 
           const m = op === "or" ? /^source\.is\.null,source\.neq\.(.+)$/.exec(col as string) : null;
           if (m) rows = rows.filter((r) => r.source == null || r.source !== m[1]);
         }
-        resolve({ data: rows, error: null, count: counts[table] ?? rows.length });
+        const range = call.ops.find((o) => o[0] === "range") as [string, number, number] | undefined;
+        const count = counts[table] ?? rows.length;
+        if (range) rows = rows.slice(range[1], range[2] + 1);
+        resolve({ data: rows, error: null, count });
       };
       return q;
     },
@@ -118,6 +121,30 @@ describe("listPublishedToday", () => {
     expect(r.truncated).toBe(true);
     expect(r.counts.matcher).toBe(700);
     expect(r.total).toBe(703);
+  });
+
+  it("still lists and counts every other route when matcher rows alone exceed the limit", async () => {
+    const at = "2026-12-09T11:00:00Z";
+    const provenance = Array.from({ length: 1200 }, (_, i) => ({ id: `m${i}`, pin_id: "u1", image_url: "x", source: "pinhunt_bulk_upload", uploaded_by: "admin-1", reviewed_by: "admin-1", reviewed_at: at }));
+    const boards = Array.from({ length: 1600 }, (_, i) => ({ id: `s${i}`, pin_id: "u2", image_url: "c.jpg", source: "pinhunt_board_scan", uploaded_by: "admin-1", reviewed_by: "admin-1", reviewed_at: at }));
+    const { db, calls } = fakeDb({
+      ...tables,
+      pin_images: [
+        { id: "a1", pin_id: "u4", image_url: "a.jpg", source: null, uploaded_by: "admin-1", reviewed_by: "admin-1", reviewed_at: "2026-12-09T14:00:00Z" },
+        { id: "c1", pin_id: "u3", image_url: "c.jpg", source: null, uploaded_by: "user-9", reviewed_by: "admin-1", reviewed_at: "2026-12-09T13:00:00Z" },
+        ...provenance, ...boards,
+      ],
+    });
+    const r = await listPublishedToday(db, NOW);
+    // Matcher provenance rows never take up the 500-row window.
+    expect(r.photos.some((p) => p.key.startsWith("image:m"))).toBe(false);
+    expect(r.photos.map((p) => p.key)).toEqual(expect.arrayContaining(["image:a1", "image:c1", "bulk:b1"]));
+    expect(r.photos.filter((p) => p.key.startsWith("image:"))).toHaveLength(500);
+    // Counts cover the whole day, read in pages beyond the list.
+    expect(r.counts).toEqual({ matcher: 1, board_scan: 1600, admin: 1, contributor: 1, other: 0 });
+    expect(r.total).toBe(1603);
+    expect(r.truncated).toBe(true);
+    expect(calls.filter((c) => c.table === "pin_images")).toHaveLength(3); // list + two count pages
   });
 
   it("is empty on a quiet day", async () => {

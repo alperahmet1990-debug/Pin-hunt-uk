@@ -27,7 +27,10 @@ import { contributedPublicPath } from "../contributed-images";
 export const PUBLISHED_SOURCES = ["matcher", "board_scan", "admin", "contributor", "other"] as const;
 export type PublishedSource = (typeof PUBLISHED_SOURCES)[number];
 export const BOARD_SCAN_SOURCE = "pinhunt_board_scan";
-/** Rows read per route; a day beyond this still counts in full but lists the newest only. */
+/**
+ * Rows listed from each table: the newest 500 matcher photos and the newest
+ * 500 pin_images photos. A busier day still counts every route in full.
+ */
 export const PUBLISHED_TODAY_LIMIT = 500;
 const UK = "Europe/London";
 
@@ -174,9 +177,30 @@ export async function listPublishedToday(db: SupabaseClient, now: Date = new Dat
   ].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
 
   const counts = Object.fromEntries(PUBLISHED_SOURCES.map((s) => [s, 0])) as Record<PublishedSource, number>;
-  for (const p of photos) counts[p.source] += 1;
+  for (const p of photos.filter((x) => x.source === "matcher")) counts.matcher += 1;
+  // Admin vs contributor compares two columns, which a count query can't do,
+  // so a cut-short pin_images list is counted from a narrow read of every row.
+  const imageRowsForCount = (images.count ?? 0) > allImageRows.length ? await countRowsToday(db, since) : imageRows;
+  for (const r of imageRowsForCount) counts[imageSource(r)] += 1;
   // A cut-short matcher list still counts in full.
   counts.matcher = Math.max(counts.matcher, bulk.count ?? 0);
   const total = PUBLISHED_SOURCES.reduce((n, s) => n + counts[s], 0);
   return { date, since, counts, total, truncated, photos };
+}
+
+const COUNT_PAGE = 1000;
+/** Every non-matcher photo approved today, only the columns imageSource needs. */
+async function countRowsToday(db: SupabaseClient, since: string): Promise<Array<Pick<ImageRow, "source" | "uploaded_by" | "reviewed_by">>> {
+  const rows: Array<Pick<ImageRow, "source" | "uploaded_by" | "reviewed_by">> = [];
+  for (let from = 0; ; from += COUNT_PAGE) {
+    const { data, error } = await db.from("pin_images")
+      .select("id, source, uploaded_by, reviewed_by")
+      .eq("status", "approved").gte("reviewed_at", since)
+      .or(`source.is.null,source.neq.${BULK_SOURCE}`)
+      .order("id").range(from, from + COUNT_PAGE - 1);
+    fail("pin photo counts", error);
+    const page = (data ?? []) as Array<Pick<ImageRow, "source" | "uploaded_by" | "reviewed_by">>;
+    rows.push(...page.filter((r) => r.source !== BULK_SOURCE));
+    if (page.length < COUNT_PAGE) return rows;
+  }
 }

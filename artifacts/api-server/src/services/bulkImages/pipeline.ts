@@ -354,16 +354,30 @@ export async function cleanItem(
       if (upErr) throw new Error(`Could not store cleaned photo: ${upErr.message}`);
     }, { onRetry: logRetry("store cleaned photo"), ...deps.retry });
     const { createHash } = await import("node:crypto");
+    const sha = createHash("sha256").update(cleaned).digest("hex");
+    let undone = false;
     await withRetry(async () => {
-      const { error } = await deps.db.from("bulk_image_items").update({
+      const { data, error } = await deps.db.from("bulk_image_items").update({
         status: "cleaned",
         cleaned_path: cleanedPath,
-        cleaned_sha256: createHash("sha256").update(cleaned).digest("hex"),
+        cleaned_sha256: sha,
         pixian_calls: calls,
         cleaned_at: new Date(now()).toISOString(),
-      }).eq("id", item.id).eq("status", "cleaning");
+      }).eq("id", item.id).eq("status", "cleaning").select("id");
       if (error) throw new Error(error.message);
+      undone = !(data ?? []).length;
     }, { onRetry: logRetry("save clean-up"), ...deps.retry });
+    if (undone) {
+      // The Yes was undone while Pixian ran (services/bulkImages/unconfirm.ts): keep the
+      // paid-for file, so confirming the photo again needs no second call. Status stays.
+      await withRetry(async () => {
+        const { error } = await deps.db.from("bulk_image_items").update({
+          cleaned_path: cleanedPath, cleaned_sha256: sha, pixian_calls: calls, cleaned_at: new Date(now()).toISOString(),
+        }).eq("id", item.id).is("cleaned_path", null);
+        if (error) throw new Error(error.message);
+      }, { onRetry: logRetry("keep undone clean-up"), ...deps.retry });
+      return "skipped";
+    }
     return "cleaned";
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

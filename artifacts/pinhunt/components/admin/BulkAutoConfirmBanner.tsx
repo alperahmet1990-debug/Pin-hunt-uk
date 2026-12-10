@@ -2,10 +2,11 @@
  * Auto-confirm as a green banner on Check (#1055): "N sure matches also agree
  * with the seller's listing · Yes to all N". Counted by the server
  * (POST /batches/:id/auto-confirm without apply; services/bulkImages/autoConfirm.ts)
- * whenever the number of suggested photos changes. Yes is held for the Undo
- * bar like every other Yes, then sent with apply: true and onlyIds: the photos
- * counted here, so ones matched in the background meanwhile are not confirmed
- * unseen. Those photos leave Check at once and come back on Undo.
+ * whenever the number of suggested photos changes. Yes is sent at once with
+ * apply: true and onlyIds: the photos counted here, so ones matched in the
+ * background meanwhile are not confirmed unseen. Those photos leave Check at
+ * once; Undo takes them back on the server (POST …/unconfirm, #1067). Against
+ * an older server that doesn't list the photos, Yes is held for the bar instead.
  */
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -13,7 +14,7 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { radius, spacing } from '@/constants/theme';
 import { Button } from '@/components/ui/Button';
-import { useApi, type UndoState } from '@/components/admin/bulkMatcher';
+import { unconfirmPhotos, useApi, type UndoState } from '@/components/admin/bulkMatcher';
 
 interface AutoConfirmCounts { eligible: number; eligibleIds?: string[]; confirmed: number; suggested: number; reasons: Record<string, number> }
 
@@ -66,6 +67,18 @@ export function AutoConfirmBanner({ batchId, suggested, reload, undo }: {
         }
         reload();
       },
+      // Only the photos counted here can be taken back; without them, the Yes is held instead.
+      ...(shown ? {
+        revert: async () => {
+          try {
+            return await unconfirmPhotos(api, batchId, shown, () => {});
+          } finally {
+            // Offered again once the next count lists them.
+            setSent((s) => new Set([...s].filter((id) => !shown.includes(id))));
+            reload();
+          }
+        },
+      } : {}),
       undo: () => { if (!shown) setEligible(n); },
     });
   };

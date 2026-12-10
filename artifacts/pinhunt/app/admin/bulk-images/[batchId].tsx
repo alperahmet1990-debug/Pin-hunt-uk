@@ -45,7 +45,7 @@ import { BulkCheckPanel } from '@/components/admin/BulkCheckPanel';
 import { BulkFindPinSheet, type FindPinTarget } from '@/components/admin/BulkFindPinSheet';
 import { BulkUndoBar } from '@/components/admin/BulkUndoBar';
 import {
-  CHECK_STATUSES, openLink, pickPicture, pinFacts, useApi, useUndoableAction, viewCounts,
+  CHECK_STATUSES, openLink, pickPicture, pinFacts, unconfirmPhotos, useApi, useUndoableAction, viewCounts,
   type Band, type BatchView, type Candidate, type ItemDetail, type ListingInfo, type ListItem, type PickList,
   type Picks, type PinAndPopRef, type SearchResults, type Status, type UndoState,
 } from '@/components/admin/bulkMatcher';
@@ -951,7 +951,7 @@ function OneAtATimePanel({ batchId, items, patchItem, reload, bulkPaused = false
   const current = row[selected];
   const multiPin = !!detail?.multiPin;
 
-  /** Yes: the photo leaves now and the answer is sent once the Undo bar goes. */
+  /** Yes: the photo leaves and is sent now; Undo takes it back (#1067). */
   const confirm = useCallback((c: Candidate | undefined, method?: 'manual_search') => {
     const id = currentId;
     if (!c || !id) return;
@@ -970,8 +970,12 @@ function OneAtATimePanel({ batchId, items, patchItem, reload, bulkPaused = false
         }
         reload();
       },
+      revert: async () => {
+        detailCache.current.delete(id);
+        try { return await unconfirmPhotos(api, batchId, [id], patchItem); } finally { reload(); }
+      },
     });
-  }, [currentId, advance, undo, api, patchItem, reload]);
+  }, [currentId, advance, undo, api, patchItem, reload, batchId]);
   const skip = useCallback(() => act('skip', {}, { status: 'skipped' }), [act]);
   const flag = useCallback(() => act('flag', {}, { status: 'flagged' }), [act]);
   /** After Edit crop: matched again → it leaves Review; else show the new crop. */
@@ -1082,6 +1086,9 @@ function OneAtATimePanel({ batchId, items, patchItem, reload, bulkPaused = false
                   setActionError(`Couldn't save the Yes (${e instanceof Error ? e.message : 'failed'}). They're back in Check.`);
                 }
                 reload();
+              },
+              revert: async () => {
+                try { return await unconfirmPhotos(api, batchId, ids, patchItem); } finally { reload(); }
               },
             });
           }} />
@@ -1925,7 +1932,7 @@ function ProblemsView({ batchId, items, patchItem, reload, undo, onCreatePin }: 
         <View style={{ gap: 10 }}>
           <Text style={[styles.h3, { color: colors.homeInk }]}>No match ({unmatched.length})</Text>
           <DraftsPanel batchId={batchId} reload={reload} undo={undo} onDrafted={onDrafted} />
-          <NoMatchList items={unmatched.filter((i) => !drafted.has(i.id))} patchItem={patchItem} reload={reload} undo={undo} onCreatePin={onCreatePin} />
+          <NoMatchList batchId={batchId} items={unmatched.filter((i) => !drafted.has(i.id))} patchItem={patchItem} reload={reload} undo={undo} onCreatePin={onCreatePin} />
         </View>
       )}
       {(others.length > 0 || unmatched.length === 0) && (
@@ -1939,8 +1946,8 @@ function ProblemsView({ batchId, items, patchItem, reload, undo, onCreatePin }: 
 }
 
 /** Photos the matcher found nothing for (and no draft covers): find the pin, create it, or skip the photo. */
-function NoMatchList({ items, patchItem, reload, undo, onCreatePin }: {
-  items: ListItem[]; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void;
+function NoMatchList({ batchId, items, patchItem, reload, undo, onCreatePin }: {
+  batchId: string; items: ListItem[]; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void;
   undo: UndoState; onCreatePin: (itemId: string, listing: ListingInfo | null | undefined) => void;
 }) {
   const colors = useColors();
@@ -1979,6 +1986,9 @@ function NoMatchList({ items, patchItem, reload, undo, onCreatePin }: {
           patchItem(it.id, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
         } catch (e) { fail(it.id, e); }
         reload();
+      },
+      revert: async () => {
+        try { return await unconfirmPhotos(api, batchId, [it.id], patchItem); } finally { reload(); }
       },
     });
   };

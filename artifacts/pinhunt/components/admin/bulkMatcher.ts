@@ -227,7 +227,7 @@ export function listingReason(c: Candidate | undefined, listing: ListingInfo | n
 
 // ── Undo instead of confirm pop-ups ─────────────────────────────────────────
 
-/** How long "N confirmed · Undo" stays before the answer is sent. */
+/** How long "N confirmed · Undo" stays. */
 export const UNDO_MS = 6_000;
 
 /** How a held answer is sent: with keepalive only when it goes out as the page or screen closes. */
@@ -239,22 +239,38 @@ export interface UndoableAction {
   ids: string[];
   /** "N confirmed". */
   count: number;
-  /** Sends the answer: runs when the bar expires, on the next answer, or when the screen closes. */
+  /**
+   * Sends the answer. With `revert` it is sent straight away; without it, it is
+   * held until the bar goes, the next answer is given, or the screen closes.
+   */
   run: (send: SendOptions) => Promise<void>;
+  /**
+   * Takes the answer back on the server (POST …/unconfirm). Undo waits for `run`
+   * to finish first, then calls this. Leave it out only for answers the server
+   * can't take back (a draft's "Yes, this" deletes the draft pin). Resolves to a
+   * sentence for anything it couldn't take back (shown where the bar was), or null.
+   */
+  revert?: () => Promise<string | null | void>;
   /** Puts back anything the caller changed locally (photos in `ids` come back by themselves). */
   undo?: () => void;
 }
 
+type Entry = { action: UndoableAction; timer: ReturnType<typeof setTimeout>; sent?: Promise<void>; undoing: boolean };
+
 /**
- * The confirm endpoints have no undo, so an answer is held back for UNDO_MS:
- * its photos leave the list straight away, and Undo simply never sends it.
- * It is sent when the bar runs out, when another answer is given, and when
- * the screen goes away (or the web page is closed), so nothing is lost.
+ * "N confirmed · Undo" for UNDO_MS. A Yes the server can take back (`revert`)
+ * is sent at once, so closing the app never loses it, and Undo calls the
+ * server's unconfirm. One it can't is held back until the bar goes, and Undo
+ * simply never sends it; it is still sent on the next answer and when the
+ * screen goes away (or the web page is closed).
+ * Photos stay hidden until their answer (or its undo) is saved.
  */
 export function useUndoableAction(delay = UNDO_MS) {
   const [pending, setPending] = useState<UndoableAction | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
-  const current = useRef<{ action: UndoableAction; timer: ReturnType<typeof setTimeout> } | null>(null);
+  /** Why an Undo didn't (fully) work, until the next answer or it's dismissed. */
+  const [notice, setNotice] = useState<string | null>(null);
+  const current = useRef<Entry | null>(null);
 
   const release = useCallback((ids: string[]) => {
     if (!ids.length) return;
@@ -271,16 +287,21 @@ export function useUndoableAction(delay = UNDO_MS) {
     current.current = null;
     clearTimeout(cur.timer);
     setPending(null);
-    // Photos stay hidden until their answer is saved (or fails and comes back).
+    if (cur.sent) return; // already sent; its photos come back when it finishes
     void cur.action.run(send).catch(() => {}).finally(() => release(cur.action.ids));
   }, [release]);
 
   const start = useCallback((action: UndoableAction) => {
     commit();
+    setNotice(null);
     if (action.ids.length) setHidden((s) => new Set([...s, ...action.ids]));
-    current.current = { action, timer: setTimeout(() => commit(), delay) };
+    const entry: Entry = { action, timer: setTimeout(() => commit(), delay), undoing: false };
+    if (action.revert) {
+      entry.sent = action.run({}).catch(() => {}).finally(() => { if (!entry.undoing) release(action.ids); });
+    }
+    current.current = entry;
     setPending(action);
-  }, [commit, delay]);
+  }, [commit, delay, release]);
 
   const undo = useCallback(() => {
     const cur = current.current;
@@ -288,11 +309,28 @@ export function useUndoableAction(delay = UNDO_MS) {
     current.current = null;
     clearTimeout(cur.timer);
     setPending(null);
-    release(cur.action.ids);
-    cur.action.undo?.();
+    const { action } = cur;
+    if (!action.revert) {
+      release(action.ids);
+      action.undo?.();
+      return;
+    }
+    cur.undoing = true;
+    void (async () => {
+      await cur.sent;
+      try {
+        const left = await action.revert!();
+        if (left) setNotice(left);
+        action.undo?.();
+      } catch (e) {
+        setNotice(`Couldn't undo (${e instanceof Error ? e.message : 'failed'}). The Yes was kept.`);
+      } finally {
+        release(action.ids);
+      }
+    })();
   }, [release]);
 
-  // Leaving the screen sends what's waiting; so does closing the web page.
+  // Leaving the screen sends what's held; so does closing the web page.
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return () => commit(ON_EXIT);
     const onUnload = () => commit(ON_EXIT);
@@ -303,7 +341,37 @@ export function useUndoableAction(delay = UNDO_MS) {
     };
   }, [commit]);
 
-  return { pending, hidden, start, undo, commit };
+  const clearNotice = useCallback(() => setNotice(null), []);
+  return { pending, hidden, start, undo, commit, notice, clearNotice };
+}
+
+export interface UnconfirmAnswer {
+  undone: Array<{ id: string; status: 'suggested' | 'unmatched' }>;
+  unchanged: string[];
+  refused: Array<{ id: string; status: string | null }>;
+}
+
+/**
+ * Take back a Yes on the server (#1067). The photos it put back are patched to
+ * their new status; returns a sentence for any it couldn't (already published),
+ * or null.
+ */
+export async function unconfirmPhotos(
+  api: ReturnType<typeof useApi>,
+  batchId: string,
+  ids: string[],
+  patchItem: (id: string, p: Partial<ListItem>) => void,
+): Promise<string | null> {
+  const out = await api<UnconfirmAnswer>(`/admin/bulk-images/batches/${encodeURIComponent(batchId)}/unconfirm`, {
+    method: 'POST', body: { itemIds: ids },
+  });
+  (out.undone ?? []).forEach((u) => patchItem(u.id, { status: u.status, matched_pinhunt_id: null, matchedTitle: null }));
+  const refused = out.refused ?? [];
+  if (!refused.length) return null;
+  const published = refused.filter((r) => r.status === 'published').length;
+  return published === refused.length
+    ? `${published === 1 ? '1 photo was' : `${published} photos were`} already published, so ${published === 1 ? 'it stays' : 'they stay'}. Take it down from Live photos if needed.`
+    : `${refused.length === 1 ? '1 photo' : `${refused.length} photos`} couldn't be undone.`;
 }
 export type UndoState = ReturnType<typeof useUndoableAction>;
 

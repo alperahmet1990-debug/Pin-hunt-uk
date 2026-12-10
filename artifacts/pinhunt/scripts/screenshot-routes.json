@@ -938,7 +938,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -948,7 +948,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -1015,53 +1015,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       },
@@ -1437,7 +1408,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -1447,7 +1418,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -1514,53 +1485,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       },
@@ -1937,7 +1879,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -1947,7 +1889,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -2014,53 +1956,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       },
@@ -2443,7 +2356,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -2453,7 +2366,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -2520,53 +2433,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       },
@@ -2949,7 +2833,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -2959,7 +2843,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -3026,53 +2910,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       },
@@ -3446,7 +3301,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -3456,7 +3311,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -3523,53 +3378,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       },
@@ -3995,7 +3821,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -4005,7 +3831,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -4072,53 +3898,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       }
@@ -4485,7 +4282,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -4495,7 +4292,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -4562,53 +4359,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       }
@@ -4974,7 +4742,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -4984,7 +4752,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -5051,53 +4819,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       }
@@ -5484,7 +5223,7 @@
             "status": "suggested",
             "failed_stage": null,
             "error": null,
-            "original_filename": "eBay v1|198590069503|0 · Statler and Waldorf",
+            "original_filename": "eBay v1|196131639229|0 · Sorcerer Mickey 95th Anniversary",
             "originalUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABfUlEQVR4nO3awWEEMQwCwOuHp7pwtSlLXThlkIvnQQOwiLXEJ5kLU+Pgg/ypfoAECAFumwQOSJ8IIyhvQgaEALdNAgekT4QRlDchA0KA2yaBA9InwgjKm5ABIcBtk8AB6RNhBOVNyIAQ4LZJ4ID0iTCC8iZkQAhw2yT8awfsz/lqhACHABwwRtAaQTIgQvgIYX9B4zd0/YZ6B8RD7HiIeQmPVcRaRdgFxTLuWMbZho519FpHuwfEQeY4yLiIjZPkOkm6CcdR/jjKt1sNqxXRJ3HVUvpErl7QdyKKWYcAilmjmLVGkGJWFLOOEFbMGsWs9RuqmBXFrOMhppg1illrFaGYFcWsYxmnmDWKWWsdrZgVxazjIKOYNYpZ6ySpmBXFrOMo32417OutCBgC5A9/CBwQAtw2CRyQPhFGUN6EDAgBbpsEDkifCCMob0IGhAC3TQIHpE+EEZQ3IQNCgNsmgQPSJ8IIypuQASHAbZPAAekTYQTlTciAEOC2SWjiF+TxRO4heFdCAAAAAElFTkSuQmCC",
             "cleanedUrl": null,
             "top_confidence": 96,
@@ -5494,7 +5233,7 @@
             "matchedTitle": null,
             "topCandidate": {
               "pinhuntId": "PHUK-100000012",
-              "title": "Statler and Waldorf",
+              "title": "Sorcerer Mickey 95th Anniversary",
               "imageUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAACXBIWXMAAAPoAAAD6AG1e1JrAAABV0lEQVR4nO3XwW3EQAwEwYvvomVYzGKdgT+C0JJdDfAtYHrJgT4HKZ/28yAghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoAYAmIIiCEghoC/LmDn++q5GwKGgFO/chswfdBO0PRh64B53ijhIeASdYBrA/oQ1wnqg1wd8M65G3/CQ8CpX7kNmD5oJ2j6sHXAPG+U8BBwiTrAtQF9iOsE9UGuDnjn3I0/4SHg1K/cBkwftBM0fdg6YJ43SngIuEQd4NqAPsR1gvogVwe8c+7Gn/AQcOpXbgOmD9oJmj5sHTDPGyU8BFyiDnBtQB/iOkF9kKsD3jl34094CDj1K7cB0wftBE0ftg6Y540SHgIuUQe4/30D8DsExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ0AMATEExBAQQ8Bp+QFUy4TMExUNpwAAAABJRU5ErkJggg=="
             },
             "pixian_calls": 0,
@@ -5561,53 +5300,24 @@
           "multiPin": false,
           "listing": {
             "source": "ebay_active",
-            "externalId": "v1|198590069503|0",
-            "url": "https://www.ebay.co.uk/itm/198590069503",
-            "title": "Disney 2026 WDI 50th Anniversary Muppet Show Statler & Waldorf LE 400 pin",
+            "externalId": "v1|196131639229|0",
+            "url": "https://www.ebay.co.uk/itm/196131639229",
+            "title": "Disney Sorcerer Mickey 95th Anniversary pin",
             "itemSpecifics": {},
             "photoPosition": 0,
             "check": "missing_image",
             "read": {
-              "pinName": "Statler & Waldorf",
+              "pinName": "Sorcerer Mickey 95th Anniversary",
               "characters": [],
               "franchise": null,
-              "year": 2026,
-              "editionType": "Limited Edition",
-              "editionSize": 400,
+              "year": 2023,
+              "editionType": null,
+              "editionSize": null,
               "location": null,
               "series": null,
               "set": null
             },
-            "candidates": [
-              {
-                "pinhuntId": "PHUK-10123544",
-                "title": "Statler and Waldorf",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              },
-              {
-                "pinhuntId": "PHUK-10123542",
-                "title": "The Electric Mayhem",
-                "collection": "D23 Expo 2026: The Muppet Show 50th Anniversary Frames",
-                "brand": "Disney",
-                "edition": "Limited Edition",
-                "characters": [],
-                "imageUrl": null,
-                "confidence": null,
-                "reasoning": "Same frame, same characters and colours as the reference picture.",
-                "releaseYear": 2026,
-                "limitedEditionSize": 400,
-                "origin": "Walt Disney Imagineering"
-              }
-            ]
+            "candidates": []
           }
         }
       }

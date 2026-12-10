@@ -39,5 +39,11 @@ await ins("message");
 const n = (await db.query(`select kind, count(*)::int n from push_outbox group by kind order by kind`)).rows;
 check("after 116: admin rows allowed, deduplicated; message still allowed", JSON.stringify(n) === JSON.stringify([{ kind: "admin", n: 1 }, { kind: "message", n: 1 }]));
 try { await ins("other"); check("other kinds still refused", false); } catch { check("other kinds still refused", true); }
+for (const role of ["authenticated", "anon"]) {
+  let refused = false;
+  try { await db.exec(`set role ${role}`); await ins("admin", `client-${role}`); } catch { refused = true; }
+  await db.exec("reset role");
+  check(`${role} cannot queue an admin push (114 revokes client access)`, refused);
+}
 console.log(fails ? `${fails} FAILED` : "all passed");
 process.exit(fails ? 1 : 0);

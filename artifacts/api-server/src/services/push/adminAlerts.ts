@@ -23,6 +23,8 @@ import { pushEnabled } from "./outbox";
 export const QUEUE_THRESHOLD = 25;
 export const QUEUE_CHECK_MS = 30 * 60 * 1000;
 export const BATCH_SETTLE_MS = 60 * 1000;
+/** Board ids per count query. */
+export const PIN_COUNT_CHUNK = 100;
 /** With no earlier batch push, boards finished in the last day count. */
 export const FIRST_BATCH_WINDOW_MS = 24 * 60 * 60 * 1000;
 // (uploaded in the last day)
@@ -167,10 +169,20 @@ export function supabaseAdminAlertStore(db: SupabaseClient, env: NodeJS.ProcessE
       return (rows ?? []).map((r) => ({ id: r.id, status: r.status, createdAt: r.created_at }));
     },
     async pinCounts(scanIds) {
-      if (!scanIds.length) return { found: 0, matched: 0 };
-      const base = () => db.from("board_scan_items").select("id", { count: "exact", head: true }).in("scan_id", scanIds).neq("decision", "excluded");
-      const [found, matched] = await Promise.all([base(), base().eq("match_status", "suggested")]);
-      return { found: found.count ?? 0, matched: matched.count ?? 0 };
+      // A failed count throws rather than queueing a wrong "0 pins" push that
+      // its dedupe key would then keep. Ids go in chunks to keep URLs short.
+      let found = 0;
+      let matched = 0;
+      for (let i = 0; i < scanIds.length; i += PIN_COUNT_CHUNK) {
+        const ids = scanIds.slice(i, i + PIN_COUNT_CHUNK);
+        const base = () => db.from("board_scan_items").select("id", { count: "exact", head: true }).in("scan_id", ids).neq("decision", "excluded");
+        const [f, m] = await Promise.all([base(), base().eq("match_status", "suggested")]);
+        must(f, "Could not count board pins");
+        must(m, "Could not count matched board pins");
+        found += f.count ?? 0;
+        matched += m.count ?? 0;
+      }
+      return { found, matched };
     },
     async queueTotals() {
       const [appCreator, admin] = await Promise.all([total(true), total(false)]);

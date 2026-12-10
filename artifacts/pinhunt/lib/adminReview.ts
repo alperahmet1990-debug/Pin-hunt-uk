@@ -336,9 +336,25 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
   },
 };
 
+/**
+ * #929: a photo a collector sent from their own board scan. It's in Board
+ * photos (shown with their board) but is a contributed photo: the buttons are
+ * Contributed photos' ones (a wrong match is rejected as "Wrong pin"), and
+ * "Open" goes to Contributed Photos. A collector's board is never edited here.
+ */
+export const isCollectorBoardPhoto = (item: ReviewItem): boolean =>
+  item.lane === 'board_photos' && item.context.kind === 'collector_sent';
+
+const COLLECTOR_BOARD_PHOTO: LaneSpec = { ...LANE_SPECS.contributed_photos, noun: 'Board photo', blurb: 'From board scans' };
+
+/** The buttons for this card: its lane's, or Contributed photos' for a collector's board photo. */
+export function specFor(item: ReviewItem): LaneSpec {
+  return isCollectorBoardPhoto(item) ? COLLECTOR_BOARD_PHOTO : LANE_SPECS[item.lane];
+}
+
 /** Whether Approve works for this card (comment reports and submissions don't). */
 export function approveFor(item: ReviewItem): ButtonSpec {
-  const spec = LANE_SPECS[item.lane].approve;
+  const spec = specFor(item).approve;
   if (item.lane === 'reported_content' && !kindOf(item)) {
     return { label: spec.label, hint: 'Open it in Community to deal with this report.' };
   }
@@ -353,7 +369,7 @@ export function approveFor(item: ReviewItem): ButtonSpec {
 
 /** Whether Reject works for this card (collector reports go to Community). */
 export function rejectFor(item: ReviewItem): LaneSpec['reject'] {
-  const spec = LANE_SPECS[item.lane].reject;
+  const spec = specFor(item).reject;
   if (item.lane === 'reported_content' && !kindOf(item)) {
     return { ...spec, run: undefined, hint: 'Open it in Community to deal with this report.' };
   }

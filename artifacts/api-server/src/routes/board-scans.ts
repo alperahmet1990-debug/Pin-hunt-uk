@@ -12,6 +12,7 @@
  * POST   /admin/board-scans/:id/items/:itemId/clean    Pixian clean-up on request ({ force } lifts the judgement calls).
  * POST   /admin/board-scans/:id/items/:itemId/rotate   Turn the cleaned photo: { degrees } clockwise, or { degrees: "auto" } to straighten.
  * POST   /admin/board-scans/:id/items/:itemId/approve  Publish the cleaned photo to its pin ({ pinId?, replaceExisting? }).
+ * POST   /admin/board-scans/:id/items/:itemId/unpublish Take a published photo off its pin; the pin goes back to review.
  * POST   /admin/board-scans/:id/approve-ready       Publish every cleaned, confident photo of a pin with no photo.
  * POST   /admin/board-scans/:id/rescan              Scan the same photo again from the start ({ setHint? }); refused once anything is published.
  * DELETE /admin/board-scans/:id                     Delete the board, its pins and their images; refused once anything is published.
@@ -31,6 +32,7 @@ import {
   addManualItem,
   approveItem,
   approveReady,
+  unpublishItem,
   catalogueRepository,
   cleanSetName,
   deleteBoard,
@@ -58,6 +60,7 @@ import * as store from "../services/boardScan/store";
 import type { BoardScan, BoardScanItem, ExcludeReason } from "../services/boardScan/store";
 import { pixianConfigured } from "../services/pixian";
 import { describeAdminRefusal, describeTokenRejection } from "../services/auth/tokenDiagnostics";
+import { idQueryFor, pinhuntIdsFor } from "../services/pinAndPopIdSearch";
 
 /** An HEIC/HEIF photo (iPhone's default), which the server's image library can't decode. */
 export function isHeicPhoto(buf: Buffer): boolean {
@@ -347,7 +350,37 @@ router.get("/admin/board-scans-pin-search", requireAdmin, async (req: AdminReque
     const q = cleanText(req.query.q, 100) ?? "";
     const set = cleanText(req.query.set, 120);
     const offset = Math.max(0, Math.min(Number(req.query.offset) || 0, 5_000));
+    // An id rather than words (services/pinAndPopIdSearch.ts): a pasted Pin & Pop
+    // page, "P&P 12345", just "12345", or a PHUK id. Inside a set only a pasted
+    // page or named Pin & Pop id is an id; numbers there are words.
+    const byId = idQueryFor(q, set);
+    if (byId) {
+      const repo = catalogueRepository();
+      const ids = await pinhuntIdsFor(byId, store.boardDb());
+      const idPins = ids.length ? await repo.getPinsByIds(ids) : [];
+      if (!byId.alsoWords || q.length < 2) {
+        res.json({ pins: await pickRows(idPins, req.isAppCreator === true), total: idPins.length, more: false });
+        return;
+      }
+      // Just a number can also be in titles (FiGPiN "Stitch (#1783)"). The id
+      // matches come first in one list with the title matches, and `offset`
+      // counts along that list (the app asks for the next page at the number
+      // of pins it already has), so a page is never longer than PICK_PAGE.
+      const lead = idPins.slice(offset, offset + PICK_PAGE);
+      const wordOffset = Math.max(0, offset - idPins.length);
+      const page = await repo.searchPinsPage(q, { status: "active", limit: PICK_PAGE - lead.length, offset: wordOffset });
+      const idSet = new Set(idPins.map((p) => p.id));
+      // An id match that is also a title match shows once, in the lead.
+      const pins = [...lead, ...page.pins.filter((p) => !idSet.has(p.id))];
+      res.json({
+        pins: await pickRows(pins, req.isAppCreator === true),
+        total: idPins.length + page.total,
+        more: wordOffset + page.pins.length < page.total,
+      });
+      return;
+    }
     if (!set && q.length < 2) { res.json({ pins: [], total: 0, more: false }); return; }
+    // Only a PHUK id idQuery doesn't read (not 8 digits) gets here.
     const exact = !set && /^PHUK-\d+$/i.test(q) ? await catalogueRepository().getPinByPinhuntId(q.toUpperCase()) : null;
     const page = exact
       ? { pins: [exact], total: 1 }
@@ -712,6 +745,18 @@ router.post("/admin/board-scans/:id/items/:itemId/approve", requireAdmin, async 
       replaceExisting: body.replaceExisting === true,
     });
     res.json({ item: updated });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+router.post("/admin/board-scans/:id/items/:itemId/unpublish", requireAdmin, async (req: AdminRequest, res: Response) => {
+  try {
+    const scan = await loadScan(req, res);
+    if (!scan) return;
+    const item = await loadItem(req, res, scan);
+    if (!item) return;
+    res.json(await unpublishItem(item));
   } catch (err) {
     fail(res, err);
   }

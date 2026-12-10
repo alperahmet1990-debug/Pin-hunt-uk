@@ -1,10 +1,14 @@
 /**
  * Test-only stand-in for the Supabase client, enough for the review lanes:
  * select (with count / head), eq, neq, in (also on an embedded table, e.g.
- * "board_scans.status"), not(col, "is", null), or("a.is.null,a.neq.x"),
+ * "board_scans.status"), like, not(col, "is", null), not(col, "like", p), or("a.is.null,a.neq.x"),
  * order, range, limit, maybeSingle, and storage.createSignedUrls.
  */
 type Row = Record<string, unknown>;
+
+/** SQL LIKE with % wildcards (no _), as PostgREST applies it. */
+const likeMatch = (v: unknown, pattern: string): boolean =>
+  typeof v === "string" && new RegExp(`^${pattern.split("%").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "s").test(v);
 
 const get = (r: Row, col: string): unknown =>
   col.includes(".") ? (r[col.split(".")[0]] as Row | undefined)?.[col.split(".")[1]] : r[col];
@@ -41,8 +45,10 @@ export function createReviewDb(tables: Record<string, Row[]>, opts: { failTables
       neq(col: string, v: unknown) { filters.push((r) => get(r, col) !== null && get(r, col) !== undefined && get(r, col) !== v); return q; },
       gte(col: string, v: unknown) { filters.push((r) => get(r, col) !== null && get(r, col) !== undefined && String(get(r, col)) >= String(v)); return q; },
       in(col: string, vs: unknown[]) { filters.push((r) => vs.includes(get(r, col))); return q; },
+      like(col: string, pattern: string) { filters.push((r) => likeMatch(get(r, col), pattern)); return q; },
       not(col: string, op: string, v: unknown) {
-        if (op !== "is" || v !== null) throw new Error("fake: only not(col, 'is', null)");
+        if (op === "like" && typeof v === "string") { filters.push((r) => !likeMatch(get(r, col), v)); return q; }
+        if (op !== "is" || v !== null) throw new Error("fake: only not(col, 'is', null) and not(col, 'like', p)");
         filters.push((r) => get(r, col) !== null && get(r, col) !== undefined);
         return q;
       },

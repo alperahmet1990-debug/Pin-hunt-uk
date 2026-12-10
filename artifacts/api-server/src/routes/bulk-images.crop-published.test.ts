@@ -50,7 +50,7 @@ describe("POST /admin/bulk-images/items/:id/crop on a published photo", () => {
     const res = await request(app).post("/api/admin/bulk-images/items/a/crop")
       .set("Authorization", "Bearer t").send({ box: [0.1, 0.1, 0.9, 0.9] });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: "confirmed" });
+    expect(res.body).toEqual({ status: "confirmed", canRematch: false });
 
     const item = state.fake!.tables.bulk_image_items[0];
     expect(item).toMatchObject({ status: "confirmed", cleaned_path: null, cleaned_sha256: null, published_image_url: PIN_URL });

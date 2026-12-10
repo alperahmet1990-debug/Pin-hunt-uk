@@ -14,6 +14,8 @@ export type BoardScanStatus = "queued" | "detecting" | "matching" | "cleaning" |
 export const PROCESSING_STATUSES: readonly BoardScanStatus[] = ["queued", "detecting", "matching", "cleaning"];
 
 export interface BoardScanStats {
+  /** Collector boards (#923): pins left unmatched at the board's cost ceiling. */
+  costLimitStopped?: number;
   detectMs?: number;
   matchMs?: number;
   cleanMs?: number;
@@ -128,6 +130,30 @@ export function setBoardDbForTests(c: SupabaseClient | null) {
   client = c;
 }
 
+/** The app's feature flag for collector board scanning (migration 113). */
+export const COLLECTOR_FEATURE = "collector_board_scan";
+
+/**
+ * Whether this account may use a feature flag, with the same rule as the
+ * database's can_access_feature() (migration 039), which can't be called
+ * here because it reads auth.uid() and this is the service role. Unknown
+ * flag: false. A read that fails throws (the caller fails closed).
+ * store.feature.test.ts fails if a migration changes that function or the
+ * audiences a flag can have, so the two can't drift apart unnoticed.
+ */
+export async function canUseFeature(userId: string, key: string): Promise<boolean> {
+  const db = boardDb();
+  const flag = check(await db.from("feature_flags").select("audience").eq("key", key).maybeSingle(), "Could not read the feature flag") as
+    { audience?: string } | null;
+  if (!flag) return false;
+  if (flag.audience === "public") return true;
+  const p = check(await db.from("profiles").select("is_admin, is_contributor").eq("id", userId).maybeSingle(), "Could not read the profile") as
+    { is_admin?: boolean; is_contributor?: boolean } | null;
+  if (flag.audience === "admin") return p?.is_admin === true;
+  if (flag.audience === "contributor") return p?.is_admin === true || p?.is_contributor === true;
+  return false;
+}
+
 function check<T>(res: { data: T | null; error: { message: string } | null }, what: string): T {
   if (res.error) throw new Error(`${what}: ${res.error.message}`);
   return res.data as T;
@@ -198,8 +224,9 @@ export async function updateScan(
   check(await boardDb().from("board_scans").update(patch).eq("id", id), "Could not update board scan");
 }
 
+/** Recent catalogue-capture boards (collectors' boards, #923, are never listed here). */
 export async function listScans(createdBy?: string, limit = 50): Promise<BoardScan[]> {
-  let q = boardDb().from("board_scans").select("*").order("created_at", { ascending: false }).limit(limit);
+  let q = boardDb().from("board_scans").select("*").eq("mode", "catalogue_capture").order("created_at", { ascending: false }).limit(limit);
   if (createdBy) q = q.eq("created_by", createdBy);
   return check(await q, "Could not list board scans") ?? [];
 }
@@ -412,4 +439,80 @@ export async function pinAndPopReferences(pinhuntIds: string[]): Promise<Record<
   const out: Record<string, PinAndPopReference> = {};
   for (const p of pins) if (byUuid[p.id]?.imageUrl) out[p.pinhunt_id] = byUuid[p.id];
   return out;
+}
+
+// ── Collector boards (#923) ──────────────────────────────────────────────────
+
+/** Collector boards created since a time: one user's, or everyone's. Throws on any error (callers fail closed). */
+export async function countCollectorScansSince(sinceIso: string, createdBy?: string): Promise<number> {
+  let q = boardDb().from("board_scans")
+    .select("id", { count: "exact", head: true })
+    .eq("mode", "collector").gte("created_at", sinceIso);
+  if (createdBy) q = q.eq("created_by", createdBy);
+  const { count, error } = await q;
+  if (error) throw new Error(`Could not count collector boards: ${error.message}`);
+  if (typeof count !== "number") throw new Error("Could not count collector boards: no count returned");
+  return count;
+}
+
+export type CollectorReservation =
+  | { outcome: "ok"; scan: BoardScan }
+  | { outcome: "user_cap" | "global_cap" };
+
+/**
+ * The daily caps and the new collector board in one locked database step
+ * (reserve_collector_board_scan, migration 112), so parallel uploads can't
+ * all pass the count before any row exists. Throws when the database can't
+ * answer; the caller then refuses the board (fails closed).
+ */
+export async function reserveCollectorScan(input: {
+  userId: string;
+  imageSha256: string;
+  width: number;
+  height: number;
+  userLimit: number;
+  globalLimit: number;
+}): Promise<CollectorReservation> {
+  const { data, error } = await boardDb().rpc("reserve_collector_board_scan", {
+    p_user: input.userId,
+    p_image_sha256: input.imageSha256,
+    p_image_width: input.width,
+    p_image_height: input.height,
+    p_user_limit: input.userLimit,
+    p_global_limit: input.globalLimit,
+  });
+  if (error) throw new Error(`Could not reserve a collector board: ${error.message}`);
+  const result = data as { outcome?: string; scan?: BoardScan } | null;
+  if (result?.outcome === "ok" && result.scan?.id) return { outcome: "ok", scan: result.scan };
+  if (result?.outcome === "user_cap" || result?.outcome === "global_cap") return { outcome: result.outcome };
+  throw new Error("Could not reserve a collector board: unexpected answer");
+}
+
+/**
+ * Record an item's contribution only while it has none (a conditional
+ * update), so one crop can't be recorded as sent twice. False when it
+ * already had one.
+ */
+export async function setItemImageIfUnset(itemId: string, pinImageId: string): Promise<boolean> {
+  const { data, error } = await boardDb().from("board_scan_items")
+    .update({ pin_image_id: pinImageId })
+    .eq("id", itemId)
+    .is("pin_image_id", null)
+    .select("id");
+  if (error) throw new Error(`Could not update board pin: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+/** Collector boards created before a time, oldest first (the retention sweep). */
+export async function listCollectorScansBefore(beforeIso: string, limit = 100, fromIso?: string): Promise<BoardScan[]> {
+  let q = boardDb().from("board_scans").select("*")
+    .eq("mode", "collector").lt("created_at", beforeIso);
+  // Paging (security review of #1012): the sweep moves past boards it could
+  // not delete, so newer expired boards are still reached. gte, not gt: the
+  // caller skips ids it has already seen, so a timestamp tie loses nothing.
+  if (fromIso) q = q.gte("created_at", fromIso);
+  return check(
+    await q.order("created_at", { ascending: true }).order("id", { ascending: true }).limit(limit),
+    "Could not list old collector boards",
+  ) ?? [];
 }

@@ -21,14 +21,17 @@
  *   GET  /admin/bulk-images/batches/:id/drafts      draft pins for no-match photos (services/bulkImages/drafts.ts)
  *   POST /admin/bulk-images/batches/:id/drafts      make drafts for no-match photos with a listing
  *   POST /admin/bulk-images/drafts/:pinhuntId/approve | use-existing { pinhuntId } | reject
- *   POST /admin/bulk-images/batches/:id/auto-confirm { apply? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
+ *   POST /admin/bulk-images/batches/:id/auto-confirm { apply?, onlyIds? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
+ * Seller photos (read only)
+ *   GET  /admin/bulk-images/seller-photos/sellers   sellers with photo counts by status
+ *   GET  /admin/bulk-images/seller-photos           ?seller=&status=&check=&main=1&q=&offset=  one page
  * Items
  *   GET  /admin/bulk-images/items/:id               review detail
  *   GET  /admin/bulk-images/items/:id/picks         look-alikes (picture index) + sets to browse
  *   POST /admin/bulk-images/items/:id/confirm       { pinhuntId, method }
  *   POST /admin/bulk-images/items/:id/skip | flag | reopen   { notes? }
  *   POST /admin/bulk-images/items/:id/reclean       reject the Pixian result, clean again
- *   POST /admin/bulk-images/items/:id/crop          { box } crop to the pin, then clean again
+ *   POST /admin/bulk-images/items/:id/crop          { box, on: "source" } crop the first upload to the pin, then clean again
  *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only; { allowSmall: true } = "Use anyway" for a too-small photo
  *   POST /admin/bulk-images/items/:id/rematch       match an undecided photo again from the start
  *   POST /admin/bulk-images/items/:id/publish       { replaceExisting? }
@@ -51,12 +54,18 @@ import {
   type PinRepository,
 } from "@workspace/pin-repository";
 import { pixianConfigured } from "../services/pixian";
-import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
+import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isManualCrop, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
 import { parseBox } from "../services/bulkImages/match";
+import { cropFromSource, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "../services/bulkImages/adminCrop";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
-import { listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
+import { countPublishedPhotos, listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
+import {
+  confirmPhoto, confirmPin, loadPhotoQueue, loadPinQueue, pagePhotos, pagePins, photoCounts, pinCounts,
+  removePhoto, removePin, REVIEW_STATES, ReviewError, undoDecision, type ReviewState,
+} from "../services/bulkImages/additionsReview";
+import { idQueryFor, mergeById, pinAndPopPageUrl, pinhuntIdsFor } from "../services/pinAndPopIdSearch";
 
 /** Pixian's free test mode returns watermarked results: fine for staging trials, never for production images. */
 const pixianTestMode = () => (process.env.PIXIAN_TEST_MODE ?? "").toLowerCase() === "true";
@@ -65,8 +74,11 @@ import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
 import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
-import { ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { ambiguousTopN, autoConfirmTarget, MAX_ONLY_IDS, parseOnlyIds, pickAutoConfirm, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { AUTOMATION_PAUSED_CODE, AUTOMATION_PAUSED_MESSAGE, bulkAutomationPaused } from "../services/bulkImages/automation";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
+import { cleanQuery, listSellerPhotos, listSellers, parseCheck, parseStatus } from "../services/bulkImages/sellerPhotos";
+import { listPublishedToday } from "../services/bulkImages/publishedToday";
 
 const router: IRouter = Router();
 
@@ -121,6 +133,13 @@ async function guard(req: AdminRequest, res: Response, next: NextFunction) {
   }
 }
 
+/** 409 when bulk confirming/publishing is paused (services/bulkImages/automation.ts). Returns true if it refused. */
+function refusePaused(res: Response): boolean {
+  if (!bulkAutomationPaused()) return false;
+  res.status(409).json({ error: AUTOMATION_PAUSED_MESSAGE, code: AUTOMATION_PAUSED_CODE });
+  return true;
+}
+
 const fail = (res: Response, err: unknown) => {
   const msg = err instanceof Error ? err.message : String(err);
   console.error("[bulk-images]", msg);
@@ -167,7 +186,9 @@ async function kick(batchId: string, stages: Array<"match" | "clean"> = ["match"
 
 const ITEM_LIST_COLUMNS =
   "id, status, failed_stage, error, original_filename, original_path, cleaned_path, top_confidence, match_band, " +
-  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, width, height, created_at, updated_at";
+  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, width, height, created_at, updated_at, " +
+  // The Matching view shows how long each photo has been matching.
+  "matching_started_at";
 
 export const COUNT_KEYS = [
   "uploaded", "matching", "suggested", "unmatched", "flagged", "skipped",
@@ -309,7 +330,7 @@ router.get("/admin/bulk-images/batches/:id", guard, async (req, res) => {
       running: isRunning(batch.id),
       accuracyRunning: batchAccuracyRunning(batch.id),
       paused: pausedReasons(batch.id),
-      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode() },
+      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode(), bulkAutomationPaused: bulkAutomationPaused() },
       publishing: publishProgress(batch.id),
       items: items.map(({ original_path, cleaned_path, candidates, ...rest }) => {
         const list = (Array.isArray(candidates) ? candidates : []) as Array<{ pinhuntId: string; title: string }>;
@@ -497,7 +518,8 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
     const db = getServiceClient();
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
-    const urls = await signed(db, [item.original_path, item.cleaned_path ?? ""]);
+    const sourcePath = sourcePathFor(item);
+    const urls = await signed(db, [item.original_path, item.cleaned_path ?? "", sourcePath]);
     const listing = await sellerListing(db, item.id).catch(() => null);
     const hint = (item.description as { hint?: { candidates?: string[] } } | null)?.hint;
     const scores = new Map(((listing?.catalogue_candidates ?? []) as Array<{ pinhuntId?: string; score?: number }>)
@@ -520,6 +542,13 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
         candidates: ((rest.candidates as Array<{ pinhuntId: string }> | undefined) ?? []).map(enrich),
         originalUrl: urls.get(original_path) ?? null,
         cleanedUrl: cleaned_path ? urls.get(cleaned_path) ?? null : null,
+      },
+      // The crop editor: the first upload, with the box to start from (null: the whole photo);
+      // saved: that box is the admin's crop already, so saving it unchanged does nothing.
+      crop: {
+        sourceUrl: urls.get(sourcePath) ?? null,
+        box: startingBox(item),
+        saved: !!savedAdminCrop(item.description) && isManualCrop(item.original_path),
       },
       // The photo shows several pins (a set or group shot): never one pin's photo. Skip it (splitting is coming).
       multiPin: ((item.description as { pinCount?: number } | null)?.pinCount ?? 1) > 1
@@ -739,10 +768,14 @@ router.post("/admin/bulk-images/drafts/:pinhuntId/reject", guard, async (_req, r
  */
 router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: AdminRequest, res) => {
   try {
+    // Counting what would be confirmed still works while paused; applying doesn't.
+    const apply = (req.body ?? {}).apply === true;
+    const onlyIds = parseOnlyIds((req.body ?? {}).onlyIds);
+    if (onlyIds === "invalid") { res.status(400).json({ error: `onlyIds must be a list of up to ${MAX_ONLY_IDS} photo ids` }); return; }
+    if (apply && refusePaused(res)) return;
     const db = getServiceClient();
     const batch = await loadBatch(String(req.params.id));
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
-    const apply = (req.body ?? {}).apply === true;
     const { data, error } = await db.from("bulk_image_items")
       .select("id, status, match_band, match_verified, top_confidence, candidates, description, cleaned_path")
       .eq("batch_id", batch.id).eq("status", "suggested").limit(5000);
@@ -774,7 +807,8 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
     }
     let confirmed = 0;
     if (apply) {
-      for (const { row, pinhuntId, via } of ready) {
+      // onlyIds: the photos the admin was shown; ones matched since wait for the next check.
+      for (const { row, pinhuntId, via } of pickAutoConfirm(ready, onlyIds)) {
         const nextStatus = row.cleaned_path ? "cleaned" : "confirmed";
         const { data: done, error: upErr } = await db.from("bulk_image_items").update({
           status: nextStatus, failed_stage: null, error: null,
@@ -790,7 +824,7 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
       }
       if (confirmed) void kick(batch.id, ["clean"]).catch(() => {});
     }
-    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length, viaVagueTitle: ready.filter((r) => r.via === "ambiguous_top_n").length });
+    res.json({ eligible: ready.length, eligibleIds: ready.map((r) => r.row.id), confirmed, reasons, suggested: rows.length, viaVagueTitle: ready.filter((r) => r.via === "ambiguous_top_n").length });
   } catch (err) { fail(res, err); }
 });
 
@@ -856,6 +890,7 @@ async function confirmOne(
  */
 router.post("/admin/bulk-images/batches/:id/confirm-confident", guard, async (req: AdminRequest, res) => {
   try {
+    if (refusePaused(res)) return;
     const batch = await loadBatch(String(req.params.id));
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
     const ids = (Array.isArray(req.body?.itemIds) ? req.body.itemIds : []).filter((x: unknown): x is string => typeof x === "string").slice(0, 500);
@@ -928,14 +963,15 @@ router.post("/admin/bulk-images/items/:id/reclean", guard, async (req, res) => {
 });
 
 /**
- * Crop the photo to the pin (box drawn by the admin, as fractions of the
- * photo shown) and clean it again. For photos with neighbouring
- * pins in frame that Pixian can't separate. The upload itself is kept; the
- * crop becomes the photo that is cleaned and published.
+ * Crop the photo to the pin and clean it again. For photos with neighbouring
+ * pins in frame that Pixian can't separate. The box is drawn on the first
+ * upload (services/bulkImages/adminCrop.ts), which is kept; the crop becomes
+ * the photo that is cleaned and published, and the box is saved so the editor
+ * reopens on it and it can be widened or moved later.
  */
 const CROPPABLE = ["suggested", "unmatched", "flagged", "skipped", "confirmed", "cleaned", "failed", "published"];
 
-router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
+router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest, res) => {
   try {
     const db = getServiceClient();
     const item = await loadItem(String(req.params.id));
@@ -953,9 +989,26 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
       return;
     }
 
-    // The box is drawn on the photo the admin sees: the current one (an
-    // earlier crop, if any). The first upload stays in storage untouched.
-    const cropped = await cropToBox(await download(db, item.original_path), box, 0);
+    // The box is on the first upload (never overwritten), so a crop that was
+    // too tight can be widened again. Kept in description.adminCrop, so the
+    // editor reopens on it and re-matching keeps it (pipeline.ts matchItem).
+    const mapped = sourceBoxFor(item, box, req.body?.on);
+    // An older app's box is mapped through the saved crop, so it can come out
+    // smaller on the first upload than the limit the box itself passed: check it again.
+    const sourceBox = mapped ? parseBox(mapped) : null;
+    if (mapped && !sourceBox) {
+      res.status(400).json({ error: "That box is too small on the whole photo. Update the app, or draw a bigger box." });
+      return;
+    }
+    const saved = savedAdminCrop(item.description);
+    if (sourceBox && saved && isManualCrop(item.original_path) && sameCropBox(sourceBox, saved.box)) {
+      res.status(409).json({ error: "That's the crop already. Move a corner to change it." });
+      return;
+    }
+    const cropped = sourceBox
+      ? await cropFromSource(await download(db, sourcePathFor(item)), sourceBox)
+      // An older crop with no saved box: cut from the current photo, as before.
+      : await cropToBox(await download(db, item.original_path), box, 0);
     const croppedPath = `${item.batch_id}/${item.id}/cropped-${Date.now()}.jpg`;
     const { error: upErr } = await db.storage.from(BUCKET)
       .upload(croppedPath, cropped, { contentType: "image/jpeg", upsert: false });
@@ -964,15 +1017,31 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
     // Matched photos go straight back to clean-up; unmatched ones keep their review state.
     // A published photo goes back to clean-up too; its pin keeps the old photo until the new one is published.
     const needsClean = ["confirmed", "cleaned", "failed", "published"].includes(item.status) && !!item.matched_pinhunt_id;
-    const { error } = await db.from("bulk_image_items").update({
+    // Only if nothing changed the photo meanwhile (e.g. another crop saved at the
+    // same moment), since the photo the row pointed at is deleted below.
+    const { data: updated, error } = await db.from("bulk_image_items").update({
       original_path: croppedPath,
       cleaned_path: null,
       cleaned_sha256: null,
+      ...(sourceBox ? { description: withAdminCrop(item.description, sourceBox, req.adminId ?? null, new Date().toISOString()) } : {}),
       ...(needsClean ? { status: "confirmed", failed_stage: null, error: null } : {}),
-    }).eq("id", item.id).eq("status", item.status);
+    }).eq("id", item.id).eq("status", item.status).eq("original_path", item.original_path).select("id");
     if (error) throw new Error(error.message);
+    if (!updated?.length) {
+      await db.storage.from(BUCKET).remove([croppedPath]).catch(() => {});
+      res.status(409).json({ error: "This photo changed while you were cropping it. Reload and try again." });
+      return;
+    }
+    // The previous crop is no longer used: remove it so repeated edits don't pile up
+    // files. Never the first upload (isManualCrop: cropped-<ms>.jpg only); best effort.
+    if (isManualCrop(item.original_path)) {
+      const { error: rmErr } = await db.storage.from(BUCKET).remove([item.original_path]).catch((e: unknown) => ({ error: e as Error }));
+      if (rmErr) console.warn(`[bulk-images] could not remove item ${item.id}'s previous crop: ${rmErr.message}`);
+    }
     if (needsClean) void kick(item.batch_id, ["clean"]).catch(() => {});
-    res.json({ status: needsClean ? "confirmed" : item.status });
+    const status = needsClean ? "confirmed" : item.status;
+    // An undecided photo can be matched again from the new crop (POST /rematch); the editor offers it.
+    res.json({ status, canRematch: REMATCHABLE.includes(status) });
   } catch (err) { fail(res, err); }
 });
 
@@ -1054,7 +1123,7 @@ router.get("/admin/bulk-images/batches/:id/summary", guard, async (req, res) => 
       accuracyRunning: batchAccuracyRunning(batch.id),
       paused: pausedReasons(batch.id),
       publishing: publishProgress(batch.id),
-      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode() },
+      services: { matching: isAiConfigured(), pixian: pixianConfigured(), pixianTestMode: pixianTestMode(), bulkAutomationPaused: bulkAutomationPaused() },
     });
   } catch (err) { fail(res, err); }
 });
@@ -1067,6 +1136,7 @@ router.get("/admin/bulk-images/batches/:id/summary", guard, async (req, res) => 
  */
 router.post("/admin/bulk-images/batches/:id/publish-all", guard, async (req: AdminRequest, res) => {
   try {
+    if (refusePaused(res)) return;
     const batch = await loadBatch(String(req.params.id));
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
     if (!batch.permission_public_display) {
@@ -1125,10 +1195,21 @@ router.get("/admin/bulk-images/published", guard, async (req, res) => {
     const db = getServiceClient();
     const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0);
     const flaggedOnly = req.query.filter !== "all";
-    const { photos, nextOffset } = await listPublishedPhotos(db, { flaggedOnly, offset });
+    // The All list's first page also carries the total that went live (Live photos' "All" count).
+    // Best effort: if the count fails, the list still loads, just without `total`.
+    const [{ photos, nextOffset }, total] = await Promise.all([
+      listPublishedPhotos(db, { flaggedOnly, offset }),
+      !flaggedOnly && offset === 0
+        ? countPublishedPhotos(db).catch((err): undefined => {
+            console.warn("[bulk-images] couldn't count published photos:", err instanceof Error ? err.message : err);
+            return undefined;
+          })
+        : Promise.resolve(undefined),
+    ]);
     const urls = await signed(db, photos.flatMap((p) => [p.item.original_path, p.state === "live" ? "" : p.item.cleaned_path ?? ""]));
     res.json({
       nextOffset,
+      ...(total !== undefined ? { total } : {}),
       photos: photos.map((p) => ({
         id: p.item.id,
         batchId: p.item.batch_id,
@@ -1180,31 +1261,8 @@ function pickRow(p: CataloguePin) {
   };
 }
 
-/**
- * A Pin & Pop pin id from what an admin pasted: a pinandpop.com pin page
- * address, or "P&P 12345" / "pin & pop #12345". Null for anything else.
- */
-export function parsePinAndPopRef(input: string): string | null {
-  const s = input.trim();
-  const url = /^(?:https?:\/\/)?(?:www\.)?pinandpop\.com\/pins\/(\d{1,10})(?:[/?#].*)?$/i.exec(s);
-  if (url) return url[1];
-  const named = /^(?:p\s*&\s*p|pnp|pin\s*(?:&|and)\s*pop|pinandpop)\s*#?\s*(\d{1,10})$/i.exec(s);
-  return named ? named[1] : null;
-}
-
-/** Catalogue pins linked to a Pin & Pop pin id (pins.external_identifiers or pin_external_ids). */
-async function pinsForPinAndPopId(db: ReturnType<typeof getServiceClient>, ppId: string): Promise<string[]> {
-  const ids = new Set<string>();
-  const direct = await db.from("pins").select("pinhunt_id").eq("external_identifiers->>pin_and_pop", ppId).limit(5);
-  for (const r of (direct.data ?? []) as Array<{ pinhunt_id: string }>) ids.add(r.pinhunt_id);
-  const links = await db.from("pin_external_ids").select("pin_id").eq("source", "pin_and_pop").eq("external_id", ppId).limit(5);
-  const uuids = ((links.data ?? []) as Array<{ pin_id: string }>).map((r) => r.pin_id);
-  if (uuids.length) {
-    const rows = await db.from("pins").select("pinhunt_id").in("id", uuids);
-    for (const r of (rows.data ?? []) as Array<{ pinhunt_id: string }>) ids.add(r.pinhunt_id);
-  }
-  return [...ids];
-}
+// Moved to services/pinAndPopIdSearch.ts (shared with board scans); kept exported here for existing callers.
+export { parsePinAndPopRef } from "../services/pinAndPopIdSearch";
 
 /**
  * What the seller's listing said about this photo (authorised seller imports,
@@ -1235,34 +1293,160 @@ interface SellerListingRow {
  * by `q`) a page at a time (`offset`), so a pin titled only by character can
  * be picked from its set's pictures.
  */
+// ── Review eBay additions (services/bulkImages/additionsReview.ts) ───────────
+
+const reviewFail = (res: Response, err: unknown) => {
+  if (err instanceof ReviewError || err instanceof TakeDownError) { res.status(err.status).json({ error: err.message }); return; }
+  fail(res, err);
+};
+const reviewState = (v: unknown): ReviewState => (REVIEW_STATES.includes(v as ReviewState) ? v as ReviewState : "to_review");
+const offsetOf = (v: unknown) => Math.max(0, Number.parseInt(String(v ?? "0"), 10) || 0);
+const reasonOf = (body: unknown) => {
+  const r = (body as { reason?: unknown } | undefined)?.reason;
+  return typeof r === "string" ? r.trim().slice(0, 200) : "";
+};
+
+// ── Seller photos (read only): everything the seller pipeline pulled ───────────
+// services/bulkImages/sellerPhotos.ts. The full pull is on staging; production holds only promoted photos.
+
+router.get("/admin/bulk-images/seller-photos/sellers", guard, async (_req, res) => {
+  try {
+    res.json({ sellers: await listSellers(getServiceClient()) });
+  } catch (err) { fail(res, err); }
+});
+
+router.get("/admin/bulk-images/seller-photos", guard, async (req, res) => {
+  try {
+    const sellerId = typeof req.query.seller === "string" ? req.query.seller : "";
+    if (!/^[0-9a-f-]{36}$/i.test(sellerId)) { res.status(400).json({ error: "Choose a seller." }); return; }
+    res.json(await listSellerPhotos(getServiceClient(), {
+      sellerId,
+      status: parseStatus(req.query.status),
+      check: parseCheck(req.query.check),
+      mainOnly: req.query.main === "1",
+      q: cleanQuery(req.query.q),
+      offset: Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0),
+    }));
+  } catch (err) { fail(res, err); }
+});
+
+// ── Published today (read only): every pin photo that went live today, UK time ─
+// Matcher, board scans, admin and contributor photos. services/bulkImages/publishedToday.ts.
+
+router.get("/admin/bulk-images/published-today", guard, async (_req, res) => {
+  try {
+    res.json(await listPublishedToday(getServiceClient()));
+  } catch (err) { fail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/summary", guard, async (_req, res) => {
+  try {
+    const db = getServiceClient();
+    const [photos, pins] = await Promise.all([loadPhotoQueue(db), loadPinQueue(db)]);
+    res.json({ photos: photoCounts(photos), pins: pinCounts(pins), bulkAutomationPaused: bulkAutomationPaused() });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/photos", guard, async (req, res) => {
+  try {
+    const seller = typeof req.query.seller === "string" && req.query.seller ? req.query.seller : null;
+    const page = pagePhotos(await loadPhotoQueue(getServiceClient()), { state: reviewState(req.query.state), seller, offset: offsetOf(req.query.offset) });
+    res.json(page);
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/waiting", guard, async (_req, res) => {
+  try {
+    const db = getServiceClient();
+    const { waiting } = await loadPhotoQueue(db);
+    const page = waiting.slice(0, 100);
+    const urls = await signed(db, page.flatMap((w) => [w.originalPath, w.cleanedPath ?? ""]));
+    res.json({
+      total: waiting.length,
+      photos: page.map(({ originalPath, cleanedPath, ...w }) => ({
+        ...w,
+        originalUrl: urls.get(originalPath) ?? null,
+        cleanedUrl: cleanedPath ? urls.get(cleanedPath) ?? null : null,
+      })),
+    });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.get("/admin/bulk-images/review/pins", guard, async (req, res) => {
+  try {
+    res.json(pagePins(await loadPinQueue(getServiceClient()), { state: reviewState(req.query.state), offset: offsetOf(req.query.offset) }));
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/photos/:itemId/confirm", guard, async (req: AdminRequest, res) => {
+  try {
+    await confirmPhoto(getServiceClient(), String(req.params.itemId), req.adminId!);
+    res.json({ state: "confirmed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/photos/:itemId/remove", guard, async (req: AdminRequest, res) => {
+  try {
+    const result = await removePhoto(getServiceClient(), getPinRepo(), String(req.params.itemId), req.adminId!, reasonOf(req.body));
+    res.json({ state: "removed", ...result });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/pins/:pinId/confirm", guard, async (req: AdminRequest, res) => {
+  try {
+    await confirmPin(getServiceClient(), String(req.params.pinId), req.adminId!);
+    res.json({ state: "confirmed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/pins/:pinId/remove", guard, async (req: AdminRequest, res) => {
+  try {
+    await removePin(getServiceClient(), String(req.params.pinId), req.adminId!, reasonOf(req.body));
+    res.json({ state: "removed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+router.post("/admin/bulk-images/review/:kind/:id/undo", guard, async (req, res) => {
+  try {
+    const kind = req.params.kind === "photos" ? "photo" : req.params.kind === "pins" ? "pin" : null;
+    if (!kind) { res.status(404).json({ error: "Not found" }); return; }
+    await undoDecision(getServiceClient(), kind, String(req.params.id));
+    res.json({ state: "to_review" });
+  } catch (err) { reviewFail(res, err); }
+});
+
 router.get("/admin/bulk-images/search", guard, async (req, res) => {
   try {
     const raw = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 300) : "";
-    // A pasted Pin & Pop page (or "P&P 12345"): the catalogue pin linked to that Pin & Pop id.
-    const ppId = parsePinAndPopRef(raw);
-    if (ppId) {
-      const ids = await pinsForPinAndPopId(getServiceClient(), ppId);
-      const pins = ids.length ? await getPinRepo().getPinsByIds(ids) : [];
-      const results = pins.map(pickRow);
+    const set = typeof req.query.set === "string" && req.query.set.trim() ? req.query.set.trim().slice(0, 120) : null;
+    // An id rather than words (services/pinAndPopIdSearch.ts): a pasted Pin & Pop
+    // page, "P&P 12345", just "12345", or a PHUK id. Inside a set only a pasted
+    // page or named Pin & Pop id is an id; numbers there are words.
+    const byId = idQueryFor(raw, set);
+    if (byId) {
+      const repo = getPinRepo();
+      const ids = await pinhuntIdsFor(byId, getServiceClient());
+      const idPins = ids.length ? await repo.getPinsByIds(ids) : [];
+      // Just a number can also be in titles (FiGPiN "Stitch (#1783)").
+      // (Two characters at least, as for any word search.)
+      const wordPins = byId.alsoWords && raw.length >= 2 ? await repo.searchPins(raw, { limit: 20 }) : [];
+      const results = mergeById(idPins, wordPins, 20).map(pickRow);
       const pinAndPop = await pinAndPopRefs(results.map((r) => r.pinhuntId)).catch(() => ({}));
-      res.json({
-        results, pinAndPop, total: results.length, more: false,
-        pinAndPopLink: { id: ppId, found: results.length > 0, pageUrl: `https://pinandpop.com/pins/${ppId}` },
-      });
+      const id = byId.pinAndPopId;
+      // "Isn't linked to any catalogue pin" only when the admin clearly meant Pin & Pop.
+      const pinAndPopLink = id && (!byId.alsoWords || idPins.length)
+        ? { pinAndPopLink: { id, found: idPins.length > 0, pageUrl: pinAndPopPageUrl(id) } }
+        : {};
+      res.json({ results, pinAndPop, total: results.length, more: false, ...pinAndPopLink });
       return;
     }
     const q = raw.slice(0, 100);
-    const set = typeof req.query.set === "string" && req.query.set.trim() ? req.query.set.trim().slice(0, 120) : null;
     const offset = Math.max(0, Math.min(Number(req.query.offset) || 0, 5_000));
     if (!set && q.length < 2) { res.json({ results: [], pinAndPop: {}, total: 0, more: false }); return; }
     const repo = getPinRepo();
     let pins: CataloguePin[];
     let total: number;
-    if (!set && /^PHUK-\d{8}$/i.test(q)) {
-      // An exact PinHunt id goes straight to that pin.
-      pins = [await repo.getPinByPinhuntId(q.toUpperCase())].filter((p): p is CataloguePin => !!p);
-      total = pins.length;
-    } else if (set) {
+    if (set) {
       ({ pins, total } = await repo.searchPinsPage(q, { status: "active", collection: set, limit: BROWSE_PAGE, offset }));
     } else {
       pins = await repo.searchPins(q, { limit: 20 });

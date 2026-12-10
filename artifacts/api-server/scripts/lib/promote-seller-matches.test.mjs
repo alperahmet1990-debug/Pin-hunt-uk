@@ -335,6 +335,17 @@ describe("command line and guards", () => {
     const wrongUrl = { ...staging, PINHUNT_ENV: "production" };
     await expect(main(["check", "--in", "/nowhere"], wrongUrl)).rejects.toThrow(/SUPABASE_URL/);
   });
+
+  it("refuses import --apply while bulk publishing is paused, before anything connects", async () => {
+    const ADMIN_ID = "22222222-2222-4222-8222-000000000002";
+    const args = ["import", "--in", "/nowhere", "--apply", "--confirmed-by", ADMIN_ID];
+    await expect(main(args, {})).rejects.toThrow(/paused/);
+    await expect(main(args, { BULK_AUTOMATION_ENABLED: "false" })).rejects.toThrow(/paused/);
+    // Lifted: it goes on to the production guard (and fails there, on the empty env).
+    await expect(main(args, { BULK_AUTOMATION_ENABLED: "true" })).rejects.toThrow(/PINHUNT_ENV|SUPABASE_URL|PRODUCTION/);
+    // A dry run is never paused.
+    await expect(main(["import", "--in", "/nowhere", "--confirmed-by", ADMIN_ID], {})).rejects.not.toThrow(/paused/);
+  });
 });
 
 describe("pins created in the staging matcher (Create new pin)", () => {

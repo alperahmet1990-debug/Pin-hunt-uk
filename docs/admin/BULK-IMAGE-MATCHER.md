@@ -62,7 +62,10 @@ AI calls per photo: 2, or 3 when a reference image exists. Never one call per ca
 | `BULK_AI_DAILY_CALLS` | 4500 | OpenAI calls per UTC day across every match: uploads, re-matches after a set change or a learned set, and accuracy checks. 3 are reserved per photo before matching (migration 087). When they run out, matching pauses ("Daily AI limit…") and an accuracy check stops early and says how many photos it didn't reach. If the budget can't be checked (087 not applied), matching pauses and says so |
 | `BOARD_MAX_REFERENCES`, `BOARD_MAX_CANDIDATES`, `BOARD_MATCH_ALWAYS_COMPARE`, `BOARD_REFERENCE_DETAIL` | 8, 150, true, high | Matching settings, shared with board scanning (`BULK_MATCH_ALWAYS_COMPARE` and `BULK_MATCH_MAX_CANDIDATES` are no longer read) |
 | `PICTURE_INDEX_ENABLED` | off | Picture-index look-alikes for each photo (Google Vertex AI, one call ≈ $0.0001). Same switch as board scanning |
-| `OPENAI_BULK_MATCH_MODEL` | `OPENAI_SCAN_MODEL` | Model override |
+| `OPENAI_BULK_MATCH_MODEL` | `gpt-6-luna` | The matcher's model (about half gpt-5.6-luna's price per token, 10 Dec 2026). No longer follows `OPENAI_SCAN_MODEL`: phone scans keep their own model. Set `gpt-5.6-luna` to go back |
+| `OPENAI_BULK_SERVICE_TIER` | `flex` | OpenAI's cheaper, slower lane for the matcher's calls. A call flex can't take (no capacity, no answer within 60 s, or a server or connection error) is repeated at the normal tier, with the SDK's usual retry. That repeat isn't counted again by `BULK_AI_DAILY_CALLS`, so on a bad day a photo can use up to twice its reserved calls; if OpenAI refuses the option, the server stops sending it until restarted. `off` sends normal-tier calls only. Board scans and phone scans don't use it |
+
+**Lean picture check.** When a seller photo's ranking is confident (85+, 20 points clear) and its top pick is the listing's best catalogue match, the picture check is shown the top two reference pictures, not up to 8 with look-alikes and listing siblings. The check still runs, so the match can still be confident and auto-confirmed. Every other photo, and every board scan, gets the full check.
 
 ## Interruptions and retries
 
@@ -87,6 +90,18 @@ Admin → Bulk Image Matcher → **Published photos** lists every matcher photo 
 - A too-small photo stays soft however it is cropped: take it down, or wait for a sharper photo.
 
 Picture-index entries (look-alike search) for a taken-down photo are left in place: the photo still shows the right pin.
+
+## Reviewing eBay additions (migration 115)
+
+Since 9 Dec 2026, bulk confirming and publishing are **paused**: the batch screen hides **Auto-confirm**, **Confirm all confident** and **Publish all**, the server refuses them (409 `automation_paused`), and `promote-seller-matches.mjs import --apply` and `bulk-images-publish.mjs --apply` stop before connecting. Counting with Auto-confirm, dry runs and one-at-a-time Confirm and Publish still work. Set `BULK_AUTOMATION_ENABLED=true` on the API (and in the shell for the scripts) to lift the pause.
+
+Admin → Bulk Image Matcher → **Review eBay additions**:
+
+- **Photos**: seller photos (any matcher item linked from `seller_photos`) that a pin page still shows, newest first, with the seller, the eBay listing and counts per seller. **Confirm** keeps one and takes it out of the queue. **Remove** (pick a reason) takes it down exactly as Published photos does: the pin goes back to its earlier photo or to none. A removed photo can only be reopened in its batch.
+- **Waiting to go live**: seller photos confirmed but never published. **Publish** one at a time (asks before replacing a photo the pin already has) or **Reject** it.
+- **New pins**: live pins made from a seller listing (`external_identifiers.sellerListingUrl`; drafts stay in their batch's Drafts tab). **Remove** hides the pin (`is_searchable=false`, `catalogue_status='archived'`); collectors who own it still see it. **Undo** puts back exactly what it was.
+
+Decisions are kept in `catalogue_addition_reviews` (service role only). Without migration 115 the screen says so and changes nothing.
 
 ## Not done yet / next
 

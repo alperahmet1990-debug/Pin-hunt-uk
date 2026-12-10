@@ -1,0 +1,192 @@
+import { describe, expect, it, vi } from "vitest";
+import type { PinRepository } from "@workspace/pin-repository";
+import { createFakeDb } from "./fakeDb.test-helper";
+import {
+  confirmPhoto, confirmPin, loadPhotoQueue, loadPinQueue, pagePhotos, pagePins, photoCounts, pinCounts,
+  removePhoto, removePin, ReviewError, ReviewTableMissingError, undoDecision,
+} from "./additionsReview";
+
+const url = (pin: string, item: string) => `https://cdn.test/storage/v1/object/public/pin-catalogue/${pin}/bulk-${item}.jpg`;
+const ADMIN = "admin-1";
+
+function setup(opts: { missingTables?: string[] } = {}) {
+  const fake = createFakeDb({
+    bulk_image_batches: [
+      { id: "B1", supplier_name: "DisneyPinLocators23" },
+      { id: "B2", supplier_name: "QualityPins4U" },
+      { id: "OWN", supplier_name: "Alicia" },
+    ],
+    bulk_image_items: [
+      // Seller photos, live on their pins.
+      { id: "a", batch_id: "B1", status: "published", matched_pinhunt_id: "PHUK-A", original_path: "B1/a/original.jpg", published_at: "2026-12-07T10:00:00Z", published_pin_image_id: "ia", replaced_image_url: null },
+      { id: "b", batch_id: "B2", status: "published", matched_pinhunt_id: "PHUK-B", original_path: "B2/b/original.jpg", published_at: "2026-12-08T10:00:00Z", published_pin_image_id: "ib", replaced_image_url: "https://cdn.test/earlier-b.jpg" },
+      // Seller photo published, but the pin shows something else now: nothing to review.
+      { id: "c", batch_id: "B1", status: "published", matched_pinhunt_id: "PHUK-C", original_path: "B1/c/original.jpg", published_at: "2026-12-06T10:00:00Z" },
+      // Seller photos confirmed but never published: waiting to go live.
+      { id: "w1", batch_id: "B1", status: "cleaned", matched_pinhunt_id: "PHUK-W", original_path: "B1/w1/original.jpg", cleaned_path: "B1/w1/cleaned.jpg", published_at: null, confirmed_at: "2026-12-09T09:00:00Z" },
+      { id: "w2", batch_id: "B2", status: "confirmed", matched_pinhunt_id: "PHUK-W", original_path: "B2/w2/original.jpg", published_at: null, confirmed_at: "2026-12-09T08:00:00Z" },
+      // Seller photo still being matched: not part of any queue.
+      { id: "s", batch_id: "B1", status: "suggested", matched_pinhunt_id: null, original_path: "B1/s/original.jpg", published_at: null },
+      // The maintainer's own board photo, published: not a seller photo, never listed.
+      { id: "own", batch_id: "OWN", status: "published", matched_pinhunt_id: "PHUK-O", original_path: "OWN/own/original.jpg", published_at: "2026-12-08T11:00:00Z" },
+    ],
+    seller_photos: [
+      { id: "sp-a", item_id: "L-a", bulk_item_id: "a" },
+      { id: "sp-b", item_id: "L-b", bulk_item_id: "b" },
+      { id: "sp-c", item_id: "L-c", bulk_item_id: "c" },
+      { id: "sp-w1", item_id: "L-w1", bulk_item_id: "w1" },
+      { id: "sp-w2", item_id: "L-w2", bulk_item_id: "w2" },
+      { id: "sp-s", item_id: "L-s", bulk_item_id: "s" },
+      { id: "sp-x", item_id: "L-x", bulk_item_id: null },
+    ],
+    seller_items: [
+      { id: "L-a", title: "Disney Zootopia Spinner LE 500 pin", listing_url: "https://www.ebay.com/itm/1" },
+      { id: "L-b", title: "Jungle Book Baloo pin", listing_url: "https://www.ebay.com/itm/2" },
+      { id: "L-w1", title: "Tiana pin", listing_url: "https://www.ebay.com/itm/3" },
+    ],
+    pins: [
+      { id: "pa", pinhunt_id: "PHUK-A", title: "Zootopia Spinner", image_url: url("pa", "a") },
+      { id: "pb", pinhunt_id: "PHUK-B", title: "Jungle Book", image_url: url("pb", "b") },
+      { id: "pc", pinhunt_id: "PHUK-C", title: "Other", image_url: "https://cdn.test/someone-else.jpg" },
+      { id: "pw", pinhunt_id: "PHUK-W", title: "Tiana", image_url: null },
+      { id: "po", pinhunt_id: "PHUK-O", title: "Own", image_url: url("po", "own") },
+      // Pins made from seller listings.
+      { id: "n1", pinhunt_id: "PHUK-N1", title: "Witch Minnie", image_url: null, status: "active", verification_status: "verified", catalogue_status: "active", is_searchable: true, created_at: "2026-12-05T10:00:00Z", external_identifiers: { bulkImageItemId: "x1", sellerListingUrl: "https://www.ebay.com/itm/9", sellerListingTitle: "Witch Minnie LE 2000" } },
+      { id: "n2", pinhunt_id: "PHUK-N2", title: "Pumpkin Mickey", image_url: null, status: "active", verification_status: "verified", catalogue_status: "trusted", is_searchable: true, created_at: "2026-12-05T11:00:00Z", external_identifiers: { bulkImageItemId: "x2", sellerListingUrl: "https://www.ebay.com/itm/10" } },
+      // A draft still waiting in its batch: reviewed there, not here.
+      { id: "n3", pinhunt_id: "PHUK-N3", title: "Draft", status: "pending_review", verification_status: "needs_source_verification", is_searchable: true, created_at: "2026-12-05T12:00:00Z", external_identifiers: { bulkImageItemId: "x3", sellerListingUrl: "https://www.ebay.com/itm/11" } },
+      // A Pin & Pop pin: not made from a listing.
+      { id: "pp", pinhunt_id: "PHUK-PP", title: "Pin & Pop pin", status: "active", is_searchable: true, created_at: "2026-11-01T00:00:00Z", external_identifiers: { pin_and_pop: "123" } },
+    ],
+    pin_images: [
+      { id: "ia", pin_id: "pa", source: "pinhunt_bulk_upload", source_record_id: "a", status: "approved" },
+      { id: "ib", pin_id: "pb", source: "pinhunt_bulk_upload", source_record_id: "b", status: "approved" },
+    ],
+    catalogue_addition_reviews: [],
+  }, opts);
+  const pins = fake.tables.pins;
+  const pinRepo = {
+    setPinImageIfCurrent: vi.fn(async (pinhuntId: string, imageUrl: string | null, expected: string | null) => {
+      const p = pins.find((r) => r.pinhunt_id === pinhuntId);
+      if (!p || (p.image_url ?? null) !== expected) return false;
+      p.image_url = imageUrl;
+      return true;
+    }),
+  } as unknown as PinRepository;
+  return { fake, db: fake.db, pinRepo };
+}
+
+describe("seller photo queue", () => {
+  it("lists live seller photos newest first, with seller and listing, and leaves out everything else", async () => {
+    const { db } = setup();
+    const q = await loadPhotoQueue(db);
+    expect(q.published.map((p) => p.itemId)).toEqual(["b", "a"]);
+    expect(q.published[0]).toMatchObject({
+      seller: "QualityPins4U", pinhuntId: "PHUK-B", pinTitle: "Jungle Book", live: true, hasEarlierPhoto: true,
+      listingTitle: "Jungle Book Baloo pin", listingUrl: "https://www.ebay.com/itm/2", state: "to_review",
+    });
+    expect(q.waiting.map((w) => [w.itemId, w.status])).toEqual([["w1", "cleaned"], ["w2", "confirmed"]]);
+    expect(photoCounts(q)).toEqual({ to_review: 2, confirmed: 0, removed: 0, waiting: 2, bySeller: { QualityPins4U: 1, DisneyPinLocators23: 1 } });
+  });
+
+  it("pages and filters by seller and state", async () => {
+    const { db } = setup();
+    const q = await loadPhotoQueue(db);
+    expect(pagePhotos(q, { state: "to_review", limit: 1 })).toMatchObject({ total: 2, nextOffset: 1, photos: [{ itemId: "b" }] });
+    expect(pagePhotos(q, { state: "to_review", offset: 1, limit: 1 })).toMatchObject({ nextOffset: null, photos: [{ itemId: "a" }] });
+    expect(pagePhotos(q, { state: "to_review", seller: "DisneyPinLocators23" }).photos.map((p) => p.itemId)).toEqual(["a"]);
+    expect(pagePhotos(q, { state: "confirmed" }).total).toBe(0);
+  });
+
+  it("confirm moves a photo out of the queue and leaves the pin alone; undo puts it back", async () => {
+    const { db, fake } = setup();
+    await confirmPhoto(db, "a", ADMIN);
+    expect(fake.tables.catalogue_addition_reviews).toMatchObject([{ kind: "photo", ref_id: "a", decision: "confirmed", reviewed_by: ADMIN }]);
+    let q = await loadPhotoQueue(db);
+    expect(photoCounts(q)).toMatchObject({ to_review: 1, confirmed: 1 });
+    expect(fake.tables.pins.find((p) => p.id === "pa")!.image_url).toBe(url("pa", "a"));
+    // Confirming twice keeps one decision.
+    await confirmPhoto(db, "a", ADMIN);
+    expect(fake.tables.catalogue_addition_reviews).toHaveLength(1);
+
+    await undoDecision(db, "photo", "a");
+    q = await loadPhotoQueue(db);
+    expect(photoCounts(q)).toMatchObject({ to_review: 2, confirmed: 0 });
+    expect(fake.tables.catalogue_addition_reviews).toHaveLength(0);
+  });
+
+  it("remove takes the photo down (earlier photo back, row rejected) and records why", async () => {
+    const { db, fake, pinRepo } = setup();
+    const res = await removePhoto(db, pinRepo, "b", ADMIN, "Backing card or stand");
+    expect(res).toEqual({ restoredImageUrl: "https://cdn.test/earlier-b.jpg" });
+    expect(fake.tables.pins.find((p) => p.id === "pb")!.image_url).toBe("https://cdn.test/earlier-b.jpg");
+    expect(fake.tables.pin_images.find((r) => r.id === "ib")!.status).toBe("rejected");
+    expect(fake.tables.bulk_image_items.find((r) => r.id === "b")!.status).toBe("skipped");
+    expect(fake.tables.catalogue_addition_reviews).toMatchObject([{ kind: "photo", ref_id: "b", decision: "removed", note: "Backing card or stand" }]);
+    const q = await loadPhotoQueue(db);
+    // Still listed under Removed (no longer live), gone from To review.
+    expect(pagePhotos(q, { state: "removed" }).photos).toMatchObject([{ itemId: "b", live: false }]);
+    expect(pagePhotos(q, { state: "to_review" }).photos.map((p) => p.itemId)).toEqual(["a"]);
+    // A taken-down photo can't be undone from the review screen.
+    await expect(undoDecision(db, "photo", "b")).rejects.toThrow(/reopen it in its batch/);
+  });
+
+  it("refuses photos that aren't seller photos, removals without a reason, and confirming one not yet published", async () => {
+    const { db, pinRepo } = setup();
+    await expect(confirmPhoto(db, "own", ADMIN)).rejects.toMatchObject({ status: 404 });
+    await expect(removePhoto(db, pinRepo, "own", ADMIN, "Wrong pin")).rejects.toMatchObject({ status: 404 });
+    await expect(removePhoto(db, pinRepo, "a", ADMIN, "  ")).rejects.toMatchObject({ status: 400 });
+    await expect(confirmPhoto(db, "w1", ADMIN)).rejects.toMatchObject({ status: 409 });
+    await expect(confirmPhoto(db, "a", ADMIN)).resolves.toBeUndefined();
+  });
+
+  it("changes nothing on the pin when the review table is missing", async () => {
+    const { db, fake, pinRepo } = setup({ missingTables: ["catalogue_addition_reviews"] });
+    await expect(loadPhotoQueue(db)).rejects.toBeInstanceOf(ReviewTableMissingError);
+    await expect(removePhoto(db, pinRepo, "a", ADMIN, "Wrong pin")).rejects.toBeInstanceOf(ReviewTableMissingError);
+    expect(fake.tables.pins.find((p) => p.id === "pa")!.image_url).toBe(url("pa", "a"));
+    expect(pinRepo.setPinImageIfCurrent).not.toHaveBeenCalled();
+  });
+});
+
+describe("new pins from seller listings", () => {
+  it("lists live pins made from a listing, newest first; not drafts, not Pin & Pop pins", async () => {
+    const { db } = setup();
+    const pins = await loadPinQueue(db);
+    expect(pins.map((p) => p.pinhuntId)).toEqual(["PHUK-N2", "PHUK-N1"]);
+    expect(pins[1]).toMatchObject({ listingUrl: "https://www.ebay.com/itm/9", listingTitle: "Witch Minnie LE 2000", hidden: false, state: "to_review" });
+    expect(pinCounts(pins)).toEqual({ to_review: 2, confirmed: 0, removed: 0 });
+    expect(pagePins(pins, { state: "to_review", limit: 1 })).toMatchObject({ total: 2, nextOffset: 1 });
+  });
+
+  it("remove hides the pin from the catalogue and undo restores exactly what it was", async () => {
+    const { db, fake } = setup();
+    await removePin(db, "n2", ADMIN, "Not a real release");
+    const row = () => fake.tables.pins.find((p) => p.id === "n2")!;
+    expect(row()).toMatchObject({ is_searchable: false, catalogue_status: "archived" });
+    expect(fake.tables.catalogue_addition_reviews).toMatchObject([{ kind: "pin", ref_id: "n2", decision: "removed", previous: { catalogue_status: "trusted", is_searchable: true } }]);
+    expect(pinCounts(await loadPinQueue(db))).toEqual({ to_review: 1, confirmed: 0, removed: 1 });
+    await expect(removePin(db, "n2", ADMIN, "again")).rejects.toMatchObject({ status: 409 });
+    await expect(confirmPin(db, "n2", ADMIN)).rejects.toMatchObject({ status: 409 });
+
+    await undoDecision(db, "pin", "n2");
+    expect(row()).toMatchObject({ is_searchable: true, catalogue_status: "trusted" });
+    expect(pinCounts(await loadPinQueue(db))).toEqual({ to_review: 2, confirmed: 0, removed: 0 });
+  });
+
+  it("confirm keeps the pin as it is", async () => {
+    const { db, fake } = setup();
+    await confirmPin(db, "n1", ADMIN);
+    expect(fake.tables.pins.find((p) => p.id === "n1")).toMatchObject({ is_searchable: true, catalogue_status: "active" });
+    expect(pinCounts(await loadPinQueue(db))).toEqual({ to_review: 1, confirmed: 1, removed: 0 });
+  });
+
+  it("only acts on live pins made from a listing", async () => {
+    const { db } = setup();
+    await expect(confirmPin(db, "pp", ADMIN)).rejects.toMatchObject({ status: 404 });
+    await expect(removePin(db, "pp", ADMIN, "x")).rejects.toMatchObject({ status: 404 });
+    await expect(removePin(db, "n3", ADMIN, "x")).rejects.toMatchObject({ status: 409 });
+    await expect(removePin(db, "n1", ADMIN, "")).rejects.toBeInstanceOf(ReviewError);
+    await expect(undoDecision(db, "pin", "n1")).rejects.toMatchObject({ status: 404 });
+  });
+});

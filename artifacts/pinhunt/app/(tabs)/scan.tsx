@@ -39,6 +39,7 @@ import { ScanCamera, type ScanCameraPhoto } from '@/components/scan/ScanCamera';
 import { ScanProgress } from '@/components/scan/ScanProgress';
 import { IDLE_VIEWFINDER_MAX, idleViewfinderHeight } from '@/components/scan/scanLayout';
 import { useMyAccess } from '@/hooks/useMyAccess';
+import { useFeature } from '@/hooks/useFeature';
 import { useAiPhotoConsent } from '@/hooks/useAiPhotoConsent';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { resolveScanMatches } from '@/utils/resolveScanMatches';
@@ -133,6 +134,8 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
   const { session } = useAuth();
   // Nothing is sent to the identification service until the collector agrees (#501).
   const consent = useAiPhotoConsent();
+  // Collector board scans (#924): only once the flag is on for this collector.
+  const boardScan = useFeature('collector_board_scan');
   const access = useMyAccess();
 
   const [scanState, setScanState] = useState<ScanState>('idle');
@@ -745,6 +748,15 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
               onPress={identifyAnyway}
               colors={colors}
             />
+            {boardScan.enabled && !pick && (
+              <RecoveryOption
+                icon="grid"
+                label="Scan the whole board"
+                detail="Find every pin, then pick which to add"
+                onPress={() => router.push('/board-scan')}
+                colors={colors}
+              />
+            )}
             <RecoveryOption icon="search" label={searchLabel} onPress={searchFromScan} colors={colors} />
           </View>
         )}
@@ -757,6 +769,9 @@ export function ScanView({ pick = false }: { pick?: boolean }) {
               {!LIVE_CAMERA && <Button label="Scan Pin" icon="camera" onPress={handleScanPin} />}
               <Button label="Choose Photo" icon="image" variant="secondary" onPress={handleChoosePhoto} />
               <Button label={searchLabel} icon="search" variant="text" fullWidth onPress={searchByName} />
+              {boardScan.enabled && !pick && (
+                <Button label="Scan a whole board" icon="grid" variant="text" fullWidth onPress={() => router.push('/board-scan')} />
+              )}
             </>
           )}
 

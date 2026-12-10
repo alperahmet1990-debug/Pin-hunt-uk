@@ -340,6 +340,8 @@ export async function matchPhoto(photo: Buffer, deps: MatchDeps): Promise<BulkMa
     usage,
     {
       context: SINGLE_PHOTO_CONTEXT + hintContext(hint),
+      // Fewer reference pictures when the ranking and the listing already agree (cost, 10 Dec 2026).
+      lean: true,
       ...(sets.length ? { sets } : {}),
       // The listing's pin name, searched on its own: the best clue when no character is known.
       ...(hint?.terms?.length ? { terms: hint.terms } : {}),

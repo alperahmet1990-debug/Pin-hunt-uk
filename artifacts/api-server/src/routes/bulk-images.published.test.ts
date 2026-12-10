@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Published photos routes: auth gates and the HTTP shape. The service is mocked
 // (services/bulkImages/publishedPhotos.test.ts covers its rules).
-const state = vi.hoisted(() => ({ isAppCreator: true, list: vi.fn(), takeDown: vi.fn() }));
+const state = vi.hoisted(() => ({ isAppCreator: true, list: vi.fn(), takeDown: vi.fn(), count: vi.fn() }));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
@@ -19,7 +19,7 @@ vi.mock("@supabase/supabase-js", () => ({
 
 vi.mock("../services/bulkImages/publishedPhotos", async (importOriginal) => {
   const real = await importOriginal<typeof import("../services/bulkImages/publishedPhotos")>();
-  return { ...real, listPublishedPhotos: state.list, takeDownPhoto: state.takeDown };
+  return { ...real, listPublishedPhotos: state.list, takeDownPhoto: state.takeDown, countPublishedPhotos: state.count };
 });
 
 import app from "../app";
@@ -37,6 +37,8 @@ describe("published photos routes", () => {
     state.isAppCreator = true;
     state.list.mockReset();
     state.takeDown.mockReset();
+    state.count.mockReset();
+    state.count.mockResolvedValue(0);
   });
   afterEach(() => { delete process.env.BULK_IMAGE_MATCHER_ENABLED; });
 
@@ -96,5 +98,48 @@ describe("published photos routes", () => {
     const refused = await takeDown({ reason: "x" });
     expect(refused.status).toBe(409);
     expect(refused.body.error).toMatch(/no longer shows/);
+  });
+
+  it("gives the total that went live on the first page only", async () => {
+    state.list.mockResolvedValue({ nextOffset: null, photos: [] });
+    state.count.mockResolvedValue(1474);
+    const first = await get("?filter=all");
+    expect(first.status).toBe(200);
+    expect(first.body.total).toBe(1474);
+    const later = await get("?filter=all&offset=200");
+    expect(later.body).not.toHaveProperty("total");
+    expect(state.count).toHaveBeenCalledTimes(1);
+  });
+
+  it("still lists the photos, without a total, when the count fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    state.list.mockResolvedValue({
+      nextOffset: null,
+      photos: [{
+        item: { id: "a", batch_id: "B", status: "published", original_path: "B/a/original.jpg", cleaned_path: null, published_at: "2026-12-07T10:00:00Z" },
+        pin: { id: "pa", pinhuntId: "PHUK-A", title: "Zootopia", imageUrl: "https://cdn/a.jpg" },
+        supplier: "Seller", problems: [], state: "live",
+      }],
+    });
+    state.count.mockRejectedValue(new Error("bulk_image_items: timeout"));
+    const res = await get("?filter=all");
+    expect(res.status).toBe(200);
+    expect(res.body.photos).toHaveLength(1);
+    expect(res.body.photos[0]).toMatchObject({ id: "a", pinhuntId: "PHUK-A" });
+    expect(res.body).not.toHaveProperty("total");
+    expect(state.count).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("gives no total on the Needs fixing list, and doesn't count", async () => {
+    state.list.mockResolvedValue({ nextOffset: null, photos: [] });
+    state.count.mockResolvedValue(1474);
+    const flagged = await get("?filter=flagged");
+    expect(flagged.status).toBe(200);
+    expect(flagged.body).not.toHaveProperty("total");
+    const byDefault = await get("");
+    expect(byDefault.body).not.toHaveProperty("total");
+    expect(state.count).not.toHaveBeenCalled();
   });
 });

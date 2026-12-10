@@ -29,6 +29,7 @@ import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { radius, spacing } from '@/constants/theme';
 import { PictureIndexRow } from '@/components/admin/PictureIndexRow';
+import { PipelineCard } from '@/components/admin/PipelineCard';
 
 type FeatherName = React.ComponentProps<typeof Feather>['name'];
 
@@ -230,6 +231,9 @@ export default function AdminIndexScreen() {
             </View>
           )}
         </View>
+
+        {/* Seller nightly, matches waiting and Pin & Pop sync at a glance (#931). */}
+        {isAppCreator && <PipelineCard token={token} />}
 
         <LinkSection title="Moderation" items={MODERATION_LINKS} />
         <LinkSection title="Contribute" items={CONTRIBUTE_LINKS} />

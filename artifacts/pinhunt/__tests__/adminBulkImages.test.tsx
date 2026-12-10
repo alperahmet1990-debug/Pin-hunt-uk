@@ -1,13 +1,15 @@
 import React from 'react';
 import { Image } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import BulkImageBatchScreen, { editionFromListing, newPinParams } from '../app/admin/bulk-images/[batchId]';
+import { UNDO_MS } from '@/components/admin/bulkMatcher';
 
 // The first render loads the whole screen cold; CI runners can take over 5 s (as adminBoardScan.test.tsx).
 jest.setTimeout(20_000);
 
-// Admin Bulk Image Matcher: review in a grid (Quick review) or one photo at a
-// time, confirm the suggested match, and move on to the next photo.
+// Admin Bulk Image Matcher: Check cards by default (adminBulkCheck.test.tsx),
+// or one photo at a time from the header: say Yes to the suggested match and
+// move on to the next photo. Every Yes is sent once its Undo bar has gone.
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
@@ -15,7 +17,12 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ batchId: 'batch-1' }),
   Stack: { Screen: () => null },
 }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_token: 'token' } }) }));
+
+/** Let the Undo bar run out, so the held Yes is sent. */
+const passUndo = () => act(async () => { jest.advanceTimersByTime(UNDO_MS); });
+afterEach(() => { jest.useRealTimers(); });
 jest.mock('@/utils/bulkImageUpload', () => ({ filesToUploads: () => [], pickPhotos: async () => [], uploadAll: async () => {} }));
 
 const item = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
@@ -72,30 +79,43 @@ describe('admin bulk image matcher', () => {
   it('shows the dashboard and the best match beside the uploaded photo, with the Pin & Pop reference labelled admin-only', async () => {
     await openScreen();
     expect(await screen.findByText('Castle Mickey')).toBeTruthy();
-    expect(screen.getByText('Review 2')).toBeTruthy();
+    expect(screen.getByText('Check 2')).toBeTruthy();
     expect(screen.getByText(/Confident · 91%/)).toBeTruthy();
     expect(screen.getByText(/Pin & Pop reference #123 · admin only/)).toBeTruthy();
     // Opening the batch resumes background work.
     expect(fetchMock.mock.calls.some(([u, init]) => String(u).endsWith('/batches/batch-1/process') && init?.method === 'POST')).toBe(true);
   });
 
-  it('confirms the suggested match and advances to the next photo', async () => {
+  it('says yes to the suggested match, moves on at once, and sends it once the Undo bar has gone', async () => {
+    jest.useFakeTimers();
     await openScreen();
     await screen.findByText('Castle Mickey');
-    await fireEvent.press(screen.getByText('Confirm match'));
-    await waitFor(() => {
-      const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/a/confirm'));
-      expect(call).toBeTruthy();
-      expect(JSON.parse(call![1].body)).toMatchObject({ pinhuntId: 'PHUK-a' });
-    });
+    await fireEvent.press(screen.getByText('Yes, this'));
     expect(await screen.findByText('Minnie Macaron')).toBeTruthy();
+    expect(screen.getByText('1 confirmed')).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/items/a/confirm'))).toBe(false);
+    await passUndo();
+    const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/a/confirm'));
+    expect(JSON.parse(call![1].body)).toMatchObject({ pinhuntId: 'PHUK-a' });
   });
 
-  it('can confirm an alternative candidate instead', async () => {
+  it('Not this pin moves on without answering', async () => {
+    jest.useFakeTimers();
+    await openScreen();
+    await screen.findByText('Castle Mickey');
+    await fireEvent.press(screen.getByText('Not this pin'));
+    expect(await screen.findByText('Minnie Macaron')).toBeTruthy();
+    await passUndo();
+    expect(fetchMock.mock.calls.some(([u, i]) => /\/items\/a\//.test(String(u)) && i?.method === 'POST')).toBe(false);
+  });
+
+  it('can say yes to an alternative candidate instead', async () => {
+    jest.useFakeTimers();
     await openScreen();
     await screen.findByText('Castle Mickey');
     await fireEvent.press(screen.getByText('2. Castle Mickey (LE)'));
-    await fireEvent.press(screen.getByText('Confirm candidate 2'));
+    await fireEvent.press(screen.getByText('Yes, candidate 2'));
+    await passUndo();
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/a/confirm'));
       expect(JSON.parse(call![1].body)).toMatchObject({ pinhuntId: 'PHUK-a2' });
@@ -147,6 +167,88 @@ describe('crop & clean (pin photographed on a board)', () => {
       const { box } = JSON.parse(call![1].body);
       expect(box.map((n: number) => Math.round(n * 100) / 100)).toEqual([0.25, 0.2, 0.75, 0.9]);
     });
+  });
+});
+
+describe('editing a saved crop (like a board scan\'s box)', () => {
+  const cleaned = item('c', 'Chez Remy Restaurant Sign', {
+    status: 'cleaned', cleanedUrl: 'https://signed/c-clean.jpg', matched_pinhunt_id: 'PHUK-10080740',
+    matchedTitle: 'Chez Remy Restaurant Sign', pixian_calls: 2, originalUrl: 'https://signed/c-cropped.jpg',
+  });
+  const serve = (crop: unknown) => fetchMock.mockImplementation((url: string) => Promise.resolve({
+    ok: true, status: 200,
+    json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? { ...batch, items: [cleaned] }
+      : url.endsWith('/items/c') ? { item: cleaned, crop }
+      : { status: 'confirmed' }),
+  }));
+  const cropCall = () => fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/c/crop'));
+  const openCrop = async () => {
+    await openScreen();
+    await fireEvent.press(await screen.findByText(/^Publish \d/));
+    await fireEvent.press(await screen.findByLabelText('Crop & clean'));
+  };
+
+  beforeEach(() => { jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(1000, 800)); });
+
+  it('opens on the first upload with the saved box and its corner handles; unchanged, it can\'t be saved', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.3, 0.3, 0.6, 0.7], saved: true });
+    await openCrop();
+    expect(await screen.findByText('Edit the crop')).toBeTruthy();
+    expect(screen.getByLabelText('Drag the bottom-right corner')).toBeTruthy();
+    expect(screen.getByLabelText('Move the crop')).toBeTruthy();
+    expect(screen.getByText(/This is the crop now/)).toBeTruthy();
+    // The first upload is shown, not the last crop.
+    expect(Image.getSize).toHaveBeenCalledWith('https://signed/c-original.jpg', expect.any(Function), expect.any(Function));
+    await fireEvent.press(screen.getByText('Save crop & clean'));
+    expect(cropCall()).toBeUndefined();
+  });
+
+  it('widens the crop to the whole photo and sends it as drawn on the first upload', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.3, 0.3, 0.6, 0.7], saved: true });
+    await openCrop();
+    await fireEvent.press(await screen.findByText('Whole photo'));
+    expect(screen.getByText('Undo changes')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Save crop & clean'));
+    await waitFor(() => expect(cropCall()).toBeTruthy());
+    expect(JSON.parse(cropCall()![1].body)).toEqual({ box: [0, 0, 1, 1], on: 'source' });
+  });
+
+  it('a newly drawn box replaces the saved one', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.3, 0.3, 0.6, 0.7], saved: true });
+    await openCrop();
+    const surface = await screen.findByTestId('crop-surface');
+    const frame = surface.parent!;
+    const { width, height } = frame.props.style as { width: number; height: number };
+    await fireEvent(surface, 'responderGrant', { nativeEvent: { locationX: width * 0.1, locationY: height * 0.1 } });
+    await fireEvent(surface, 'responderMove', { nativeEvent: { locationX: width * 0.5, locationY: height * 0.6 } });
+    await fireEvent.press(screen.getByText('Save crop & clean'));
+    await waitFor(() => expect(cropCall()).toBeTruthy());
+    const { box, on } = JSON.parse(cropCall()![1].body);
+    expect(on).toBe('source');
+    expect(box.map((n: number) => Math.round(n * 100) / 100)).toEqual([0.1, 0.1, 0.5, 0.6]);
+  });
+
+  it('says why a box drawn too small can\'t be saved', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.3, 0.3, 0.6, 0.7], saved: true });
+    await openCrop();
+    const surface = await screen.findByTestId('crop-surface');
+    const { width, height } = surface.parent!.props.style as { width: number; height: number };
+    await fireEvent(surface, 'responderGrant', { nativeEvent: { locationX: width * 0.1, locationY: height * 0.1 } });
+    await fireEvent(surface, 'responderMove', { nativeEvent: { locationX: width * 0.15, locationY: height * 0.5 } });
+    expect(screen.getByText(/The box is too small/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Save crop & clean'));
+    expect(cropCall()).toBeUndefined();
+  });
+
+  it('starts from the describe box on a photo never cropped, and it can be saved as it is', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.2, 0.2, 0.8, 0.8], saved: false });
+    await openCrop();
+    expect(await screen.findByText('Crop to the pin')).toBeTruthy();
+    expect(await screen.findByLabelText('Drag the top-left corner')).toBeTruthy();
+    const buttons = screen.getAllByText('Crop & clean');
+    await fireEvent.press(buttons[buttons.length - 1]);
+    await waitFor(() => expect(cropCall()).toBeTruthy());
+    expect(JSON.parse(cropCall()![1].body)).toEqual({ box: [0.2, 0.2, 0.8, 0.8], on: 'source' });
   });
 });
 
@@ -226,7 +328,8 @@ describe('which pin is it? (look-alikes and sets)', () => {
     return c ? JSON.parse(String(c[1].body)) : null;
   };
 
-  it('shows look-alikes as pictures; tapping one and Use confirms it as a manual pick', async () => {
+  it('shows look-alikes as pictures; tapping one and Yes confirms it as a manual pick', async () => {
+    jest.useFakeTimers();
     await openScreen();
     await screen.findByText('Castle Mickey');
     // Nothing is fetched until asked (a picture search per photo).
@@ -235,7 +338,8 @@ describe('which pin is it? (look-alikes and sets)', () => {
     await fireEvent.press(screen.getByText('Which pin is it? Look-alikes & sets'));
     expect(await screen.findByText('Looks like your pin')).toBeTruthy();
     await fireEvent.press(screen.getByLabelText('Choose Wardrobe'));
-    await fireEvent.press(screen.getByText('Use Wardrobe'));
+    await fireEvent.press(screen.getByText('Yes, Wardrobe'));
+    await passUndo();
     await waitFor(() => expect(confirmBody()).toEqual({ pinhuntId: 'PHUK-7', method: 'manual_search' }));
   });
 
@@ -277,6 +381,7 @@ describe('seller listings and Pin & Pop links', () => {
   }
 
   it("shows the listing in one line, and its own catalogue pins behind More candidates, which can be confirmed", async () => {
+    jest.useFakeTimers();
     mockWith(() => undefined);
     await openScreen();
     expect(await screen.findByText('Disney DSSH Rapunzel Stained Glass Lantern LE 300 Pin')).toBeTruthy();
@@ -286,7 +391,8 @@ describe('seller listings and Pin & Pop links', () => {
     await fireEvent.press(screen.getByText('More candidates (1)'));
     await fireEvent.press(screen.getByLabelText('Candidate 3: Rapunzel Stained Glass'));
     expect(screen.getAllByText(/2010 · LE 300 · Disney Studio Store Hollywood/).length).toBeGreaterThan(0);
-    await fireEvent.press(screen.getByText('Confirm candidate 3'));
+    await fireEvent.press(screen.getByText('Yes, candidate 3'));
+    await passUndo();
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/a/confirm'));
       expect(JSON.parse(call![1].body)).toMatchObject({ pinhuntId: 'PHUK-10020206' });
@@ -312,16 +418,19 @@ describe('faster review and reliable publishing (#824)', () => {
       json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? b : other(url, init)),
     }));
 
-  it('confirms the confident suggestions together from a grid, leaving unticked ones for review', async () => {
+  it('says yes to the confident suggestions together from a grid, leaving unticked ones for review', async () => {
+    jest.useFakeTimers();
     const confidentBatch = { ...batch, items: [
       item('a', 'Castle Mickey', { match_verified: true, topCandidate: { pinhuntId: 'PHUK-a', title: 'Castle Mickey', imageUrl: 'https://ref/a.jpg' } }),
       item('b', 'Minnie Macaron', { match_verified: true, topCandidate: { pinhuntId: 'PHUK-b', title: 'Minnie Macaron', imageUrl: 'https://ref/b.jpg' } }),
     ] };
     serve(confidentBatch, (url) => (url.endsWith('/items/a') ? detail('a', 'Castle Mickey') : url.endsWith('/items/b') ? detail('b', 'Minnie Macaron') : { confirmed: 1, left: 0 }));
     await openScreen();
-    await fireEvent.press(await screen.findByText('Confirm all 2 confident…'));
+    await fireEvent.press(await screen.findByText('Yes to all 2 confident…'));
     await fireEvent.press(screen.getByLabelText('Minnie Macaron')); // untick
-    await fireEvent.press(screen.getByText('Confirm 1'));
+    await fireEvent.press(screen.getByText('Yes to 1'));
+    expect(screen.getByText('1 confirmed')).toBeTruthy();
+    await passUndo();
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/batches/batch-1/confirm-confident') && i?.method === 'POST');
       expect(JSON.parse(call![1].body)).toEqual({ itemIds: ['a'] });
@@ -333,7 +442,7 @@ describe('faster review and reliable publishing (#824)', () => {
     await openScreen();
     expect(await screen.findByText(/This photo shows several pins/)).toBeTruthy();
     expect(screen.getByText('Skip (Enter)')).toBeTruthy();
-    expect(screen.queryByText('Confirm match')).toBeNull();
+    expect(screen.queryByText('Yes, this')).toBeNull();
     await fireEvent.press(screen.getByText('Skip (Enter)'));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/items/a/skip') && i?.method === 'POST')).toBe(true));
   });
@@ -401,37 +510,6 @@ describe('faster review and reliable publishing (#824)', () => {
   });
 });
 
-describe('quick review (grid)', () => {
-  const confirmed = () => fetchMock.mock.calls.filter(([u, i]) => /\/items\/\w+\/confirm$/.test(String(u)) && i?.method === 'POST');
-
-  it('opens by default, shows several photos at once with confident ones ticked, and confirms them together', async () => {
-    await render(<BulkImageBatchScreen />);
-    expect(await screen.findByText('Castle Mickey')).toBeTruthy();
-    expect(await screen.findByText('Minnie Macaron')).toBeTruthy();
-    expect(await screen.findByText('Confirm ticked (2)')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Confirm ticked (2)'));
-    await waitFor(() => expect(confirmed()).toHaveLength(2));
-    const bodies = confirmed().map(([, i]) => JSON.parse(String(i.body)).pinhuntId).sort();
-    expect(bodies).toEqual(['PHUK-a', 'PHUK-b']);
-  });
-
-  it('leaves unsure matches unticked, and a single card can confirm a different candidate', async () => {
-    const unsure = { ...batch, items: [item('a', 'Castle Mickey', { match_band: 'possible' })] };
-    fetchMock.mockImplementation((url: string) => Promise.resolve({
-      ok: true, status: 200,
-      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? unsure : url.endsWith('/items/a') ? detail('a', 'Castle Mickey') : { status: 'confirmed' }),
-    }));
-    await render(<BulkImageBatchScreen />);
-    await screen.findByText('Castle Mickey');
-    expect(screen.getByText('Confirm ticked (0)')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('Use candidate 2: Castle Mickey (LE)'));
-    expect(await screen.findByText('Castle Mickey (LE)')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Confirm'));
-    await waitFor(() => expect(confirmed()).toHaveLength(1));
-    expect(JSON.parse(String(confirmed()[0][1].body))).toMatchObject({ pinhuntId: 'PHUK-a2' });
-  });
-});
-
 describe('create new pin from a no-match photo', () => {
   const listing = {
     source: 'ebay', externalId: '123', url: 'https://www.ebay.com/itm/123', title: 'Disney Pin Minnie Witch LE 2000 2025',
@@ -454,43 +532,24 @@ describe('create new pin from a no-match photo', () => {
     expect(editionFromListing(null, null)).toBeUndefined();
   });
 
-  it('offers Create new pin on a no-match card and opens the pre-filled editor', async () => {
+  it('offers Create new pin for a no-match photo in Problems and opens the pre-filled editor', async () => {
     mockPush.mockReset();
     const none = { ...batch, items: [item('a', 'Castle Mickey', { status: 'unmatched', match_band: 'none', topCandidate: null, top_confidence: null })] };
     fetchMock.mockImplementation((url: string) => Promise.resolve({
       ok: true, status: 200,
       json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? none
+        : url.endsWith('/batches/batch-1/drafts') ? { drafts: [], canDraft: 0, unmatched: 1 }
         : url.endsWith('/items/a') ? { item: { ...detail('a', 'x').item, status: 'unmatched', candidates: [] }, pinAndPop: {}, listing }
         : { status: 'confirmed' }),
     }));
     await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Problems 1'));
+    expect(await screen.findByText('No match (1)')).toBeTruthy();
     await fireEvent.press(await screen.findByText('Create new pin'));
-    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({
       pathname: '/admin/pin/[id]',
       params: expect.objectContaining({ id: 'new', bulkItemId: 'a', prefillTitle: 'Witch Minnie' }),
-    }));
-  });
-});
-
-describe('auto-confirm', () => {
-  it('shows how many 99% matches the listing agrees with, and confirms them in one press', async () => {
-    fetchMock.mockImplementation((url: string, init?: { body?: string }) => {
-      const body = url.endsWith('/batches/batch-1') ? batch
-        : url.endsWith('/items/a') ? detail('a', 'Castle Mickey')
-        : url.endsWith('/items/b') ? detail('b', 'Minnie Macaron')
-        : url.endsWith('/auto-confirm') ? (JSON.parse(init?.body ?? '{}').apply
-          ? { eligible: 2, confirmed: 2, suggested: 2, reasons: {} }
-          : { eligible: 2, confirmed: 0, suggested: 2, reasons: {} })
-        : { status: 'confirmed' };
-      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
-    });
-    await render(<BulkImageBatchScreen />);
-    await fireEvent.press(await screen.findByText('Auto-confirm 2'));
-    await waitFor(() => {
-      const call = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/auto-confirm') && JSON.parse(String(i?.body ?? '{}')).apply === true);
-      expect(call).toBeTruthy();
-    });
-    expect(await screen.findByText('Auto-confirmed 2 photos.')).toBeTruthy();
+    })));
   });
 });
 
@@ -504,19 +563,22 @@ describe('no match: draft pins', () => {
       similar: [{ pinhuntId: 'PHUK-10000009', title: 'Witch Minnie 2024', collection: 'Halloween 2024', brand: 'Disney', edition: null, characters: [], imageUrl: null, releaseYear: 2024 }],
     }],
   };
+  const withNoMatch = { ...batch, items: [...batch.items,
+    item('n1', 'x', { status: 'unmatched', match_band: 'none', topCandidate: null, original_filename: 'witch.jpg' }),
+    item('n2', 'x', { status: 'unmatched', match_band: 'none', topCandidate: null, original_filename: 'no-listing.jpg' })] };
   beforeEach(() => {
     fetchMock.mockImplementation((url: string) => Promise.resolve({
       ok: true, status: 200,
-      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? batch
-        : url.endsWith('/batches/batch-1/drafts') ? drafts
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? withNoMatch
+        : url.endsWith('/batches/batch-1/drafts') ? { ...drafts, drafts: drafts.drafts.map((d) => ({ ...d, itemId: 'n1' })) }
         : url.includes('/items/') ? detail('a', 'Castle Mickey') : { status: 'approved' }),
     }));
   });
   const posted = (suffix: string) => fetchMock.mock.calls.find(([u, i]) => String(u).endsWith(suffix) && i?.method === 'POST');
 
-  it('makes drafts, and approves one with the edited details', async () => {
+  it('makes drafts in Problems, and approves one with the edited details', async () => {
     await render(<BulkImageBatchScreen />);
-    await fireEvent.press(await screen.findByText(/^No match \d/));
+    await fireEvent.press(await screen.findByText('Problems 2'));
     await fireEvent.press(await screen.findByText('Make drafts (1)'));
     await waitFor(() => expect(posted('/batches/batch-1/drafts')).toBeTruthy());
     await fireEvent.changeText(await screen.findByLabelText('LE size'), '2500');
@@ -525,11 +587,240 @@ describe('no match: draft pins', () => {
     expect(JSON.parse(String(posted('/drafts/PHUK-55555555/approve')![1].body))).toMatchObject({ title: 'Witch Minnie', limitedEditionSize: '2500', characters: 'Minnie Mouse' });
   });
 
-  it('can use an existing catalogue pin instead, or reject the draft', async () => {
+  it('lists the no-match photos without a draft once, with Find pin, Create new pin and Skip photo', async () => {
     await render(<BulkImageBatchScreen />);
-    await fireEvent.press(await screen.findByText(/^No match \d/));
-    await fireEvent.press(await screen.findByText("It's this pin"));
+    await fireEvent.press(await screen.findByText('Problems 2'));
+    expect(await screen.findByText('no-listing.jpg')).toBeTruthy();
+    // witch.jpg has a draft above, so it isn't offered again.
+    expect(screen.queryByText('witch.jpg')).toBeNull();
+    expect(screen.getByText('Find pin')).toBeTruthy();
+    expect(screen.getByText('Create new pin')).toBeTruthy();
+    expect(screen.getByText('Skip photo')).toBeTruthy();
+  });
+
+  it('"Yes, this" uses an existing catalogue pin instead, after the Undo bar', async () => {
+    jest.useFakeTimers();
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Problems 2'));
+    await fireEvent.press(await screen.findByText('Yes, this'));
+    expect(screen.getByText('1 confirmed')).toBeTruthy();
+    expect(posted('/drafts/PHUK-55555555/use-existing')).toBeUndefined();
+    await passUndo();
     await waitFor(() => expect(posted('/drafts/PHUK-55555555/use-existing')).toBeTruthy());
     expect(JSON.parse(String(posted('/drafts/PHUK-55555555/use-existing')![1].body))).toEqual({ pinhuntId: 'PHUK-10000009' });
+  });
+});
+
+describe('Matching view', () => {
+  const started = new Date(Date.now() - 12_000).toISOString();
+  const matchingBatch = {
+    ...batch,
+    summary: {
+      ...batch.summary, total: 3, awaitingMatching: 3, awaitingReview: 0,
+      counts: { ...batch.summary.counts, uploaded: 2, matching: 1, suggested: 0 },
+    },
+    running: { match: true, clean: false },
+    items: [
+      item('m1', 'x', { status: 'matching', matching_started_at: started, original_filename: 'board-1.jpg' }),
+      item('q1', 'x', { status: 'uploaded', original_filename: 'board-2.jpg' }),
+      item('q2', 'x', { status: 'uploaded', original_filename: 'board-3.jpg' }),
+    ],
+  };
+  const respond = (b: unknown) => fetchMock.mockImplementation((url: string) => Promise.resolve({
+    ok: true, status: 200, json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? b : {}),
+  }));
+
+  it('shows the matching on Check when nothing is ready to check yet, with the photo being matched and the queue', async () => {
+    respond(matchingBatch);
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText('1 matching now · 2 queued')).toBeTruthy();
+    expect(screen.getByText('Matching 3 more in the background · new ones appear here')).toBeTruthy();
+    expect(screen.getByText('Nothing to check right now.')).toBeTruthy();
+    expect(screen.getByText('board-1.jpg')).toBeTruthy();
+    expect(screen.getByText(/^Matching · \d+ s$/)).toBeTruthy();
+    expect(screen.getByText('Next')).toBeTruthy();
+    expect(screen.getByText('#2 in queue')).toBeTruthy();
+    expect(screen.queryByText('Start matching')).toBeNull();
+  });
+
+  it('offers to start matching when photos are queued but nothing is running', async () => {
+    respond({
+      ...matchingBatch, running: { match: false, clean: false },
+      items: matchingBatch.items.map((i) => ({ ...i, status: 'uploaded' })),
+    });
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Start matching'));
+    // Two calls: opening the batch always resumes work (one), then the button (two).
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith('/batches/batch-1/process') && i?.method === 'POST').length).toBe(2));
+  });
+});
+
+describe('uploading switches to Matching', () => {
+  const upload = jest.requireMock('@/utils/bulkImageUpload');
+  const realPick = upload.pickPhotos;
+  const realUpload = upload.uploadAll;
+  afterEach(() => { upload.pickPhotos = realPick; upload.uploadAll = realUpload; });
+
+  it('opens the Matching tab as uploads start, and refreshes after the first photo lands', async () => {
+    let finish!: () => void;
+    upload.pickPhotos = async () => [{ key: 'k1', name: 'one.jpg', source: 'file://one.jpg' }, { key: 'k2', name: 'two.jpg', source: 'file://two.jpg' }];
+    upload.uploadAll = async (_b: string, _t: string, list: Array<{ key: string }>, onResult: (k: string, o: string) => void) => {
+      onResult(list[0].key, 'uploaded');
+      await new Promise<void>((r) => { finish = r; });
+    };
+    await render(<BulkImageBatchScreen />);
+    await screen.findByText('Choose photos');
+    const loads = () => fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith('/batches/batch-1') && !i?.method || String(u).endsWith('/batches/batch-1') && i?.method === 'GET').length;
+    const before = loads();
+    // Not awaited: the uploads stay in flight until finish() below.
+    const pressed = fireEvent.press(screen.getByText('Choose photos'));
+    // Switched straight away, before the uploads finish…
+    expect(await screen.findByText(/Nothing waiting to be matched/)).toBeTruthy();
+    // …and the batch was reloaded after the first photo, not after five.
+    await waitFor(() => expect(loads()).toBeGreaterThan(before));
+    finish();
+    await pressed;
+  });
+});
+
+describe('polling', () => {
+  it('checks every 4 s while photos await matching (10 s otherwise)', async () => {
+    const spy = jest.spyOn(globalThis, 'setInterval');
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? {
+        ...batch,
+        summary: { ...batch.summary, awaitingMatching: 1, counts: { ...batch.summary.counts, uploaded: 1 } },
+        items: [...batch.items, item('q', 'x', { status: 'uploaded' })],
+      } : url.includes('/items/') ? detail('a', 'Castle Mickey') : {}),
+    }));
+    await render(<BulkImageBatchScreen />);
+    await screen.findByText(/^Matching 1/);
+    await waitFor(() => expect(spy.mock.calls.some((c) => c[1] === 4_000)).toBe(true));
+    expect(spy.mock.calls.some((c) => c[1] === 10_000)).toBe(false);
+    spy.mockRestore();
+  });
+});
+
+describe('matchingView', () => {
+  const { matchingView, roughDuration } = jest.requireActual('../app/admin/bulk-images/[batchId]');
+  it('counts seconds so far and a rough time left across the running slots', () => {
+    const now = Date.parse('2026-12-09T12:00:30Z');
+    const v = matchingView([
+      { id: 'a', status: 'matching', matching_started_at: '2026-12-09T12:00:00Z' },
+      { id: 'b', status: 'matching', matching_started_at: '2026-12-09T12:00:20Z' },
+      { id: 'c', status: 'uploaded' }, { id: 'd', status: 'uploaded' }, { id: 'e', status: 'suggested' },
+    ], now);
+    expect(v.now.map((x: { seconds: number }) => x.seconds)).toEqual([30, 10]);
+    expect(v.queued).toHaveLength(2);
+    expect(v.etaSeconds).toBe(2 * 22);
+    expect(roughDuration(44)).toBe('under a minute');
+    expect(roughDuration(600)).toBe('about 10 min');
+  });
+});
+
+describe('All photos', () => {
+  const mixed = {
+    ...batch,
+    summary: {
+      ...batch.summary, total: 5, awaitingReview: 1, published: 1,
+      counts: { ...batch.summary.counts, suggested: 1, cleaning: 1, published: 1, failed: 1, uploaded: 1 },
+    },
+    items: [
+      item('r1', 'Castle Mickey', { original_filename: 'review-me.jpg' }),
+      item('c1', 'x', { status: 'cleaning', matched_pinhunt_id: 'PHUK-c1', matchedTitle: 'Stitch Pin', original_filename: 'cleaning.jpg' }),
+      item('p1', 'x', { status: 'published', matched_pinhunt_id: 'PHUK-p1', matchedTitle: 'Witch Minnie', original_filename: 'done.jpg' }),
+      item('f1', 'x', { status: 'failed', failed_stage: 'clean', error: 'Pixian timed out', original_filename: 'broken.jpg' }),
+      item('u1', 'x', { status: 'uploaded', original_filename: 'queued.jpg' }),
+    ],
+  };
+  beforeEach(() => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? mixed : url.includes('/items/') ? detail('r1', 'Castle Mickey') : {}),
+    }));
+  });
+
+  it('the Published chip lists the batch\'s published photos', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('All 5'));
+    await fireEvent.press(await screen.findByText('Published 1'));
+    expect(await screen.findByText('done.jpg')).toBeTruthy();
+    expect(screen.getByText('Witch Minnie')).toBeTruthy();
+    expect(screen.queryByText('broken.jpg')).toBeNull();
+  });
+
+  it('shows every photo with its status, and finds one by filename', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('All 5'));
+    expect(await screen.findByText('Failed at clean-up')).toBeTruthy();
+    expect(screen.getByText('Pixian timed out')).toBeTruthy();
+    expect(screen.getByText('Queued')).toBeTruthy();
+    expect(screen.getByText('Matched · to check')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Find a photo'), 'stitch');
+    expect(screen.getByText('cleaning.jpg')).toBeTruthy();
+    expect(screen.queryByText('done.jpg')).toBeNull();
+  });
+
+  it('shows confirmed photos being cleaned (from the header), not just a count', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText(/^Cleaning \d/));
+    expect(await screen.findByText('Being cleaned (1)')).toBeTruthy();
+    expect(screen.getByText('Stitch Pin')).toBeTruthy();
+  });
+});
+
+describe('filterAll', () => {
+  const { filterAll } = jest.requireActual('../app/admin/bulk-images/[batchId]');
+  it('groups statuses into stages and searches filename and pin', () => {
+    const rows = [
+      { status: 'flagged', original_filename: 'a.jpg', matchedTitle: null, matched_pinhunt_id: null, topCandidate: { pinhuntId: 'PHUK-1', title: 'Dumbo' } },
+      { status: 'skipped', original_filename: 'b.jpg', matchedTitle: null, matched_pinhunt_id: null, topCandidate: null },
+      { status: 'confirmed', original_filename: 'c.jpg', matchedTitle: 'Dumbo LE', matched_pinhunt_id: 'PHUK-2', topCandidate: null },
+    ];
+    expect(filterAll(rows, 'review', '')).toHaveLength(1);
+    expect(filterAll(rows, 'problems', '')).toHaveLength(1);
+    expect(filterAll(rows, 'cleaning', '')).toHaveLength(1);
+    expect(filterAll(rows, 'everything', 'dumbo')).toHaveLength(2);
+  });
+});
+
+describe('Edit crop from Review, then match again from the new crop', () => {
+  beforeEach(() => { jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(1000, 800)); });
+  const serve = () => fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+    const body = url.endsWith('/batches/batch-1') ? batch
+      : url.endsWith('/items/a/crop') ? { status: 'suggested', canRematch: true }
+      : url.endsWith('/items/a/rematch') ? { status: 'uploaded' }
+      : url.endsWith('/items/a') ? { ...detail('a', 'Castle Mickey'), crop: { sourceUrl: 'https://signed/a-original.jpg', box: [0.1, 0.1, 0.9, 0.9], saved: false } }
+      : url.endsWith('/items/b') ? detail('b', 'Minnie Macaron')
+      : {};
+    void init;
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  });
+  const called = (end: string) => fetchMock.mock.calls.some(([u]) => String(u).endsWith(end));
+
+  it('saves the crop of an undecided photo and offers to match it from the new crop, which sends it back to matching', async () => {
+    serve();
+    await openScreen();
+    await fireEvent.press(await screen.findByText('Edit crop'));
+    await fireEvent.press(await screen.findByText('Whole photo'));
+    await fireEvent.press(screen.getByText('Crop & clean'));
+    expect(await screen.findByText('Crop saved')).toBeTruthy();
+    expect(called('/items/a/rematch')).toBe(false);
+    await fireEvent.press(screen.getByText('Match from new crop'));
+    await waitFor(() => expect(called('/items/a/rematch')).toBe(true));
+    // It leaves Review: the next photo is shown.
+    expect(await screen.findByText('Minnie Macaron')).toBeTruthy();
+  });
+
+  it('"Use the same match" closes without matching again', async () => {
+    serve();
+    await openScreen();
+    await fireEvent.press(await screen.findByText('Edit crop'));
+    await fireEvent.press(await screen.findByText('Whole photo'));
+    await fireEvent.press(screen.getByText('Crop & clean'));
+    await fireEvent.press(await screen.findByText('Use the same match'));
+    await waitFor(() => expect(screen.queryByText('Crop saved')).toBeNull());
+    expect(called('/items/a/rematch')).toBe(false);
   });
 });

@@ -1098,7 +1098,7 @@ export interface CreateContributedImageInput {
 // ─── Feature flags & catalogue photo coverage (migration 039) ────────────────
 
 /** Gated feature keys — one row each in `feature_flags`. */
-export type FeatureKey = 'catalogue_contributions';
+export type FeatureKey = 'catalogue_contributions' | 'collector_board_scan';
 
 /**
  * Where a pin's current display photo came from:

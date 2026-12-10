@@ -171,6 +171,8 @@ export function supabaseAdminAlertStore(db: SupabaseClient, env: NodeJS.ProcessE
       return (rows ?? []).map((r) => ({ id: r.id, status: r.status, createdAt: r.created_at }));
     },
     async pinCounts(scanIds) {
+      // decision is NOT NULL, default 'undecided' (083), so the neq filter
+      // never drops an unreviewed item.
       // A failed count throws rather than queueing a wrong "0 pins" push that
       // its dedupe key would then keep. Ids go in chunks to keep URLs short.
       let found = 0;
@@ -227,17 +229,17 @@ export function startAdminAlerts(
           timers.delete(uploader);
           checkBoardBatch(store, scanId)
             .then((p) => { if (p) log.info({ push: p.title }, "Board batch push queued"); })
-            .catch((err) => console.warn("[push] board batch check failed:", err instanceof Error ? err.message : err));
+            .catch((err) => console.warn("[push] board batch check failed", err instanceof Error ? err.name : typeof err));
         }, opts.settleMs ?? BATCH_SETTLE_MS);
         t.unref?.();
         timers.set(uploader, t);
       })
-      .catch((err) => console.warn("[push] board lookup failed:", err instanceof Error ? err.message : err));
+      .catch((err) => console.warn("[push] board lookup failed", err instanceof Error ? err.name : typeof err));
   };
   const runQueue = () => {
     checkReviewQueue(store)
       .then((p) => { if (p.length) log.info({ recipients: p.length }, "Review queue pushes queued"); })
-      .catch((err) => console.warn("[push] review queue check failed:", err instanceof Error ? err.message : err));
+      .catch((err) => console.warn("[push] review queue check failed", err instanceof Error ? err.name : typeof err));
   };
   runQueue();
   const interval = setInterval(runQueue, opts.queueCheckMs ?? QUEUE_CHECK_MS);

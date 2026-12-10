@@ -68,7 +68,7 @@ describe("editing a bulk photo's crop", () => {
   it("saves the box, clears the old clean-up and sends the photo back to be cleaned", async () => {
     const res = await crop({ box: [0.25, 0.5, 0.75, 1], on: "source" });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: "confirmed" });
+    expect(res.body).toEqual({ status: "confirmed", canRematch: false });
     expect(item()).toMatchObject({ status: "confirmed", cleaned_path: null, cleaned_sha256: null });
     expect(item().description).toMatchObject({
       characters: ["Stitch"], hint: { title: "Stitch" },
@@ -106,5 +106,13 @@ describe("editing a bulk photo's crop", () => {
     const res = await crop({ box: [0, 0, 0.5, 0.5] });
     expect(res.status).toBe(200);
     [0.5, 0, 0.75, 0.5].forEach((v, i) => expect(adminBox()[i]).toBeCloseTo(v));
+  });
+  it("offers to match an undecided photo again from the new crop, keeping its review state", async () => {
+    Object.assign(item(), { status: "suggested", matched_pinhunt_id: null, cleaned_path: null, cleaned_sha256: null, pixian_calls: 0 });
+    const res = await crop({ box: [0.2, 0.2, 0.8, 0.8], on: "source" });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: "suggested", canRematch: true });
+    expect(item().status).toBe("suggested");
+    expect(adminBox()).toEqual([0.2, 0.2, 0.8, 0.8]);
   });
 });

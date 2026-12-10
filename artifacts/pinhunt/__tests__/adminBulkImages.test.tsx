@@ -786,3 +786,43 @@ describe('filterAll', () => {
     expect(filterAll(rows, 'everything', 'dumbo')).toHaveLength(2);
   });
 });
+
+describe('Edit crop from Review, then match again from the new crop', () => {
+  beforeEach(() => { jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(1000, 800)); });
+  const serve = () => fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+    const body = url.endsWith('/batches/batch-1') ? batch
+      : url.endsWith('/items/a/crop') ? { status: 'suggested', canRematch: true }
+      : url.endsWith('/items/a/rematch') ? { status: 'uploaded' }
+      : url.endsWith('/items/a') ? { ...detail('a', 'Castle Mickey'), crop: { sourceUrl: 'https://signed/a-original.jpg', box: [0.1, 0.1, 0.9, 0.9], saved: false } }
+      : url.endsWith('/items/b') ? detail('b', 'Minnie Macaron')
+      : {};
+    void init;
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  });
+  const called = (end: string) => fetchMock.mock.calls.some(([u]) => String(u).endsWith(end));
+
+  it('saves the crop of an undecided photo and offers to match it from the new crop, which sends it back to matching', async () => {
+    serve();
+    await openScreen();
+    await fireEvent.press(await screen.findByText('Edit crop'));
+    await fireEvent.press(await screen.findByText('Whole photo'));
+    await fireEvent.press(screen.getByText('Crop & clean'));
+    expect(await screen.findByText('Crop saved')).toBeTruthy();
+    expect(called('/items/a/rematch')).toBe(false);
+    await fireEvent.press(screen.getByText('Match from new crop'));
+    await waitFor(() => expect(called('/items/a/rematch')).toBe(true));
+    // It leaves Review: the next photo is shown.
+    expect(await screen.findByText('Minnie Macaron')).toBeTruthy();
+  });
+
+  it('Keep current match closes without matching again', async () => {
+    serve();
+    await openScreen();
+    await fireEvent.press(await screen.findByText('Edit crop'));
+    await fireEvent.press(await screen.findByText('Whole photo'));
+    await fireEvent.press(screen.getByText('Crop & clean'));
+    await fireEvent.press(await screen.findByText('Keep current match'));
+    await waitFor(() => expect(screen.queryByText('Crop saved')).toBeNull());
+    expect(called('/items/a/rematch')).toBe(false);
+  });
+});

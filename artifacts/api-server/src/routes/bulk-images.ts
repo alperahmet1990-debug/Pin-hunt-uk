@@ -1016,7 +1016,9 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
     }).eq("id", item.id).eq("status", item.status);
     if (error) throw new Error(error.message);
     if (needsClean) void kick(item.batch_id, ["clean"]).catch(() => {});
-    res.json({ status: needsClean ? "confirmed" : item.status });
+    const status = needsClean ? "confirmed" : item.status;
+    // An undecided photo can be matched again from the new crop (POST /rematch); the editor offers it.
+    res.json({ status, canRematch: REMATCHABLE.includes(status) });
   } catch (err) { fail(res, err); }
 });
 

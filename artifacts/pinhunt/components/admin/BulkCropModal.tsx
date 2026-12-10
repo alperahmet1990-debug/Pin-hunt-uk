@@ -12,6 +12,9 @@
  * kept in the cleaned result. A published photo is cleaned again and its pin
  * keeps the old photo until the new one is published.
  *
+ * After saving a photo that isn't confirmed yet, it offers to match it again
+ * from the new crop (POST /items/:id/rematch); a confirmed one is just cleaned again.
+ *
  * If the first upload can't be loaded (older API), the current photo is
  * shown with no box and the box is sent as drawn on it, as before.
  */
@@ -97,7 +100,12 @@ function Btn({ label, onPress, primary, disabled, icon }: {
 
 const CHANGED = '#E0A100';
 
-export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: () => void; onDone: () => void }) {
+/** What saving reported: the photo's status, and whether it can be matched again from the new crop. */
+export interface CropResult { status: string; canRematch?: boolean }
+
+export function CropModal({ item, onClose, onDone }: {
+  item: CropItem; onClose: () => void; onDone: (result?: CropResult) => void;
+}) {
   const colors = useColors();
   const api = useAdminFetch();
   const win = useWindowDimensions();
@@ -107,6 +115,8 @@ export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: 
   const [box, setBox] = useState<Box | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Saved an undecided photo: ask whether to match it again from the new crop. */
+  const [saved, setSaved] = useState<CropResult | null>(null);
   const dragStart = useRef<Box | null>(null);
   const drawFrom = useRef<{ x: number; y: number } | null>(null);
 
@@ -159,10 +169,22 @@ export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: 
     setBusy(true);
     setError(null);
     try {
-      await api(`/items/${item.id}/crop`, { box: fromBox(box), ...(start?.source ? { on: 'source' } : {}) });
-      onDone();
+      const r = (await api(`/items/${item.id}/crop`, { box: fromBox(box), ...(start?.source ? { on: 'source' } : {}) })) as CropResult;
+      if (r?.canRematch) { setSaved(r); setBusy(false); return; }
+      onDone(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not crop the photo.');
+      setBusy(false);
+    }
+  };
+
+  const matchAgain = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onDone((await api(`/items/${item.id}/rematch`, {})) as CropResult);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not match the photo again.');
       setBusy(false);
     }
   };
@@ -187,6 +209,19 @@ export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: 
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.cropBackdrop}>
         <View style={[styles.cropSheet, { backgroundColor: colors.homeSurface }]}>
+          {saved ? (
+            <>
+              <Text style={[styles.h3, { color: colors.homeInk }]}>Crop saved</Text>
+              <Text style={[styles.meta, { color: colors.homeMuted }]}>
+                The new crop is what will be cleaned and published. Match the photo again from the new crop? It counts against the daily AI limit.
+              </Text>
+              {error && <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text>}
+              <View style={styles.rowWrap}>
+                <Btn label="Keep current match" onPress={() => onDone(saved)} disabled={busy} />
+                <Btn primary icon="refresh-cw" label={busy ? 'Matching…' : 'Match from new crop'} onPress={matchAgain} disabled={busy} />
+              </View>
+            </>
+          ) : (<>
           <Text style={[styles.h3, { color: colors.homeInk }]}>{start?.saved ? 'Edit the crop' : 'Crop to the pin'}</Text>
           <Text style={[styles.meta, { color: colors.homeMuted }]}>
             {box
@@ -237,6 +272,7 @@ export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: 
             )}
             <Btn primary icon="crop" label={busy ? 'Cropping…' : start?.saved ? 'Save crop & clean' : 'Crop & clean'} onPress={submit} disabled={busy || !ok} />
           </View>
+          </>)}
         </View>
       </View>
     </Modal>

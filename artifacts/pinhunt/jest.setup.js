@@ -53,6 +53,7 @@ jest.mock('expo-notifications', () => {
     getPermissionsAsync: jest.fn(() => Promise.resolve(state().permission || { granted: false, canAskAgain: true, status: 'undetermined' })),
     requestPermissionsAsync: jest.fn(() => Promise.resolve(state().answer || { granted: false, canAskAgain: false, status: 'denied' })),
     getExpoPushTokenAsync: jest.fn(() => Promise.resolve({ type: 'expo', data: state().token || 'ExponentPushToken[testtesttesttesttestte]' })),
+    unregisterForNotificationsAsync: jest.fn(() => Promise.resolve()),
     getLastNotificationResponse: jest.fn(() => state().launch || null),
     clearLastNotificationResponse: jest.fn(() => { state().launch = null; }),
     addNotificationResponseReceivedListener: jest.fn((fn) => {

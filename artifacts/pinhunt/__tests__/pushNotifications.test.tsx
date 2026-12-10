@@ -7,7 +7,7 @@ import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import { ASKED_KEY, askOnce, forgetDevice, pushRoute, registerIfAllowed, TOKEN_KEY } from '@/lib/pushNotifications';
+import { ASKED_KEY, askOnce, forgetDevice, LAST_USER_KEY, pushRoute, registerIfAllowed, TOKEN_KEY } from '@/lib/pushNotifications';
 
 const mockPush = jest.fn();
 let mockNavKey: string | undefined = 'root';
@@ -136,12 +136,20 @@ describe('registerIfAllowed and forgetDevice', () => {
     expect(await AsyncStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
-  it('a failed removal keeps the token on the device, so it is not lost', async () => {
+  it('a failed removal stops delivery on the phone itself', async () => {
     await AsyncStorage.setItem(TOKEN_KEY, TOKEN);
     fetchMock.mockResolvedValue({ ok: false, status: 401, json: async () => ({}) });
     await forgetDevice('access-1');
     expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
-    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBe(TOKEN);
+    expect(Notifications.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
+  it('a successful removal leaves the phone registered with the OS', async () => {
+    await AsyncStorage.setItem(TOKEN_KEY, TOKEN);
+    await forgetDevice('access-1');
+    expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
   it('signing out while a registration is in flight takes the token off that account', async () => {
@@ -207,6 +215,23 @@ describe('PushNotificationsHandler', () => {
     mockSession = null;
     await act(async () => { await rerender(<PushNotificationsHandler />); });
     await act(async () => N.__tap({ tradeId: 'tr-3' }));
+    mockSession = { access_token: 'access-2', user: { id: 'u2' } };
+    await act(async () => { await rerender(<PushNotificationsHandler />); });
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('a session that ended without signing out: the token left behind is released', async () => {
+    await AsyncStorage.setItem(TOKEN_KEY, TOKEN);
+    await render(<PushNotificationsHandler />);
+    await waitFor(() => expect(Notifications.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1));
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a tap that launches the app signed out opens only for the account last signed in', async () => {
+    await AsyncStorage.setItem(LAST_USER_KEY, 'u1');
+    push().launch = { notification: { request: { content: { data: { tradeId: 'tr-5' } } } } };
+    const { rerender } = await render(<PushNotificationsHandler />);
     mockSession = { access_token: 'access-2', user: { id: 'u2' } };
     await act(async () => { await rerender(<PushNotificationsHandler />); });
     expect(mockPush).not.toHaveBeenCalled();

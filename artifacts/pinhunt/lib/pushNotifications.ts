@@ -10,9 +10,9 @@
  *    and on each app start while signed in (PushNotificationsHandler);
  *  - signing out removes this device's token before the session ends, so the
  *    next person to use the phone doesn't get the last account's messages.
- *    The device forgets its token only once the server has removed it; if
- *    that fails, the next sign-in's registration moves the token to the new
- *    account (the server keys tokens by token, not by account);
+ *    If the server can't remove it (offline, too slow, no session), the phone
+ *    stops push delivery itself (releaseDevice), so it never keeps showing
+ *    the signed-out account's pushes; the next sign-in registers it again;
  *  - tapping a notification opens the conversation, trade or review lane
  *    (pushRoute), checking what the push says before using it.
  */
@@ -29,6 +29,8 @@ import type { LaneKey } from '@/lib/adminReview';
 export const ASKED_KEY = 'pinhunt.push.asked';
 /** The token this device last registered, so sign-out can remove it. */
 export const TOKEN_KEY = 'pinhunt.push.token';
+/** The last account signed in on this device (a user id), for tap routing. */
+export const LAST_USER_KEY = 'pinhunt.push.lastUser';
 
 const LANES: readonly LaneKey[] = [
   'reported_content', 'trade_problems', 'seller_matches', 'contributed_photos',
@@ -106,6 +108,12 @@ export async function registerIfAllowed(accessToken: string | undefined): Promis
       return false;
     }
     await AsyncStorage.setItem(TOKEN_KEY, token);
+    if (signOuts !== started) {
+      // A sign-out landed while the token was being saved.
+      await removeOnServer(token, accessToken);
+      await AsyncStorage.removeItem(TOKEN_KEY);
+      return false;
+    }
     return true;
   } catch {
     // Retried on the next sign-in or app start; push is never in the way.
@@ -166,10 +174,25 @@ async function removeOnServer(token: string, accessToken: string): Promise<boole
 }
 
 /**
+ * Stops push delivery on this device without the server: the push token stops
+ * working (the server drops it at its next send), and the device forgets it.
+ * The next sign-in with permission registers a new one. Never throws.
+ */
+export async function releaseDevice(): Promise<void> {
+  try {
+    if (pushSupported()) await Notifications.unregisterForNotificationsAsync();
+  } catch {
+    // Nothing more the device can do.
+  }
+  await AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
+}
+
+/**
  * On sign-out, before the session ends: removes this device's token from the
- * account. Uses a fresh access token (the one in context may have expired).
- * The device forgets the token only once the server confirms; otherwise the
- * next sign-in's registration moves it to whoever signs in. Never throws.
+ * account, using a fresh access token (the one in context may have expired).
+ * If the server can't confirm the removal, the device releases the token
+ * itself, so it never goes on showing the signed-out account's pushes.
+ * Never throws.
  */
 export async function forgetDevice(accessToken: string | undefined): Promise<void> {
   signOuts += 1;
@@ -177,9 +200,12 @@ export async function forgetDevice(accessToken: string | undefined): Promise<voi
     const token = await AsyncStorage.getItem(TOKEN_KEY);
     if (!token) return;
     const fresh = (await currentAccessToken()) ?? accessToken;
-    if (!fresh) return;
-    if (await removeOnServer(token, fresh)) await AsyncStorage.removeItem(TOKEN_KEY);
+    if (fresh && (await removeOnServer(token, fresh))) {
+      await AsyncStorage.removeItem(TOKEN_KEY);
+      return;
+    }
+    await releaseDevice();
   } catch {
-    // Signing out must never fail because of this.
+    await releaseDevice();
   }
 }

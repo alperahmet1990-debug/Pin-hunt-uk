@@ -111,6 +111,27 @@ describe("published photos routes", () => {
     expect(state.count).toHaveBeenCalledTimes(1);
   });
 
+  it("still lists the photos, without a total, when the count fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    state.list.mockResolvedValue({
+      nextOffset: null,
+      photos: [{
+        item: { id: "a", batch_id: "B", status: "published", original_path: "B/a/original.jpg", cleaned_path: null, published_at: "2026-12-07T10:00:00Z" },
+        pin: { id: "pa", pinhuntId: "PHUK-A", title: "Zootopia", imageUrl: "https://cdn/a.jpg" },
+        supplier: "Seller", problems: [], state: "live",
+      }],
+    });
+    state.count.mockRejectedValue(new Error("bulk_image_items: timeout"));
+    const res = await get("?filter=all");
+    expect(res.status).toBe(200);
+    expect(res.body.photos).toHaveLength(1);
+    expect(res.body.photos[0]).toMatchObject({ id: "a", pinhuntId: "PHUK-A" });
+    expect(res.body).not.toHaveProperty("total");
+    expect(state.count).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it("gives no total on the Needs fixing list, and doesn't count", async () => {
     state.list.mockResolvedValue({ nextOffset: null, photos: [] });
     state.count.mockResolvedValue(1474);

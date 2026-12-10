@@ -179,8 +179,17 @@ function StateChips({ state, setState, counts }: { state: ReviewState; setState:
 
 function Listing({ title, url }: { title: string | null; url: string | null }) {
   const colors = useColors();
-  // Only https eBay / Pin & Pop links may be opened; anything else is hidden.
-  if (!isSafeListingUrl(url)) return null;
+  if (!title && !url) return null;
+  // Only https eBay / Pin & Pop links may be opened. Otherwise the title
+  // still shows, as plain text with no link.
+  if (!isSafeListingUrl(url)) {
+    if (!title) return null;
+    return (
+      <View testID="listing-title" style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+        <Text style={[liveStyles.meta, { color: colors.homeMuted, flex: 1 }]} numberOfLines={2}>{title}</Text>
+      </View>
+    );
+  }
   return (
     <Pressable onPress={() => Linking.openURL(url)} accessibilityRole="link"
       accessibilityLabel={`eBay listing: ${title ?? 'open'}`} hitSlop={linkHitSlop(17)}

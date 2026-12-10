@@ -1,5 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 import { EbayReviewPanel } from '../components/admin/live/EbayReviewPanel';
 
 jest.setTimeout(20_000);
@@ -148,20 +149,31 @@ describe('Live photos · eBay, to check', () => {
     expect(bodyOf('/review/pins/n1/remove')).toEqual({ reason: 'Not a real release' });
   });
 
-  it('opens only safe listing links and hides the rest', async () => {
+  it('links a safe listing and shows an unsafe or missing link as plain text', async () => {
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url: string, init?: unknown) => (String(url).includes('/review/photos?state=to_review')
-      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ total: 3, nextOffset: null, photos: [
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ total: 4, nextOffset: null, photos: [
         photo('a'),
         photo('x', { listingTitle: 'Script link', listingUrl: 'javascript:alert(1)' }),
         photo('h', { listingTitle: 'Plain http', listingUrl: 'http://www.ebay.com/itm/1' }),
+        photo('n', { listingTitle: 'No link', listingUrl: null }),
       ] }) })
       : base(url, init)));
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
     await render(<EbayReviewPanel />);
-    expect(await screen.findByLabelText('eBay listing: Listing a')).toBeTruthy();
-    expect(screen.getByText('Pin x')).toBeTruthy();
-    expect(screen.queryByText('Script link')).toBeNull();
-    expect(screen.queryByText('Plain http')).toBeNull();
+    // Safe: a link that opens the listing.
+    const link = await screen.findByLabelText('eBay listing: Listing a');
+    await fireEvent.press(link);
+    expect(open).toHaveBeenCalledWith('https://www.ebay.com/itm/a');
+    // Unsafe or missing: the title still shows, but nothing opens it.
+    for (const title of ['Script link', 'Plain http', 'No link']) {
+      expect(screen.getByText(title)).toBeTruthy();
+      expect(screen.queryByLabelText(`eBay listing: ${title}`)).toBeNull();
+    }
+    open.mockClear();
+    await fireEvent.press(screen.getByText('Script link'));
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
   });
 
   it('opens the pin page', async () => {

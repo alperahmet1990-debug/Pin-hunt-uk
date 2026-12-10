@@ -51,15 +51,17 @@ export default function LivePhotosScreen() {
 
   // "Seller pull (N)": the photos pulled across every seller. Left off if the call fails.
   useEffect(() => {
+    if (!token) return;
     let live = true;
     sellerApi<{ sellers: Seller[] }>('/admin/bulk-images/seller-photos/sellers')
       .then((r) => { if (live) setPullTotal(r.sellers.reduce((t, s) => t + s.total, 0)); })
       .catch(() => {});
     return () => { live = false; };
-  }, [sellerApi]);
+  }, [sellerApi, token]);
 
   // "All N": the total on the first page of GET /published. Plain "All" on an older server.
   useEffect(() => {
+    if (!token) return;
     let live = true;
     fetchPublishedTotal(token).then((n) => { if (live) setAllTotal(n); }).catch(() => {});
     return () => { live = false; };

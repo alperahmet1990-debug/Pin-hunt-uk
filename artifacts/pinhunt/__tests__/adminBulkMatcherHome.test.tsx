@@ -23,7 +23,8 @@ jest.mock('expo-router', () => ({
   Redirect: ({ href }: { href: unknown }) => { mockRedirect(href); return null; },
   Stack: { Screen: () => null },
 }));
-jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_token: 'token' } }) }));
+let mockSession: { access_token: string } | null = { access_token: 'token' };
+jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: mockSession }) }));
 jest.mock('@/utils/bulkImageUpload', () => ({ filesToUploads: () => [], pickPhotos: async () => [], uploadAll: async () => {} }));
 
 const counts = (o: Record<string, number>) => ({
@@ -226,6 +227,20 @@ describe('Live photos', () => {
     expect(await screen.findByText('Dream499 35,500')).toBeTruthy();
     expect(screen.queryByTestId('live-filters')).toBeNull();
     expect(mockSetParams).toHaveBeenLastCalledWith({ view: 'seller', filter: 'all' });
+  });
+
+  it('asks for no counts while signed out', async () => {
+    mockSession = null;
+    try {
+      await render(<LivePhotosScreen />);
+      expect(screen.getByText('Seller pull')).toBeTruthy();
+      const asked = fetchMock.mock.calls.map(([u]) => String(u));
+      expect(asked.some((u) => u.includes('/seller-photos/sellers'))).toBe(false);
+      expect(asked.some((u) => u.includes('/published?filter=all'))).toBe(false);
+      expect(within(screen.getByTestId('live-filters')).getByText('All')).toBeTruthy();
+    } finally {
+      mockSession = { access_token: 'token' };
+    }
   });
 
   it('opens on the filter in the address', async () => {

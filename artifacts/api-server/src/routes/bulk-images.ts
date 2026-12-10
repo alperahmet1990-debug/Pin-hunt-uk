@@ -1193,9 +1193,15 @@ router.get("/admin/bulk-images/published", guard, async (req, res) => {
     const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0);
     const flaggedOnly = req.query.filter !== "all";
     // The All list's first page also carries the total that went live (Live photos' "All" count).
+    // Best effort: if the count fails, the list still loads, just without `total`.
     const [{ photos, nextOffset }, total] = await Promise.all([
       listPublishedPhotos(db, { flaggedOnly, offset }),
-      !flaggedOnly && offset === 0 ? countPublishedPhotos(db) : Promise.resolve(undefined),
+      !flaggedOnly && offset === 0
+        ? countPublishedPhotos(db).catch((err): undefined => {
+            console.warn("[bulk-images] couldn't count published photos:", err instanceof Error ? err.message : err);
+            return undefined;
+          })
+        : Promise.resolve(undefined),
     ]);
     const urls = await signed(db, photos.flatMap((p) => [p.item.original_path, p.state === "live" ? "" : p.item.cleaned_path ?? ""]));
     res.json({

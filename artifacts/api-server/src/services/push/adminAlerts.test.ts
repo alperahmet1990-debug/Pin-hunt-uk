@@ -166,4 +166,29 @@ describe("startAdminAlerts", () => {
     expect(store.queued).toHaveLength(1);
     a.stop();
   });
+
+  it("one timer per uploader: each finished board restarts it, and collector boards start none", async () => {
+    vi.useFakeTimers();
+    const store = new FakeStore();
+    for (const id of ["b1", "b2"]) store.boards.set(id, { id, createdBy: ADMIN, mode: "catalogue_capture" });
+    for (let i = 0; i < 50; i++) store.boards.set(`c${i}`, { id: `c${i}`, createdBy: CREATOR, mode: "collector" });
+    store.finished = [board("b1"), board("b2", "ready", "2026-12-08T09:01:00Z")];
+    let checks = 0;
+    const realBoard = store.board.bind(store);
+    store.board = async (id: string) => { checks += 1; return realBoard(id); };
+    const logged: object[] = [];
+    const a = startAdminAlerts({ info: (o) => { logged.push(o); } }, () => store, { PUSH_NOTIFICATIONS_ENABLED: "true" }, { settleMs: 60_000, queueCheckMs: 10_000_000 });
+    a.onBoardFinished("b1");
+    for (let i = 0; i < 50; i++) a.onBoardFinished(`c${i}`);
+    await vi.advanceTimersByTimeAsync(40_000);
+    a.onBoardFinished("b2"); // restarts the uploader's timer
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(store.queued).toEqual([]);
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(store.queued).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(1); // only the daily queue check is left
+    expect(checks).toBe(53); // one lookup per finished board, plus the batch check's own
+    expect(logged).toContainEqual({ push: "2 boards matched" });
+    a.stop();
+  });
 });

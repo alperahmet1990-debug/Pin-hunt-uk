@@ -5,8 +5,10 @@
  *                    (none of theirs still queued or processing), one push
  *                    to that admin for every board finished since their last
  *                    such push: never one per board. Checked BATCH_SETTLE_MS
- *                    after each board finishes, so the gaps between uploads
- *                    in a drop don't split it. Collectors' boards never count.
+ *                    after that admin's latest board finishes (one timer per
+ *                    uploader), so the gaps between uploads in a drop don't
+ *                    split it. Collectors' boards are dropped at once, with
+ *                    no timer.
  *   Review queue     Every QUEUE_CHECK_MS, the review queue each admin can
  *                    see (the App Creator sees more lanes, as on Admin home)
  *                    is counted; above QUEUE_THRESHOLD, one push, at most once
@@ -211,16 +213,26 @@ export function startAdminAlerts(
 ): { onBoardFinished: (scanId: string) => void; stop: () => void } {
   if (!pushEnabled(env)) return { onBoardFinished: () => {}, stop: () => {} };
   const store = makeStore();
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+  // One pending check per uploader: each of their finished boards restarts it.
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  let stopped = false;
   const onBoardFinished = (scanId: string) => {
-    const t = setTimeout(() => {
-      timers.delete(t);
-      checkBoardBatch(store, scanId)
-        .then((p) => { if (p) log.info({ boards: 1 }, "Board batch push queued"); })
-        .catch((err) => console.warn("[push] board batch check failed:", err instanceof Error ? err.message : err));
-    }, opts.settleMs ?? BATCH_SETTLE_MS);
-    t.unref?.();
-    timers.add(t);
+    store.board(scanId)
+      .then((board) => {
+        if (stopped || !board || board.mode !== "catalogue_capture") return;
+        const uploader = board.createdBy;
+        const prev = timers.get(uploader);
+        if (prev) clearTimeout(prev);
+        const t = setTimeout(() => {
+          timers.delete(uploader);
+          checkBoardBatch(store, scanId)
+            .then((p) => { if (p) log.info({ push: p.title }, "Board batch push queued"); })
+            .catch((err) => console.warn("[push] board batch check failed:", err instanceof Error ? err.message : err));
+        }, opts.settleMs ?? BATCH_SETTLE_MS);
+        t.unref?.();
+        timers.set(uploader, t);
+      })
+      .catch((err) => console.warn("[push] board lookup failed:", err instanceof Error ? err.message : err));
   };
   const runQueue = () => {
     checkReviewQueue(store)
@@ -233,8 +245,9 @@ export function startAdminAlerts(
   return {
     onBoardFinished,
     stop: () => {
+      stopped = true;
       clearInterval(interval);
-      for (const t of timers) clearTimeout(t);
+      for (const t of timers.values()) clearTimeout(t);
       timers.clear();
     },
   };

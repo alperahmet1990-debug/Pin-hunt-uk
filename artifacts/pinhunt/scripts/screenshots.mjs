@@ -96,6 +96,8 @@ const DEMO_STORAGE = {
 };
 
 // ── Build ───────────────────────────────────────────────────────────────
+const HARNESS_API_BASE = 'http://127.0.0.1:9/api';
+
 function exportWeb(sourceAppDir, outDir) {
   rmSync(outDir, { recursive: true, force: true });
   const env = {
@@ -104,15 +106,16 @@ function exportWeb(sourceAppDir, outDir) {
     EXPO_PUBLIC_DEMO_MODE: '1',
     EXPO_PUBLIC_SUPABASE_URL: '',
     EXPO_PUBLIC_SUPABASE_ANON_KEY: '',
-    EXPO_PUBLIC_API_BASE_URL: 'http://127.0.0.1:9/api',
+    EXPO_PUBLIC_API_BASE_URL: HARNESS_API_BASE,
     CI: '1',
   };
   console.log(`Exporting web build from ${path.relative(repoRoot, sourceAppDir) || '.'} …`);
-  const r = spawnSync('pnpm', ['exec', 'expo', 'export', '--platform', 'web', '--output-dir', outDir], { cwd: sourceAppDir, env, stdio: ['ignore', 'ignore', 'inherit'] });
+  const r = spawnSync('pnpm', ['exec', 'expo', 'export', '--platform', 'web', '--output-dir', outDir], { cwd: sourceAppDir, env: withOwnMetroCache(env), stdio: ['ignore', 'ignore', 'inherit'] });
   if (r.status !== 0) throw new Error('expo export failed');
-  const bundle = readdirSync(path.join(outDir, '_expo/static/js/web')).map(f => readFileSync(path.join(outDir, '_expo/static/js/web', f), 'utf8')).join('\n');
+  const bundle = readWebBundle(outDir);
   const leaked = bundle.match(/https:\/\/(?!placeholder\.)[a-z0-9]{10,}\.supabase\.co/);
   if (leaked) throw new Error(`Refusing to continue: a real Supabase URL is in the bundle (${leaked[0]}).`);
+  assertInlined(bundle, { EXPO_PUBLIC_API_BASE_URL: HARNESS_API_BASE }); // else API stubs are never reached
 }
 
 function prepareBaseWorktree(ref) {
@@ -196,6 +199,7 @@ export function identifyBody(route) {
 
 export { apiReply } from './lib/apiReply.mjs';
 import { apiReply } from './lib/apiReply.mjs';
+import { assertInlined, readWebBundle, withOwnMetroCache } from './lib/metroCache.mjs';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 

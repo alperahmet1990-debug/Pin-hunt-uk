@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertInlined, readWebBundle, withOwnMetroCache } from './lib/metroCache.mjs';
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -26,8 +27,10 @@ if (!args.includes('--skip-export')) {
   rmSync(outDir, { recursive: true, force: true });
   const env = { ...process.env, EXPO_PUBLIC_DEMO_MODE: '1', EXPO_PUBLIC_DEMO_ADMIN: '1', EXPO_PUBLIC_RESEARCH_PREVIEW: 'static',
     EXPO_PUBLIC_SUPABASE_URL: '', EXPO_PUBLIC_SUPABASE_ANON_KEY: '', EXPO_PUBLIC_API_BASE_URL: '/api' };
-  const r = spawnSync('pnpm', ['exec', 'expo', 'export', '--platform', 'web', '--output-dir', outDir], { cwd: appDir, env, stdio: ['ignore', 'ignore', 'inherit'] });
+  const r = spawnSync('pnpm', ['exec', 'expo', 'export', '--platform', 'web', '--output-dir', outDir], { cwd: appDir, env: withOwnMetroCache(env), stdio: ['ignore', 'ignore', 'inherit'] });
   if (r.status !== 0) { console.error('expo export failed'); process.exit(1); }
+  // A stale shared Metro cache could inline another build's API base (scripts/lib/metroCache.mjs).
+  try { assertInlined(readWebBundle(outDir), { EXPO_PUBLIC_API_BASE_URL: '/api' }); } catch (e) { console.error(e.message); process.exit(1); }
 }
 
 // 2. Research data: the run files merged into one, pins only (sets are derived from the pins on screen).

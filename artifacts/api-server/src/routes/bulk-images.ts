@@ -77,6 +77,7 @@ import { ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, type AutoConfirmL
 import { AUTOMATION_PAUSED_CODE, AUTOMATION_PAUSED_MESSAGE, bulkAutomationPaused } from "../services/bulkImages/automation";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 import { cleanQuery, listSellerPhotos, listSellers, parseCheck, parseStatus } from "../services/bulkImages/sellerPhotos";
+import { listPublishedToday } from "../services/bulkImages/publishedToday";
 
 const router: IRouter = Router();
 
@@ -1269,6 +1270,15 @@ router.get("/admin/bulk-images/seller-photos", guard, async (req, res) => {
       q: cleanQuery(req.query.q),
       offset: Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0),
     }));
+  } catch (err) { fail(res, err); }
+});
+
+// ── Published today (read only): every pin photo that went live today, UK time ─
+// Matcher, board scans, admin and contributor photos. services/bulkImages/publishedToday.ts.
+
+router.get("/admin/bulk-images/published-today", guard, async (_req, res) => {
+  try {
+    res.json(await listPublishedToday(getServiceClient()));
   } catch (err) { fail(res, err); }
 });
 

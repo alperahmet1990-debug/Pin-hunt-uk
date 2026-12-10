@@ -5,7 +5,7 @@ import { createFakeDb } from "./fakeDb.test-helper";
 import { BUCKET } from "./pipeline";
 import { publicPathFor, publishItem } from "./publish";
 import { recordPublished } from "./publishQueue";
-import { isOwnPublicUrl, listPublishedPhotos, photoProblems, takeDownPhoto, TakeDownError } from "./publishedPhotos";
+import { isOwnPublicUrl, listPublishedPhotos, photoProblems, takeDownPhoto, TakeDownError, countPublishedPhotos } from "./publishedPhotos";
 
 const url = (pin: string, item: string, suffix = "") => `https://cdn.test/storage/v1/object/public/pin-catalogue/${pin}/bulk-${item}${suffix}.jpg`;
 
@@ -95,6 +95,14 @@ describe("listPublishedPhotos", () => {
     expect(first.photos.map((p) => p.item.id)).toEqual(["a"]);
     const second = await listPublishedPhotos(fake.db, { flaggedOnly: false, limit: 1, offset: first.nextOffset! });
     expect(second.photos.map((p) => p.item.id)).toEqual(["b"]);
+  });
+});
+
+describe("countPublishedPhotos", () => {
+  it("counts every matcher photo that went live and isn't taken down, without reading rows", async () => {
+    const { fake } = setup();
+    // a, b, c (published) and d (being cleaned again); e never went live.
+    expect(await countPublishedPhotos(fake.db)).toBe(4);
   });
 });
 

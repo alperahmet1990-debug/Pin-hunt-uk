@@ -23,7 +23,7 @@ import { useCollection } from '@/context/CollectionContext';
 import { getPinImageSource } from '@/utils/pinImage';
 import type { ImageInsights, ScanTiming } from '@/utils/identifyPin';
 import { radius, spacing } from '@/constants/theme';
-import { alternatives, awaitingPick, initialResult, notIt, promote, resultHeading } from './scanResult';
+import { alternatives, awaitingPick, initialResult, notIt, promote, resultHeading } from './scanResultState';
 
 export interface ScanCandidate {
   pin: CataloguePin;

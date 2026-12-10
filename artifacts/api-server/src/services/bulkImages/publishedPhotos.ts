@@ -172,6 +172,19 @@ export async function listPublishedPhotos(
   return { photos, nextOffset: offset };
 }
 
+/**
+ * How many matcher photos have gone live and are not taken down: the "All"
+ * count for Live photos (#1056). One head count, no rows read. It counts
+ * items, so a photo whose pin has since been given another picture is still
+ * included: an upper bound on what listPublishedPhotos(all) can list.
+ */
+export async function countPublishedPhotos(db: SupabaseClient): Promise<number> {
+  const { count, error } = await db.from("bulk_image_items").select("id", { count: "exact", head: true })
+    .in("status", [...STILL_SHOWN_STATUSES]).not("published_at", "is", null);
+  if (error) throw new Error(`bulk_image_items: ${error.message}`);
+  return count ?? 0;
+}
+
 export class TakeDownError extends Error {
   constructor(message: string, readonly status: 404 | 409) {
     super(message);

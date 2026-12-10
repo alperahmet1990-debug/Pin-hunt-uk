@@ -1,10 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import SellerPhotosScreen, { photosPath } from '../app/admin/bulk-images/seller-photos';
+import { SellerPullPanel, photosPath } from '../components/admin/live/SellerPullPanel';
 
 jest.setTimeout(20_000);
 
-// Admin → Bulk Image Matcher → Seller photos: every photo the seller pipeline
+// Admin → Bulk Image Matcher → Live photos → Seller pull (was Seller photos): every photo the seller pipeline
 // pulled, and where each one got to. Read only.
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
@@ -49,7 +49,7 @@ const photoCalls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u)
 
 describe('Seller photos', () => {
   it('opens on the seller with the most photos and shows where each photo got to', async () => {
-    await render(<SellerPhotosScreen />);
+    await render(<SellerPullPanel />);
     expect(await screen.findByText('Matcher: Published')).toBeTruthy();
     expect(photoCalls()[0]).toContain('seller=big');
     expect(screen.getByText('DisneyPinLocators23 9')).toBeTruthy();
@@ -64,13 +64,13 @@ describe('Seller photos', () => {
   });
 
   it('opens a queued photo\'s matcher batch', async () => {
-    await render(<SellerPhotosScreen />);
+    await render(<SellerPullPanel />);
     await fireEvent.press(await screen.findByText('Open batch'));
     expect(mockPush).toHaveBeenCalledWith('/admin/bulk-images/B7');
   });
 
   it('filters by status, listing check, main photo and title search', async () => {
-    await render(<SellerPhotosScreen />);
+    await render(<SellerPullPanel />);
     await screen.findByText('Matcher: Published');
     await fireEvent.press(screen.getByText('Rejected 1'));
     await waitFor(() => expect(photoCalls().at(-1)).toContain('status=rejected'));

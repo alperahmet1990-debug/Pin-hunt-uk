@@ -1,13 +1,24 @@
 /**
  * Bulk Image Matcher: "Crop to the pin". Shared by the batch screen
- * (app/admin/bulk-images/[batchId].tsx) and Published photos
- * (app/admin/bulk-images/published.tsx); kept out of the route files so
+ * (app/admin/bulk-images/[batchId].tsx) and Live photos' Needs fixing / All
+ * (components/admin/live/PublishedPhotosPanel.tsx); kept out of the route files so
  * expo-router never treats a route module as a library.
  *
- * Drag a box around the pin. Only that part of the photo is sent to Pixian,
- * so neighbouring pins on a board aren't kept in the cleaned result.
+ * Edited like a board scan's box (components/admin/BoxAdjust.tsx): the
+ * editor shows the seller's FIRST upload with the current crop drawn on it
+ * (GET /items/:id → crop), so a crop can be moved, tightened or widened again
+ * with its corner handles. Dragging on the photo outside the box draws a new
+ * one. Only the box is sent to Pixian, so neighbouring pins on a board aren't
+ * kept in the cleaned result. A published photo is cleaned again and its pin
+ * keeps the old photo until the new one is published.
+ *
+ * After saving a photo that isn't confirmed yet, it offers to match it again
+ * from the new crop (POST /items/:id/rematch); a confirmed one is just cleaned again.
+ *
+ * If the first upload can't be loaded (older API), the current photo is
+ * shown with no box and the box is sent as drawn on it, as before.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Image, Modal, Platform, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View,
   type GestureResponderEvent,
@@ -17,6 +28,7 @@ import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
+import { DragHandle, adjustBox, type Box, type BoxHandle } from '@/components/admin/BoxAdjust';
 
 export interface CropItem {
   id: string;
@@ -24,17 +36,46 @@ export interface CropItem {
   pixian_calls: number;
 }
 
-function useCropRequest() {
+/** What the editor opens on: GET /admin/bulk-images/items/:id → crop. */
+export interface CropStart {
+  sourceUrl: string | null;
+  /** [left, top, right, bottom] as fractions of the first upload; null = the whole photo. */
+  box: number[] | null;
+  /** The box is the admin's saved crop (saving it unchanged does nothing). */
+  saved: boolean;
+}
+
+/** Smallest crop, as a fraction of each side (the server's parseBox limit). */
+export const MIN_CROP_SIDE = 0.1;
+
+export const toBox = (b: number[]): Box => ({ x: b[0], y: b[1], w: b[2] - b[0], h: b[3] - b[1] });
+export const fromBox = (b: Box): number[] => [b.x, b.y, b.x + b.w, b.y + b.h];
+
+/** Same box to within ~half a pixel of a 1000 px photo (the server's sameCropBox). */
+export function sameCrop(a: Box | null, b: Box | null): boolean {
+  if (!a || !b) return false;
+  const fa = fromBox(a); const fb = fromBox(b);
+  return fa.every((v, i) => Math.abs(v - fb[i]) < 5e-4);
+}
+
+/** Whether the box can be saved: big enough, and not the saved crop unchanged. */
+export function canSaveCrop(box: Box | null, start: Box | null, saved: boolean): boolean {
+  if (!box || box.w < MIN_CROP_SIDE || box.h < MIN_CROP_SIDE) return false;
+  return !(saved && sameCrop(box, start));
+}
+
+function useAdminFetch() {
   const { session } = useAuth();
   const token = session?.access_token;
-  return useCallback(async (itemId: string, box: number[]) => {
-    const res = await fetch(`${API_BASE}/admin/bulk-images/items/${itemId}/crop`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ box }),
+  return useCallback(async (path: string, body?: object) => {
+    const res = await fetch(`${API_BASE}/admin/bulk-images${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
+    return data;
   }, [token]);
 }
 
@@ -45,7 +86,7 @@ function Btn({ label, onPress, primary, disabled, icon }: {
   const colors = useColors();
   const fg = primary ? colors.homeSurface : colors.homeInk;
   return (
-    <TouchableOpacity onPress={onPress} disabled={disabled}
+    <TouchableOpacity onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
       style={[styles.btn, {
         backgroundColor: primary ? colors.homeCoral : 'transparent',
         borderColor: primary ? colors.homeCoral : colors.homeLine,
@@ -57,20 +98,50 @@ function Btn({ label, onPress, primary, disabled, icon }: {
   );
 }
 
-export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: () => void; onDone: () => void }) {
+const CHANGED = '#E0A100';
+
+/** What saving reported: the photo's status, and whether it can be matched again from the new crop. */
+export interface CropResult { status: string; canRematch?: boolean }
+
+export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current match' }: {
+  item: CropItem; onClose: () => void; onDone: (result?: CropResult) => void;
+  /** The button that closes after saving without matching again (the batch screen says "Use the same match"). */
+  keepLabel?: string;
+}) {
   const colors = useColors();
-  const crop = useCropRequest();
+  const api = useAdminFetch();
   const win = useWindowDimensions();
+  /** null while loading; `source: false` = the older flow (current photo, box as drawn on it). */
+  const [start, setStart] = useState<{ url: string | null; box: Box | null; saved: boolean; source: boolean } | null>(null);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
-  const [start, setStart] = useState<{ x: number; y: number } | null>(null);
-  const [end, setEnd] = useState<{ x: number; y: number } | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Saved an undecided photo: ask whether to match it again from the new crop. */
+  const [saved, setSaved] = useState<CropResult | null>(null);
+  const dragStart = useRef<Box | null>(null);
+  const drawFrom = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    if (!item.originalUrl) return;
-    Image.getSize(item.originalUrl, (w, h) => setNatural({ w, h }), () => setError('Could not load the photo.'));
-  }, [item.originalUrl]);
+    let live = true;
+    api(`/items/${item.id}`)
+      .then((d: { crop?: CropStart }) => {
+        if (!live) return;
+        const c = d.crop;
+        if (c?.sourceUrl) {
+          const b = c.box ? toBox(c.box) : null;
+          setStart({ url: c.sourceUrl, box: b, saved: !!c.saved && !!b, source: true });
+          setBox(b);
+        } else setStart({ url: item.originalUrl, box: null, saved: false, source: false });
+      })
+      .catch(() => { if (live) setStart({ url: item.originalUrl, box: null, saved: false, source: false }); });
+    return () => { live = false; };
+  }, [api, item.id, item.originalUrl]);
+
+  useEffect(() => {
+    if (!start?.url) return;
+    Image.getSize(start.url, (w, h) => setNatural({ w, h }), () => setError('Could not load the photo.'));
+  }, [start?.url]);
 
   // Show the photo at its own aspect ratio, so touch positions map straight to fractions.
   const maxW = Math.min(win.width - 48, 640);
@@ -79,63 +150,131 @@ export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: 
   const dispW = natural ? natural.w * scale : maxW;
   const dispH = natural ? natural.h * scale : maxW;
 
-  const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
-  const point = (e: GestureResponderEvent) => ({
-    x: clamp(e.nativeEvent.locationX, dispW),
-    y: clamp(e.nativeEvent.locationY, dispH),
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  const fraction = (e: GestureResponderEvent) => ({
+    x: clamp01(e.nativeEvent.locationX / dispW),
+    y: clamp01(e.nativeEvent.locationY / dispH),
   });
-  const rect = start && end ? {
-    left: Math.min(start.x, end.x), top: Math.min(start.y, end.y),
-    width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
-  } : null;
-  const bigEnough = !!rect && rect.width >= dispW * 0.1 && rect.height >= dispH * 0.1;
+  const drawTo = (p: { x: number; y: number }) => {
+    const a = drawFrom.current;
+    if (!a) return;
+    setBox({ x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) });
+  };
+
+  const changed = !!box && !sameCrop(box, start?.box ?? null);
+  const ok = canSaveCrop(box, start?.box ?? null, !!start?.saved);
+  // Why Save is off for a box drawn too small (not for a tap that hasn't been dragged yet).
+  const tooSmall = !!box && box.w > 0 && box.h > 0 && (box.w < MIN_CROP_SIDE || box.h < MIN_CROP_SIDE);
 
   const submit = async () => {
-    if (!rect || !bigEnough) return;
+    if (!box || !ok) return;
     setBusy(true);
     setError(null);
     try {
-      const box = [rect.left / dispW, rect.top / dispH, (rect.left + rect.width) / dispW, (rect.top + rect.height) / dispH];
-      await crop(item.id, box);
-      onDone();
+      const r = (await api(`/items/${item.id}/crop`, { box: fromBox(box), ...(start?.source ? { on: 'source' } : {}) })) as CropResult;
+      if (r?.canRematch) { setSaved(r); setBusy(false); return; }
+      onDone(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not crop the photo.');
       setBusy(false);
     }
   };
 
+  const matchAgain = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onDone((await api(`/items/${item.id}/rematch`, {})) as CropResult);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not match the photo again.');
+      setBusy(false);
+    }
+  };
+
+  const drag = (handle: BoxHandle) => ({
+    onStart: () => { dragStart.current = box; },
+    onMove: (dx: number, dy: number) => {
+      const from = dragStart.current;
+      if (from) setBox(adjustBox(from, handle, dx / dispW, dy / dispH, MIN_CROP_SIDE));
+    },
+  });
+  const L = box ? box.x * dispW : 0; const T = box ? box.y * dispH : 0;
+  const W = box ? box.w * dispW : 0; const H = box ? box.h * dispH : 0;
+  const corner = (handle: BoxHandle, cx: number, cy: number, label: string) => (
+    <DragHandle key={handle} label={label} {...drag(handle)}
+      style={[styles.handle, { left: cx - 11, top: cy - 11 },
+        Platform.OS === 'web' ? ({ cursor: handle === 'tl' || handle === 'br' ? 'nwse-resize' : 'nesw-resize' } as object) : null]} />
+  );
+  const colour = changed ? CHANGED : colors.homeCoral;
+
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.cropBackdrop}>
         <View style={[styles.cropSheet, { backgroundColor: colors.homeSurface }]}>
-          <Text style={[styles.h3, { color: colors.homeInk }]}>Crop to the pin</Text>
+          {saved ? (
+            <>
+              <Text style={[styles.h3, { color: colors.homeInk }]}>Crop saved</Text>
+              <Text style={[styles.meta, { color: colors.homeMuted }]}>
+                The new crop is what will be cleaned and published. Match the photo again from the new crop? It counts against the daily AI limit.
+              </Text>
+              {error && <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text>}
+              <View style={styles.rowWrap}>
+                <Btn label={keepLabel} onPress={() => onDone(saved)} disabled={busy} />
+                <Btn primary icon="refresh-cw" label={busy ? 'Matching…' : 'Match from new crop'} onPress={matchAgain} disabled={busy} />
+              </View>
+            </>
+          ) : (<>
+          <Text style={[styles.h3, { color: colors.homeInk }]}>{start?.saved ? 'Edit the crop' : 'Crop to the pin'}</Text>
           <Text style={[styles.meta, { color: colors.homeMuted }]}>
-            Drag a box around just this pin — leave out neighbouring pins and the board. Only the box is sent to Pixian.
+            {box
+              ? 'Drag a corner to resize, or the middle to move it. Drag elsewhere on the photo to draw a new box. Leave out neighbouring pins and the board — only the box is sent to Pixian.'
+              : 'Drag a box around just this pin — leave out neighbouring pins and the board. Only the box is sent to Pixian.'}
           </Text>
           <View style={{ width: dispW, height: dispH, alignSelf: 'center', backgroundColor: colors.homeAqua }}>
-            {item.originalUrl && natural ? (
-              <Image source={{ uri: item.originalUrl }} style={{ width: dispW, height: dispH }} />
+            {start?.url && natural ? (
+              <Image source={{ uri: start.url }} style={{ width: dispW, height: dispH }} />
             ) : <ActivityIndicator style={{ marginTop: 40 }} color={colors.homeCoral} />}
-            {rect && (
-              <View pointerEvents="none"
-                style={[styles.cropRect, { left: rect.left, top: rect.top, width: rect.width, height: rect.height, borderColor: colors.homeCoral }]} />
-            )}
-            {/* Transparent layer on top catches the drag (a browser would otherwise drag the <img> itself). */}
+            {/* Transparent layer on top catches a new box (a browser would otherwise drag the <img> itself). */}
             <View
               testID="crop-surface"
               style={[StyleSheet.absoluteFill, Platform.OS === 'web' ? ({ cursor: 'crosshair', userSelect: 'none' } as object) : null]}
               onStartShouldSetResponder={() => true}
               onMoveShouldSetResponder={() => true}
-              onResponderGrant={(e) => { const p = point(e); setStart(p); setEnd(p); }}
-              onResponderMove={(e) => setEnd(point(e))}
+              onResponderGrant={(e) => { const p = fraction(e); drawFrom.current = p; setBox({ x: p.x, y: p.y, w: 0, h: 0 }); }}
+              onResponderMove={(e) => drawTo(fraction(e))}
             />
+            {box && natural && (
+              <>
+                <DragHandle label="Move the crop" {...drag('move')}
+                  style={[{
+                    position: 'absolute', left: L, top: T, width: W, height: H, borderRadius: 4,
+                    borderWidth: 2, borderColor: colour, backgroundColor: 'rgba(255,255,255,0.15)',
+                  }, Platform.OS === 'web' ? ({ cursor: 'move' } as object) : null]} />
+                {corner('tl', L, T, 'Drag the top-left corner')}
+                {corner('tr', L + W, T, 'Drag the top-right corner')}
+                {corner('bl', L, T + H, 'Drag the bottom-left corner')}
+                {corner('br', L + W, T + H, 'Drag the bottom-right corner')}
+              </>
+            )}
           </View>
+          {tooSmall && (
+            <Text style={[styles.meta, { color: colors.homeMuted }]}>The box is too small: make it at least a tenth of the photo each way.</Text>
+          )}
           {error && <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text>}
-          <Text style={[styles.meta, { color: colors.homeMuted }]}>Pixian calls used: {item.pixian_calls}</Text>
+          <Text style={[styles.meta, { color: colors.homeMuted }]}>
+            {start?.saved && !changed ? 'This is the crop now. ' : ''}Pixian calls used: {item.pixian_calls}
+          </Text>
           <View style={styles.rowWrap}>
             <Btn label="Cancel" onPress={onClose} disabled={busy} />
-            <Btn primary icon="crop" label={busy ? 'Cropping…' : 'Crop & clean'} onPress={submit} disabled={busy || !bigEnough} />
+            {start?.source && (
+              <Btn label="Whole photo" icon="maximize" onPress={() => setBox({ x: 0, y: 0, w: 1, h: 1 })} disabled={busy || !natural} />
+            )}
+            {start?.box && changed && (
+              <Btn label="Undo changes" icon="rotate-ccw" onPress={() => setBox(start.box)} disabled={busy} />
+            )}
+            <Btn primary icon="crop" label={busy ? 'Cropping…' : start?.saved ? 'Save crop & clean' : 'Crop & clean'} onPress={submit} disabled={busy || !ok} />
           </View>
+          </>)}
         </View>
       </View>
     </Modal>
@@ -149,5 +288,5 @@ const styles = StyleSheet.create({
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   cropBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   cropSheet: { borderRadius: radius.lg, padding: 16, gap: 10, maxWidth: 680, width: '100%' },
-  cropRect: { position: 'absolute', borderWidth: 2, backgroundColor: 'rgba(255,255,255,0.15)' },
+  handle: { position: 'absolute', width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff', borderWidth: 3, borderColor: CHANGED },
 });

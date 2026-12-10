@@ -158,4 +158,12 @@ describe("pause on bulk confirming and publishing", () => {
     const lifted = await post("/batches/B1/publish-all");
     expect(lifted.body.code).not.toBe("automation_paused");
   });
+
+  it("refuses Auto-confirm onlyIds that aren't a list of photo ids, before anything else", async () => {
+    for (const onlyIds of ["a", [1], ["../x"]]) {
+      const res = await post("/batches/B1/auto-confirm", { apply: true, onlyIds });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/onlyIds/);
+    }
+  });
 });

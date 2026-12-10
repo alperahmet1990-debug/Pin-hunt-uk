@@ -260,10 +260,14 @@ export async function matchItem(
     const status = setAside
       ? "skipped"
       : result.band === "none" || result.candidates.length === 0 ? "unmatched" : "suggested";
+    // The admin's crop box (adminCrop.ts) is kept too: the editor reopens on it.
+    const adminCrop = (item.description as { adminCrop?: unknown } | null | undefined)?.adminCrop;
     const { error } = await deps.db.from("bulk_image_items").update({
       status,
       candidates: result.candidates,
-      description: hint ? { ...result.description, hint } : result.description,
+      description: hint || adminCrop
+        ? { ...result.description, ...(hint ? { hint } : {}), ...(adminCrop ? { adminCrop } : {}) }
+        : result.description,
       ...(setAside ? { review_notes: `Set aside: ${top!.pinhuntId} already has a catalogue photo.` } : {}),
       top_confidence: result.topConfidence,
       match_band: result.band,

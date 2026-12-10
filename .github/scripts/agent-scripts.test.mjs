@@ -222,6 +222,7 @@ test('agent review: only screenshot-mock image data is left out; at most 6 scree
   const out = trimPatch(`+{"src": "${img}"${tail}}`);
   assert.equal(out, `+{"src": "data:image…(5,022 characters of image data left out)"${tail}}`);
   assert.ok(trimPatch(`data:text/plain;base64,${'C'.repeat(500)}`).includes('C'.repeat(500)), 'only image payloads are cut');
+  assert.ok(trimPatch(`data:image/svg+xml;base64,${'D'.repeat(500)}`).includes('D'.repeat(500)), 'an SVG is markup: sent whole');
 
   const long = `+${'y'.repeat(5000)}`;
   const js = `+const s = "data:text/javascript;base64,${'B'.repeat(500)}";`;
@@ -237,6 +238,15 @@ test('agent review: only screenshot-mock image data is left out; at most 6 scree
   assert.ok(ctx.text.includes(long) && ctx.text.includes('B'.repeat(500)) && ctx.text.includes(`+${img}`), 'a hand-written file is sent whole');
   assert.ok(ctx.text.includes(lock), 'a lockfile is never shortened');
   assert.equal(ctx.text.split('characters of image data left out').length, 2, 'only the screenshot mock lost its image');
+
+  // Hiding a lot of image data sends the PR to hand review.
+  const { MAX_TRIMMED_CHARS } = await import('./agent-review.mjs');
+  const huge = buildContext({
+    pr: { number: 1, head: { sha: 'abc', ref: 'claude/x' }, title: 't', body: 'b' }, issues: [], maintainerComments: [], ciSummary: '',
+    files: [{ status: 'modified', filename: 'artifacts/pinhunt/scripts/screenshot-routes.json', additions: 1, deletions: 0, patch: `+data:image/png;base64,${'A'.repeat(MAX_TRIMMED_CHARS + 1000)}` }],
+  });
+  assert.ok(huge.tooLarge);
+  assert.ok(!ctx.tooLarge);
 
   const repo = 'o/r';
   const urls = Array.from({ length: 10 }, (_, i) => `https://raw.githubusercontent.com/o/r/abcdef1/pr-1/after/s${i}__${i % 2 ? '320x568' : '390x844'}__light.png`);

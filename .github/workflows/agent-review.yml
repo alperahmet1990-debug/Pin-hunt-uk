@@ -21,15 +21,16 @@ permissions:
   pull-requests: write
   issues: write
 
-concurrency:
-  group: agent-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
     name: Agent review
     # An `edited` event re-reviews only when the title, text or base branch changed.
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.base.ref == github.event.repository.default_branch && (github.event.action != 'edited' || github.event.changes.title || github.event.changes.body || github.event.changes.base) }}
+    # Job-level, so a run whose job is skipped (draft, other base, an edit that
+    # changed nothing reviewed) never cancels a review in progress.
+    concurrency:
+      group: agent-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     # Up to 12 minutes waiting for CI, then two streamed reviews.
     timeout-minutes: 35

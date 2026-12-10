@@ -31,6 +31,8 @@ export const QA_EFFORT = 'medium';
 export const SECURITY_MODEL = process.env.REVIEW_MODEL || 'claude-opus-5-5';
 export const SECURITY_EFFORT = 'high';
 const MAX_DIFF_CHARS = 350_000;
+/** More image data than this left out of a review sends the PR to hand review. */
+export const MAX_TRIMMED_CHARS = 2_000_000;
 /**
  * Screenshot mock data, whose inline data:image/ payloads (placeholder
  * pictures) may be left out of the review. Nothing else is shortened: every
@@ -151,11 +153,12 @@ export function hardBlockers({ files, paths, labels, events }) {
 }
 
 /**
- * A screenshot-mock patch with each inline image payload replaced by a note of
- * its size. Only image data is removed; every other character stays.
+ * A screenshot-mock patch with each inline raster image payload replaced by a
+ * note of its size. Only image data is removed; every other character stays.
  */
 export function trimPatch(patch) {
-  return String(patch).replace(/data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]{100,}/g,
+  // Raster pictures only: an SVG is markup, so it is always sent whole.
+  return String(patch).replace(/data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]{100,}/g,
     (m) => `data:image…(${m.length.toLocaleString('en')} characters of image data left out)`);
 }
 
@@ -164,12 +167,16 @@ const data = (tag, text) => `<${tag}>\n${String(text ?? '').replaceAll(`</${tag}
 
 export function buildContext({ pr, issues, maintainerComments, files, ciSummary }) {
   let diff = '';
+  let trimmed = 0;
   for (const f of files) {
     diff += `\n### ${f.status} ${f.filename}${f.previous_filename ? ` (from ${f.previous_filename})` : ''} (+${f.additions}/-${f.deletions})\n`;
-    diff += f.patch ? `${isGenerated(f.filename) ? trimPatch(f.patch) : f.patch}\n` : '(no textual diff: binary or too large)\n';
+    const patch = f.patch && isGenerated(f.filename) ? trimPatch(f.patch) : f.patch;
+    if (f.patch) trimmed += f.patch.length - patch.length;
+    diff += patch ? `${patch}\n` : '(no textual diff: binary or too large)\n';
   }
   return {
-    tooLarge: diff.length > MAX_DIFF_CHARS,
+    // Too much hidden image data counts as too large too, so it can't be used to slip a change past review.
+    tooLarge: diff.length > MAX_DIFF_CHARS || trimmed > MAX_TRIMMED_CHARS,
     text: [
       `Repository: ${REPO}. Pull request #${pr.number}, head ${pr.head.sha}, branch ${pr.head.ref}.`,
       data('pr_title', pr.title),
@@ -271,7 +278,7 @@ async function main() {
       }
     }
     const runs = await waitForCi(async () => (await gh(`/repos/${REPO}/commits/${sha}/check-runs?per_page=100`)).check_runs);
-    const ciSummary = runs.filter(r => !['QA review', 'Security review', 'Merge gate'].includes(r.name)).map(r => `${r.name}: ${r.conclusion ?? r.status}`).join('\n');
+    const ciSummary = runs.filter(r => !OWN_CHECKS.includes(r.name)).map(r => `${r.name}: ${r.conclusion ?? r.status}`).join('\n');
     const changed = files.flatMap(f => [f.filename, f.previous_filename].filter(Boolean));
     const needsSecurity = securityRequired({ files: changed, issueLabels: issues.flatMap(labelNames), prLabels: labelNames(pr), paths });
     const { text, tooLarge } = buildContext({ pr, issues, maintainerComments: maintainerComments.slice(-10), files, ciSummary });

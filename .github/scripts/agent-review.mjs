@@ -9,9 +9,9 @@
 // `agent-review` environment, so neither agents nor branch workflows (whose
 // GITHUB_TOKEN can only post as "github-actions") can forge them.
 //
-// Every new commit triggers a fresh review of the new head (after a short
-// wait, so a quick follow-up push cancels it before anything is spent). Any
-// error or refusal fails closed.
+// Every new commit triggers a fresh review of the new head, once CI on it has
+// finished (waitForCi; a follow-up push meanwhile cancels the run before any
+// model call). Any error or refusal fails closed.
 //
 // Cost (#1076 follow-up): QA runs on Sonnet at medium effort, security on Opus
 // at high; very long lines and inline data: images are left out of the diff;
@@ -35,6 +35,36 @@ const MAX_DIFF_CHARS = 350_000;
 export const MAX_LINE_CHARS = 2_000;
 const MAX_IMAGES = 6;
 const MAX_IMAGE_BYTES = 4_000_000;
+
+// The review starts the moment a PR opens or changes, alongside CI. Reviewing
+// before CI has reported made QA fail PRs only for "CI still running", so wait
+// (up to CI_WAIT_MS) for the other checks on this head to finish first.
+const CI_WAIT_MS = 12 * 60_000;
+const CI_POLL_MS = 20_000;
+/** Check runs this workflow or the merge gate publish: never waited for. */
+export const OWN_CHECKS = ['Agent review', 'QA review', 'Security review', 'Merge gate', 'Merge gate sweep'];
+/** Checks CI always creates for a PR; missing ones count as not finished yet. */
+export const EXPECTED_CI_CHECKS = ['Typecheck and tests'];
+
+/** Names of the CI checks on a head that haven't finished (or haven't started). */
+export function pendingCiChecks(runs) {
+  const others = runs.filter(r => !OWN_CHECKS.includes(r.name));
+  const running = others.filter(r => r.status !== 'completed').map(r => r.name);
+  const missing = EXPECTED_CI_CHECKS.filter(name => !others.some(r => r.name === name));
+  return [...new Set([...running, ...missing])];
+}
+
+/** The head's check runs once CI has finished, or as they are at the deadline. */
+export async function waitForCi(fetchRuns, { waitMs = CI_WAIT_MS, pollMs = CI_POLL_MS, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  const deadline = now() + waitMs;
+  for (;;) {
+    const runs = await fetchRuns();
+    const pending = pendingCiChecks(runs);
+    if (pending.length === 0 || now() >= deadline) return runs;
+    console.log(`Waiting for CI before reviewing: ${pending.join(', ')}`);
+    await sleep(pollMs);
+  }
+}
 
 export const QA_SCHEMA = {
   type: 'object',
@@ -237,7 +267,7 @@ async function main() {
         if (!c.performed_via_github_app && c.user?.type !== 'Bot' && c.author_association === 'OWNER') maintainerComments.push(`#${issue.number} ${c.created_at}: ${c.body}`);
       }
     }
-    const { check_runs: runs } = await gh(`/repos/${REPO}/commits/${sha}/check-runs?per_page=100`);
+    const runs = await waitForCi(async () => (await gh(`/repos/${REPO}/commits/${sha}/check-runs?per_page=100`)).check_runs);
     const ciSummary = runs.filter(r => !['QA review', 'Security review', 'Merge gate'].includes(r.name)).map(r => `${r.name}: ${r.conclusion ?? r.status}`).join('\n');
     const changed = files.flatMap(f => [f.filename, f.previous_filename].filter(Boolean));
     const needsSecurity = securityRequired({ files: changed, issueLabels: issues.flatMap(labelNames), prLabels: labelNames(pr), paths });

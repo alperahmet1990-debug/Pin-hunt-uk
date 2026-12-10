@@ -33,12 +33,6 @@ jobs:
     timeout-minutes: 20
     environment: agent-review
     steps:
-      # Wait before spending anything: a follow-up push within this time cancels
-      # this run (concurrency above), so only the last of a quick series is reviewed.
-      - name: Wait for follow-up pushes
-        run: sleep "${REVIEW_DELAY_SECONDS:-180}"
-        env:
-          REVIEW_DELAY_SECONDS: ${{ vars.REVIEW_DELAY_SECONDS }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}

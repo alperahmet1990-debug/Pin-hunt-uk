@@ -7,9 +7,8 @@
  *              catalogue pin, with plain reasons (picture, listing) instead
  *              of percentages. Tap to tick, "Yes to N ticked"; the next two
  *              suggestions sit under each card; Find pin opens the set and
- *              search. Every Yes is sent at once, and Undo takes it back on
- *              the server for a few seconds (#1067). Sure matches the
- *              listing agrees with: "Yes to all N".
+ *              search. Every Yes shows Undo for a few seconds before it's
+ *              sent. Sure matches the listing agrees with: "Yes to all N".
  *              components/admin/BulkCheckPanel.tsx and friends.
  *              One at a time (from the header): each photo beside its best
  *              catalogue match. Enter says yes, 1–5 picks another candidate,

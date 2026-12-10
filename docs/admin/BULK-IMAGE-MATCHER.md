@@ -32,7 +32,7 @@ Admin → **Bulk Image Matcher** (`app/admin/bulk-images/index.tsx`), top to bot
 - **Your batches**: one row per batch with a progress bar (done / working / needs you).
 - **Live photos** card with three tiles: **Today**, **To check** (eBay additions waiting for a decision) and **Published**. Each opens [Live photos](#live-photos) on that filter.
 
-Screenshots: PR #1057.
+Screenshots: [PR #1057](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1057).
 
 ## The batch screen
 
@@ -65,13 +65,13 @@ Screenshots: PR #1057.
 - **Yes to all N** (green banner): sure matches that the seller's listing also agrees with (the auto-confirm count). It confirms exactly the photos it counted.
 - **One at a time** (link in the header): each photo beside its best match. Enter says yes, 1–5 picks another candidate, N moves on, S skips, F flags, / searches. **Which pin is it?** is here (see below).
 
-**Undo.** Every Yes is sent at once. A bar then shows "N confirmed · Undo" for 6 seconds, and Undo takes the Yes back on the server (`POST …/unconfirm`, #1067). The photo returns to Check: as *suggested* if it has suggestions, otherwise *unmatched*. A photo can be undone until it is published, even once it is cleaned. A clean that finishes after the Undo keeps its file, so a later Yes doesn't call Pixian again. A published photo can't be undone, and the bar says so; take it down from Live photos instead.
+**Undo.** Every Yes is sent at once. A bar then shows "N confirmed · Undo" for 6 seconds, and Undo takes the Yes back on the server (`POST …/unconfirm`; [issue #1067](https://github.com/alperahmet1990-debug/Pin-hunt-uk/issues/1067), [PR #1070](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1070)). The photo returns to Check: as *suggested* if it has suggestions, otherwise *unmatched*. A photo can be undone until it is published, even once it is cleaned. A clean that finishes after the Undo keeps its file, so a later Yes doesn't call Pixian again. A published photo can't be undone, and the bar says so; take it down from Live photos instead.
 
 Two Yeses are still held for the 6 seconds and sent when the bar closes (or when the page closes, with keepalive):
 - drafts' **Yes, this**, because it deletes the draft pin;
 - **Yes to all N** against an older server that doesn't return `eligibleIds`.
 
-Screenshots: PR #1058 (the screen) and PR #1070 (the refused-Undo notice).
+Screenshots: [PR #1058](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1058) (the screen) and [PR #1070](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1070) (the refused-Undo notice).
 
 ## Sets and the accuracy check (migration 086)
 
@@ -153,11 +153,11 @@ A switch at the top picks the view:
 - **On pin pages**, with the filters **Today** (was Published today), **eBay, to check** (was Review eBay additions; see below), **Needs fixing** and **All** (were the two lists on Published photos).
 - **Seller pull**: the old Seller photos screen, unchanged.
 
-On both views, an eBay listing link opens in a new tab on web (`utils/openListingUrl.ts`, #1068).
+On both views, an eBay listing link opens in a new tab on web (`utils/openListingUrl.ts`; [issue #1068](https://github.com/alperahmet1990-debug/Pin-hunt-uk/issues/1068), [PR #1071](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1071)).
 
 Every row has one primary action, such as **Open**, **Keep** or **Fix crop**. The others (**Take down**, **Publish new photo**, **Crop & clean again**, **Remove**, **Reject**, **Open batch**) sit under **More**.
 
-Screenshots: PR #1057.
+Screenshots: [PR #1057](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1057).
 
 The old addresses still work and redirect to Live photos:
 

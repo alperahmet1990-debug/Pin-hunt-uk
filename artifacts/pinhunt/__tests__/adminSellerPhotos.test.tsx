@@ -17,8 +17,8 @@ jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_
 
 const counts = (o: Record<string, number>) => ({ discovered: 0, stored: 0, duplicate: 0, queued: 0, rejected: 0, removed: 0, ...o });
 const sellers = [
-  { id: 'small', name: 'Dream499', username: 'dream499pins', platform: 'ebay', status: 'active', counts: counts({ stored: 2 }), total: 2 },
-  { id: 'big', name: 'DisneyPinLocators23', username: 'disneypinlocators23', platform: 'ebay', status: 'active', counts: counts({ stored: 5, queued: 3, rejected: 1 }), total: 9 },
+  { id: 'small', name: 'SampleSellerC', username: 'samplesellerc', platform: 'ebay', status: 'active', counts: counts({ stored: 2 }), total: 2 },
+  { id: 'big', name: 'SampleSellerA', username: 'sampleseller-a', platform: 'ebay', status: 'active', counts: counts({ stored: 5, queued: 3, rejected: 1 }), total: 9 },
 ];
 const photo = (id: string, extra: Record<string, unknown> = {}) => ({
   id, status: 'stored', position: 0, width: 1600, height: 1200, error: null, createdAt: '2026-12-01T10:00:00Z',
@@ -52,7 +52,7 @@ describe('Seller photos', () => {
     await render(<SellerPullPanel />);
     expect(await screen.findByText('Matcher: Published')).toBeTruthy();
     expect(photoCalls()[0]).toContain('seller=big');
-    expect(screen.getByText('DisneyPinLocators23 9')).toBeTruthy();
+    expect(screen.getByText('SampleSellerA 9')).toBeTruthy();
     expect(screen.getByText('In matcher 3')).toBeTruthy();
     expect(screen.queryByText(/^Gone/)).toBeNull(); // statuses with no photos are hidden
     expect(screen.getByText('Witch Minnie')).toBeTruthy();
@@ -81,7 +81,7 @@ describe('Seller photos', () => {
     await fireEvent.changeText(screen.getByLabelText('Search listing titles'), 'stitch');
     await fireEvent.press(screen.getByText('Search'));
     await waitFor(() => expect(photoCalls().at(-1)).toContain('q=stitch'));
-    await fireEvent.press(screen.getByText('Dream499 2'));
+    await fireEvent.press(screen.getByText('SampleSellerC 2'));
     await waitFor(() => expect(photoCalls().at(-1)).toContain('seller=small'));
   });
 });

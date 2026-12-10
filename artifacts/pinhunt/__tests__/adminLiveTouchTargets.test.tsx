@@ -25,7 +25,7 @@ beforeEach(() => {
     const body = u.includes('/review/summary') ? { photos: { to_review: 1, confirmed: 0, removed: 0, waiting: 0, bySeller: {} }, pins: { to_review: 0, confirmed: 0, removed: 0 }, bulkAutomationPaused: false }
       : u.includes('/review/sellers') ? { sellers: [{ seller: 'SampleSellerC', to_review: 1, confirmed: 0, removed: 0, samples: [] }] }
       : u.includes('/review/photos') ? { total: 1, nextOffset: null, photos: [{ itemId: 'r1', batchId: 'B', seller: 'SampleSellerC', pinhuntId: 'PHUK-R1', pinTitle: 'Baloo Jungle Book', pinImageUrl: null, live: true, hasEarlierPhoto: false, publishedAt: null, listingTitle: 'Baloo LE pin', listingUrl: 'https://www.ebay.com/itm/1', state: 'to_review', note: null, reviewedAt: null, photoUrl: null, earlierImageUrl: null, pinSet: null, pinYear: null }] }
-      : u.includes('/seller-photos/sellers') ? { sellers: [{ id: 's1', name: 'Dream499', username: 'd', platform: 'ebay', status: 'active', counts, total: 2 }] }
+      : u.includes('/seller-photos/sellers') ? { sellers: [{ id: 's1', name: 'SampleSellerC', username: 'd', platform: 'ebay', status: 'active', counts, total: 2 }] }
       : u.includes('/seller-photos?') ? { total: 1, offset: 0, nextOffset: null, photos: [{ id: 'p1', status: 'queued', position: 0, width: 1, height: 1, error: null, createdAt: '2026-12-01T10:00:00Z', thumbUrl: null, listing: { title: 'Stitch pin', url: 'https://www.ebay.co.uk/itm/2', check: null, source: 'ebay_active' }, matcher: { itemId: 'i1', batchId: 'B7', status: 'published', pinhuntId: 'PHUK-1', pinTitle: 'Stitch' } }] }
       : {};
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });

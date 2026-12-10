@@ -11,7 +11,7 @@ Upload a batch of individual pin photos → review suggested catalogue matches �
 | Batch | App Creator records title, supplier, permission basis, licence and whether public display is allowed | `bulk_image_batches` |
 | Upload | Drag-and-drop or choose photos. Each one is EXIF-rotated, stripped of metadata, capped at 2400 px and stored privately. The same file again is recognised and skipped | `bulk-image-matcher` bucket, `bulk_image_items` |
 | Match (automatic) | Describe, then the board scanner's matching (`boardScan/match.ts` `matchCrop`): the catalogue search built for ~116k pins (character + specific word first), picture-index look-alikes when the index is on, AI rank top 5, then a comparison with every ranked candidate's reference picture (PinHunt photo, else the admin-only Pin & Pop reference; downloaded by the server), with the format-first rule. Unchecked suggestions are capped at 60%; a checked match under 40% is not identified. See `artifacts/api-server/scripts/BOARD-SCANNING.md` → Matching accuracy | `services/bulkImages/match.ts` |
-| Review | Photo beside the best match. Enter confirms, 1–5 picks another candidate, S skips, F flags, / searches. Moves on by itself | `app/admin/bulk-images/[batchId].tsx` |
+| Check | A card per photo: the seller's photo beside the suggested pin, with plain reasons. Tick and say Yes, tap a suggestion, or **Find pin**. **One at a time** keeps the keyboard flow. See [The batch screen](#the-batch-screen) | `app/admin/bulk-images/[batchId].tsx`, `components/admin/BulkCheckPanel.tsx` |
 | Clean (automatic) | Pixian runs only after a match is confirmed. The photo is first cropped to the main pin: the describe step returns its box at no extra cost, so neighbouring pins on a board are left out. The cleaned result is kept, so changing the match doesn't call Pixian again | `services/bulkImages/pipeline.ts` |
 | Publish | Preview grid. Publish, change match, or **Crop & clean**: drag a box around the pin and only that area is cleaned again. Pins that already have a photo need an explicit "Replace it" | `services/bulkImages/publish.ts` |
 
@@ -22,6 +22,56 @@ Upload a batch of individual pin photos → review suggested catalogue matches �
 **Pin & Pop.** Reference images are used only for internal matching and are shown only to the App Creator, labelled "admin only". They are never stored in these tables or this bucket, and never published.
 
 **Pins photographed small** (e.g. on a table): when the describe step finds the pin filling under half the frame, matching uses the pin cut out of the full-size photo (10% margin, sized to 1280 px), not the whole frame. The look-alike search and the picture check then see the pin rather than mostly background. Close-ups are matched as they are. No extra AI calls. The photo's description records `matchedOnCrop: true`.
+
+## The matcher home
+
+Admin → **Bulk Image Matcher** (`app/admin/bulk-images/index.tsx`), top to bottom:
+
+- **Needs you**: photos to check and problems across every open batch, each linking to its batch.
+- **+ New batch**: opens the new-batch form (title, supplier, permission basis, licence, public display, optional sets).
+- **Your batches**: one row per batch with a progress bar (done / working / needs you).
+- **Live photos** card with three tiles: **Today**, **To check** (eBay additions waiting for a decision) and **Published**. Each opens [Live photos](#live-photos) on that filter.
+
+Screenshots: [PR #1057](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1057).
+
+## The batch screen
+
+`app/admin/bulk-images/[batchId].tsx`, with the panels in `components/admin/Bulk*.tsx`.
+
+**Header.** It shows "N of M done" and **Publish N**. While photos are still being matched, a strip says "Matching N more in the background · new ones appear here". Below it is one switch:
+
+- **Check** (the default): photos with a suggestion.
+- **Problems**:
+  - no match (draft pins from the seller's listing, Find pin, Create new pin);
+  - failed steps (**Retry** reruns only that step);
+  - too-small photos (**Use anyway** or **Skip**);
+  - skipped photos.
+- **All**: every photo and where it is. Matching shows the queue. Cleaning and Ready to publish open the publish grid (**Publish**, **Change match**, **Crop & clean**).
+
+**Check cards.**
+- **The card:** the seller's photo sits beside the suggested pin, with two reasons instead of a percentage:
+  - the picture check: *Picture matches*, *Picture: close*, *Picture: unsure* or *Not checked*;
+  - the listing: *Listing agrees*, or what the listing says, e.g. *Listing says LE 300, 2019*.
+- **Ticking and saying Yes:** tap a card to tick it, then **Yes to N ticked, then show more**. Unticked cards stay in Check. Ten cards show at a time.
+- **Other suggestions:** the next two suggestions sit under the card. Tapping one uses it.
+- **Find pin** opens a sheet with three ways to choose:
+  - the suggested pin's whole set, with the pin that fits the listing outlined;
+  - a search that starts from the listing title (words, a PHUK id or a pasted Pin & Pop link);
+  - look-alikes by picture, on request (one picture search ≈ $0.0001).
+
+  The sheet also offers **Create new pin**, **Fix crop**, **Skip photo** and **Flag**.
+- **Zoom:** press and hold a photo to see both pictures as large as the screen allows. Releasing closes it.
+- **Keys on web:** Y says Yes to the ticked cards, Space ticks, 1/2 use a suggestion, F opens Find pin.
+- **Yes to all N** (green banner): sure matches that the seller's listing also agrees with (the auto-confirm count). It confirms exactly the photos it counted.
+- **One at a time** (link in the header): each photo beside its best match. Enter says yes, 1–5 picks another candidate, N moves on, S skips, F flags, / searches. **Which pin is it?** is here (see below).
+
+**Undo.** Every Yes is sent at once. A bar then shows "N confirmed · Undo" for 6 seconds, and Undo takes the Yes back on the server (`POST …/unconfirm`; [issue #1067](https://github.com/alperahmet1990-debug/Pin-hunt-uk/issues/1067), [PR #1070](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1070)). The photo returns to Check: as *suggested* if it has suggestions, otherwise *unmatched*. A photo can be undone until it is published, even once it is cleaned. A clean that finishes after the Undo keeps its file, so a later Yes doesn't call Pixian again. A published photo can't be undone, and the bar says so; take it down from Live photos instead.
+
+Two Yeses are still held for the 6 seconds and sent when the bar closes (or when the page closes, with keepalive):
+- drafts' **Yes, this**, because it deletes the draft pin;
+- **Yes to all N** against an older server that doesn't return `eligibleIds`.
+
+Screenshots: [PR #1058](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1058) (the screen) and [PR #1070](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1070) (the refused-Undo notice).
 
 ## Sets and the accuracy check (migration 086)
 
@@ -39,11 +89,11 @@ Both need `supabase/migrations/086_bulk_batch_stats.sql` (one `stats` column on 
 
 ## Correcting a match: Which pin is it?
 
-On the review card, **Which pin is it? Look-alikes & sets** opens:
+In **One at a time**, **Which pin is it? Look-alikes & sets** opens the list below. On Check cards, **Find pin** does the same job.
 - **Looks like your pin:** the 24 catalogue pins whose reference pictures look most like the photo. This needs the picture index (`PICTURE_INDEX_ENABLED`) and costs one Vertex call, about $0.0001, each time it's opened.
 - **Browse a set:** the batch's sets and the sets of its suggestions, as chips. Tap one to see that set as a picture grid, 30 at a time (**Show more**). **Narrow** filters it, for example by a character.
 
-Tap a picture to choose it, then **Use …**. The photo is confirmed as a manual pick (`match_method = manual_search`). Pictures are the catalogue photo, or else the admin-only Pin & Pop reference. The text search and the keyboard shortcuts work as before.
+Tap a picture to choose it, then **Use …**. The photo is confirmed as a manual pick (`match_method = manual_search`). Pictures are the catalogue photo, or else the admin-only Pin & Pop reference. The text search and the keyboard shortcuts still work.
 
 ## Cost controls
 
@@ -67,6 +117,19 @@ AI calls per photo: 2, or 3 when a reference image exists. Never one call per ca
 
 **Lean picture check.** When a seller photo's ranking is confident (85+, 20 points clear) and its top pick is the listing's best catalogue match, the picture check is shown the top two reference pictures, not up to 8 with look-alikes and listing siblings. The check still runs, so the match can still be confident and auto-confirmed. Every other photo, and every board scan, gets the full check.
 
+## API notes
+
+All routes are under `/api/admin/bulk-images` and need the App Creator (`routes/bulk-images.ts`).
+
+- `POST /batches/:id/auto-confirm {apply?, onlyIds?}`:
+  - Without `apply`, it counts sure matches that the listing agrees with and returns `eligible` and `eligibleIds`. The app keeps `eligibleIds` as the photos it showed.
+  - With `apply: true` and `onlyIds` (1 to 5000 photo ids), it confirms only those photos, so ones matched since aren't confirmed unseen.
+  - Bad `onlyIds` gets a 400.
+- `POST /items/:id/unconfirm` and `POST /batches/:id/unconfirm {itemIds}`: Undo for a Yes (see [The batch screen](#the-batch-screen)).
+  - Single photo: returns the new status, a 409 with the reason for a published photo, or a 404.
+  - Batch form: returns `{undone, unchanged, refused}`.
+- `GET /published`: on the All list's first page (`filter=all`, `offset=0`), it also returns `total`, the number of photos that went live. That's the count Live photos shows on **All**. If counting fails, the list still loads without it.
+
 ## Interruptions and retries
 
 The database is the queue. Items are claimed with a conditional status update, so two processes can't take the same one. Opening a batch resumes work. Items stuck mid-step for more than 10 minutes go back to the start of that step. **Retry** on a failed item reruns only its failed stage: match, clean or publish. A photo stopped as too small isn't retried (it would stop again): **Use anyway** cleans it regardless, **Skip** sets it aside.
@@ -83,14 +146,18 @@ The database is the queue. Items are claimed with a conditional status update, s
 
 ## Live photos
 
-Admin → Bulk Image Matcher → **Live photos** (`app/admin/bulk-images/live.tsx`) is one screen for every matcher photo that is, or could be, on a pin page. It replaces four older screens. The matcher home shows **Needs you**, **+ New batch**, **Your batches** (with progress bars) and a **Live photos** card.
+Admin → Bulk Image Matcher → **Live photos** (`app/admin/bulk-images/live.tsx`) is one screen for every matcher photo that is, or could be, on a pin page. It replaces four older screens. Open it from the **Live photos** card on the [matcher home](#the-matcher-home).
 
 A switch at the top picks the view:
 
 - **On pin pages**, with the filters **Today** (was Published today), **eBay, to check** (was Review eBay additions; see below), **Needs fixing** and **All** (were the two lists on Published photos).
 - **Seller pull**: the old Seller photos screen, unchanged.
 
+On both views, an eBay listing link opens in a new tab on web (`utils/openListingUrl.ts`; [issue #1068](https://github.com/alperahmet1990-debug/Pin-hunt-uk/issues/1068), [PR #1071](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1071)).
+
 Every row has one primary action, such as **Open**, **Keep** or **Fix crop**. The others (**Take down**, **Publish new photo**, **Crop & clean again**, **Remove**, **Reject**, **Open batch**) sit under **More**.
+
+Screenshots: [PR #1057](https://github.com/alperahmet1990-debug/Pin-hunt-uk/pull/1057).
 
 The old addresses still work and redirect to Live photos:
 
@@ -113,13 +180,13 @@ Picture-index entries (look-alike search) for a taken-down photo are left in pla
 
 ## eBay, to check (migration 115)
 
-Since 9 Dec 2026, bulk confirming and publishing are **paused**: the batch screen hides **Auto-confirm**, **Confirm all confident** and **Publish all**, the server refuses them (409 `automation_paused`), and `promote-seller-matches.mjs import --apply` and `bulk-images-publish.mjs --apply` stop before connecting. Counting with Auto-confirm, dry runs and one-at-a-time Confirm and Publish still work. Set `BULK_AUTOMATION_ENABLED=true` on the API (and in the shell for the scripts) to lift the pause.
+Since 9 Dec 2026, bulk confirming and publishing are **paused**: the batch screen hides **Yes to all N**, One at a time's **Yes to all N confident** and **Publish all**, and says so on Check. The server refuses them (409 `automation_paused`), and `promote-seller-matches.mjs import --apply` and `bulk-images-publish.mjs --apply` stop before connecting. Counting sure matches, dry runs, ticked Yes, One at a time and single Publish still work. Set `BULK_AUTOMATION_ENABLED=true` on the API (and in the shell for the scripts) to lift the pause.
 
 Admin → Bulk Image Matcher → **Live photos** → **On pin pages** → **eBay, to check** (was Review eBay additions):
 
 - **Photos**: seller photos (any matcher item linked from `seller_photos`) that a pin page still shows, newest first, with the seller, the eBay listing and counts per seller. **Keep** keeps one and takes it out of the queue; it then shows as **Kept**. **Remove** (under **More**; pick a reason) takes it down exactly as **Take down** under Needs fixing does: the pin goes back to its earlier photo or to none. A removed photo can only be reopened in its batch.
 - **Waiting to go live**: seller photos confirmed but never published. **Publish** one at a time (asks before replacing a photo the pin already has) or **Reject** it (under **More**).
-- **New pins**: live pins made from a seller listing (`external_identifiers.sellerListingUrl`; drafts stay in their batch's Drafts tab). **Keep** confirms one (shown as **Kept**). **Remove** (under **More**) hides the pin (`is_searchable=false`, `catalogue_status='archived'`); collectors who own it still see it. **Undo** puts back exactly what it was.
+- **New pins**: live pins made from a seller listing (`external_identifiers.sellerListingUrl`; drafts stay in their batch, under Problems). **Keep** confirms one (shown as **Kept**). **Remove** (under **More**) hides the pin (`is_searchable=false`, `catalogue_status='archived'`); collectors who own it still see it. **Undo** puts back exactly what it was.
 
 Decisions are kept in `catalogue_addition_reviews` (service role only). Without migration 115 the screen says so and changes nothing.
 
@@ -132,4 +199,4 @@ Decisions are kept in `catalogue_addition_reviews` (service role only). Without 
   - the existing ranking and compare steps unchanged
 
   Do this only if the Pin & Pop licence allows storing derived embeddings of their images. Otherwise, index PinHunt-owned photos only. Each published batch grows that set.
-- Possible later additions: "Confirm all confident" and keyboard shortcuts on the publish grid.
+- Possible later addition: keyboard shortcuts on the publish grid.

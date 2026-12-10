@@ -39,7 +39,7 @@ const mockRepo = {
   getPinsBySeries: () => Promise.resolve(mockPins),
   getCatalogueSourceDisplayName: () => Promise.resolve(null),
   getCatalogueSourceAttribution: () => Promise.resolve(mockAttribution),
-  getPhotoCredit: (url: string) => Promise.resolve(url === 'https://example.test/p1.jpg' ? 'DisneyPinLocators23' : null),
+  getPhotoCredit: (url: string) => Promise.resolve(url === 'https://example.test/p1.jpg' ? 'SampleSellerA' : null),
   getExternalListingsForPin: () => Promise.resolve([]),
   getUsersWithPinForTrade: () => Promise.resolve(mockTraders),
   searchPinsPage: () => Promise.resolve(page),
@@ -216,7 +216,7 @@ describe('Pin detail: photo credit (#813)', () => {
     const Screen = require('../app/pin/[id]').default;
     await render(<Screen />);
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
-    expect(screen.getByTestId('photo-credit').props.children).toEqual(['Photo: ', 'DisneyPinLocators23']);
+    expect(screen.getByTestId('photo-credit').props.children).toEqual(['Photo: ', 'SampleSellerA']);
   }, 30_000);
 
   it('Pin & Pop data with a seller photo: the sources footer names both', async () => {
@@ -226,7 +226,7 @@ describe('Pin detail: photo credit (#813)', () => {
     await render(<Screen />);
     for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
     expect(screen.getByTestId('source-attribution').props.children).toBe('Catalogue data from Pin & Pop');
-    expect(screen.getByTestId('source-photo-credit').props.children).toEqual(['Photo: ', 'DisneyPinLocators23']);
+    expect(screen.getByTestId('source-photo-credit').props.children).toEqual(['Photo: ', 'SampleSellerA']);
     mockAttribution = null;
   }, 30_000);
 

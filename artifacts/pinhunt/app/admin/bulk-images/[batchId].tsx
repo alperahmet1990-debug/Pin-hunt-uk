@@ -1164,7 +1164,7 @@ function OneAtATimePanel({ batchId, items, patchItem, reload, bulkPaused = false
           </View>
           {actionError && <Text style={{ color: colors.destructive, fontSize: 13 }}>{actionError}</Text>}
           {cropping && (
-            <CropModal item={{ id: detail.item.id, originalUrl: detail.item.originalUrl, pixian_calls: detail.item.pixian_calls }}
+            <CropModal keepLabel="Use the same match" item={{ id: detail.item.id, originalUrl: detail.item.originalUrl, pixian_calls: detail.item.pixian_calls }}
               onClose={() => setCropping(false)} onDone={(r) => onCropped(detail.item.id, r?.status)} />
           )}
 
@@ -1781,7 +1781,7 @@ function PublishPanel({ batchId, items, canPublish, services, publishing, patchI
         ))}
       </View>
       {cropping && (
-        <CropModal item={cropping} onClose={() => setCropping(null)}
+        <CropModal keepLabel="Use the same match" item={cropping} onClose={() => setCropping(null)}
           onDone={() => { patchItem(cropping.id, { status: 'confirmed' }); setCropping(null); reload(); }} />
       )}
     </View>
@@ -1900,7 +1900,7 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
           ))}
         </View>
       ))}
-      {cropping && <CropModal item={cropping} onClose={() => setCropping(null)} onDone={() => { setCropping(null); reload(); }} />}
+      {cropping && <CropModal keepLabel="Use the same match" item={cropping} onClose={() => setCropping(null)} onDone={() => { setCropping(null); reload(); }} />}
     </View>
   );
 }
@@ -2010,7 +2010,7 @@ function NoMatchList({ items, patchItem, reload, undo, onCreatePin }: {
         onFlag={() => find && setState(find.item.id, 'flag')}
       />
       {cropping && (
-        <CropModal item={{ id: cropping.id, originalUrl: cropping.originalUrl, pixian_calls: cropping.pixian_calls }}
+        <CropModal keepLabel="Use the same match" item={{ id: cropping.id, originalUrl: cropping.originalUrl, pixian_calls: cropping.pixian_calls }}
           onClose={() => setCropping(null)}
           onDone={(r) => { if (r?.status === 'uploaded') patchItem(cropping.id, { status: 'uploaded' }); setCropping(null); reload(); }} />
       )}

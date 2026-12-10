@@ -813,13 +813,13 @@ describe('Edit crop from Review, then match again from the new crop', () => {
     expect(await screen.findByText('Minnie Macaron')).toBeTruthy();
   });
 
-  it('Keep current match closes without matching again', async () => {
+  it('"Use the same match" closes without matching again', async () => {
     serve();
     await openScreen();
     await fireEvent.press(await screen.findByText('Edit crop'));
     await fireEvent.press(await screen.findByText('Whole photo'));
     await fireEvent.press(screen.getByText('Crop & clean'));
-    await fireEvent.press(await screen.findByText('Keep current match'));
+    await fireEvent.press(await screen.findByText('Use the same match'));
     await waitFor(() => expect(screen.queryByText('Crop saved')).toBeNull());
     expect(called('/items/a/rematch')).toBe(false);
   });

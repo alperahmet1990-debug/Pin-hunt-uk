@@ -265,7 +265,7 @@ export function BulkCheckPanel({
         onFlag={() => find && setState(find.item.id, 'flag')}
       />
       {cropping ? (
-        <CropModal
+        <CropModal keepLabel="Use the same match"
           item={{ id: cropping.id, originalUrl: cropping.originalUrl, pixian_calls: cropping.pixian_calls }}
           onClose={() => setCropping(null)}
           onDone={(r) => {

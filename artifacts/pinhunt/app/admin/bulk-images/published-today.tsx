@@ -43,7 +43,7 @@ export function ukTime(iso: string): string {
   return new Intl.DateTimeFormat(localeFor('UK'), { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
 }
 
-/** "Tuesday 9 December" for the day's YYYY-MM-DD. */
+/** "Wednesday 9 December" for the day's YYYY-MM-DD. */
 export function dayLabel(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
   return new Intl.DateTimeFormat(localeFor('UK'), { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(Date.UTC(y, m - 1, d)));

@@ -104,6 +104,26 @@ describe("editing a bulk photo's crop", () => {
     expect(await exists("B1/a/original.jpg")).toBe(true);
   });
 
+  it("still saves when the old crop can't be removed, and logs only the item id and the error status", async () => {
+    await crop({ box: [0.4, 0.4, 0.6, 0.6], on: "source" });
+    item().status = "cleaned";
+    const first = String(item().original_path);
+    const storage = state.fake!.db.storage;
+    const realFrom = storage.from.bind(storage);
+    vi.spyOn(storage, "from").mockImplementation(((bucket: string) => ({
+      ...realFrom(bucket),
+      remove: async () => ({ data: null, error: { message: `Object not found: ${first}`, status: 404 } }),
+    })) as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await crop({ box: [0, 0, 1, 1], on: "source" });
+    const lines = warn.mock.calls.map((c) => c.join(" "));
+    vi.restoreAllMocks();
+    expect(res.status).toBe(200);
+    expect(item().original_path).not.toBe(first);
+    expect(lines).toEqual(["[bulk-images] could not remove item a's previous crop (404)"]);
+    expect(lines.join("\n")).not.toContain("cropped-");
+  });
+
   it("keeps both files and refuses the crop when the photo changed while it was made", async () => {
     await crop({ box: [0.4, 0.4, 0.6, 0.6], on: "source" });
     item().status = "cleaned";

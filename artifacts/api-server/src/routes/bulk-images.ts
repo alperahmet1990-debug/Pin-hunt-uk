@@ -1033,7 +1033,12 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
     // files. Never the first upload (isManualCrop: cropped-<ms>.jpg only); best effort.
     if (isManualCrop(item.original_path)) {
       const { error: rmErr } = await db.storage.from(BUCKET).remove([item.original_path]).catch((e: unknown) => ({ error: e as Error }));
-      if (rmErr) console.warn(`[bulk-images] could not remove item ${item.id}'s previous crop: ${rmErr.message}`);
+      // The item id and the error's status only: a storage message can echo object paths.
+      if (rmErr) {
+        const e = rmErr as { status?: unknown; statusCode?: unknown; name?: unknown };
+        const code = e.status ?? e.statusCode ?? e.name ?? "unknown";
+        console.warn(`[bulk-images] could not remove item ${item.id}'s previous crop (${String(code)})`);
+      }
     }
     if (needsClean) void kick(item.batch_id, ["clean"]).catch(() => {});
     const status = needsClean ? "confirmed" : item.status;

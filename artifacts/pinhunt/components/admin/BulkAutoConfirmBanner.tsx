@@ -26,7 +26,7 @@ export function AutoConfirmBanner({ batchId, suggested, reload, undo }: {
   useEffect(() => {
     if (!suggested) { setEligible(0); return; }
     let live = true;
-    api<AutoConfirmCounts>(`/admin/bulk-images/batches/${batchId}/auto-confirm`, { method: 'POST', body: {} })
+    api<AutoConfirmCounts>(`/admin/bulk-images/batches/${encodeURIComponent(batchId)}/auto-confirm`, { method: 'POST', body: {} })
       .then((c) => { if (live) setEligible(c.eligible); })
       .catch(() => { if (live) setEligible(0); });
     return () => { live = false; };
@@ -42,7 +42,7 @@ export function AutoConfirmBanner({ batchId, suggested, reload, undo }: {
       count: n,
       run: async () => {
         try {
-          await api(`/admin/bulk-images/batches/${batchId}/auto-confirm`, { method: 'POST', body: { apply: true } });
+          await api(`/admin/bulk-images/batches/${encodeURIComponent(batchId)}/auto-confirm`, { method: 'POST', body: { apply: true } });
         } catch (e) {
           setError(e instanceof Error ? e.message : 'Could not say yes to them.');
           setEligible(n);

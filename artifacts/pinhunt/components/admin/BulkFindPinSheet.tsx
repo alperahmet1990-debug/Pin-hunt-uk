@@ -120,7 +120,7 @@ export function BulkFindPinSheet({ target, onClose, onPick, onCreate, onCrop, on
     setLoading('picks');
     setError(null);
     try {
-      setLookalikes(await api<Picks>(`/admin/bulk-images/items/${itemId}/picks`));
+      setLookalikes(await api<Picks>(`/admin/bulk-images/items/${encodeURIComponent(itemId)}/picks`));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load look-alikes.');
     } finally {

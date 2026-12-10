@@ -962,7 +962,7 @@ function OneAtATimePanel({ batchId, items, patchItem, reload, bulkPaused = false
       count: 1,
       run: async () => {
         try {
-          await api(`/admin/bulk-images/items/${id}/confirm`, { method: 'POST', body: { pinhuntId: c.pinhuntId, method } });
+          await api(`/admin/bulk-images/items/${encodeURIComponent(id)}/confirm`, { method: 'POST', body: { pinhuntId: c.pinhuntId, method } });
           detailCache.current.delete(id);
           patchItem(id, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
         } catch (e) {
@@ -1076,7 +1076,7 @@ function OneAtATimePanel({ batchId, items, patchItem, reload, bulkPaused = false
               count: ids.length,
               run: async () => {
                 try {
-                  await api(`/admin/bulk-images/batches/${batchId}/confirm-confident`, { method: 'POST', body: { itemIds: ids } });
+                  await api(`/admin/bulk-images/batches/${encodeURIComponent(batchId)}/confirm-confident`, { method: 'POST', body: { itemIds: ids } });
                   ids.forEach((id) => patchItem(id, { status: 'confirmed' }));
                 } catch (e) {
                   setActionError(`Couldn't save the Yes (${e instanceof Error ? e.message : 'failed'}). They're back in Check.`);
@@ -1267,7 +1267,7 @@ function DraftsPanel({ batchId, reload, undo, onDrafted }: {
       count: 1,
       run: async () => {
         try {
-          await api(`/admin/bulk-images/drafts/${row.pin.pinhuntId}/use-existing`, { method: 'POST', body: { pinhuntId: c.pinhuntId } });
+          await api(`/admin/bulk-images/drafts/${encodeURIComponent(row.pin.pinhuntId)}/use-existing`, { method: 'POST', body: { pinhuntId: c.pinhuntId } });
         } catch (e) {
           setError(`Couldn't save the Yes (${e instanceof Error ? e.message : 'failed'}).`);
           setData((d) => d && { ...d, drafts: [row, ...d.drafts] });
@@ -1890,7 +1890,7 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
                   onPress={() => run(`/admin/bulk-images/items/${item.id}/retry`, { allowSmall: true })} />
               )}
               {item.status !== 'failed'
-                ? <Btn icon="rotate-ccw" label="Back to Check" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${item.id}/reopen`)} />
+                ? <Btn icon="rotate-ccw" label="Back to Check" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${encodeURIComponent(item.id)}/reopen`)} />
                 : isTooSmall(item)
                   // Retrying would only stop again: skip it, or "Use anyway" above.
                   ? <Btn icon="x" label="Skip" disabled={busy}
@@ -1951,7 +1951,7 @@ function NoMatchList({ items, patchItem, reload, undo, onCreatePin }: {
   const [errors, setErrors] = useState<Record<string, string>>({});
   if (!items.length) return null;
 
-  const detailOf = (it: ListItem) => api<ItemDetail>(`/admin/bulk-images/items/${it.id}`);
+  const detailOf = (it: ListItem) => api<ItemDetail>(`/admin/bulk-images/items/${encodeURIComponent(it.id)}`);
   const openFind = async (it: ListItem) => {
     setOpening(it.id);
     const detail = await detailOf(it).catch(() => undefined);
@@ -1962,7 +1962,7 @@ function NoMatchList({ items, patchItem, reload, undo, onCreatePin }: {
   const setState = async (id: string, path: 'skip' | 'flag') => {
     setFind(null);
     try {
-      await api(`/admin/bulk-images/items/${id}/${path}`, { method: 'POST', body: {} });
+      await api(`/admin/bulk-images/items/${encodeURIComponent(id)}/${path}`, { method: 'POST', body: {} });
       patchItem(id, { status: path === 'skip' ? 'skipped' : 'flagged' });
       reload();
     } catch (e) { fail(id, e); }
@@ -1975,7 +1975,7 @@ function NoMatchList({ items, patchItem, reload, undo, onCreatePin }: {
       count: 1,
       run: async () => {
         try {
-          await api(`/admin/bulk-images/items/${it.id}/confirm`, { method: 'POST', body: { pinhuntId: c.pinhuntId, method: 'manual_search' } });
+          await api(`/admin/bulk-images/items/${encodeURIComponent(it.id)}/confirm`, { method: 'POST', body: { pinhuntId: c.pinhuntId, method: 'manual_search' } });
           patchItem(it.id, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
         } catch (e) { fail(it.id, e); }
         reload();

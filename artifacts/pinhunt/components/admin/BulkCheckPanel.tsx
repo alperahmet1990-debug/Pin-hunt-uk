@@ -88,7 +88,7 @@ export function BulkCheckPanel({
     for (const it of queue.slice(0, shown + CHECK_PAGE)) {
       if (details[it.id] || inflight.current.has(it.id)) continue;
       inflight.current.add(it.id);
-      api<ItemDetail>(`/admin/bulk-images/items/${it.id}`).then((d) => {
+      api<ItemDetail>(`/admin/bulk-images/items/${encodeURIComponent(it.id)}`).then((d) => {
         if (!mounted.current) return;
         setDetails((m) => ({ ...m, [it.id]: d }));
         if (!seen.current.has(it.id)) {
@@ -130,7 +130,7 @@ export function BulkCheckPanel({
       run: async () => {
         await eachLimited(picks, 4, async ({ id, c, manual }) => {
           try {
-            await api(`/admin/bulk-images/items/${id}/confirm`, {
+            await api(`/admin/bulk-images/items/${encodeURIComponent(id)}/confirm`, {
               method: 'POST', body: { pinhuntId: c.pinhuntId, ...(manual ? { method: 'manual_search' } : {}) },
             });
             patchItem(id, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
@@ -147,7 +147,7 @@ export function BulkCheckPanel({
   const setState = useCallback(async (id: string, path: 'skip' | 'flag') => {
     setFind(null);
     try {
-      await api(`/admin/bulk-images/items/${id}/${path}`, { method: 'POST', body: {} });
+      await api(`/admin/bulk-images/items/${encodeURIComponent(id)}/${path}`, { method: 'POST', body: {} });
       patchItem(id, { status: path === 'skip' ? 'skipped' : 'flagged' });
       reload();
     } catch (e) {

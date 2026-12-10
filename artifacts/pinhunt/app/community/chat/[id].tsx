@@ -13,6 +13,7 @@ import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-rou
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useCommunity } from '@/hooks/useCommunity';
+import { usePushPrompt } from '@/hooks/usePushPrompt';
 import { useUnreadMessages } from '@/context/UnreadMessagesContext';
 import { useCollection } from '@/context/CollectionContext';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
@@ -165,6 +166,7 @@ export default function ChatScreen() {
   const router = useRouter();
   const colors = useColors(); const insets = useSafeAreaInsets();
   const { repo, userId } = useCommunity(); const { markRead } = useUnreadMessages();
+  const askForPush = usePushPrompt();
   const { collection } = useCollection(); const { pins, ensurePins } = usePinCatalogue();
   const seenIdsRef = useRef<Set<string>>(new Set()); const isFocusedRef = useRef(false);
   const pendingReadRef = useRef(false); const listRef = useRef<FlatList<ConversationMessage>>(null);
@@ -242,6 +244,7 @@ export default function ChatScreen() {
       setSending(true);
       const msg = await repo.sendConversationMessage(id, userId, body, options);
       setMessages(prev => [...prev, msg]);
+      askForPush();
       // Offset 0 is the newest end of the inverted list.
       listRef.current?.scrollToOffset({ offset: 0, animated: true });
       return true;
@@ -337,6 +340,7 @@ export default function ChatScreen() {
       setConv(current => current ? { ...current, tradeId: trade.id } : current);
       setTradeStatus(trade.status);
       setTradeConfirmOpen(false);
+      askForPush();
     } catch (e) {
       Alert.alert('Trade not proposed', proposalRefusalLine(e) ?? userErrorLine(e, 'chat-agree'));
     } finally {

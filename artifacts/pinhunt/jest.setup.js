@@ -37,3 +37,30 @@ jest.mock('expo-camera', () => {
     ],
   };
 });
+// expo-notifications is a native module (#35). Tests get a stand-in that a
+// test can steer through global.__push: permission answers, the device
+// token, and the tap that launched the app.
+jest.mock('expo-notifications', () => {
+  const state = () => {
+    global.__push = global.__push || {};
+    return global.__push;
+  };
+  const listeners = new Set();
+  return {
+    AndroidImportance: { HIGH: 4 },
+    setNotificationHandler: jest.fn(),
+    setNotificationChannelAsync: jest.fn(() => Promise.resolve(null)),
+    getPermissionsAsync: jest.fn(() => Promise.resolve(state().permission || { granted: false, canAskAgain: true, status: 'undetermined' })),
+    requestPermissionsAsync: jest.fn(() => Promise.resolve(state().answer || { granted: false, canAskAgain: false, status: 'denied' })),
+    getExpoPushTokenAsync: jest.fn(() => Promise.resolve({ type: 'expo', data: state().token || 'ExponentPushToken[testtesttesttesttestte]' })),
+    unregisterForNotificationsAsync: jest.fn(() => Promise.resolve()),
+    getLastNotificationResponse: jest.fn(() => state().launch || null),
+    clearLastNotificationResponse: jest.fn(() => { state().launch = null; }),
+    addNotificationResponseReceivedListener: jest.fn((fn) => {
+      listeners.add(fn);
+      return { remove: () => listeners.delete(fn) };
+    }),
+    // Test helper: simulate a tap on a notification carrying `data`.
+    __tap: (data) => listeners.forEach((fn) => fn({ notification: { request: { content: { data } } } })),
+  };
+});

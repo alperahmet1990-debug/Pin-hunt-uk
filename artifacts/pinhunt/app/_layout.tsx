@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastProvider, ToastHost } from '@/components/ui/Toast';
 import { SetCompleteWatcher } from '@/components/SetCompleteWatcher';
+import { PushNotificationsHandler } from '@/components/PushNotificationsHandler';
 import { CollectionProvider } from '@/context/CollectionContext';
 import { BoardsProvider } from '@/context/BoardsContext';
 import { PinCatalogueProvider } from '@/context/PinCatalogueContext';
@@ -187,6 +188,7 @@ export default function RootLayout() {
                             <BlockedUsersProvider>
                               <AuthGuard>
                                 <RootLayoutNav />
+                                <PushNotificationsHandler />
                               </AuthGuard>
                               <ToastHost />
                               <SetCompleteWatcher />

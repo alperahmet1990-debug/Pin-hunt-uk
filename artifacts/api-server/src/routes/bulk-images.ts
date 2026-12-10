@@ -41,6 +41,10 @@
  *   GET  /admin/bulk-images/published?filter=flagged|all&offset=   photos pins still show, with problem flags
  *   POST /admin/bulk-images/items/:id/take-down     { reason } pin goes back to its earlier photo or none
  *   (crop accepts a published photo: cleaned again, the pin keeps the old one until it is published)
+ * eBay, to check by seller (#1062; services/bulkImages/additionsReview.ts)
+ *   GET  /admin/bulk-images/review/sellers          per-seller counts and sample photos (seller null = no seller)
+ *   GET  /admin/bulk-images/review/photos           ?state=&seller=|noSeller=1&offset=  one page, with photoUrl
+ *   POST /admin/bulk-images/review/photos/confirm-many  { itemIds } keep up to 100 seller photos
  * Search
  *   GET  /admin/bulk-images/search?q=&set=&offset=  manual catalogue search; with set, browse it 30 at a time
  */
@@ -65,8 +69,8 @@ import { publishProgress, recordPublished, startPublishAll } from "../services/b
 import { createPipelineDeps } from "../services/bulkImages/deps";
 import { countPublishedPhotos, listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
 import {
-  confirmPhoto, confirmPin, loadPhotoQueue, loadPinQueue, pagePhotos, pagePins, photoCounts, pinCounts,
-  removePhoto, removePin, REVIEW_STATES, ReviewError, undoDecision, type ReviewState,
+  confirmPhoto, confirmPhotos, confirmPin, loadPhotoQueue, loadPinQueue, MAX_KEEP_MANY, pagePhotos, pagePins, parseItemIds, photoCounts, pinCounts,
+  removePhoto, removePin, REVIEW_STATES, ReviewError, sellerSummaries, undoDecision, type ReviewState,
 } from "../services/bulkImages/additionsReview";
 import { idQueryFor, mergeById, pinAndPopPageUrl, pinhuntIdsFor } from "../services/pinAndPopIdSearch";
 
@@ -1381,9 +1385,28 @@ router.get("/admin/bulk-images/review/summary", guard, async (_req, res) => {
 
 router.get("/admin/bulk-images/review/photos", guard, async (req, res) => {
   try {
-    const seller = typeof req.query.seller === "string" && req.query.seller ? req.query.seller : null;
-    const page = pagePhotos(await loadPhotoQueue(getServiceClient()), { state: reviewState(req.query.state), seller, offset: offsetOf(req.query.offset) });
-    res.json(page);
+    const db = getServiceClient();
+    // ?seller=<name> one seller; ?noSeller=1 photos with no seller (#1062); neither: all.
+    const seller = req.query.noSeller === "1" ? null
+      : typeof req.query.seller === "string" && req.query.seller ? req.query.seller : undefined;
+    const page = pagePhotos(await loadPhotoQueue(db), { state: reviewState(req.query.state), seller, offset: offsetOf(req.query.offset) });
+    // photoUrl: the seller photo itself. While it is live that is the pin's photo; once it
+    // is off the pin (removed), a short-lived signed link to the stored file (#1062).
+    const urls = await signed(db, page.photos.filter((p) => !p.live && p.photoPath).map((p) => p.photoPath!));
+    res.json({
+      ...page,
+      photos: page.photos.map(({ photoPath, ...p }) => ({
+        ...p,
+        photoUrl: p.live ? p.pinImageUrl : photoPath ? urls.get(photoPath) ?? null : null,
+      })),
+    });
+  } catch (err) { reviewFail(res, err); }
+});
+
+// One row per seller with counts and a few photos still to check (#1062).
+router.get("/admin/bulk-images/review/sellers", guard, async (_req, res) => {
+  try {
+    res.json({ sellers: sellerSummaries(await loadPhotoQueue(getServiceClient())) });
   } catch (err) { reviewFail(res, err); }
 });
 
@@ -1414,6 +1437,15 @@ router.post("/admin/bulk-images/review/photos/:itemId/confirm", guard, async (re
   try {
     await confirmPhoto(getServiceClient(), String(req.params.itemId), req.adminId!);
     res.json({ state: "confirmed" });
+  } catch (err) { reviewFail(res, err); }
+});
+
+// "Keep N" (#1062): keep up to MAX_KEEP_MANY photos in one call.
+router.post("/admin/bulk-images/review/photos/confirm-many", guard, async (req: AdminRequest, res) => {
+  try {
+    const itemIds = parseItemIds((req.body ?? {}).itemIds);
+    if (!itemIds) { res.status(400).json({ error: `itemIds must be a list of 1 to ${MAX_KEEP_MANY} photo ids` }); return; }
+    res.json(await confirmPhotos(getServiceClient(), itemIds, req.adminId!));
   } catch (err) { reviewFail(res, err); }
 });
 

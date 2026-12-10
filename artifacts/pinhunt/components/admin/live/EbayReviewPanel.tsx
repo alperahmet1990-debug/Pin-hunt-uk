@@ -5,9 +5,10 @@
  * Everything the eBay seller pipeline added to the catalogue, for the
  * maintainer to look at one by one (9 Dec 2026):
  *
- *   Photos             seller photos live on pin pages. Keep confirms one and
- *                      takes it out of the queue; Remove takes it down (the
- *                      pin goes back to its earlier photo, or to none).
+ *   Photos             seller photos live on pin pages, by seller, as large
+ *                      tiles (SellerPhotoReview.tsx, #1062). Keep confirms one
+ *                      (or "Keep N" several); Remove takes it down (the pin
+ *                      goes back to its earlier photo, or to none).
  *   Waiting to go live seller photos confirmed but never published: publish
  *                      or reject each one (bulk publishing is paused).
  *   New pins           pins made from a seller listing. Keep confirms one;
@@ -29,6 +30,7 @@ import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { isSafeListingUrl } from '@/utils/safeListingUrl';
 import { openListingUrl } from '@/utils/openListingUrl';
 import { Btn, FilterChip, LiveRow, Tag, linkHitSlop, liveStyles } from './shared';
+import { SellerPhotoReview } from './SellerPhotoReview';
 
 type Tab = 'photos' | 'waiting' | 'pins';
 export type ReviewState = 'to_review' | 'confirmed' | 'removed';
@@ -56,7 +58,7 @@ export interface ReviewSummary {
 
 const STATE_LABELS: Record<ReviewState, string> = { to_review: 'To review', confirmed: 'Kept', removed: 'Removed' };
 /** Quick reasons (saved with the decision). */
-export const PHOTO_REMOVE_REASONS = ['Wrong pin', 'Backing card or stand', 'Poor quality', 'Not the seller’s photo'];
+export { PHOTO_REMOVE_REASONS } from './sellerReview';
 export const PIN_REMOVE_REASONS = ['Not a real release', 'Duplicate of another pin', 'Details are wrong'];
 
 /** Short dates in the admin's home-market format. */
@@ -125,7 +127,7 @@ export function EbayReviewPanel() {
         ))}
       </View>
 
-      {tab === 'photos' && <PhotosTab api={api} summary={summary} onChanged={loadSummary} />}
+      {tab === 'photos' && <SellerPhotoReview onChanged={loadSummary} />}
       {tab === 'waiting' && <WaitingTab api={api} onChanged={loadSummary} />}
       {tab === 'pins' && <PinsTab api={api} summary={summary} onChanged={loadSummary} />}
     </View>
@@ -232,80 +234,7 @@ function useRun(onDone: () => void, onError?: (e: unknown) => void) {
 }
 
 // ── Photos ───────────────────────────────────────────────────────────────────
-
-function PhotosTab({ api, summary, onChanged }: { api: Api; summary: ReviewSummary | null; onChanged: () => void }) {
-  const colors = useColors();
-  const router = useRouter();
-  const [state, setState] = useState<ReviewState>('to_review');
-  const [seller, setSeller] = useState<string | null>(null);
-  const list = usePaged<ReviewPhoto>(async (offset) => {
-    const q = `state=${state}&offset=${offset}${seller ? `&seller=${encodeURIComponent(seller)}` : ''}`;
-    const r = await api<{ photos: ReviewPhoto[]; nextOffset: number | null; total: number }>(`/admin/bulk-images/review/photos?${q}`);
-    return { items: r.photos, nextOffset: r.nextOffset, total: r.total };
-  }, [api, state, seller]);
-  const sellers = Object.entries(summary?.photos.bySeller ?? {}).sort((a, b) => b[1] - a[1]);
-
-  return (
-    <View style={{ gap: 12 }}>
-      <StateChips state={state} setState={setState} counts={summary ? summary.photos : undefined} />
-      {state === 'to_review' && sellers.length > 1 && (
-        <View style={liveStyles.wrap}>
-          <FilterChip label="All sellers" on={!seller} onPress={() => setSeller(null)} />
-          {sellers.map(([name, n]) => <FilterChip key={name} label={`${name} · ${n}`} on={seller === name} onPress={() => setSeller(name)} />)}
-        </View>
-      )}
-      {list.total !== null && list.total > 0 && (
-        <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>{list.total} photo{list.total === 1 ? '' : 's'}, newest first</Text>
-      )}
-      {list.items.map((p) => (
-        <PhotoRow key={p.itemId} photo={p} api={api}
-          onOpenPin={p.pinhuntId ? () => router.push(`/pin/${p.pinhuntId}` as Href) : undefined}
-          onDone={() => { list.drop((x) => x.itemId === p.itemId); onChanged(); }} />
-      ))}
-      <ListFooter loading={list.loading} nextOffset={list.nextOffset} onMore={list.more} error={list.error}
-        empty={!list.loading && list.items.length === 0 ? (state === 'to_review' ? 'Nothing left to review here.' : `No ${STATE_LABELS[state].toLowerCase()} photos.`) : null} />
-    </View>
-  );
-}
-
-function PhotoRow({ photo: p, api, onOpenPin, onDone }: { photo: ReviewPhoto; api: Api; onOpenPin?: () => void; onDone: () => void }) {
-  const colors = useColors();
-  const day = useDay();
-  const [askReason, setAskReason] = useState(false);
-  const { busy, error, run } = useRun(onDone);
-  const base = `/admin/bulk-images/review/photos/${p.itemId}`;
-  const title = p.pinTitle ?? p.pinhuntId ?? 'Unknown pin';
-
-  return (
-    <LiveRow testID={`review-photo-${p.itemId}`}
-      thumbs={[{ uri: p.pinImageUrl, label: `Photo on the pin page: ${p.pinTitle ?? p.pinhuntId ?? ''}` }]}
-      title={title} onOpen={onOpenPin}
-      meta={['eBay', p.publishedAt ? day(p.publishedAt) : null, p.seller].filter(Boolean).join(' · ')}
-      detail={<>
-        {p.pinhuntId ? <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>{p.pinhuntId}</Text> : null}
-        <Listing title={p.listingTitle} url={p.listingUrl} />
-        {p.note && p.state !== 'to_review' ? <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>{STATE_LABELS[p.state]} {day(p.reviewedAt)}: {p.note}</Text> : null}
-      </>}
-      tags={(p.hasEarlierPhoto || !p.live) ? <>
-        {p.hasEarlierPhoto && <Tag text="Replaced an earlier photo" color={colors.wanted} />}
-        {!p.live && <Tag text={p.state === 'removed' ? 'Taken down' : 'No longer on the pin'} color={colors.homeMuted} />}
-      </> : null}
-      primary={p.state === 'to_review'
-        ? { label: 'Keep', icon: 'check', disabled: busy, onPress: () => run(() => api(`${base}/confirm`, { method: 'POST', body: {} })) }
-        : p.state === 'confirmed'
-          ? { label: 'Undo', icon: 'rotate-ccw', kind: 'secondary', disabled: busy, onPress: () => run(() => api(`${base}/undo`, { method: 'POST', body: {} })) }
-          : null}
-      more={p.state === 'to_review' ? [{ label: 'Remove', icon: 'eye-off', kind: 'danger', disabled: busy, onPress: () => setAskReason(true) }] : []}
-      hideActions={askReason}>
-      {error ? <Text style={[liveStyles.note, { color: colors.destructive }]}>{error}</Text> : null}
-      {askReason && (
-        <ReasonPicker busy={busy} reasons={PHOTO_REMOVE_REASONS} onCancel={() => setAskReason(false)}
-          prompt={`Why is it coming down? ${p.hasEarlierPhoto ? 'The pin goes back to its earlier photo.' : 'The pin will have no photo until someone adds one.'}`}
-          onPick={(r) => run(() => api(`${base}/remove`, { method: 'POST', body: { reason: r } }))} />
-      )}
-    </LiveRow>
-  );
-}
+// By seller, large, one tap: SellerPhotoReview.tsx (#1062).
 
 // ── Waiting to go live ───────────────────────────────────────────────────────
 

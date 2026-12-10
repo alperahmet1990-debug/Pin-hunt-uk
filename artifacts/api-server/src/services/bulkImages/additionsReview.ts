@@ -117,7 +117,7 @@ interface ItemRow {
   published_at: string | null; replaced_image_url: string | null; cleaned_path: string | null; confirmed_at: string | null;
   original_path: string;
 }
-interface PinRow { id: string; pinhunt_id: string; title: string | null; image_url: string | null }
+interface PinRow { id: string; pinhunt_id: string; title: string | null; image_url: string | null; collection: string | null; release_year: number | null }
 interface ListingRow { id: string; title: string | null; listing_url: string | null }
 
 export interface ReviewPhoto {
@@ -131,6 +131,16 @@ export interface ReviewPhoto {
   /** True while the pin still shows this photo. */
   live: boolean;
   hasEarlierPhoto: boolean;
+  /** The pin's photo before this one went live (public catalogue URL), for comparing (#1062). */
+  earlierImageUrl: string | null;
+  /** The pin's set and year, for the large view (#1062). */
+  pinSet: string | null;
+  pinYear: number | null;
+  /**
+   * Storage path of the seller photo itself (cleaned, else original), so it can still be shown
+   * once it is no longer on the pin. Internal: routes sign it and send photoUrl instead.
+   */
+  photoPath: string | null;
   publishedAt: string | null;
   listingTitle: string | null;
   listingUrl: string | null;
@@ -160,7 +170,7 @@ async function sellerItems(db: SupabaseClient) {
 }
 
 async function pinsByPinhuntId(db: SupabaseClient, ids: Array<string | null>) {
-  const rows = await readIn<PinRow>(db, "pins", "id, pinhunt_id, title, image_url", "pinhunt_id", ids.filter((x): x is string => !!x));
+  const rows = await readIn<PinRow>(db, "pins", "id, pinhunt_id, title, image_url, collection, release_year", "pinhunt_id", ids.filter((x): x is string => !!x));
   return new Map(rows.map((p) => [p.pinhunt_id, p]));
 }
 
@@ -203,6 +213,8 @@ export async function loadPhotoQueue(db: SupabaseClient): Promise<PhotoQueue> {
       if (!live && !d) continue; // replaced or taken down elsewhere: nothing to review
       published.push({
         ...base, pinImageUrl: pin?.image_url ?? null, live, hasEarlierPhoto: !!i.replaced_image_url,
+        earlierImageUrl: i.replaced_image_url, pinSet: pin?.collection ?? null, pinYear: pin?.release_year ?? null,
+        photoPath: i.cleaned_path ?? i.original_path ?? null,
         publishedAt: i.published_at, state: stateOf(d), note: d?.note ?? null, reviewedAt: d?.reviewed_at ?? null,
       });
     } else {
@@ -224,9 +236,43 @@ export function photoCounts(q: PhotoQueue) {
   return counts;
 }
 
-/** One page of photos in a state, optionally for one seller. */
+/** Sample thumbnails per seller row. */
+export const SELLER_SAMPLES = 6;
+
+export interface SellerSummary {
+  /** null: photos whose batch has no seller (asked for with `noSeller=1`, never by name). */
+  seller: string | null;
+  to_review: number;
+  confirmed: number;
+  removed: number;
+  /** Up to SELLER_SAMPLES public URLs of photos still to check (as shown on their pins). */
+  samples: string[];
+}
+
+/**
+ * One row per seller for "eBay, to check" (#1062): counts by state and a few
+ * photos still to check. Sellers with the most left to check come first.
+ */
+export function sellerSummaries(q: PhotoQueue): SellerSummary[] {
+  const bySeller = new Map<string | null, SellerSummary>();
+  for (const p of q.published) {
+    const name = p.seller ?? null;
+    const row = bySeller.get(name) ?? { seller: name, to_review: 0, confirmed: 0, removed: 0, samples: [] };
+    row[p.state]++;
+    if (p.state === "to_review" && p.live && p.pinImageUrl && row.samples.length < SELLER_SAMPLES) row.samples.push(p.pinImageUrl);
+    bySeller.set(name, row);
+  }
+  // The no-seller row goes last among equals.
+  return [...bySeller.values()].sort((a, b) => b.to_review - a.to_review
+    || (a.seller === null ? 1 : 0) - (b.seller === null ? 1 : 0) || (a.seller ?? "").localeCompare(b.seller ?? ""));
+}
+
+/**
+ * One page of photos in a state. `seller`: leave it out for every seller, a
+ * name for that seller, or null for photos with no seller.
+ */
 export function pagePhotos(q: PhotoQueue, opts: { state: ReviewState; seller?: string | null; offset?: number; limit?: number }) {
-  const all = q.published.filter((p) => p.state === opts.state && (!opts.seller || p.seller === opts.seller));
+  const all = q.published.filter((p) => p.state === opts.state && (opts.seller === undefined || (p.seller ?? null) === opts.seller));
   const offset = Math.max(0, opts.offset ?? 0);
   const limit = opts.limit ?? REVIEW_PAGE;
   const page = all.slice(offset, offset + limit);
@@ -247,6 +293,38 @@ export async function confirmPhoto(db: SupabaseClient, itemId: string, adminId: 
   if (!data) throw new ReviewError("Photo not found.", 404);
   if (!(data as { published_at: string | null }).published_at) throw new ReviewError("This photo isn't published yet: publish or reject it instead.", 409);
   await decide(db, "photo", itemId, "confirmed", adminId, note ?? null);
+}
+
+/** Most photos "Keep N" may send at once (#1062). */
+export const MAX_KEEP_MANY = 100;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** itemIds from a "Keep N" body: 1 to MAX_KEEP_MANY photo ids (UUIDs), duplicates dropped; null if anything else. */
+export function parseItemIds(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_KEEP_MANY) return null;
+  if (!value.every((v) => typeof v === "string" && UUID.test(v))) return null;
+  return [...new Set(value as string[])];
+}
+
+/**
+ * Keep several photos (#1062 "Keep N"): the same confirm as one at a time, in
+ * turn, so each photo is checked the same way. One that fails doesn't stop the
+ * others; the answer says which were kept and why the rest weren't.
+ */
+export async function confirmPhotos(db: SupabaseClient, itemIds: string[], adminId: string) {
+  const confirmed: string[] = [];
+  const failed: Array<{ itemId: string; error: string }> = [];
+  for (const id of itemIds) {
+    try {
+      await confirmPhoto(db, id, adminId);
+      confirmed.push(id);
+    } catch (e) {
+      // Without the table nothing can be kept: stop and say so once.
+      if (e instanceof ReviewTableMissingError) throw e;
+      failed.push({ itemId: id, error: e instanceof ReviewError ? e.message : "Could not keep this photo." });
+    }
+  }
+  return { confirmed, failed };
 }
 
 /** Take the photo off its pin (#1010's take-down), then record the removal. */

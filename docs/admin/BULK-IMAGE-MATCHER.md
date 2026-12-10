@@ -108,7 +108,7 @@ Admin → Bulk Image Matcher → **Live photos** → **On pin pages** lists ever
 
 Picture-index entries (look-alike search) for a taken-down photo are left in place: the photo still shows the right pin.
 
-## Reviewing eBay additions (migration 115)
+## eBay, to check (migration 115)
 
 Since 9 Dec 2026, bulk confirming and publishing are **paused**: the batch screen hides **Auto-confirm**, **Confirm all confident** and **Publish all**, the server refuses them (409 `automation_paused`), and `promote-seller-matches.mjs import --apply` and `bulk-images-publish.mjs --apply` stop before connecting. Counting with Auto-confirm, dry runs and one-at-a-time Confirm and Publish still work. Set `BULK_AUTOMATION_ENABLED=true` on the API (and in the shell for the scripts) to lift the pause.
 

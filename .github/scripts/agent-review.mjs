@@ -9,8 +9,13 @@
 // `agent-review` environment, so neither agents nor branch workflows (whose
 // GITHUB_TOKEN can only post as "github-actions") can forge them.
 //
-// Every new commit (and every edit of the PR text) triggers a fresh review of
-// the new head. Any error or refusal fails closed.
+// Every new commit triggers a fresh review of the new head (after a short
+// wait, so a quick follow-up push cancels it before anything is spent). Any
+// error or refusal fails closed.
+//
+// Cost (#1076 follow-up): QA runs on Sonnet at medium effort, security on Opus
+// at high; very long lines and inline data: images are left out of the diff;
+// at most 6 screenshots are sent.
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -19,9 +24,16 @@ import { ghAs, installationToken } from './github-app.mjs';
 import { REPO, addLabels, gh, ghAll, issueRefs, labelNames, loadAgentPaths, removeLabel } from './lib.mjs';
 import { securityRequired } from './risk.mjs';
 
-const MODEL = process.env.REVIEW_MODEL || 'claude-opus-5-5';
+/** QA: acceptance criteria, tests, scope and screenshots. */
+export const QA_MODEL = process.env.REVIEW_QA_MODEL || 'claude-sonnet-5-5';
+export const QA_EFFORT = 'medium';
+/** Security keeps the strongest model; it runs only when security is required. */
+export const SECURITY_MODEL = process.env.REVIEW_MODEL || 'claude-opus-5-5';
+export const SECURITY_EFFORT = 'high';
 const MAX_DIFF_CHARS = 350_000;
-const MAX_IMAGES = 16;
+/** Longer diff lines (generated JSON, inline images) are shortened to this. */
+export const MAX_LINE_CHARS = 2_000;
+const MAX_IMAGES = 6;
 const MAX_IMAGE_BYTES = 4_000_000;
 
 export const QA_SCHEMA = {
@@ -100,6 +112,20 @@ export function hardBlockers({ files, paths, labels, events }) {
   return out;
 }
 
+/**
+ * A patch with inline data: URIs and very long lines shortened, so generated
+ * fixtures (screenshot mocks, lockfiles) don't fill the review with noise.
+ * Says how much was left out, so the reviewer knows the line was cut.
+ */
+export function trimPatch(patch) {
+  return String(patch).split('\n').map((line) => {
+    const out = line.replace(/data:[\w.+-]+\/[\w.+-]+;base64,[A-Za-z0-9+/=]{100,}/g, (m) => `data:…(${m.length.toLocaleString('en')} characters left out)`);
+    return out.length > MAX_LINE_CHARS
+      ? `${out.slice(0, MAX_LINE_CHARS)} …(${(out.length - MAX_LINE_CHARS).toLocaleString('en')} more characters left out)`
+      : out;
+  }).join('\n');
+}
+
 /** Untrusted text wrapped so the reviewer treats it as data. */
 const data = (tag, text) => `<${tag}>\n${String(text ?? '').replaceAll(`</${tag}>`, `</ ${tag}>`)}\n</${tag}>`;
 
@@ -107,7 +133,7 @@ export function buildContext({ pr, issues, maintainerComments, files, ciSummary 
   let diff = '';
   for (const f of files) {
     diff += `\n### ${f.status} ${f.filename}${f.previous_filename ? ` (from ${f.previous_filename})` : ''} (+${f.additions}/-${f.deletions})\n`;
-    diff += f.patch ? `${f.patch}\n` : '(no textual diff: binary or too large)\n';
+    diff += f.patch ? `${trimPatch(f.patch)}\n` : '(no textual diff: binary or too large)\n';
   }
   return {
     tooLarge: diff.length > MAX_DIFF_CHARS,
@@ -123,11 +149,11 @@ export function buildContext({ pr, issues, maintainerComments, files, ciSummary 
   };
 }
 
-export async function askClaude(client, system, content, schema) {
+export async function askClaude(client, system, content, schema, { model, effort }) {
   const message = await client.messages.stream({
-    model: MODEL,
+    model,
     max_tokens: 32000,
-    output_config: { effort: 'high', format: { type: 'json_schema', schema } },
+    output_config: { effort, format: { type: 'json_schema', schema } },
     system,
     messages: [{ role: 'user', content }],
   }).finalMessage();
@@ -247,8 +273,8 @@ async function main() {
     const images = await fetchImages(screenshotUrls(pr.body, REPO));
 
     const [qa, sec] = await Promise.all([
-      askClaude(client, qaSystem, [{ type: 'text', text }, ...images], QA_SCHEMA),
-      needsSecurity ? askClaude(client, secSystem, [{ type: 'text', text }], SECURITY_SCHEMA) : null,
+      askClaude(client, qaSystem, [{ type: 'text', text }, ...images], QA_SCHEMA, { model: QA_MODEL, effort: QA_EFFORT }),
+      needsSecurity ? askClaude(client, secSystem, [{ type: 'text', text }], SECURITY_SCHEMA, { model: SECURITY_MODEL, effort: SECURITY_EFFORT }) : null,
     ]);
 
     const qaOk = qaPasses(qa);

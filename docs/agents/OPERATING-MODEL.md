@@ -187,7 +187,7 @@ The guard hook (`.claude/hooks/agent-guard.mjs`) enforces most of this list. Tre
 
 ## 5. Review run
 
-**Verdict of record: the `Agent review` workflow** (`.github/workflows/agent-review.yml`). It reviews every non-draft PR when it opens, **on every new commit** and when the PR text is edited, always against the current head:
+**Verdict of record: the `Agent review` workflow** (`.github/workflows/agent-review.yml`). It reviews every non-draft PR when it opens and **on every new commit**, always against the current head. It waits 3 minutes first (repository variable `REVIEW_DELAY_SECONDS`), so a quick follow-up push cancels it before anything is spent. Editing the PR text does not start a review: push, or re-run the workflow. QA runs on Sonnet at medium effort (variable `REVIEW_QA_MODEL`), security on Opus at high (`REVIEW_MODEL`); very long diff lines and inline `data:` images are shortened, and at most 6 screenshots (390 pt first) are sent:
 
 - It runs in GitHub Actions from the default branch (`pull_request_target`, PRs into `main` only). It never checks out or runs PR code, so a PR cannot change its own reviewer. Its secrets (`ANTHROPIC_API_KEY`, the review app key) live only in the `agent-review` environment, which is restricted to `main`.
 - Before any model call it applies two hard rules that a forged `Agent rules` check could hide: agent/CI configuration (protected paths) needs a **maintainer-added** `human-approved-config`, and existing migrations are immutable. Breaking either fails both checks on every branch.

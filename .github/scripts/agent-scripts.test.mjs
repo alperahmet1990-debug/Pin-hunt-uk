@@ -210,3 +210,21 @@ test('approval sweep: is idempotent, and a swept issue is ranked in the same run
   mergeAddedLabels([openIssues], 674, added);
   assert.equal(openIssues[0].labels.length, 2 + added.length, 'no duplicate labels');
 });
+
+test('agent review: long lines and inline images are cut from the diff; at most 6 screenshots', async () => {
+  const { trimPatch, screenshotUrls, MAX_LINE_CHARS, QA_MODEL, SECURITY_MODEL } = await import('./agent-review.mjs');
+  const img = `data:image/png;base64,${'A'.repeat(5000)}`;
+  const out = trimPatch(`+ok line\n+{"src": "${img}"}\n+${'x'.repeat(MAX_LINE_CHARS + 500)}`).split('\n');
+  assert.equal(out[0], '+ok line');
+  assert.match(out[1], /^\+\{"src": "data:…\(5,022 characters left out\)"\}$/);
+  assert.equal(out[2].length < MAX_LINE_CHARS + 100, true);
+  assert.match(out[2], /…\(501 more characters left out\)$/);
+  const repo = 'o/r';
+  const urls = Array.from({ length: 10 }, (_, i) => `https://raw.githubusercontent.com/o/r/abcdef1/pr-1/after/s${i}__${i % 2 ? '320x568' : '390x844'}__light.png`);
+  const picked = screenshotUrls(urls.join(' '), repo);
+  assert.equal(picked.length, 6);
+  // The five 390 pt captures first, then one 320 pt.
+  assert.deepEqual(picked.map(u => u.includes('390x')), [true, true, true, true, true, false]);
+  if (!process.env.REVIEW_QA_MODEL) assert.equal(QA_MODEL, 'claude-sonnet-5-5');
+  if (!process.env.REVIEW_MODEL) assert.equal(SECURITY_MODEL, 'claude-opus-5-5');
+});

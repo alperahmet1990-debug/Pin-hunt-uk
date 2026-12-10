@@ -1,11 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import PublishedTodayScreen, { dayLabel, ukTime } from '../app/admin/bulk-images/published-today';
-import BulkImagesIndexScreen from '../app/admin/bulk-images/index';
+import { PublishedTodayPanel, dayLabel, ukTime } from '../components/admin/live/PublishedTodayPanel';
 
 jest.setTimeout(20_000);
 
-// Admin → Bulk Image Matcher → Published today: every pin photo that went
+// Admin → Bulk Image Matcher → Live photos → Today (was Published today): every pin photo that went
 // live today (UK time), whatever route it came through. Read only.
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
@@ -42,7 +41,7 @@ beforeEach(() => {
 
 describe('Published today', () => {
   it('shows the counts per route and every photo with its pin, route, time and publisher', async () => {
-    await render(<PublishedTodayScreen />);
+    await render(<PublishedTodayPanel />);
     expect(await screen.findByText('Stitch Surfing')).toBeTruthy();
     expect(String(fetchMock.mock.calls[0][0])).toContain('/admin/bulk-images/published-today');
     expect(fetchMock.mock.calls[0][1]).toEqual({ headers: { Authorization: 'Bearer token' } });
@@ -63,17 +62,18 @@ describe('Published today', () => {
   });
 
   it('opens the pin and the matcher batch', async () => {
-    await render(<PublishedTodayScreen />);
+    await render(<PublishedTodayPanel />);
     await fireEvent.press(await screen.findByText('Witch Minnie'));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/pin/[id]', params: { id: 'PHUK-2' } });
-    await fireEvent.press(screen.getAllByText('Open pin')[0]);
+    await fireEvent.press(screen.getAllByText('Open')[0]);
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/pin/[id]', params: { id: 'PHUK-1' } });
+    await fireEvent.press(screen.getByLabelText('More actions for Stitch Surfing'));
     await fireEvent.press(screen.getByText('Open batch'));
     expect(mockPush).toHaveBeenLastCalledWith('/admin/bulk-images/B7');
   });
 
   it('filters by route and refreshes', async () => {
-    await render(<PublishedTodayScreen />);
+    await render(<PublishedTodayPanel />);
     await screen.findByText('Stitch Surfing');
     await fireEvent.press(screen.getAllByText('Board scan').at(-1)!); // the chip, after the count box
     await waitFor(() => expect(screen.queryByText('Stitch Surfing')).toBeNull());
@@ -86,11 +86,11 @@ describe('Published today', () => {
 
   it('says when nothing was published, and when the matcher is off', async () => {
     respond({ ...body, total: 0, counts: { matcher: 0, board_scan: 0, admin: 0, contributor: 0, other: 0 }, photos: [] });
-    await render(<PublishedTodayScreen />);
+    await render(<PublishedTodayPanel />);
     expect(await screen.findByText('Nothing published yet today.')).toBeTruthy();
 
     respond({ error: 'Not found' }, 404);
-    await render(<PublishedTodayScreen />);
+    await render(<PublishedTodayPanel />);
     expect(await screen.findByText('The bulk image matcher is not switched on for this server.')).toBeTruthy();
   });
 
@@ -98,14 +98,5 @@ describe('Published today', () => {
     expect(ukTime('2026-07-01T13:05:00Z')).toBe('14:05'); // BST
     expect(ukTime('2026-12-09T13:05:00Z')).toBe('13:05'); // GMT
     expect(dayLabel('2026-12-09')).toBe('Wednesday 9 December');
-  });
-});
-
-describe('Bulk Image Matcher home', () => {
-  it('links to Published today', async () => {
-    respond({ batches: [] });
-    await render(<BulkImagesIndexScreen />);
-    await fireEvent.press(await screen.findByTestId('published-today-link'));
-    expect(mockPush).toHaveBeenCalledWith('/admin/bulk-images/published-today');
   });
 });

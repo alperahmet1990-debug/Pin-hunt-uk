@@ -1,11 +1,12 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import ReviewEbayAdditionsScreen from '../app/admin/bulk-images/review';
+import { Linking } from 'react-native';
+import { EbayReviewPanel } from '../components/admin/live/EbayReviewPanel';
 
 jest.setTimeout(20_000);
 
-// Admin → Bulk Image Matcher → Review eBay additions: confirm or remove each
-// seller photo and each pin made from a listing; publish or reject photos
+// Admin → Bulk Image Matcher → Live photos → eBay, to check (was Review eBay
+// additions): keep or remove each seller photo and each pin made from a listing; publish or reject photos
 // still waiting to go live.
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
@@ -57,9 +58,9 @@ beforeEach(() => {
 const calls = (part: string) => fetchMock.mock.calls.filter(([u]) => String(u).includes(part));
 const bodyOf = (part: string) => JSON.parse(String((calls(part)[0][1] as { body: string }).body));
 
-describe('Review eBay additions', () => {
+describe('Live photos · eBay, to check', () => {
   it('shows counts, the pause, and the photos to review with seller and listing', async () => {
-    await render(<ReviewEbayAdditionsScreen />);
+    await render(<EbayReviewPanel />);
     expect(await screen.findByText('Pin a')).toBeTruthy();
     expect(screen.getByText('Photos · 2')).toBeTruthy();
     expect(screen.getByText('Waiting to go live · 1')).toBeTruthy();
@@ -71,28 +72,29 @@ describe('Review eBay additions', () => {
   });
 
   it('filters by seller and by state', async () => {
-    await render(<ReviewEbayAdditionsScreen />);
+    await render(<EbayReviewPanel />);
     await screen.findByText('Pin a');
     await fireEvent.press(screen.getByText('QualityPins4U · 1'));
     await waitFor(() => expect(calls('seller=QualityPins4U')).toHaveLength(1));
-    await fireEvent.press(screen.getByText('Confirmed · 1'));
+    await fireEvent.press(screen.getByText('Kept · 1'));
     expect(await screen.findByText('Pin c')).toBeTruthy();
     expect(screen.getByText('Undo')).toBeTruthy();
   });
 
   it('confirm takes a photo out of the list and refreshes the counts', async () => {
-    await render(<ReviewEbayAdditionsScreen />);
+    await render(<EbayReviewPanel />);
     await screen.findByText('Pin a');
-    await fireEvent.press(screen.getAllByText('Confirm')[0]);
+    await fireEvent.press(screen.getAllByText('Keep')[0]);
     await waitFor(() => expect(screen.queryByText('Pin a')).toBeNull());
     expect(calls('/review/photos/a/confirm')).toHaveLength(1);
     expect(calls('/review/summary').length).toBeGreaterThanOrEqual(2);
   });
 
   it('remove asks why, then sends the reason', async () => {
-    await render(<ReviewEbayAdditionsScreen />);
+    await render(<EbayReviewPanel />);
     await screen.findByText('Pin b');
-    await fireEvent.press(screen.getAllByText('Remove')[1]);
+    await fireEvent.press(screen.getByLabelText('More actions for Pin b'));
+    await fireEvent.press(screen.getByText('Remove'));
     expect(screen.getByText(/The pin goes back to its earlier photo/)).toBeTruthy();
     await fireEvent.press(screen.getByText('Wrong pin'));
     await waitFor(() => expect(screen.queryByText('Pin b')).toBeNull());
@@ -101,16 +103,16 @@ describe('Review eBay additions', () => {
 
   it('keeps the card and shows the error when the server refuses', async () => {
     failNext = { suffix: '/review/photos/a/confirm', status: 503, body: { error: "Reviews can't be saved yet: run migration 115." } };
-    await render(<ReviewEbayAdditionsScreen />);
+    await render(<EbayReviewPanel />);
     await screen.findByText('Pin a');
-    await fireEvent.press(screen.getAllByText('Confirm')[0]);
+    await fireEvent.press(screen.getAllByText('Keep')[0]);
     expect(await screen.findByText(/run migration 115/)).toBeTruthy();
     expect(screen.getByText('Pin a')).toBeTruthy();
   });
 
   it('publishes a waiting photo, asking before replacing a photo the pin already has', async () => {
     failNext = { suffix: '/items/w/publish', status: 409, body: { error: 'This pin already has a photo.', code: 'has_image' } };
-    await render(<ReviewEbayAdditionsScreen />);
+    await render(<EbayReviewPanel />);
     await screen.findByText('Pin a');
     await fireEvent.press(screen.getByText('Waiting to go live · 1'));
     expect(await screen.findByText('Pin w')).toBeTruthy();
@@ -124,20 +126,22 @@ describe('Review eBay additions', () => {
   });
 
   it('rejects a waiting photo', async () => {
-    await render(<ReviewEbayAdditionsScreen />);
+    await render(<EbayReviewPanel />);
     await screen.findByText('Pin a');
     await fireEvent.press(screen.getByText('Waiting to go live · 1'));
     await screen.findByText('Pin w');
+    await fireEvent.press(screen.getByLabelText('More actions for Pin w'));
     await fireEvent.press(screen.getByText('Reject'));
     await waitFor(() => expect(calls('/items/w/skip')).toHaveLength(1));
   });
 
   it('reviews new pins: remove hides with a reason', async () => {
-    await render(<ReviewEbayAdditionsScreen />);
+    await render(<EbayReviewPanel />);
     await screen.findByText('Pin a');
     await fireEvent.press(screen.getByText('New pins · 1'));
     expect(await screen.findByText('Witch Minnie')).toBeTruthy();
     expect(screen.getByText('Witch Minnie LE 2000')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('More actions for Witch Minnie'));
     await fireEvent.press(screen.getByText('Remove'));
     expect(screen.getByText(/hidden, not deleted/)).toBeTruthy();
     await fireEvent.press(screen.getByText('Not a real release'));
@@ -145,8 +149,35 @@ describe('Review eBay additions', () => {
     expect(bodyOf('/review/pins/n1/remove')).toEqual({ reason: 'Not a real release' });
   });
 
+  it('links a safe listing and shows an unsafe or missing link as plain text', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: unknown) => (String(url).includes('/review/photos?state=to_review')
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ total: 4, nextOffset: null, photos: [
+        photo('a'),
+        photo('x', { listingTitle: 'Script link', listingUrl: 'javascript:alert(1)' }),
+        photo('h', { listingTitle: 'Plain http', listingUrl: 'http://www.ebay.com/itm/1' }),
+        photo('n', { listingTitle: 'No link', listingUrl: null }),
+      ] }) })
+      : base(url, init)));
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    await render(<EbayReviewPanel />);
+    // Safe: a link that opens the listing.
+    const link = await screen.findByLabelText('eBay listing: Listing a');
+    await fireEvent.press(link);
+    expect(open).toHaveBeenCalledWith('https://www.ebay.com/itm/a');
+    // Unsafe or missing: the title still shows, but nothing opens it.
+    for (const title of ['Script link', 'Plain http', 'No link']) {
+      expect(screen.getByText(title)).toBeTruthy();
+      expect(screen.queryByLabelText(`eBay listing: ${title}`)).toBeNull();
+    }
+    open.mockClear();
+    await fireEvent.press(screen.getByText('Script link'));
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
   it('opens the pin page', async () => {
-    await render(<ReviewEbayAdditionsScreen />);
+    await render(<EbayReviewPanel />);
     await fireEvent.press(await screen.findByText('Pin a'));
     expect(mockPush).toHaveBeenCalledWith('/pin/PHUK-a');
   });

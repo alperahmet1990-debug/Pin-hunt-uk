@@ -9,7 +9,7 @@ jest.setTimeout(20_000);
 
 // Admin Bulk Image Matcher: Check cards by default (adminBulkCheck.test.tsx),
 // or one photo at a time from the header: say Yes to the suggested match and
-// move on to the next photo. Every Yes is sent once its Undo bar has gone.
+// move on to the next photo. A Yes is sent at once and Undo takes it back; a draft's "Yes, this" is held for its Undo bar.
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
@@ -20,7 +20,7 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_token: 'token' } }) }));
 
-/** Let the Undo bar run out, so the held Yes is sent. */
+/** Let the Undo bar run out (a held draft Yes is then sent). */
 const passUndo = () => act(async () => { jest.advanceTimersByTime(UNDO_MS); });
 afterEach(() => { jest.useRealTimers(); });
 jest.mock('@/utils/bulkImageUpload', () => ({ filesToUploads: () => [], pickPhotos: async () => [], uploadAll: async () => {} }));
@@ -86,17 +86,29 @@ describe('admin bulk image matcher', () => {
     expect(fetchMock.mock.calls.some(([u, init]) => String(u).endsWith('/batches/batch-1/process') && init?.method === 'POST')).toBe(true);
   });
 
-  it('says yes to the suggested match, moves on at once, and sends it once the Undo bar has gone', async () => {
+  it('says yes to the suggested match, moves on and sends it at once, with Undo', async () => {
     jest.useFakeTimers();
     await openScreen();
     await screen.findByText('Castle Mickey');
     await fireEvent.press(screen.getByText('Yes, this'));
     expect(await screen.findByText('Minnie Macaron')).toBeTruthy();
     expect(screen.getByText('1 confirmed')).toBeTruthy();
-    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/items/a/confirm'))).toBe(false);
-    await passUndo();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/items/a/confirm'))).toBe(true));
     const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/items/a/confirm'));
     expect(JSON.parse(call![1].body)).toMatchObject({ pinhuntId: 'PHUK-a' });
+  });
+
+  it('Undo in One at a time takes the Yes back on the server', async () => {
+    jest.useFakeTimers();
+    await openScreen();
+    await screen.findByText('Castle Mickey');
+    await fireEvent.press(screen.getByText('Yes, this'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/items/a/confirm'))).toBe(true));
+    await fireEvent.press(screen.getByLabelText('Undo: put the 1 photo back'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/batches/batch-1/unconfirm') && i?.method === 'POST');
+      expect(JSON.parse(String(call![1].body))).toEqual({ itemIds: ['a'] });
+    });
   });
 
   it('Not this pin moves on without answering', async () => {

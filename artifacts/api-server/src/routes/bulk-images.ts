@@ -30,6 +30,8 @@
  *   GET  /admin/bulk-images/items/:id/picks         look-alikes (picture index) + sets to browse
  *   POST /admin/bulk-images/items/:id/confirm       { pinhuntId, method }
  *   POST /admin/bulk-images/items/:id/skip | flag | reopen   { notes? }
+ *   POST /admin/bulk-images/items/:id/unconfirm     undo a Yes: back to be checked, until published (services/bulkImages/unconfirm.ts)
+ *   POST /admin/bulk-images/batches/:id/unconfirm   { itemIds } the same for several photos of one batch
  *   POST /admin/bulk-images/items/:id/reclean       reject the Pixian result, clean again
  *   POST /admin/bulk-images/items/:id/crop          { box, on: "source" } crop the first upload to the pin, then clean again
  *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only; { allowSmall: true } = "Use anyway" for a too-small photo
@@ -58,6 +60,7 @@ import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isManualCr
 import { parseBox } from "../services/bulkImages/match";
 import { cropFromSource, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "../services/bulkImages/adminCrop";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
+import { unconfirmItems } from "../services/bulkImages/unconfirm";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
 import { countPublishedPhotos, listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
@@ -946,6 +949,35 @@ async function setReviewState(req: AdminRequest, res: Response, to: "skipped" | 
 router.post("/admin/bulk-images/items/:id/skip", guard, (req, res) => setReviewState(req, res, "skipped"));
 router.post("/admin/bulk-images/items/:id/flag", guard, (req, res) => setReviewState(req, res, "flagged"));
 router.post("/admin/bulk-images/items/:id/reopen", guard, (req, res) => setReviewState(req, res, "reopen"));
+
+/** Undo a Yes (the batch screen's Undo bar): see services/bulkImages/unconfirm.ts. */
+router.post("/admin/bulk-images/items/:id/unconfirm", guard, async (req, res) => {
+  try {
+    const id = parseOnlyIds([String(req.params.id)]);
+    if (id === "invalid" || !id?.length) { res.status(404).json({ error: "Item not found" }); return; }
+    const out = await unconfirmItems(getServiceClient(), id);
+    const refused = out.refused[0];
+    if (refused) {
+      res.status(refused.status ? 409 : 404).json({
+        error: refused.status ? `This photo is ${refused.status} and can't be undone. Take it down instead.` : "Item not found",
+        ...out,
+      });
+      return;
+    }
+    res.json(out);
+  } catch (err) { fail(res, err); }
+});
+
+router.post("/admin/bulk-images/batches/:id/unconfirm", guard, async (req, res) => {
+  try {
+    const ids = parseOnlyIds((req.body ?? {}).itemIds);
+    if (ids === "invalid" || !ids?.length) { res.status(400).json({ error: `itemIds must be a list of 1 to ${MAX_ONLY_IDS} photo ids` }); return; }
+    const batch = await loadBatch(String(req.params.id));
+    if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
+    // 200 even when some couldn't be undone: the answer says which, and why.
+    res.json(await unconfirmItems(getServiceClient(), ids, batch.id));
+  } catch (err) { fail(res, err); }
+});
 
 router.post("/admin/bulk-images/items/:id/reclean", guard, async (req, res) => {
   try {

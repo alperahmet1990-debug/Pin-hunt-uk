@@ -2,9 +2,9 @@
  * Check (#1055): the bulk batch screen's default view. One full-width card
  * per matched photo (components/admin/BulkCheckCard.tsx); confident matches
  * start ticked. "Yes to N ticked, then show more" (sticky at the bottom)
- * confirms the ticked ones; unticked ones stay for later. Every Yes shows
- * "N confirmed · Undo" for a few seconds and is only sent once that goes
- * (bulkMatcher.ts useUndoableAction): the confirm endpoint has no undo.
+ * confirms the ticked ones; unticked ones stay for later. Every Yes is sent
+ * at once and shows "N confirmed · Undo" for a few seconds; Undo takes it back
+ * on the server (bulkMatcher.ts useUndoableAction, POST …/unconfirm, #1067).
  *
  * Confirmed cards leave at once and come back with a message if saving
  * fails. The next page's details and pictures load in the background.
@@ -26,7 +26,7 @@ import { BulkUndoBar } from '@/components/admin/BulkUndoBar';
 import { BulkZoomOverlay, type ZoomPair } from '@/components/admin/BulkZoomOverlay';
 import { AutoConfirmBanner } from '@/components/admin/BulkAutoConfirmBanner';
 import {
-  CHECK_STATUSES, eachLimited, prefetchImages, useApi,
+  CHECK_STATUSES, eachLimited, prefetchImages, unconfirmPhotos, useApi,
   type Candidate, type ItemDetail, type ListingInfo, type ListItem, type UndoState,
 } from '@/components/admin/bulkMatcher';
 
@@ -115,7 +115,7 @@ export function BulkCheckPanel({
     setTick(id, true);
   }, [setTick]);
 
-  /** Yes to the ticked cards: they leave now; sent once the Undo bar goes. */
+  /** Yes to the ticked cards: they leave and are sent now; Undo takes them back (#1067). */
   const yesTicked = useCallback(() => {
     const picks = tickedOnPage.map((i) => ({ id: i.id, c: chosen(i.id)!, manual: !!override[i.id]?.manual }));
     if (!picks.length) return;
@@ -140,8 +140,13 @@ export function BulkCheckPanel({
         });
         reload();
       },
+      revert: async () => {
+        try { return await unconfirmPhotos(api, batchId, picks.map((p) => p.id), patchItem); } finally { reload(); }
+      },
+      // Back in Check, still ticked and on the same pick.
+      undo: () => picks.forEach((p) => setTick(p.id, true)),
     });
-  }, [tickedOnPage, chosen, override, undo, api, patchItem, reload]);
+  }, [tickedOnPage, chosen, override, undo, api, patchItem, reload, batchId, setTick]);
 
   /** Skip or flag from Find pin: sent at once (not a Yes). */
   const setState = useCallback(async (id: string, path: 'skip' | 'flag') => {

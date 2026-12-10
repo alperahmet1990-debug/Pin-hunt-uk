@@ -211,38 +211,40 @@ test('approval sweep: is idempotent, and a swept issue is ranked in the same run
   assert.equal(openIssues[0].labels.length, 2 + added.length, 'no duplicate labels');
 });
 
-test('agent review: long lines and inline images are cut from the diff; at most 6 screenshots', async () => {
-  const { trimPatch, screenshotUrls, isGenerated, buildContext, MAX_LINE_CHARS, QA_MODEL, SECURITY_MODEL } = await import('./agent-review.mjs');
-  // Only generated files are shortened; anything a person wrote is sent whole.
+test('agent review: only screenshot-mock image data is left out; at most 6 screenshots', async () => {
+  const { trimPatch, screenshotUrls, isGenerated, buildContext, QA_MODEL, SECURITY_MODEL, QA_EFFORT, SECURITY_EFFORT } = await import('./agent-review.mjs');
   assert.ok(isGenerated('artifacts/pinhunt/scripts/screenshot-routes.json'));
-  assert.ok(isGenerated('pnpm-lock.yaml'));
-  assert.ok(!isGenerated('artifacts/pinhunt/app/index.tsx'));
-  assert.ok(!isGenerated('.github/scripts/agent-review.mjs'));
-  const long = `+${'y'.repeat(MAX_LINE_CHARS + 500)}`;
+  for (const f of ['pnpm-lock.yaml', 'package-lock.json', 'artifacts/pinhunt/app/index.tsx', '.github/scripts/agent-review.mjs']) assert.ok(!isGenerated(f), f);
+
+  // Only the image payload goes; every other character stays, however long the line.
+  const img = `data:image/png;base64,${'A'.repeat(5000)}`;
+  const tail = `, "url": "https://example.invalid/${'z'.repeat(3000)}"`;
+  const out = trimPatch(`+{"src": "${img}"${tail}}`);
+  assert.equal(out, `+{"src": "data:image…(5,022 characters of image data left out)"${tail}}`);
+  assert.ok(trimPatch(`data:text/plain;base64,${'C'.repeat(500)}`).includes('C'.repeat(500)), 'only image payloads are cut');
+
+  const long = `+${'y'.repeat(5000)}`;
   const js = `+const s = "data:text/javascript;base64,${'B'.repeat(500)}";`;
+  const lock = `+  resolution: {${'q'.repeat(3000)}, ${img}}`;
   const ctx = buildContext({
     pr: { number: 1, head: { sha: 'abc', ref: 'claude/x' }, title: 't', body: 'b' }, issues: [], maintainerComments: [], ciSummary: '',
     files: [
-      { status: 'modified', filename: 'artifacts/pinhunt/app/index.tsx', additions: 2, deletions: 0, patch: `${long}\n${js}` },
-      { status: 'modified', filename: 'artifacts/pinhunt/scripts/screenshot-routes.json', additions: 1, deletions: 0, patch: long },
+      { status: 'modified', filename: 'artifacts/pinhunt/app/index.tsx', additions: 2, deletions: 0, patch: `${long}\n${js}\n+${img}` },
+      { status: 'modified', filename: 'pnpm-lock.yaml', additions: 1, deletions: 0, patch: lock },
+      { status: 'modified', filename: 'artifacts/pinhunt/scripts/screenshot-routes.json', additions: 1, deletions: 0, patch: `+${img}` },
     ],
   });
-  assert.ok(ctx.text.includes(long), 'a hand-written file is never shortened');
-  assert.ok(ctx.text.includes('B'.repeat(500)), 'non-image data URIs are never shortened');
-  assert.ok(ctx.text.includes('more characters left out'), 'the generated file is shortened');
-  const img = `data:image/png;base64,${'A'.repeat(5000)}`;
-  assert.ok(trimPatch(`data:text/plain;base64,${'C'.repeat(500)}`).includes('C'.repeat(500)), 'only image payloads are cut');
-  const out = trimPatch(`+ok line\n+{"src": "${img}"}\n+${'x'.repeat(MAX_LINE_CHARS + 500)}`).split('\n');
-  assert.equal(out[0], '+ok line');
-  assert.match(out[1], /^\+\{"src": "data:…\(5,022 characters left out\)"\}$/);
-  assert.equal(out[2].length < MAX_LINE_CHARS + 100, true);
-  assert.match(out[2], /…\(501 more characters left out\)$/);
+  assert.ok(ctx.text.includes(long) && ctx.text.includes('B'.repeat(500)) && ctx.text.includes(`+${img}`), 'a hand-written file is sent whole');
+  assert.ok(ctx.text.includes(lock), 'a lockfile is never shortened');
+  assert.equal(ctx.text.split('characters of image data left out').length, 2, 'only the screenshot mock lost its image');
+
   const repo = 'o/r';
   const urls = Array.from({ length: 10 }, (_, i) => `https://raw.githubusercontent.com/o/r/abcdef1/pr-1/after/s${i}__${i % 2 ? '320x568' : '390x844'}__light.png`);
   const picked = screenshotUrls(urls.join(' '), repo);
-  assert.equal(picked.length, 6);
   // The five 390 pt captures first, then one 320 pt.
   assert.deepEqual(picked.map(u => u.includes('390x')), [true, true, true, true, true, false]);
   if (!process.env.REVIEW_QA_MODEL) assert.equal(QA_MODEL, 'claude-sonnet-5-5');
   if (!process.env.REVIEW_MODEL) assert.equal(SECURITY_MODEL, 'claude-opus-5-5');
+  assert.equal(QA_EFFORT, 'medium');
+  assert.equal(SECURITY_EFFORT, 'high');
 });

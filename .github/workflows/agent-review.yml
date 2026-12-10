@@ -28,8 +28,8 @@ concurrency:
 jobs:
   review:
     name: Agent review
-    # An `edited` event re-reviews only when the title or text changed (not, say, the base).
-    if: ${{ !github.event.pull_request.draft && github.event.pull_request.base.ref == github.event.repository.default_branch && (github.event.action != 'edited' || github.event.changes.title || github.event.changes.body) }}
+    # An `edited` event re-reviews only when the title, text or base branch changed.
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.base.ref == github.event.repository.default_branch && (github.event.action != 'edited' || github.event.changes.title || github.event.changes.body || github.event.changes.base) }}
     runs-on: ubuntu-latest
     # Up to 12 minutes waiting for CI, then two streamed reviews.
     timeout-minutes: 35

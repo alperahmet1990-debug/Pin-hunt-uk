@@ -14,8 +14,8 @@
 // model call). Any error or refusal fails closed.
 //
 // Cost (#1076 follow-up): QA runs on Sonnet at medium effort, security on Opus
-// at high; in known generated files only (GENERATED_PATHS), very long lines
-// and inline data:image/ payloads are shortened; at most 6 screenshots are sent.
+// at high; in screenshot mock data only (GENERATED_PATHS), inline
+// data:image/ payloads are left out; at most 6 screenshots are sent.
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -31,18 +31,14 @@ export const QA_EFFORT = 'medium';
 export const SECURITY_MODEL = process.env.REVIEW_MODEL || 'claude-opus-5-5';
 export const SECURITY_EFFORT = 'high';
 const MAX_DIFF_CHARS = 350_000;
-/** In generated files only, longer diff lines are shortened to this. */
-export const MAX_LINE_CHARS = 2_000;
 /**
- * Generated files whose patch may be shortened: screenshot mock data and
- * lockfiles. Every other file is sent whole, so nothing a person wrote is
- * hidden from either review; if that makes the diff too large, the PR goes
- * to hand review as before.
+ * Screenshot mock data, whose inline data:image/ payloads (placeholder
+ * pictures) may be left out of the review. Nothing else is shortened: every
+ * other file, lockfiles included, is sent whole, and a diff that is still too
+ * large goes to hand review as before.
  */
 export const GENERATED_PATHS = [
   /^artifacts\/[^/]+\/scripts\/screenshot-routes\.json$/,
-  /(^|\/)pnpm-lock\.yaml$/,
-  /(^|\/)package-lock\.json$/,
 ];
 export const isGenerated = (filename) => GENERATED_PATHS.some((re) => re.test(filename));
 const MAX_IMAGES = 6;
@@ -155,16 +151,12 @@ export function hardBlockers({ files, paths, labels, events }) {
 }
 
 /**
- * A generated file's patch with inline image payloads and very long lines
- * shortened, saying how much was left out. Only for GENERATED_PATHS.
+ * A screenshot-mock patch with each inline image payload replaced by a note of
+ * its size. Only image data is removed; every other character stays.
  */
 export function trimPatch(patch) {
-  return String(patch).split('\n').map((line) => {
-    const out = line.replace(/data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]{100,}/g, (m) => `data:…(${m.length.toLocaleString('en')} characters left out)`);
-    return out.length > MAX_LINE_CHARS
-      ? `${out.slice(0, MAX_LINE_CHARS)} …(${(out.length - MAX_LINE_CHARS).toLocaleString('en')} more characters left out)`
-      : out;
-  }).join('\n');
+  return String(patch).replace(/data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]{100,}/g,
+    (m) => `data:image…(${m.length.toLocaleString('en')} characters of image data left out)`);
 }
 
 /** Untrusted text wrapped so the reviewer treats it as data. */
@@ -190,7 +182,7 @@ export function buildContext({ pr, issues, maintainerComments, files, ciSummary 
   };
 }
 
-export async function askClaude(client, system, content, schema, { model, effort }) {
+export async function askClaude(client, system, content, schema, { model = SECURITY_MODEL, effort = SECURITY_EFFORT } = {}) {
   const message = await client.messages.stream({
     model,
     max_tokens: 32000,

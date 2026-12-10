@@ -31,6 +31,7 @@ import { BUCKET } from "../services/bulkImages/pipeline";
 const crop = (body: object) => request(app).post("/api/admin/bulk-images/items/a/crop").set("Authorization", "Bearer t").send(body);
 const item = () => state.fake!.tables.bulk_image_items[0];
 const adminBox = () => (item().description as { adminCrop: { box: number[] } }).adminCrop.box;
+const exists = async (path: string) => !!(await state.fake!.db.storage.from(BUCKET).download(path)).data;
 const stored = async (path: string) => {
   const { data } = await state.fake!.db.storage.from(BUCKET).download(path);
   return sharp(Buffer.from(await data!.arrayBuffer())).metadata();
@@ -89,6 +90,42 @@ describe("editing a bulk photo's crop", () => {
     const meta = await stored(String(item().original_path));
     expect([meta.width, meta.height]).toEqual([400, 200]);
     expect(adminBox()).toEqual([0, 0, 1, 1]);
+  });
+
+  it("removes the previous crop once the new one is saved, never the first upload", async () => {
+    await crop({ box: [0.4, 0.4, 0.6, 0.6], on: "source" });
+    const first = String(item().original_path);
+    expect(await exists(first)).toBe(true);
+    item().status = "cleaned";
+    await new Promise((r) => setTimeout(r, 2)); // a new cropped-<ms> name
+    expect((await crop({ box: [0, 0, 1, 1], on: "source" })).status).toBe(200);
+    expect(await exists(first)).toBe(false);
+    expect(await exists(String(item().original_path))).toBe(true);
+    expect(await exists("B1/a/original.jpg")).toBe(true);
+  });
+
+  it("keeps both files and refuses the crop when the photo changed while it was made", async () => {
+    await crop({ box: [0.4, 0.4, 0.6, 0.6], on: "source" });
+    item().status = "cleaned";
+    const current = String(item().original_path);
+    // Another crop is saved between this request's read and its write.
+    const loaded = { ...item() };
+    const real = state.fake!.db.from.bind(state.fake!.db);
+    let reads = 0;
+    vi.spyOn(state.fake!.db, "from").mockImplementation(((table: string) => {
+      const q = real(table) as unknown as { maybeSingle: () => Promise<{ data: unknown }> };
+      if (table === "bulk_image_items" && reads++ === 0) {
+        // The first read sees the photo as it was; then the row moves on.
+        const maybeSingle = q.maybeSingle.bind(q);
+        q.maybeSingle = async () => { const r = await maybeSingle(); item().original_path = "B1/a/cropped-999.jpg"; return { ...r, data: loaded }; };
+      }
+      return q;
+    }) as never);
+    const res = await crop({ box: [0, 0, 1, 1], on: "source" });
+    vi.restoreAllMocks();
+    expect(res.status).toBe(409);
+    expect(item().original_path).toBe("B1/a/cropped-999.jpg");
+    expect(await exists(current)).toBe(true);
   });
 
   it("refuses an unchanged box without spending a clean-up", async () => {

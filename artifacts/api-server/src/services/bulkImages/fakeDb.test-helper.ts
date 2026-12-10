@@ -106,7 +106,7 @@ export function createFakeDb(tables: Record<string, Row[]> = {}, opts: { missing
           return { data: paths.map((path) => ({ path, signedUrl: `https://signed.test/${bucket}/${path}` })), error: null };
         },
         getPublicUrl(path: string) { return { data: { publicUrl: `https://cdn.test/storage/v1/object/public/${bucket}/${path}` } }; },
-        async remove() { return { data: [], error: null }; },
+        async remove(paths: string[] = []) { for (const p of paths) files.delete(`${bucket}/${p}`); return { data: [], error: null }; },
       };
     },
   };

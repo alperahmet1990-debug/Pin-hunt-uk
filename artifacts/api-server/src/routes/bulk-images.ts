@@ -1014,14 +1014,27 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
     // Matched photos go straight back to clean-up; unmatched ones keep their review state.
     // A published photo goes back to clean-up too; its pin keeps the old photo until the new one is published.
     const needsClean = ["confirmed", "cleaned", "failed", "published"].includes(item.status) && !!item.matched_pinhunt_id;
-    const { error } = await db.from("bulk_image_items").update({
+    // Only if nothing changed the photo meanwhile (e.g. another crop saved at the
+    // same moment), since the photo the row pointed at is deleted below.
+    const { data: updated, error } = await db.from("bulk_image_items").update({
       original_path: croppedPath,
       cleaned_path: null,
       cleaned_sha256: null,
       ...(sourceBox ? { description: withAdminCrop(item.description, sourceBox, req.adminId ?? null, new Date().toISOString()) } : {}),
       ...(needsClean ? { status: "confirmed", failed_stage: null, error: null } : {}),
-    }).eq("id", item.id).eq("status", item.status);
+    }).eq("id", item.id).eq("status", item.status).eq("original_path", item.original_path).select("id");
     if (error) throw new Error(error.message);
+    if (!updated?.length) {
+      await db.storage.from(BUCKET).remove([croppedPath]).catch(() => {});
+      res.status(409).json({ error: "This photo changed while you were cropping it. Reload and try again." });
+      return;
+    }
+    // The previous crop is no longer used: remove it so repeated edits don't pile up
+    // files. Never the first upload (isManualCrop: cropped-<ms>.jpg only); best effort.
+    if (isManualCrop(item.original_path)) {
+      const { error: rmErr } = await db.storage.from(BUCKET).remove([item.original_path]).catch((e: unknown) => ({ error: e as Error }));
+      if (rmErr) console.warn(`[bulk-images] could not remove the old crop ${item.original_path}: ${rmErr.message}`);
+    }
     if (needsClean) void kick(item.batch_id, ["clean"]).catch(() => {});
     const status = needsClean ? "confirmed" : item.status;
     // An undecided photo can be matched again from the new crop (POST /rematch); the editor offers it.

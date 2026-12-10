@@ -533,3 +533,174 @@ describe('no match: draft pins', () => {
     expect(JSON.parse(String(posted('/drafts/PHUK-55555555/use-existing')![1].body))).toEqual({ pinhuntId: 'PHUK-10000009' });
   });
 });
+
+describe('Matching view', () => {
+  const started = new Date(Date.now() - 12_000).toISOString();
+  const matchingBatch = {
+    ...batch,
+    summary: {
+      ...batch.summary, total: 3, awaitingMatching: 3, awaitingReview: 0,
+      counts: { ...batch.summary.counts, uploaded: 2, matching: 1, suggested: 0 },
+    },
+    running: { match: true, clean: false },
+    items: [
+      item('m1', 'x', { status: 'matching', matching_started_at: started, original_filename: 'board-1.jpg' }),
+      item('q1', 'x', { status: 'uploaded', original_filename: 'board-2.jpg' }),
+      item('q2', 'x', { status: 'uploaded', original_filename: 'board-3.jpg' }),
+    ],
+  };
+  const respond = (b: unknown) => fetchMock.mockImplementation((url: string) => Promise.resolve({
+    ok: true, status: 200, json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? b : {}),
+  }));
+
+  it('opens on Matching when nothing is ready to review, showing the photo being matched and the queue', async () => {
+    respond(matchingBatch);
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText('1 matching now · 2 queued')).toBeTruthy();
+    expect(screen.getByText('board-1.jpg')).toBeTruthy();
+    expect(screen.getByText(/^Matching · \d+ s$/)).toBeTruthy();
+    expect(screen.getByText('Next')).toBeTruthy();
+    expect(screen.getByText('#2 in queue')).toBeTruthy();
+    expect(screen.queryByText('Start matching')).toBeNull();
+  });
+
+  it('offers to start matching when photos are queued but nothing is running', async () => {
+    respond({
+      ...matchingBatch, running: { match: false, clean: false },
+      items: matchingBatch.items.map((i) => ({ ...i, status: 'uploaded' })),
+    });
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Start matching'));
+    // Two calls: opening the batch always resumes work (one), then the button (two).
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith('/batches/batch-1/process') && i?.method === 'POST').length).toBe(2));
+  });
+});
+
+describe('uploading switches to Matching', () => {
+  const upload = jest.requireMock('@/utils/bulkImageUpload');
+  const realPick = upload.pickPhotos;
+  const realUpload = upload.uploadAll;
+  afterEach(() => { upload.pickPhotos = realPick; upload.uploadAll = realUpload; });
+
+  it('opens the Matching tab as uploads start, and refreshes after the first photo lands', async () => {
+    let finish!: () => void;
+    upload.pickPhotos = async () => [{ key: 'k1', name: 'one.jpg', source: 'file://one.jpg' }, { key: 'k2', name: 'two.jpg', source: 'file://two.jpg' }];
+    upload.uploadAll = async (_b: string, _t: string, list: Array<{ key: string }>, onResult: (k: string, o: string) => void) => {
+      onResult(list[0].key, 'uploaded');
+      await new Promise<void>((r) => { finish = r; });
+    };
+    await render(<BulkImageBatchScreen />);
+    await screen.findByText('Choose photos');
+    const loads = () => fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith('/batches/batch-1') && !i?.method || String(u).endsWith('/batches/batch-1') && i?.method === 'GET').length;
+    const before = loads();
+    // Not awaited: the uploads stay in flight until finish() below.
+    const pressed = fireEvent.press(screen.getByText('Choose photos'));
+    // Switched straight away, before the uploads finish…
+    expect(await screen.findByText(/Nothing waiting to be matched/)).toBeTruthy();
+    // …and the batch was reloaded after the first photo, not after five.
+    await waitFor(() => expect(loads()).toBeGreaterThan(before));
+    finish();
+    await pressed;
+  });
+});
+
+describe('polling', () => {
+  it('checks every 4 s while photos await matching (10 s otherwise)', async () => {
+    const spy = jest.spyOn(globalThis, 'setInterval');
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? {
+        ...batch,
+        summary: { ...batch.summary, awaitingMatching: 1, counts: { ...batch.summary.counts, uploaded: 1 } },
+        items: [...batch.items, item('q', 'x', { status: 'uploaded' })],
+      } : url.includes('/items/') ? detail('a', 'Castle Mickey') : {}),
+    }));
+    await render(<BulkImageBatchScreen />);
+    await screen.findByText(/^Matching 1/);
+    await waitFor(() => expect(spy.mock.calls.some((c) => c[1] === 4_000)).toBe(true));
+    expect(spy.mock.calls.some((c) => c[1] === 10_000)).toBe(false);
+    spy.mockRestore();
+  });
+});
+
+describe('matchingView', () => {
+  const { matchingView, roughDuration } = jest.requireActual('../app/admin/bulk-images/[batchId]');
+  it('counts seconds so far and a rough time left across the running slots', () => {
+    const now = Date.parse('2026-12-09T12:00:30Z');
+    const v = matchingView([
+      { id: 'a', status: 'matching', matching_started_at: '2026-12-09T12:00:00Z' },
+      { id: 'b', status: 'matching', matching_started_at: '2026-12-09T12:00:20Z' },
+      { id: 'c', status: 'uploaded' }, { id: 'd', status: 'uploaded' }, { id: 'e', status: 'suggested' },
+    ], now);
+    expect(v.now.map((x: { seconds: number }) => x.seconds)).toEqual([30, 10]);
+    expect(v.queued).toHaveLength(2);
+    expect(v.etaSeconds).toBe(2 * 22);
+    expect(roughDuration(44)).toBe('under a minute');
+    expect(roughDuration(600)).toBe('about 10 min');
+  });
+});
+
+describe('All photos', () => {
+  const mixed = {
+    ...batch,
+    summary: {
+      ...batch.summary, total: 5, awaitingReview: 1, published: 1,
+      counts: { ...batch.summary.counts, suggested: 1, cleaning: 1, published: 1, failed: 1, uploaded: 1 },
+    },
+    items: [
+      item('r1', 'Castle Mickey', { original_filename: 'review-me.jpg' }),
+      item('c1', 'x', { status: 'cleaning', matched_pinhunt_id: 'PHUK-c1', matchedTitle: 'Stitch Pin', original_filename: 'cleaning.jpg' }),
+      item('p1', 'x', { status: 'published', matched_pinhunt_id: 'PHUK-p1', matchedTitle: 'Witch Minnie', original_filename: 'done.jpg' }),
+      item('f1', 'x', { status: 'failed', failed_stage: 'clean', error: 'Pixian timed out', original_filename: 'broken.jpg' }),
+      item('u1', 'x', { status: 'uploaded', original_filename: 'queued.jpg' }),
+    ],
+  };
+  beforeEach(() => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200,
+      json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? mixed : url.includes('/items/') ? detail('r1', 'Castle Mickey') : {}),
+    }));
+  });
+
+  it('the Published chip lists the batch\'s published photos', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Published 1'));
+    expect(await screen.findByText('done.jpg')).toBeTruthy();
+    expect(screen.getByText('Witch Minnie')).toBeTruthy();
+    expect(screen.queryByText('broken.jpg')).toBeNull();
+  });
+
+  it('shows every photo with its status, and finds one by filename', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('All photos 5'));
+    expect(await screen.findByText('Failed at clean-up')).toBeTruthy();
+    expect(screen.getByText('Pixian timed out')).toBeTruthy();
+    expect(screen.getByText('Queued')).toBeTruthy();
+    expect(screen.getByText('Matched · to review')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Find a photo'), 'stitch');
+    expect(screen.getByText('cleaning.jpg')).toBeTruthy();
+    expect(screen.queryByText('done.jpg')).toBeNull();
+  });
+
+  it('shows confirmed photos being cleaned in Publish, not just a count', async () => {
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText(/^Cleaning \d/));
+    expect(await screen.findByText('Being cleaned (1)')).toBeTruthy();
+    expect(screen.getByText('Stitch Pin')).toBeTruthy();
+  });
+});
+
+describe('filterAll', () => {
+  const { filterAll } = jest.requireActual('../app/admin/bulk-images/[batchId]');
+  it('groups statuses into stages and searches filename and pin', () => {
+    const rows = [
+      { status: 'flagged', original_filename: 'a.jpg', matchedTitle: null, matched_pinhunt_id: null, topCandidate: { pinhuntId: 'PHUK-1', title: 'Dumbo' } },
+      { status: 'skipped', original_filename: 'b.jpg', matchedTitle: null, matched_pinhunt_id: null, topCandidate: null },
+      { status: 'confirmed', original_filename: 'c.jpg', matchedTitle: 'Dumbo LE', matched_pinhunt_id: 'PHUK-2', topCandidate: null },
+    ];
+    expect(filterAll(rows, 'review', '')).toHaveLength(1);
+    expect(filterAll(rows, 'problems', '')).toHaveLength(1);
+    expect(filterAll(rows, 'cleaning', '')).toHaveLength(1);
+    expect(filterAll(rows, 'everything', 'dumbo')).toHaveLength(2);
+  });
+});

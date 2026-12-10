@@ -130,6 +130,30 @@ export function setBoardDbForTests(c: SupabaseClient | null) {
   client = c;
 }
 
+/** The app's feature flag for collector board scanning (migration 113). */
+export const COLLECTOR_FEATURE = "collector_board_scan";
+
+/**
+ * Whether this account may use a feature flag, with the same rule as the
+ * database's can_access_feature() (migration 039), which can't be called
+ * here because it reads auth.uid() and this is the service role. Unknown
+ * flag: false. A read that fails throws (the caller fails closed).
+ * store.feature.test.ts fails if a migration changes that function or the
+ * audiences a flag can have, so the two can't drift apart unnoticed.
+ */
+export async function canUseFeature(userId: string, key: string): Promise<boolean> {
+  const db = boardDb();
+  const flag = check(await db.from("feature_flags").select("audience").eq("key", key).maybeSingle(), "Could not read the feature flag") as
+    { audience?: string } | null;
+  if (!flag) return false;
+  if (flag.audience === "public") return true;
+  const p = check(await db.from("profiles").select("is_admin, is_contributor").eq("id", userId).maybeSingle(), "Could not read the profile") as
+    { is_admin?: boolean; is_contributor?: boolean } | null;
+  if (flag.audience === "admin") return p?.is_admin === true;
+  if (flag.audience === "contributor") return p?.is_admin === true || p?.is_contributor === true;
+  return false;
+}
+
 function check<T>(res: { data: T | null; error: { message: string } | null }, what: string): T {
   if (res.error) throw new Error(`${what}: ${res.error.message}`);
   return res.data as T;

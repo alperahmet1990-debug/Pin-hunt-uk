@@ -22,6 +22,9 @@
  *   POST /admin/bulk-images/batches/:id/drafts      make drafts for no-match photos with a listing
  *   POST /admin/bulk-images/drafts/:pinhuntId/approve | use-existing { pinhuntId } | reject
  *   POST /admin/bulk-images/batches/:id/auto-confirm { apply? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
+ * Seller photos (read only)
+ *   GET  /admin/bulk-images/seller-photos/sellers   sellers with photo counts by status
+ *   GET  /admin/bulk-images/seller-photos           ?seller=&status=&check=&main=1&q=&offset=  one page
  * Items
  *   GET  /admin/bulk-images/items/:id               review detail
  *   GET  /admin/bulk-images/items/:id/picks         look-alikes (picture index) + sets to browse
@@ -73,6 +76,7 @@ import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } fr
 import { ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
 import { AUTOMATION_PAUSED_CODE, AUTOMATION_PAUSED_MESSAGE, bulkAutomationPaused } from "../services/bulkImages/automation";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
+import { cleanQuery, listSellerPhotos, listSellers, parseCheck, parseStatus } from "../services/bulkImages/sellerPhotos";
 
 const router: IRouter = Router();
 
@@ -180,7 +184,9 @@ async function kick(batchId: string, stages: Array<"match" | "clean"> = ["match"
 
 const ITEM_LIST_COLUMNS =
   "id, status, failed_stage, error, original_filename, original_path, cleaned_path, top_confidence, match_band, " +
-  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, width, height, created_at, updated_at";
+  "match_verified, matched_pinhunt_id, candidates, pixian_calls, published_image_url, width, height, created_at, updated_at, " +
+  // The Matching view shows how long each photo has been matching.
+  "matching_started_at";
 
 export const COUNT_KEYS = [
   "uploaded", "matching", "suggested", "unmatched", "flagged", "skipped",
@@ -1241,6 +1247,30 @@ const reasonOf = (body: unknown) => {
   const r = (body as { reason?: unknown } | undefined)?.reason;
   return typeof r === "string" ? r.trim().slice(0, 200) : "";
 };
+
+// ── Seller photos (read only): everything the seller pipeline pulled ───────────
+// services/bulkImages/sellerPhotos.ts. The full pull is on staging; production holds only promoted photos.
+
+router.get("/admin/bulk-images/seller-photos/sellers", guard, async (_req, res) => {
+  try {
+    res.json({ sellers: await listSellers(getServiceClient()) });
+  } catch (err) { fail(res, err); }
+});
+
+router.get("/admin/bulk-images/seller-photos", guard, async (req, res) => {
+  try {
+    const sellerId = typeof req.query.seller === "string" ? req.query.seller : "";
+    if (!/^[0-9a-f-]{36}$/i.test(sellerId)) { res.status(400).json({ error: "Choose a seller." }); return; }
+    res.json(await listSellerPhotos(getServiceClient(), {
+      sellerId,
+      status: parseStatus(req.query.status),
+      check: parseCheck(req.query.check),
+      mainOnly: req.query.main === "1",
+      q: cleanQuery(req.query.q),
+      offset: Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0),
+    }));
+  } catch (err) { fail(res, err); }
+});
 
 router.get("/admin/bulk-images/review/summary", guard, async (_req, res) => {
   try {

@@ -122,6 +122,17 @@ export default function BulkImageBatchesScreen() {
           </Text>
         </TouchableOpacity>
 
+        <TouchableOpacity testID="seller-photos-link" onPress={() => router.push('/admin/bulk-images/seller-photos' as Href)}
+          style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.h2, { color: colors.homeInk, flex: 1 }]}>Seller photos</Text>
+            <Feather name="chevron-right" size={18} color={colors.homeMuted} />
+          </View>
+          <Text style={[styles.meta, { color: colors.homeMuted }]}>
+            Every photo pulled from the sellers' eBay listings, and where each one got to (downloaded, in the matcher, rejected…).
+          </Text>
+        </TouchableOpacity>
+
         <TouchableOpacity testID="published-photos-link" onPress={() => router.push('/admin/bulk-images/published' as Href)}
           style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
           <View style={styles.rowBetween}>

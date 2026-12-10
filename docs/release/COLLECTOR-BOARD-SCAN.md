@@ -48,13 +48,28 @@ server busy decoding photos. The daily photo cap (`CONTRIBUTOR_DAILY_PHOTOS`) ap
    `reserve_collector_board_scan`, should show `security_definer = false`,
    `anon_can_execute = false`, `authenticated_can_execute = false` and
    `service_role_can_execute = true`.
-2. On the staging API (Render), set `BOARD_SCAN_COLLECTOR_ENABLED=true`.
+2. Run `supabase/migrations/113_collector_board_scan_flag.sql` by hand in the
+   SQL editor. It adds the `collector_board_scan` feature flag, admin-only.
+   The app shows "Scan a whole board" only to accounts the flag covers, and
+   the server (#924) lets only those accounts start a board or send a photo:
+   anyone else gets a 404, as if the feature were off. Check with
+   `select key, audience from feature_flags where key = 'collector_board_scan';`
+   (expect `collector_board_scan, admin`). Without this row every board start
+   is refused, so run it before step 3.
+3. On the staging API (Render), set `BOARD_SCAN_COLLECTOR_ENABLED=true`.
    Leave the limits at their defaults unless you've decided otherwise.
    `BOARD_SCAN_ENABLED` is not needed for collectors.
-3. Try it: upload a board as a non-admin test account, read it back, send
+4. Try it with an **admin** test account: upload a board, read it back, send
    one crop, and check it appears in Admin → Contributed Photos as pending.
-   A 4th board in a day should be refused. Optional: start two uploads at
-   once from an account with one board left; only one should be accepted.
+   A 4th board in a day should be refused. A non-admin account should get a
+   404 on `POST /api/scan/board`. Optional: start two uploads at once from an
+   account with one board left; only one should be accepted.
+
+   113 is applied after 114 and 115, so out of number order. That is fine:
+   migrations here are hand-written SQL applied manually in the SQL editor,
+   nothing runs them by number, and 113 doesn't depend on 114 or 115 (or they
+   on it). Just make sure it has been run on each project before the app
+   build that has the board-scan screens goes out.
 
 ## Production
 
@@ -62,7 +77,21 @@ Only after staging has been checked, and when the app screens are ready:
 
 1. Run `supabase/verify/production-rollout/112_collector_board_scans.PRODUCTION.sql`
    in the production SQL editor (its guard refuses anything but production).
-2. Set `BOARD_SCAN_COLLECTOR_ENABLED=true` on `pinhunt-api-production`.
+2. Run `supabase/verify/production-rollout/113_collector_board_scan_flag.PRODUCTION.sql`
+   by hand in the production SQL editor (out of number order, as on staging).
+3. Only then set `BOARD_SCAN_COLLECTOR_ENABLED=true` on `pinhunt-api-production`.
+   Widen the flag's audience only when the rollout is agreed.
+
+## Who can use it
+
+Two switches, both needed: `BOARD_SCAN_COLLECTOR_ENABLED` on the server (off:
+every route is a 404 for everyone), and the `collector_board_scan` flag
+(113). `POST /scan/board` and the send-crop route check the flag for the
+caller on the server, with the same rule as the database's
+`can_access_feature()` (admin, contributor or public audience). An account
+it doesn't cover gets a 404; if the check itself fails, a 503 (never let
+through). Reading your own board (`GET /scan/board/:id`) isn't gated by the
+flag, so boards started before a change of audience can still be opened.
 
 ## Rollback
 

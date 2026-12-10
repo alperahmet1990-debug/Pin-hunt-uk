@@ -1,4 +1,4 @@
-import { allLowConfidence, alternatives, awaitingPick, initialResult, notIt, promote, resultHeading } from '../scanResult';
+import { allLowConfidence, alternatives, awaitingPick, initialResult, notIt, promote, resultHeading } from '../scanResultState';
 
 // UX-005 (#112): the scan result state machine.
 const c = (...scores: number[]) => scores.map(confidence => ({ confidence }));

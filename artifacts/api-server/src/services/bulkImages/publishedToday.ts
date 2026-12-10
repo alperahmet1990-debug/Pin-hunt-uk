@@ -112,12 +112,16 @@ export async function listPublishedToday(db: SupabaseClient, now: Date = new Dat
     db.from("pin_images")
       .select("id, pin_id, image_url, source, uploaded_by, reviewed_by, reviewed_at", { count: "exact" })
       .eq("status", "approved").gte("reviewed_at", since)
+      // Leave matcher rows out before the limit, so a busy matcher day can't
+      // push board-scan, admin or contributor photos off the list.
+      .or(`source.is.null,source.neq.${BULK_SOURCE}`)
       .order("reviewed_at", { ascending: false }).range(0, PUBLISHED_TODAY_LIMIT - 1),
   ]);
   fail("matcher photos", bulk.error);
   fail("pin photos", images.error);
   const bulkRows = (bulk.data ?? []) as BulkRow[];
   const allImageRows = (images.data ?? []) as ImageRow[];
+  // Backstop for the query filter above.
   const imageRows = allImageRows.filter((r) => r.source !== BULK_SOURCE);
   const truncated = (bulk.count ?? 0) > bulkRows.length || (images.count ?? 0) > allImageRows.length;
 

@@ -16,6 +16,7 @@ import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
+import { localeFor } from '@/utils/format';
 import { Btn } from './published';
 
 export const SOURCES = ['matcher', 'board_scan', 'admin', 'contributor', 'other'] as const;
@@ -39,13 +40,13 @@ export interface PublishedToday {
 
 /** A time of day in UK time, e.g. "14:05". */
 export function ukTime(iso: string): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  return new Intl.DateTimeFormat(localeFor('UK'), { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
 }
 
 /** "Tuesday 9 December" for the day's YYYY-MM-DD. */
 export function dayLabel(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(Date.UTC(y, m - 1, d)));
+  return new Intl.DateTimeFormat(localeFor('UK'), { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 export default function PublishedTodayScreen() {

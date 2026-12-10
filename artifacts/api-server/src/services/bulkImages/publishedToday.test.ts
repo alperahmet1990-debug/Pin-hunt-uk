@@ -42,13 +42,16 @@ function fakeDb(tables: Record<string, Array<Record<string, unknown>>>, counts: 
       const call = { table, ops: [] as Array<[string, ...unknown[]]> };
       calls.push(call);
       const q: Record<string, unknown> = {};
-      for (const op of ["select", "eq", "gte", "order", "range", "in"]) {
+      for (const op of ["select", "eq", "gte", "order", "range", "in", "or"]) {
         q[op] = (...args: unknown[]) => { call.ops.push([op, ...args]); return q; };
       }
       q.then = (resolve: (v: unknown) => void) => {
         let rows = tables[table] ?? [];
         for (const [op, col, val] of call.ops) {
           if (op === "in") rows = rows.filter((r) => (val as unknown[]).includes(r[col as string]));
+          // Only the "source is null or isn't X" form is used.
+          const m = op === "or" ? /^source\.is\.null,source\.neq\.(.+)$/.exec(col as string) : null;
+          if (m) rows = rows.filter((r) => r.source == null || r.source !== m[1]);
         }
         resolve({ data: rows, error: null, count: counts[table] ?? rows.length });
       };
@@ -103,6 +106,10 @@ describe("listPublishedToday", () => {
     const images = calls.find((c) => c.table === "pin_images")!.ops;
     expect(images).toContainEqual(["eq", "status", "approved"]);
     expect(images).toContainEqual(["gte", "reviewed_at", "2026-12-09T00:00:00.000Z"]);
+    // Matcher rows are dropped in the query, before the 500 limit applies.
+    const orAt = images.findIndex((o) => o[0] === "or");
+    expect(images[orAt]).toEqual(["or", "source.is.null,source.neq.pinhunt_bulk_upload"]);
+    expect(orAt).toBeLessThan(images.findIndex((o) => o[0] === "range"));
   });
 
   it("says when a busy day is cut short, still counting matcher photos in full", async () => {

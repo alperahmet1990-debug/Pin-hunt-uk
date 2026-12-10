@@ -18,6 +18,7 @@
  *   POST /admin/bulk-images/batches/:id/accuracy    re-match confirmed photos, report right first / top 5
  *   POST /admin/bulk-images/batches/:id/process     resume background work
  *   POST /admin/bulk-images/batches/:id/retry-failed
+ *   POST /admin/bulk-images/batches/:id/stop-matching   skip photos still waiting to be matched (no more AI calls)
  *   GET  /admin/bulk-images/batches/:id/drafts      draft pins for no-match photos (services/bulkImages/drafts.ts)
  *   POST /admin/bulk-images/batches/:id/drafts      make drafts for no-match photos with a listing
  *   POST /admin/bulk-images/drafts/:pinhuntId/approve | use-existing { pinhuntId } | reject
@@ -360,6 +361,25 @@ router.get("/admin/bulk-images/batches/:id", guard, async (req, res) => {
 
 const MAX_IMAGE_BASE64_CHARS = 14_000_000; // ~10MB photo
 
+/**
+ * The batch an identical photo file was uploaded to before, if any. Matching
+ * and cleaning a photo costs AI and Pixian calls, so the same file dropped
+ * into a new batch is skipped. Only byte-identical files are caught: a
+ * re-saved, cropped or retaken photo is new.
+ */
+export async function findEarlierUpload(db: SupabaseClient, sha: string): Promise<{ id: string; title: string | null } | null> {
+  const { data, error } = await db.from("bulk_image_items")
+    .select("batch_id, bulk_image_batches(title)")
+    .eq("original_sha256", sha)
+    .order("created_at", { ascending: true })
+    .limit(1);
+  if (error) throw new Error(error.message);
+  const row = (data ?? [])[0] as { batch_id: string; bulk_image_batches?: { title?: string | null } | Array<{ title?: string | null }> | null } | undefined;
+  if (!row) return null;
+  const b = Array.isArray(row.bulk_image_batches) ? row.bulk_image_batches[0] : row.bulk_image_batches;
+  return { id: row.batch_id, title: b?.title ?? null };
+}
+
 router.post("/admin/bulk-images/batches/:id/items", guard, async (req: AdminRequest, res) => {
   try {
     const db = getServiceClient();
@@ -387,6 +407,9 @@ router.post("/admin/bulk-images/batches/:id/items", guard, async (req: AdminRequ
     const { data: dupe } = await db.from("bulk_image_items")
       .select("id, status").eq("batch_id", batch.id).eq("original_sha256", sha).maybeSingle();
     if (dupe) { res.json({ item: dupe, duplicate: true }); return; }
+    // The same file in an earlier batch: not matched (or cleaned) twice.
+    const earlier = await findEarlierUpload(db, sha);
+    if (earlier) { res.json({ duplicate: true, earlierBatch: earlier }); return; }
 
     // Normalise: honour EXIF orientation, strip metadata (incl. GPS), cap size, JPEG.
     let normalised: { data: Buffer; info: { width: number; height: number } };
@@ -487,6 +510,25 @@ router.post("/admin/bulk-images/batches/:id/process", guard, async (req, res) =>
   } catch (err) { fail(res, err); }
 });
 
+/**
+ * Stop matching a batch: photos still waiting to be matched are skipped, so
+ * no more AI calls are spent on them. A photo being matched right now
+ * finishes. A stopped photo can be brought back one at a time (reopen, then
+ * "Match again").
+ */
+router.post("/admin/bulk-images/batches/:id/stop-matching", guard, async (req, res) => {
+  try {
+    const batch = await loadBatch(String(req.params.id));
+    if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
+    const { data, error } = await getServiceClient().from("bulk_image_items")
+      .update({ status: "skipped", review_notes: "Matching stopped before this photo was matched." })
+      .eq("batch_id", batch.id).eq("status", "uploaded")
+      .select("id");
+    if (error) throw new Error(error.message);
+    res.json({ stopped: (data ?? []).length });
+  } catch (err) { fail(res, err); }
+});
+
 /** Where a failed item goes back to, so only that stage runs again. */
 export const RETRY_TO: Record<string, string> = { match: "uploaded", clean: "confirmed", publish: "cleaned" };
 
@@ -584,6 +626,19 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
 });
 
 const REVIEWABLE = ["suggested", "unmatched", "flagged", "skipped", "cleaned", "confirmed", "failed"];
+
+/**
+ * The 409 body for a photo that can't be decided now. A photo waiting to be
+ * matched (again) gets code "rematching": a Yes elsewhere in its batch taught
+ * the batch a set and sent it back to be matched, so a list loaded earlier
+ * still shows it. The review screens drop it quietly; it comes back once matched.
+ */
+export function notReviewable(status: string, what: string): { error: string; code?: string } {
+  if (status === "uploaded" || status === "matching") {
+    return { error: "This photo is being matched again after an earlier Yes. It comes back with fresh suggestions in a minute or two.", code: "rematching" };
+  }
+  return { error: `This photo is ${status} ${what}.` };
+}
 
 // ── Draft pins for no-match photos ──────────────────────────────────────────
 
@@ -841,7 +896,7 @@ router.post("/admin/bulk-images/items/:id/confirm", guard, async (req: AdminRequ
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
     if (!REVIEWABLE.includes(item.status)) {
-      res.status(409).json({ error: `This photo is ${item.status} and can't be confirmed right now.` });
+      res.status(409).json(notReviewable(item.status, "and can't be confirmed right now"));
       return;
     }
     const { pinhuntId, method } = (req.body ?? {}) as { pinhuntId?: string; method?: string };
@@ -935,7 +990,7 @@ async function setReviewState(req: AdminRequest, res: Response, to: "skipped" | 
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
     if (!REVIEWABLE.includes(item.status)) {
-      res.status(409).json({ error: `This photo is ${item.status} right now.` });
+      res.status(409).json(notReviewable(item.status, "right now"));
       return;
     }
     const notes = typeof req.body?.notes === "string" ? req.body.notes.trim().slice(0, 1000) : undefined;

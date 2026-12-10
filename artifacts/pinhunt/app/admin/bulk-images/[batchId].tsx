@@ -49,7 +49,7 @@ import { BulkCheckPanel } from '@/components/admin/BulkCheckPanel';
 import { BulkFindPinSheet, type FindPinTarget } from '@/components/admin/BulkFindPinSheet';
 import { BulkUndoBar } from '@/components/admin/BulkUndoBar';
 import {
-  CHECK_STATUSES, openLink, pickPicture, pinFacts, unconfirmPhotos, useApi, useUndoableAction, viewCounts,
+  CHECK_STATUSES, openLink, pickPicture, pinFacts, stopMatchingNote, unconfirmPhotos, useApi, useUndoableAction, viewCounts,
   type Band, type BatchView, type Candidate, type ItemDetail, type ListingInfo, type ListItem, type PickList,
   type Picks, type PinAndPopRef, type SearchResults, type Status, type UndoState,
 } from '@/components/admin/bulkMatcher';
@@ -651,13 +651,13 @@ function UploadPanel({ batchId, token, onUploaded, onStart }: {
         {Platform.OS === 'web' ? 'Drop pin photos here' : 'Add pin photos'}
       </Text>
       <Text style={[styles.meta, { color: colors.homeMuted, textAlign: 'center' }]}>
-        One pin per photo. Photos already in this batch are recognised and skipped.
+        One pin per photo. Photos uploaded before, to this or an earlier batch, are recognised and skipped (no matching cost).
       </Text>
       <Btn label="Choose photos" icon="image" onPress={async () => start(await pickPhotos())} disabled={uploading} />
       {pending.length > 0 && (
         <Text style={[styles.meta, { color: colors.homeInk }]}>
           {uploading ? 'Uploading… ' : ''}{done.length}/{pending.length} sent
-          {dupes ? ` · ${dupes} already in batch` : ''}{failed.length ? ` · ${failed.length} failed` : ''}
+          {dupes ? ` · ${dupes} uploaded before, skipped` : ''}{failed.length ? ` · ${failed.length} failed` : ''}
         </Text>
       )}
       {!uploading && failed.length > 0 && (
@@ -776,6 +776,9 @@ function MatchingPanel({ batchId, items, running, paused, configured, reload }: 
   const api = useApi();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [starting, setStarting] = useState(false);
+  const [stopAsk, setStopAsk] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [stopNote, setStopNote] = useState<string | null>(null);
   const view = useMemo(() => matchingView(items, nowMs), [items, nowMs]);
   const active = view.now.length > 0;
   // Tick the "matching for N s" counters once a second while something is matching.
@@ -787,7 +790,7 @@ function MatchingPanel({ batchId, items, running, paused, configured, reload }: 
 
   const total = view.now.length + view.queued.length;
   if (total === 0) {
-    return <Text style={[styles.meta, { color: colors.homeMuted }]}>Nothing waiting to be matched. New photos show up here as soon as they're uploaded.</Text>;
+    return <Text style={[styles.meta, { color: colors.homeMuted }]}>{stopNote ?? "Nothing waiting to be matched. New photos show up here as soon as they're uploaded."}</Text>;
   }
   // Queued photos but nothing matching and no loop running here: matching never started (or stopped).
   const stalled = configured && !paused && !running && !active && view.queued.length > 0;
@@ -795,6 +798,20 @@ function MatchingPanel({ batchId, items, running, paused, configured, reload }: 
     setStarting(true);
     try { await api(`/admin/bulk-images/batches/${batchId}/process`, { method: 'POST', body: {} }); } catch { /* shown on reload */ }
     setStarting(false);
+    reload();
+  };
+
+  // Stop matching (saves AI calls): queued photos are skipped; one being matched now finishes.
+  const stop = async () => {
+    setStopping(true);
+    try {
+      const out = await api<{ stopped: number }>(`/admin/bulk-images/batches/${batchId}/stop-matching`, { method: 'POST', body: {} });
+      setStopNote(stopMatchingNote(out?.stopped ?? 0));
+    } catch (e) {
+      setStopNote(e instanceof Error ? `Couldn't stop matching: ${e.message}` : "Couldn't stop matching.");
+    }
+    setStopping(false);
+    setStopAsk(false);
     reload();
   };
 
@@ -825,7 +842,18 @@ function MatchingPanel({ batchId, items, running, paused, configured, reload }: 
         )}
         <View style={{ flex: 1 }} />
         {stalled && <Btn kind="primary" icon="play" label={starting ? 'Starting…' : 'Start matching'} onPress={start} disabled={starting} />}
+        {view.queued.length > 0 && !stopAsk && <Btn icon="square" label="Stop matching" onPress={() => setStopAsk(true)} disabled={stopping} />}
       </View>
+      {stopAsk && view.queued.length > 0 && (
+        <View style={[styles.quickBar, { backgroundColor: colors.homeSurface, borderColor: colors.wanted }]}>
+          <Text style={[styles.meta, { color: colors.homeInk, flex: 1, minWidth: 180 }]}>
+            Stop matching the {view.queued.length} queued photo{view.queued.length === 1 ? '' : 's'}? No more AI calls are spent on them. {view.now.length ? 'The one matching now finishes. ' : ''}They move to Problems, where Back to Check brings one back to be matched.
+          </Text>
+          <Btn kind="primary" icon="square" label={stopping ? 'Stopping…' : 'Stop them'} onPress={stop} disabled={stopping} />
+          <Btn label="Keep matching" onPress={() => setStopAsk(false)} disabled={stopping} />
+        </View>
+      )}
+      {stopNote && <Text style={[styles.meta, { color: colors.homeInk }]}>{stopNote}</Text>}
       {stalled && (
         <Text style={[styles.meta, { color: colors.wanted }]}>
           These photos are queued but nothing is matching them right now (the server may have restarted). Start matching to carry on.

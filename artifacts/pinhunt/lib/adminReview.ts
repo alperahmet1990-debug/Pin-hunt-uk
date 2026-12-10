@@ -139,6 +139,11 @@ export function failureNote(label: string, e: unknown, after: string): string {
   return `Couldn't ${label.toLowerCase()}: ${why} ${after}`;
 }
 
+/** A seller photo sent back to be matched since the list loaded (server code "rematching"). */
+export const isRematching = (e: unknown): boolean => e instanceof ReviewActionError && e.code === 'rematching';
+
+export const REMATCHING_NOTE = 'That photo is being matched again after an earlier approval in its batch, so it was skipped for now. It comes back with fresh suggestions in a minute or two.';
+
 export const fetchSummary = (token: string): Promise<Summary> => call(token, 'GET', '/admin/review/summary');
 
 export const fetchLane = (token: string, lane: LaneKey, cursor?: string | null): Promise<LanePage> =>

@@ -210,3 +210,51 @@ test('approval sweep: is idempotent, and a swept issue is ranked in the same run
   mergeAddedLabels([openIssues], 674, added);
   assert.equal(openIssues[0].labels.length, 2 + added.length, 'no duplicate labels');
 });
+
+test('agent review: only screenshot-mock image data is left out; at most 6 screenshots', async () => {
+  const { trimPatch, screenshotUrls, isGenerated, buildContext, QA_MODEL, SECURITY_MODEL, QA_EFFORT, SECURITY_EFFORT } = await import('./agent-review.mjs');
+  assert.ok(isGenerated('artifacts/pinhunt/scripts/screenshot-routes.json'));
+  for (const f of ['pnpm-lock.yaml', 'package-lock.json', 'artifacts/pinhunt/app/index.tsx', '.github/scripts/agent-review.mjs']) assert.ok(!isGenerated(f), f);
+
+  // Only the image payload goes; every other character stays, however long the line.
+  const img = `data:image/png;base64,${'A'.repeat(5000)}`;
+  const tail = `, "url": "https://example.invalid/${'z'.repeat(3000)}"`;
+  const out = trimPatch(`+{"src": "${img}"${tail}}`);
+  assert.equal(out, `+{"src": "data:image…(5,022 characters of image data left out)"${tail}}`);
+  assert.ok(trimPatch(`data:text/plain;base64,${'C'.repeat(500)}`).includes('C'.repeat(500)), 'only image payloads are cut');
+  assert.ok(trimPatch(`data:image/svg+xml;base64,${'D'.repeat(500)}`).includes('D'.repeat(500)), 'an SVG is markup: sent whole');
+
+  const long = `+${'y'.repeat(5000)}`;
+  const js = `+const s = "data:text/javascript;base64,${'B'.repeat(500)}";`;
+  const lock = `+  resolution: {${'q'.repeat(3000)}, ${img}}`;
+  const ctx = buildContext({
+    pr: { number: 1, head: { sha: 'abc', ref: 'claude/x' }, title: 't', body: 'b' }, issues: [], maintainerComments: [], ciSummary: '',
+    files: [
+      { status: 'modified', filename: 'artifacts/pinhunt/app/index.tsx', additions: 2, deletions: 0, patch: `${long}\n${js}\n+${img}` },
+      { status: 'modified', filename: 'pnpm-lock.yaml', additions: 1, deletions: 0, patch: lock },
+      { status: 'modified', filename: 'artifacts/pinhunt/scripts/screenshot-routes.json', additions: 1, deletions: 0, patch: `+${img}` },
+    ],
+  });
+  assert.ok(ctx.text.includes(long) && ctx.text.includes('B'.repeat(500)) && ctx.text.includes(`+${img}`), 'a hand-written file is sent whole');
+  assert.ok(ctx.text.includes(lock), 'a lockfile is never shortened');
+  assert.equal(ctx.text.split('characters of image data left out').length, 2, 'only the screenshot mock lost its image');
+
+  // Hiding a lot of image data sends the PR to hand review.
+  const { MAX_TRIMMED_CHARS } = await import('./agent-review.mjs');
+  const huge = buildContext({
+    pr: { number: 1, head: { sha: 'abc', ref: 'claude/x' }, title: 't', body: 'b' }, issues: [], maintainerComments: [], ciSummary: '',
+    files: [{ status: 'modified', filename: 'artifacts/pinhunt/scripts/screenshot-routes.json', additions: 1, deletions: 0, patch: `+data:image/png;base64,${'A'.repeat(MAX_TRIMMED_CHARS + 1000)}` }],
+  });
+  assert.ok(huge.tooLarge);
+  assert.ok(!ctx.tooLarge);
+
+  const repo = 'o/r';
+  const urls = Array.from({ length: 10 }, (_, i) => `https://raw.githubusercontent.com/o/r/abcdef1/pr-1/after/s${i}__${i % 2 ? '320x568' : '390x844'}__light.png`);
+  const picked = screenshotUrls(urls.join(' '), repo);
+  // The five 390 pt captures first, then one 320 pt.
+  assert.deepEqual(picked.map(u => u.includes('390x')), [true, true, true, true, true, false]);
+  if (!process.env.REVIEW_QA_MODEL) assert.equal(QA_MODEL, 'claude-sonnet-5-5');
+  if (!process.env.REVIEW_MODEL) assert.equal(SECURITY_MODEL, 'claude-opus-5-5');
+  assert.equal(QA_EFFORT, 'medium');
+  assert.equal(SECURITY_EFFORT, 'high');
+});

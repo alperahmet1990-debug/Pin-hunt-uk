@@ -1,7 +1,8 @@
 name: Agent review
 
 # Independent QA and security review of every non-draft PR, re-run on every
-# new commit and PR text edit. See .github/scripts/agent-review.mjs and
+# new commit and whenever the PR title or text changes (the verdict depends on
+# the linked issue, criteria and screenshots there). See .github/scripts/agent-review.mjs and
 # docs/agents/OPERATING-MODEL.md §5.
 #
 # Security: pull_request_target runs this file from the PR's base branch and the
@@ -20,16 +21,19 @@ permissions:
   pull-requests: write
   issues: write
 
-concurrency:
-  group: agent-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
     name: Agent review
-    if: ${{ !github.event.pull_request.draft && github.event.pull_request.base.ref == github.event.repository.default_branch }}
+    # An `edited` event re-reviews only when the title, text or base branch changed.
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.base.ref == github.event.repository.default_branch && (github.event.action != 'edited' || github.event.changes.title || github.event.changes.body || github.event.changes.base) }}
+    # Job-level, so a run whose job is skipped (draft, other base, an edit that
+    # changed nothing reviewed) never cancels a review in progress.
+    concurrency:
+      group: agent-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Up to 12 minutes waiting for CI, then two streamed reviews.
+    timeout-minutes: 35
     environment: agent-review
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,3 +52,4 @@ jobs:
           REVIEW_APP_ID: ${{ vars.REVIEW_APP_ID }}
           REVIEW_APP_PRIVATE_KEY: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
+          REVIEW_QA_MODEL: ${{ vars.REVIEW_QA_MODEL }}

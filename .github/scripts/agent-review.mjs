@@ -9,8 +9,13 @@
 // `agent-review` environment, so neither agents nor branch workflows (whose
 // GITHUB_TOKEN can only post as "github-actions") can forge them.
 //
-// Every new commit (and every edit of the PR text) triggers a fresh review of
-// the new head. Any error or refusal fails closed.
+// Every new commit triggers a fresh review of the new head, once CI on it has
+// finished (waitForCi; a follow-up push meanwhile cancels the run before any
+// model call). Any error or refusal fails closed.
+//
+// Cost (#1076 follow-up): QA runs on Sonnet at medium effort, security on Opus
+// at high; in screenshot mock data only (GENERATED_PATHS), inline
+// data:image/ payloads are left out; at most 6 screenshots are sent.
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -19,10 +24,57 @@ import { ghAs, installationToken } from './github-app.mjs';
 import { REPO, addLabels, gh, ghAll, issueRefs, labelNames, loadAgentPaths, removeLabel } from './lib.mjs';
 import { securityRequired } from './risk.mjs';
 
-const MODEL = process.env.REVIEW_MODEL || 'claude-opus-5-5';
+/** QA: acceptance criteria, tests, scope and screenshots. */
+export const QA_MODEL = process.env.REVIEW_QA_MODEL || 'claude-sonnet-5-5';
+export const QA_EFFORT = 'medium';
+/** Security keeps the strongest model; it runs only when security is required. */
+export const SECURITY_MODEL = process.env.REVIEW_MODEL || 'claude-opus-5-5';
+export const SECURITY_EFFORT = 'high';
 const MAX_DIFF_CHARS = 350_000;
-const MAX_IMAGES = 16;
+/** More image data than this left out of a review sends the PR to hand review. */
+export const MAX_TRIMMED_CHARS = 2_000_000;
+/**
+ * Screenshot mock data, whose inline data:image/ payloads (placeholder
+ * pictures) may be left out of the review. Nothing else is shortened: every
+ * other file, lockfiles included, is sent whole, and a diff that is still too
+ * large goes to hand review as before.
+ */
+export const GENERATED_PATHS = [
+  /^artifacts\/[^/]+\/scripts\/screenshot-routes\.json$/,
+];
+export const isGenerated = (filename) => GENERATED_PATHS.some((re) => re.test(filename));
+const MAX_IMAGES = 6;
 const MAX_IMAGE_BYTES = 4_000_000;
+
+// The review starts the moment a PR opens or changes, alongside CI. Reviewing
+// before CI has reported made QA fail PRs only for "CI still running", so wait
+// (up to CI_WAIT_MS) for the other checks on this head to finish first.
+const CI_WAIT_MS = 12 * 60_000;
+const CI_POLL_MS = 20_000;
+/** Check runs this workflow or the merge gate publish: never waited for. */
+export const OWN_CHECKS = ['Agent review', 'QA review', 'Security review', 'Merge gate', 'Merge gate sweep'];
+/** Checks CI always creates for a PR; missing ones count as not finished yet. */
+export const EXPECTED_CI_CHECKS = ['Typecheck and tests'];
+
+/** Names of the CI checks on a head that haven't finished (or haven't started). */
+export function pendingCiChecks(runs) {
+  const others = runs.filter(r => !OWN_CHECKS.includes(r.name));
+  const running = others.filter(r => r.status !== 'completed').map(r => r.name);
+  const missing = EXPECTED_CI_CHECKS.filter(name => !others.some(r => r.name === name));
+  return [...new Set([...running, ...missing])];
+}
+
+/** The head's check runs once CI has finished, or as they are at the deadline. */
+export async function waitForCi(fetchRuns, { waitMs = CI_WAIT_MS, pollMs = CI_POLL_MS, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  const deadline = now() + waitMs;
+  for (;;) {
+    const runs = await fetchRuns();
+    const pending = pendingCiChecks(runs);
+    if (pending.length === 0 || now() >= deadline) return runs;
+    console.log(`Waiting for CI before reviewing: ${pending.join(', ')}`);
+    await sleep(pollMs);
+  }
+}
 
 export const QA_SCHEMA = {
   type: 'object',
@@ -100,17 +152,31 @@ export function hardBlockers({ files, paths, labels, events }) {
   return out;
 }
 
+/**
+ * A screenshot-mock patch with each inline raster image payload replaced by a
+ * note of its size. Only image data is removed; every other character stays.
+ */
+export function trimPatch(patch) {
+  // Raster pictures only: an SVG is markup, so it is always sent whole.
+  return String(patch).replace(/data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]{100,}/g,
+    (m) => `data:image…(${m.length.toLocaleString('en')} characters of image data left out)`);
+}
+
 /** Untrusted text wrapped so the reviewer treats it as data. */
 const data = (tag, text) => `<${tag}>\n${String(text ?? '').replaceAll(`</${tag}>`, `</ ${tag}>`)}\n</${tag}>`;
 
 export function buildContext({ pr, issues, maintainerComments, files, ciSummary }) {
   let diff = '';
+  let trimmed = 0;
   for (const f of files) {
     diff += `\n### ${f.status} ${f.filename}${f.previous_filename ? ` (from ${f.previous_filename})` : ''} (+${f.additions}/-${f.deletions})\n`;
-    diff += f.patch ? `${f.patch}\n` : '(no textual diff: binary or too large)\n';
+    const patch = f.patch && isGenerated(f.filename) ? trimPatch(f.patch) : f.patch;
+    if (f.patch) trimmed += f.patch.length - patch.length;
+    diff += patch ? `${patch}\n` : '(no textual diff: binary or too large)\n';
   }
   return {
-    tooLarge: diff.length > MAX_DIFF_CHARS,
+    // Too much hidden image data counts as too large too, so it can't be used to slip a change past review.
+    tooLarge: diff.length > MAX_DIFF_CHARS || trimmed > MAX_TRIMMED_CHARS,
     text: [
       `Repository: ${REPO}. Pull request #${pr.number}, head ${pr.head.sha}, branch ${pr.head.ref}.`,
       data('pr_title', pr.title),
@@ -123,11 +189,11 @@ export function buildContext({ pr, issues, maintainerComments, files, ciSummary 
   };
 }
 
-export async function askClaude(client, system, content, schema) {
+export async function askClaude(client, system, content, schema, { model = SECURITY_MODEL, effort = SECURITY_EFFORT } = {}) {
   const message = await client.messages.stream({
-    model: MODEL,
+    model,
     max_tokens: 32000,
-    output_config: { effort: 'high', format: { type: 'json_schema', schema } },
+    output_config: { effort, format: { type: 'json_schema', schema } },
     system,
     messages: [{ role: 'user', content }],
   }).finalMessage();
@@ -211,8 +277,8 @@ async function main() {
         if (!c.performed_via_github_app && c.user?.type !== 'Bot' && c.author_association === 'OWNER') maintainerComments.push(`#${issue.number} ${c.created_at}: ${c.body}`);
       }
     }
-    const { check_runs: runs } = await gh(`/repos/${REPO}/commits/${sha}/check-runs?per_page=100`);
-    const ciSummary = runs.filter(r => !['QA review', 'Security review', 'Merge gate'].includes(r.name)).map(r => `${r.name}: ${r.conclusion ?? r.status}`).join('\n');
+    const runs = await waitForCi(async () => (await gh(`/repos/${REPO}/commits/${sha}/check-runs?per_page=100`)).check_runs);
+    const ciSummary = runs.filter(r => !OWN_CHECKS.includes(r.name)).map(r => `${r.name}: ${r.conclusion ?? r.status}`).join('\n');
     const changed = files.flatMap(f => [f.filename, f.previous_filename].filter(Boolean));
     const needsSecurity = securityRequired({ files: changed, issueLabels: issues.flatMap(labelNames), prLabels: labelNames(pr), paths });
     const { text, tooLarge } = buildContext({ pr, issues, maintainerComments: maintainerComments.slice(-10), files, ciSummary });
@@ -247,8 +313,8 @@ async function main() {
     const images = await fetchImages(screenshotUrls(pr.body, REPO));
 
     const [qa, sec] = await Promise.all([
-      askClaude(client, qaSystem, [{ type: 'text', text }, ...images], QA_SCHEMA),
-      needsSecurity ? askClaude(client, secSystem, [{ type: 'text', text }], SECURITY_SCHEMA) : null,
+      askClaude(client, qaSystem, [{ type: 'text', text }, ...images], QA_SCHEMA, { model: QA_MODEL, effort: QA_EFFORT }),
+      needsSecurity ? askClaude(client, secSystem, [{ type: 'text', text }], SECURITY_SCHEMA, { model: SECURITY_MODEL, effort: SECURITY_EFFORT }) : null,
     ]);
 
     const qaOk = qaPasses(qa);

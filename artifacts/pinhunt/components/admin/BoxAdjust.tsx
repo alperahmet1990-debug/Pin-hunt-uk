@@ -18,19 +18,19 @@ export const MIN_BOX_SIDE = 0.02;
  * A box after dragging one of its handles by (dx, dy), all as fractions of
  * the photo: a corner moves that corner (the opposite one stays put), the
  * middle moves the whole box. Kept on the photo and never smaller than
- * MIN_BOX_SIDE.
+ * `minSide` (MIN_BOX_SIDE unless the caller needs bigger, e.g. the bulk crop).
  */
-export function adjustBox(start: Box, handle: BoxHandle, dx: number, dy: number): Box {
+export function adjustBox(start: Box, handle: BoxHandle, dx: number, dy: number, minSide = MIN_BOX_SIDE): Box {
   if (handle === 'move') {
     const x = Math.max(0, Math.min(1 - start.w, start.x + dx));
     const y = Math.max(0, Math.min(1 - start.h, start.y + dy));
     return { ...start, x, y };
   }
   let left = start.x; let top = start.y; let right = start.x + start.w; let bottom = start.y + start.h;
-  if (handle === 'tl' || handle === 'bl') left = Math.max(0, Math.min(right - MIN_BOX_SIDE, left + dx));
-  if (handle === 'tr' || handle === 'br') right = Math.min(1, Math.max(left + MIN_BOX_SIDE, right + dx));
-  if (handle === 'tl' || handle === 'tr') top = Math.max(0, Math.min(bottom - MIN_BOX_SIDE, top + dy));
-  if (handle === 'bl' || handle === 'br') bottom = Math.min(1, Math.max(top + MIN_BOX_SIDE, bottom + dy));
+  if (handle === 'tl' || handle === 'bl') left = Math.max(0, Math.min(right - minSide, left + dx));
+  if (handle === 'tr' || handle === 'br') right = Math.min(1, Math.max(left + minSide, right + dx));
+  if (handle === 'tl' || handle === 'tr') top = Math.max(0, Math.min(bottom - minSide, top + dy));
+  if (handle === 'bl' || handle === 'br') bottom = Math.min(1, Math.max(top + minSide, bottom + dy));
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 

@@ -208,6 +208,18 @@ describe('editing a saved crop (like a board scan\'s box)', () => {
     expect(box.map((n: number) => Math.round(n * 100) / 100)).toEqual([0.1, 0.1, 0.5, 0.6]);
   });
 
+  it('says why a box drawn too small can\'t be saved', async () => {
+    serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.3, 0.3, 0.6, 0.7], saved: true });
+    await openCrop();
+    const surface = await screen.findByTestId('crop-surface');
+    const { width, height } = surface.parent!.props.style as { width: number; height: number };
+    await fireEvent(surface, 'responderGrant', { nativeEvent: { locationX: width * 0.1, locationY: height * 0.1 } });
+    await fireEvent(surface, 'responderMove', { nativeEvent: { locationX: width * 0.15, locationY: height * 0.5 } });
+    expect(screen.getByText(/The box is too small/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Save crop & clean'));
+    expect(cropCall()).toBeUndefined();
+  });
+
   it('starts from the describe box on a photo never cropped, and it can be saved as it is', async () => {
     serve({ sourceUrl: 'https://signed/c-original.jpg', box: [0.2, 0.2, 0.8, 0.8], saved: false });
     await openCrop();

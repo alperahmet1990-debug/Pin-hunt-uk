@@ -151,6 +151,8 @@ export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: 
 
   const changed = !!box && !sameCrop(box, start?.box ?? null);
   const ok = canSaveCrop(box, start?.box ?? null, !!start?.saved);
+  // Why Save is off for a box drawn too small (not for a tap that hasn't been dragged yet).
+  const tooSmall = !!box && box.w > 0 && box.h > 0 && (box.w < MIN_CROP_SIDE || box.h < MIN_CROP_SIDE);
 
   const submit = async () => {
     if (!box || !ok) return;
@@ -169,7 +171,7 @@ export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: 
     onStart: () => { dragStart.current = box; },
     onMove: (dx: number, dy: number) => {
       const from = dragStart.current;
-      if (from) setBox(adjustBox(from, handle, dx / dispW, dy / dispH));
+      if (from) setBox(adjustBox(from, handle, dx / dispW, dy / dispH, MIN_CROP_SIDE));
     },
   });
   const L = box ? box.x * dispW : 0; const T = box ? box.y * dispH : 0;
@@ -218,6 +220,9 @@ export function CropModal({ item, onClose, onDone }: { item: CropItem; onClose: 
               </>
             )}
           </View>
+          {tooSmall && (
+            <Text style={[styles.meta, { color: colors.homeMuted }]}>The box is too small: make it at least a tenth of the photo each way.</Text>
+          )}
           {error && <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text>}
           <Text style={[styles.meta, { color: colors.homeMuted }]}>
             {start?.saved && !changed ? 'This is the crop now. ' : ''}Pixian calls used: {item.pixian_calls}

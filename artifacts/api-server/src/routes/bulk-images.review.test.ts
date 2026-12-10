@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   isAppCreator: true,
   loadPhotoQueue: vi.fn(), loadPinQueue: vi.fn(),
-  confirmPhoto: vi.fn(), removePhoto: vi.fn(), confirmPin: vi.fn(), removePin: vi.fn(), undoDecision: vi.fn(),
+  confirmPhoto: vi.fn(), confirmPhotos: vi.fn(), removePhoto: vi.fn(), confirmPin: vi.fn(), removePin: vi.fn(), undoDecision: vi.fn(),
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
@@ -27,7 +27,7 @@ vi.mock("../services/bulkImages/additionsReview", async (importOriginal) => {
   return {
     ...real,
     loadPhotoQueue: state.loadPhotoQueue, loadPinQueue: state.loadPinQueue,
-    confirmPhoto: state.confirmPhoto, removePhoto: state.removePhoto,
+    confirmPhoto: state.confirmPhoto, confirmPhotos: state.confirmPhotos, removePhoto: state.removePhoto,
     confirmPin: state.confirmPin, removePin: state.removePin, undoDecision: state.undoDecision,
   };
 });
@@ -60,7 +60,7 @@ describe("review eBay additions routes", () => {
     process.env.BULK_IMAGE_MATCHER_ENABLED = "true";
     delete process.env.BULK_AUTOMATION_ENABLED;
     state.isAppCreator = true;
-    for (const f of [state.loadPhotoQueue, state.loadPinQueue, state.confirmPhoto, state.removePhoto, state.confirmPin, state.removePin, state.undoDecision]) f.mockReset();
+    for (const f of [state.loadPhotoQueue, state.loadPinQueue, state.confirmPhoto, state.confirmPhotos, state.removePhoto, state.confirmPin, state.removePin, state.undoDecision]) f.mockReset();
     state.loadPhotoQueue.mockResolvedValue(QUEUE);
     state.loadPinQueue.mockResolvedValue(PINS);
   });
@@ -123,6 +123,45 @@ describe("review eBay additions routes", () => {
     const missing = await get("/review/summary");
     expect(missing.status).toBe(503);
     expect(missing.body.error).toMatch(/migration 115/);
+  });
+
+  it("by seller (#1062): one row per seller; photos carry the seller photo even once it is off the pin", async () => {
+    state.loadPhotoQueue.mockResolvedValueOnce({
+      waiting: [],
+      published: [
+        photo("x", { seller: "SampleSellerA", earlierImageUrl: "https://cdn/earlier-x.jpg", photoPath: "B1/x/cleaned.jpg" }),
+        photo("y", { seller: "SampleSellerA", state: "removed", live: false, pinImageUrl: "https://cdn/earlier-y.jpg", photoPath: "B1/y/original.jpg" }),
+      ],
+    });
+    let res = await get("/review/photos?state=to_review");
+    expect(res.body.photos[0]).toMatchObject({ itemId: "x", photoUrl: "https://cdn/x.jpg", earlierImageUrl: "https://cdn/earlier-x.jpg" });
+    expect(res.body.photos[0].photoPath).toBeUndefined();
+
+    state.loadPhotoQueue.mockResolvedValueOnce({ waiting: [], published: [photo("y", { seller: "SampleSellerA", state: "removed", live: false, pinImageUrl: "https://cdn/earlier-y.jpg", photoPath: "B1/y/original.jpg" })] });
+    res = await get("/review/photos?state=removed");
+    // Off the pin: a signed link to the stored file, not the pin's (earlier) photo.
+    expect(res.body.photos[0]).toMatchObject({ itemId: "y", photoUrl: "https://signed/B1/y/original.jpg" });
+
+    res = await get("/review/sellers");
+    expect(res.status).toBe(200);
+    expect(res.body.sellers.map((s: { seller: string; to_review: number }) => [s.seller, s.to_review])).toEqual([["DisneyPinLocators23", 1], ["QualityPins4U", 1]]);
+  });
+
+  it("Keep N sends the ids to the service with the admin, and refuses anything but a short list of photo ids", async () => {
+    const ids = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
+    state.confirmPhotos.mockResolvedValueOnce({ confirmed: [ids[0]], failed: [{ itemId: ids[1], error: "That isn't a seller photo." }] });
+    const res = await post("/review/photos/confirm-many", { itemIds: ids });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ confirmed: [ids[0]], failed: [{ itemId: ids[1], error: "That isn't a seller photo." }] });
+    expect(state.confirmPhotos).toHaveBeenCalledWith(expect.anything(), ids, "creator-1");
+    for (const itemIds of [undefined, [], ["a"], "x"]) {
+      const bad = await post("/review/photos/confirm-many", { itemIds });
+      expect(bad.status).toBe(400);
+      expect(bad.body.error).toMatch(/itemIds/);
+    }
+    expect(state.confirmPhotos).toHaveBeenCalledTimes(1);
+    state.isAppCreator = false;
+    expect((await post("/review/photos/confirm-many", { itemIds: ids })).status).toBe(403);
   });
 
   it("undo knows photos and pins only", async () => {

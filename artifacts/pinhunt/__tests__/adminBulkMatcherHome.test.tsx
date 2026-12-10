@@ -67,7 +67,8 @@ beforeEach(() => {
     const body = u.endsWith('/batches') ? { batches }
       : u.includes('/published-today') ? { date: '2026-12-09', since: '', truncated: false, total: 6, counts: { matcher: 6, board_scan: 0, admin: 0, contributor: 0, other: 0 }, photos: [] }
       : u.includes('/review/summary') ? { photos: { to_review: 40, confirmed: 0, removed: 0, waiting: 3, bySeller: {} }, pins: { to_review: 2, confirmed: 0, removed: 0 }, bulkAutomationPaused: false }
-      : u.includes('/review/photos') ? { total: 1, nextOffset: null, photos: [{ itemId: 'r1', batchId: 'B', seller: 'Dream499', pinhuntId: 'PHUK-R1', pinTitle: 'Baloo Jungle Book', pinImageUrl: null, live: true, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z', listingTitle: null, listingUrl: null, state: 'to_review', note: null, reviewedAt: null }] }
+      : u.includes('/review/sellers') ? { sellers: [{ seller: 'SampleSellerC', to_review: 40, confirmed: 0, removed: 0, samples: [] }] }
+      : u.includes('/review/photos') ? { total: 1, nextOffset: null, photos: [{ itemId: 'r1', batchId: 'B', seller: 'SampleSellerC', pinhuntId: 'PHUK-R1', pinTitle: 'Baloo Jungle Book', pinImageUrl: null, live: true, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z', listingTitle: null, listingUrl: null, state: 'to_review', note: null, reviewedAt: null }] }
       : u.includes('/published?filter=flagged') ? { nextOffset: null, photos: [{ id: 'f1', batchId: 'B', status: 'published', state: 'live', error: null, problems: ['too_small'], pinhuntId: 'PHUK-F1', pinTitle: 'Tiana Bayou', supplier: 'DisneyPinLocators23', imageUrl: 'https://cdn/f1.jpg', originalUrl: 'https://signed/f1.jpg', cleanedUrl: null, pixian_calls: 1, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z' }] }
       : u.includes('/published?filter=all') ? { nextOffset: null, ...(publishedTotal === undefined ? {} : { total: publishedTotal }), photos: [{ id: 'a1', batchId: 'B', status: 'published', state: 'live', error: null, problems: [], pinhuntId: 'PHUK-A1', pinTitle: 'Figment Painter', supplier: null, imageUrl: 'https://cdn/a1.jpg', originalUrl: null, cleanedUrl: null, pixian_calls: 1, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z' }] }
       : u.includes('/seller-photos/sellers') ? { sellers: [{ id: 's1', name: 'Dream499', username: 'd', platform: 'ebay', status: 'active', counts: { discovered: 0, stored: 5, duplicate: 0, queued: 0, rejected: 0, removed: 0 }, total: 35500 }] }
@@ -209,9 +210,10 @@ describe('Live photos', () => {
     await screen.findByTestId('published-today-counts');
 
     await fireEvent.press(screen.getByTestId('live-filter-ebay'));
-    expect(await screen.findByText('Baloo Jungle Book')).toBeTruthy();
+    // eBay, to check opens on the seller list (#1062).
+    expect(await screen.findByText('SampleSellerC')).toBeTruthy();
+    expect(screen.getByText('40 to check · 0 kept · 0 removed')).toBeTruthy();
     expect(screen.getByText('Photos · 40')).toBeTruthy();
-    expect(screen.getByText('Keep')).toBeTruthy();
     expect(mockSetParams).toHaveBeenLastCalledWith({ view: undefined, filter: 'ebay' });
 
     await fireEvent.press(screen.getByTestId('live-filter-fix'));

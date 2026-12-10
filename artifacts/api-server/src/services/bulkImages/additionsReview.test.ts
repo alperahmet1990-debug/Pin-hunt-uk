@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { PinRepository } from "@workspace/pin-repository";
 import { createFakeDb } from "./fakeDb.test-helper";
 import {
-  confirmPhoto, confirmPin, loadPhotoQueue, loadPinQueue, pagePhotos, pagePins, photoCounts, pinCounts,
-  removePhoto, removePin, ReviewError, ReviewTableMissingError, undoDecision,
+  confirmPhoto, confirmPhotos, confirmPin, loadPhotoQueue, loadPinQueue, MAX_KEEP_MANY, pagePhotos, pagePins, parseItemIds, photoCounts, pinCounts,
+  removePhoto, removePin, ReviewError, ReviewTableMissingError, SELLER_SAMPLES, sellerSummaries, undoDecision, type PhotoQueue, type ReviewPhoto,
 } from "./additionsReview";
 
 const url = (pin: string, item: string) => `https://cdn.test/storage/v1/object/public/pin-catalogue/${pin}/bulk-${item}.jpg`;
@@ -146,6 +146,71 @@ describe("seller photo queue", () => {
     await expect(removePhoto(db, pinRepo, "a", ADMIN, "Wrong pin")).rejects.toBeInstanceOf(ReviewTableMissingError);
     expect(fake.tables.pins.find((p) => p.id === "pa")!.image_url).toBe(url("pa", "a"));
     expect(pinRepo.setPinImageIfCurrent).not.toHaveBeenCalled();
+  });
+});
+
+describe("by seller (#1062)", () => {
+  it("each photo carries its earlier photo, set, year and stored file for the large view", async () => {
+    const { db, fake } = setup();
+    fake.tables.pins.find((p) => p.id === "pb")!.collection = "Jungle Book Classics";
+    fake.tables.pins.find((p) => p.id === "pb")!.release_year = 2019;
+    fake.tables.bulk_image_items.find((r) => r.id === "b")!.cleaned_path = "B2/b/cleaned.jpg";
+    const q = await loadPhotoQueue(db);
+    const b = q.published.find((p) => p.itemId === "b")!;
+    expect(b).toMatchObject({ earlierImageUrl: "https://cdn.test/earlier-b.jpg", pinSet: "Jungle Book Classics", pinYear: 2019, photoPath: "B2/b/cleaned.jpg" });
+    // No earlier photo, no cleaned file: the original is used.
+    expect(q.published.find((p) => p.itemId === "a")).toMatchObject({ earlierImageUrl: null, photoPath: "B1/a/original.jpg" });
+  });
+
+  it("one row per seller with counts and sample photos, most left to check first", () => {
+    const photo = (id: string, seller: string | null, state: ReviewPhoto["state"], live = true): ReviewPhoto => ({
+      itemId: id, batchId: "B", seller, pinhuntId: `PHUK-${id}`, pinTitle: id, pinImageUrl: `https://cdn.test/${id}.jpg`, live,
+      hasEarlierPhoto: false, earlierImageUrl: null, pinSet: null, pinYear: null, photoPath: null, publishedAt: null,
+      listingTitle: null, listingUrl: null, state, note: null, reviewedAt: null,
+    });
+    const q: PhotoQueue = {
+      waiting: [],
+      published: [
+        photo("a1", "SampleSellerA", "to_review"), photo("a2", "SampleSellerA", "confirmed"), photo("a3", "SampleSellerA", "removed", false),
+        ...Array.from({ length: 8 }, (_, i) => photo(`b${i}`, "SampleSellerB", "to_review")),
+        photo("u1", null, "confirmed"),
+      ],
+    };
+    const rows = sellerSummaries(q);
+    expect(rows.map((r) => [r.seller, r.to_review, r.confirmed, r.removed])).toEqual([
+      ["SampleSellerB", 8, 0, 0], ["SampleSellerA", 1, 1, 1], ["Unknown", 0, 1, 0],
+    ]);
+    expect(rows[0].samples).toHaveLength(SELLER_SAMPLES);
+    // Samples are photos still to check that the pin shows.
+    expect(rows[1].samples).toEqual(["https://cdn.test/a1.jpg"]);
+    expect(rows[2].samples).toEqual([]);
+  });
+
+  it("Keep N: keeps each photo the same way as one at a time and reports the ones it couldn't", async () => {
+    const { db, fake } = setup();
+    const r = await confirmPhotos(db, ["a", "b", "w1", "own"], ADMIN);
+    expect(r.confirmed).toEqual(["a", "b"]);
+    expect(r.failed).toEqual([
+      { itemId: "w1", error: "This photo isn't published yet: publish or reject it instead." },
+      { itemId: "own", error: "That isn't a seller photo." },
+    ]);
+    expect(fake.tables.catalogue_addition_reviews.map((d) => [d.ref_id, d.decision])).toEqual([["a", "confirmed"], ["b", "confirmed"]]);
+    // Pins are untouched.
+    expect(fake.tables.pins.find((p) => p.id === "pa")!.image_url).toBe(url("pa", "a"));
+  });
+
+  it("Keep N stops at once when decisions can't be saved", async () => {
+    const { db } = setup({ missingTables: ["catalogue_addition_reviews"] });
+    await expect(confirmPhotos(db, ["a", "b"], ADMIN)).rejects.toBeInstanceOf(ReviewTableMissingError);
+  });
+
+  it("Keep N accepts 1 to 100 photo ids only", () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    expect(parseItemIds([id(1), id(2), id(1)])).toEqual([id(1), id(2)]);
+    expect(parseItemIds(Array.from({ length: MAX_KEEP_MANY }, (_, i) => id(i)))).toHaveLength(MAX_KEEP_MANY);
+    for (const bad of [undefined, "x", [], [1], ["../x"], [id(1), "nope"], Array.from({ length: MAX_KEEP_MANY + 1 }, (_, i) => id(i))]) {
+      expect(parseItemIds(bad)).toBeNull();
+    }
   });
 });
 

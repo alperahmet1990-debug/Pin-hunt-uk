@@ -86,6 +86,13 @@ export interface MatchDeps {
 export const LOOKALIKE_CANDIDATES = 30;
 /** Look-alikes always shown to the picture check (with the ranking's top 3). */
 export const LOOKALIKES_COMPARED = 3;
+/**
+ * The lean picture check (opts.lean): reference pictures shown when the
+ * ranking is confident AND agrees with the seller listing's best match. The
+ * top match and the runner-up, not up to 8: each high-detail reference is
+ * about 765 input tokens, most of a photo's cost.
+ */
+export const LEAN_REFERENCES = 2;
 
 /** Below this, no candidate is plausible: shown as "not identified". */
 export const MATCH_PLAUSIBLE_MIN = 25;
@@ -206,6 +213,13 @@ export async function matchCrop(
   opts: {
     sets?: string[]; context?: string; terms?: string[];
     listing?: { editionSize?: number; year?: number; candidates?: string[]; strong?: boolean };
+    /**
+     * Bulk matcher only: when the ranking is confident and its top pick is
+     * the listing's best match, check just the top two pictures (LEAN_REFERENCES)
+     * instead of adding look-alikes and listing siblings. The check still
+     * runs, so the match can still be confirmed by its picture.
+     */
+    lean?: boolean;
   } = {},
 ): Promise<CropMatch> {
   const timeout = deps.timeoutMs ?? 45_000;
@@ -295,14 +309,17 @@ export async function matchCrop(
   const lookalikeSet = new Set(lookalikeIds.filter((id) => validIds.has(id)));
   const top3 = new Set(matches.slice(0, 3).map((m) => m.pinId));
   const preferredExtra = preferredIds.filter((id) => !top3.has(id));
-  const extra = [...new Set([...preferredExtra, ...[...lookalikeSet].filter((id) => !top3.has(id)).slice(0, LOOKALIKES_COMPARED)])];
+  const decision = verifyDecision(matches);
+  const leanCheck = !!opts.lean && decision === "confident" && textIds.length > 0 && matches[0]?.pinId === textIds[0];
+  const extra = leanCheck
+    ? []
+    : [...new Set([...preferredExtra, ...[...lookalikeSet].filter((id) => !top3.has(id)).slice(0, LOOKALIKES_COMPARED)])];
 
   let verified = false;
   let problem: string | null = null;
   let problemKind: CropMatch["problemKind"] = null;
   /** Candidates whose own picture the comparison was shown. */
   let pictured = new Set<string>();
-  const decision = verifyDecision(matches);
   if (extra.length > 0) {
     const rest = matches.slice(3).filter((m) => !extra.includes(m.pinId));
     matches = [
@@ -315,7 +332,7 @@ export async function matchCrop(
       ...rest,
     ];
   }
-  if (decision === "compare" || extra.length > 0 || (decision === "confident" && alwaysCompare())) {
+  if (leanCheck || decision === "compare" || extra.length > 0 || (decision === "confident" && alwaysCompare())) {
     let internal: Record<string, string> = {};
     if (deps.referenceImages) {
       try {
@@ -330,7 +347,7 @@ export async function matchCrop(
     const wanted = matches
       .map((m) => ({ m, url: byId.get(m.pinId)?.imageUrl || internal[m.pinId] }))
       .filter((r): r is { m: PinMatch; url: string } => !!r.url)
-      .slice(0, maxReferences());
+      .slice(0, leanCheck ? LEAN_REFERENCES : maxReferences());
     // Downloaded here, so one picture that can't be fetched is left out instead of failing the check.
     // One retry: a slow reference server shouldn't silently turn a picture check into a text guess.
     const fetchOnce = async (url: string) => (await fetchImage(url)) ?? (await fetchImage(url));

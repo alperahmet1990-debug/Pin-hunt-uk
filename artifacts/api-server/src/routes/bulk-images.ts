@@ -21,7 +21,7 @@
  *   GET  /admin/bulk-images/batches/:id/drafts      draft pins for no-match photos (services/bulkImages/drafts.ts)
  *   POST /admin/bulk-images/batches/:id/drafts      make drafts for no-match photos with a listing
  *   POST /admin/bulk-images/drafts/:pinhuntId/approve | use-existing { pinhuntId } | reject
- *   POST /admin/bulk-images/batches/:id/auto-confirm { apply? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
+ *   POST /admin/bulk-images/batches/:id/auto-confirm { apply?, onlyIds? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
  * Seller photos (read only)
  *   GET  /admin/bulk-images/seller-photos/sellers   sellers with photo counts by status
  *   GET  /admin/bulk-images/seller-photos           ?seller=&status=&check=&main=1&q=&offset=  one page
@@ -31,7 +31,7 @@
  *   POST /admin/bulk-images/items/:id/confirm       { pinhuntId, method }
  *   POST /admin/bulk-images/items/:id/skip | flag | reopen   { notes? }
  *   POST /admin/bulk-images/items/:id/reclean       reject the Pixian result, clean again
- *   POST /admin/bulk-images/items/:id/crop          { box } crop to the pin, then clean again
+ *   POST /admin/bulk-images/items/:id/crop          { box, on: "source" } crop the first upload to the pin, then clean again
  *   POST /admin/bulk-images/items/:id/retry         retry the failed stage only; { allowSmall: true } = "Use anyway" for a too-small photo
  *   POST /admin/bulk-images/items/:id/rematch       match an undecided photo again from the start
  *   POST /admin/bulk-images/items/:id/publish       { replaceExisting? }
@@ -54,8 +54,9 @@ import {
   type PinRepository,
 } from "@workspace/pin-repository";
 import { pixianConfigured } from "../services/pixian";
-import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
+import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isManualCrop, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
 import { parseBox } from "../services/bulkImages/match";
+import { cropFromSource, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "../services/bulkImages/adminCrop";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
@@ -73,7 +74,7 @@ import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
 import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
-import { ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { ambiguousTopN, autoConfirmTarget, MAX_ONLY_IDS, parseOnlyIds, pickAutoConfirm, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
 import { AUTOMATION_PAUSED_CODE, AUTOMATION_PAUSED_MESSAGE, bulkAutomationPaused } from "../services/bulkImages/automation";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 import { cleanQuery, listSellerPhotos, listSellers, parseCheck, parseStatus } from "../services/bulkImages/sellerPhotos";
@@ -517,7 +518,8 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
     const db = getServiceClient();
     const item = await loadItem(String(req.params.id));
     if (!item) { res.status(404).json({ error: "Item not found" }); return; }
-    const urls = await signed(db, [item.original_path, item.cleaned_path ?? ""]);
+    const sourcePath = sourcePathFor(item);
+    const urls = await signed(db, [item.original_path, item.cleaned_path ?? "", sourcePath]);
     const listing = await sellerListing(db, item.id).catch(() => null);
     const hint = (item.description as { hint?: { candidates?: string[] } } | null)?.hint;
     const scores = new Map(((listing?.catalogue_candidates ?? []) as Array<{ pinhuntId?: string; score?: number }>)
@@ -540,6 +542,13 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
         candidates: ((rest.candidates as Array<{ pinhuntId: string }> | undefined) ?? []).map(enrich),
         originalUrl: urls.get(original_path) ?? null,
         cleanedUrl: cleaned_path ? urls.get(cleaned_path) ?? null : null,
+      },
+      // The crop editor: the first upload, with the box to start from (null: the whole photo);
+      // saved: that box is the admin's crop already, so saving it unchanged does nothing.
+      crop: {
+        sourceUrl: urls.get(sourcePath) ?? null,
+        box: startingBox(item),
+        saved: !!savedAdminCrop(item.description) && isManualCrop(item.original_path),
       },
       // The photo shows several pins (a set or group shot): never one pin's photo. Skip it (splitting is coming).
       multiPin: ((item.description as { pinCount?: number } | null)?.pinCount ?? 1) > 1
@@ -761,6 +770,8 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
   try {
     // Counting what would be confirmed still works while paused; applying doesn't.
     const apply = (req.body ?? {}).apply === true;
+    const onlyIds = parseOnlyIds((req.body ?? {}).onlyIds);
+    if (onlyIds === "invalid") { res.status(400).json({ error: `onlyIds must be a list of up to ${MAX_ONLY_IDS} photo ids` }); return; }
     if (apply && refusePaused(res)) return;
     const db = getServiceClient();
     const batch = await loadBatch(String(req.params.id));
@@ -796,7 +807,8 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
     }
     let confirmed = 0;
     if (apply) {
-      for (const { row, pinhuntId, via } of ready) {
+      // onlyIds: the photos the admin was shown; ones matched since wait for the next check.
+      for (const { row, pinhuntId, via } of pickAutoConfirm(ready, onlyIds)) {
         const nextStatus = row.cleaned_path ? "cleaned" : "confirmed";
         const { data: done, error: upErr } = await db.from("bulk_image_items").update({
           status: nextStatus, failed_stage: null, error: null,
@@ -812,7 +824,7 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
       }
       if (confirmed) void kick(batch.id, ["clean"]).catch(() => {});
     }
-    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length, viaVagueTitle: ready.filter((r) => r.via === "ambiguous_top_n").length });
+    res.json({ eligible: ready.length, eligibleIds: ready.map((r) => r.row.id), confirmed, reasons, suggested: rows.length, viaVagueTitle: ready.filter((r) => r.via === "ambiguous_top_n").length });
   } catch (err) { fail(res, err); }
 });
 
@@ -951,14 +963,15 @@ router.post("/admin/bulk-images/items/:id/reclean", guard, async (req, res) => {
 });
 
 /**
- * Crop the photo to the pin (box drawn by the admin, as fractions of the
- * photo shown) and clean it again. For photos with neighbouring
- * pins in frame that Pixian can't separate. The upload itself is kept; the
- * crop becomes the photo that is cleaned and published.
+ * Crop the photo to the pin and clean it again. For photos with neighbouring
+ * pins in frame that Pixian can't separate. The box is drawn on the first
+ * upload (services/bulkImages/adminCrop.ts), which is kept; the crop becomes
+ * the photo that is cleaned and published, and the box is saved so the editor
+ * reopens on it and it can be widened or moved later.
  */
 const CROPPABLE = ["suggested", "unmatched", "flagged", "skipped", "confirmed", "cleaned", "failed", "published"];
 
-router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
+router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest, res) => {
   try {
     const db = getServiceClient();
     const item = await loadItem(String(req.params.id));
@@ -976,9 +989,26 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
       return;
     }
 
-    // The box is drawn on the photo the admin sees: the current one (an
-    // earlier crop, if any). The first upload stays in storage untouched.
-    const cropped = await cropToBox(await download(db, item.original_path), box, 0);
+    // The box is on the first upload (never overwritten), so a crop that was
+    // too tight can be widened again. Kept in description.adminCrop, so the
+    // editor reopens on it and re-matching keeps it (pipeline.ts matchItem).
+    const mapped = sourceBoxFor(item, box, req.body?.on);
+    // An older app's box is mapped through the saved crop, so it can come out
+    // smaller on the first upload than the limit the box itself passed: check it again.
+    const sourceBox = mapped ? parseBox(mapped) : null;
+    if (mapped && !sourceBox) {
+      res.status(400).json({ error: "That box is too small on the whole photo. Update the app, or draw a bigger box." });
+      return;
+    }
+    const saved = savedAdminCrop(item.description);
+    if (sourceBox && saved && isManualCrop(item.original_path) && sameCropBox(sourceBox, saved.box)) {
+      res.status(409).json({ error: "That's the crop already. Move a corner to change it." });
+      return;
+    }
+    const cropped = sourceBox
+      ? await cropFromSource(await download(db, sourcePathFor(item)), sourceBox)
+      // An older crop with no saved box: cut from the current photo, as before.
+      : await cropToBox(await download(db, item.original_path), box, 0);
     const croppedPath = `${item.batch_id}/${item.id}/cropped-${Date.now()}.jpg`;
     const { error: upErr } = await db.storage.from(BUCKET)
       .upload(croppedPath, cropped, { contentType: "image/jpeg", upsert: false });
@@ -987,15 +1017,31 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req, res) => {
     // Matched photos go straight back to clean-up; unmatched ones keep their review state.
     // A published photo goes back to clean-up too; its pin keeps the old photo until the new one is published.
     const needsClean = ["confirmed", "cleaned", "failed", "published"].includes(item.status) && !!item.matched_pinhunt_id;
-    const { error } = await db.from("bulk_image_items").update({
+    // Only if nothing changed the photo meanwhile (e.g. another crop saved at the
+    // same moment), since the photo the row pointed at is deleted below.
+    const { data: updated, error } = await db.from("bulk_image_items").update({
       original_path: croppedPath,
       cleaned_path: null,
       cleaned_sha256: null,
+      ...(sourceBox ? { description: withAdminCrop(item.description, sourceBox, req.adminId ?? null, new Date().toISOString()) } : {}),
       ...(needsClean ? { status: "confirmed", failed_stage: null, error: null } : {}),
-    }).eq("id", item.id).eq("status", item.status);
+    }).eq("id", item.id).eq("status", item.status).eq("original_path", item.original_path).select("id");
     if (error) throw new Error(error.message);
+    if (!updated?.length) {
+      await db.storage.from(BUCKET).remove([croppedPath]).catch(() => {});
+      res.status(409).json({ error: "This photo changed while you were cropping it. Reload and try again." });
+      return;
+    }
+    // The previous crop is no longer used: remove it so repeated edits don't pile up
+    // files. Never the first upload (isManualCrop: cropped-<ms>.jpg only); best effort.
+    if (isManualCrop(item.original_path)) {
+      const { error: rmErr } = await db.storage.from(BUCKET).remove([item.original_path]).catch((e: unknown) => ({ error: e as Error }));
+      if (rmErr) console.warn(`[bulk-images] could not remove item ${item.id}'s previous crop: ${rmErr.message}`);
+    }
     if (needsClean) void kick(item.batch_id, ["clean"]).catch(() => {});
-    res.json({ status: needsClean ? "confirmed" : item.status });
+    const status = needsClean ? "confirmed" : item.status;
+    // An undecided photo can be matched again from the new crop (POST /rematch); the editor offers it.
+    res.json({ status, canRematch: REMATCHABLE.includes(status) });
   } catch (err) { fail(res, err); }
 });
 

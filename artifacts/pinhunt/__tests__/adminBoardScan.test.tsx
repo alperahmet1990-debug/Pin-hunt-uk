@@ -458,6 +458,8 @@ describe('adjusting a pin\'s box', () => {
     // A corner can't cross the opposite one.
     expect(adjustBox(b, 'tr', -0.5, 0).w).toBeCloseTo(0.02);
     expect(adjustBox(b, 'bl', -0.5, 0.9)).toEqual({ x: 0, y: 0.2, w: expect.closeTo(0.4), h: expect.closeTo(0.8) });
+    // A caller can ask for a bigger smallest side (the bulk crop: a tenth of the photo).
+    expect(adjustBox(b, 'tr', -0.5, 0.5, 0.1)).toMatchObject({ w: expect.closeTo(0.1), h: expect.closeTo(0.1) });
   });
 
   it('words the add-a-pin prompt for each step', () => {

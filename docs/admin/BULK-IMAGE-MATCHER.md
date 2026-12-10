@@ -1,8 +1,8 @@
-# Admin Bulk Image Matcher (staging)
+# Admin Bulk Image Matcher
 
 Upload a batch of individual pin photos → review suggested catalogue matches → confirm → clean with Pixian → publish approved photos as catalogue images.
 
-**Status:** built and tested with mocks. Not yet run against staging. Not in production. Off unless `BULK_IMAGE_MATCHER_ENABLED=true`.
+**Status:** in production, on the API on Render. Off unless `BULK_IMAGE_MATCHER_ENABLED=true`.
 
 ## How it works
 
@@ -99,7 +99,7 @@ Tap a picture to choose it, then **Use …**. The photo is confirmed as a manual
 
 AI calls per photo: 2, or 3 when a reference image exists. Never one call per catalogue record. Pixian: one call per confirmed photo.
 
-**Tokens.** Since the matcher moved to board scanning's matching, a photo sends up to 8 reference pictures at high detail and is prepared at 1280 px, so it uses several times the input tokens it did before (the code estimates about 765 input tokens per high-detail picture). Each batch's page shows "AI tokens used: N in / M out", summed over the photos that finished matching (a photo that failed before saving isn't counted). Typical tokens per photo: **to be filled in after the first staging batch** (divide the batch total by its matched photos). `BULK_MATCH_DAILY_LIMIT` counts photos, not tokens, so it doesn't cap spend by itself; `BULK_AI_DAILY_CALLS` counts calls, not tokens either.
+**Tokens.** Since the matcher moved to board scanning's matching, a photo sends up to 8 reference pictures at high detail and is prepared at 1280 px, so it uses several times the input tokens it did before (the code estimates about 765 input tokens per high-detail picture). Each batch's page shows "AI tokens used: N in / M out", summed over the photos that finished matching (a photo that failed before saving isn't counted). Typical tokens per photo: **to be filled in from production batches** (divide the batch total by its matched photos). `BULK_MATCH_DAILY_LIMIT` counts photos, not tokens, so it doesn't cap spend by itself; `BULK_AI_DAILY_CALLS` counts calls, not tokens either.
 
 | Env var | Default | Meaning |
 |---|---|---|
@@ -192,7 +192,6 @@ Decisions are kept in `catalogue_addition_reviews` (service role only). Without 
 
 ## Not done yet / next
 
-- **Not yet run against real photos or staging.** This container had no credentials.
 - **No visual-similarity index exists.** There is no pgvector and there are no embeddings anywhere in the repo. If the 20-photo run shows retrieval misses the right pin (it isn't in the top 5 because text search didn't surface it), the simplest scalable next step is image embeddings with pgvector, kept as an internal-only index:
   - an image encoder such as CLIP or SigLIP over the reference images
   - nearest neighbours to add candidates alongside the text search

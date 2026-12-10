@@ -1,8 +1,8 @@
-# Admin Bulk Image Matcher (staging)
+# Admin Bulk Image Matcher
 
 Upload a batch of individual pin photos → review suggested catalogue matches → confirm → clean with Pixian → publish approved photos as catalogue images.
 
-**Status:** built and tested with mocks. Not yet run against staging. Not in production. Off unless `BULK_IMAGE_MATCHER_ENABLED=true`.
+**Status:** in production, on the API on Render. Off unless `BULK_IMAGE_MATCHER_ENABLED=true`.
 
 ## How it works
 
@@ -99,7 +99,7 @@ Tap a picture to choose it, then **Use …**. The photo is confirmed as a manual
 
 AI calls per photo: 2, or 3 when a reference image exists. Never one call per catalogue record. Pixian: one call per confirmed photo.
 
-**Tokens.** Since the matcher moved to board scanning's matching, a photo sends up to 8 reference pictures at high detail and is prepared at 1280 px, so it uses several times the input tokens it did before (the code estimates about 765 input tokens per high-detail picture). Each batch's page shows "AI tokens used: N in / M out", summed over the photos that finished matching (a photo that failed before saving isn't counted). Typical tokens per photo: **to be filled in after the first staging batch** (divide the batch total by its matched photos). `BULK_MATCH_DAILY_LIMIT` counts photos, not tokens, so it doesn't cap spend by itself; `BULK_AI_DAILY_CALLS` counts calls, not tokens either.
+**Tokens.** Since the matcher moved to board scanning's matching, a photo sends up to 8 reference pictures at high detail and is prepared at 1280 px, so it uses several times the input tokens it did before (the code estimates about 765 input tokens per high-detail picture). Each batch's page shows "AI tokens used: N in / M out", summed over the photos that finished matching (a photo that failed before saving isn't counted). Typical tokens per photo: **to be filled in from production batches** (divide the batch total by its matched photos). `BULK_MATCH_DAILY_LIMIT` counts photos, not tokens, so it doesn't cap spend by itself; `BULK_AI_DAILY_CALLS` counts calls, not tokens either.
 
 | Env var | Default | Meaning |
 |---|---|---|
@@ -134,15 +134,16 @@ All routes are under `/api/admin/bulk-images` and need the App Creator (`routes/
 
 The database is the queue. Items are claimed with a conditional status update, so two processes can't take the same one. Opening a batch resumes work. Items stuck mid-step for more than 10 minutes go back to the start of that step. **Retry** on a failed item reruns only its failed stage: match, clean or publish. A photo stopped as too small isn't retried (it would stop again): **Use anyway** cleans it regardless, **Skip** sets it aside.
 
-## First staging run (20 photos)
+## Setting it up on an environment
 
-1. **Migration.** Apply `supabase/migrations/076_bulk_image_matcher.sql` in the **staging** SQL editor. Run `supabase/verify/076_verify.sql` and expect `ALL 076 CHECKS PASSED`. Then run `notify pgrst, 'reload schema';`.
-2. **API env (staging).** Set `BULK_IMAGE_MATCHER_ENABLED=true`, plus the OpenAI, Pixian and service-role keys. Keep `PIXIAN_TEST_MODE=true` for the first run: results are free but watermarked. Restart the API.
-3. **Reference images.** Matching is much stronger when candidates have a reference image. Check how many staging pins have one:
+Production (the API on Render) is already set up. These steps are for a new environment, such as staging, where trying a change first is wise.
+
+1. **Migration.** Apply `supabase/migrations/076_bulk_image_matcher.sql` in that project's SQL editor. Run `supabase/verify/076_verify.sql` and expect `ALL 076 CHECKS PASSED`. Then run `notify pgrst, 'reload schema';`. Later migrations used here (086, 087, 115) are named in their sections.
+2. **API env.** Set `BULK_IMAGE_MATCHER_ENABLED=true`, plus the OpenAI, Pixian and service-role keys, and restart the API. `PIXIAN_TEST_MODE=true` makes clean-ups free but watermarked, which suits a trial environment; production runs with it `false`.
+3. **Reference images.** Matching is much stronger when candidates have a reference image. Check how many pins have one:
    `select count(*) from pin_images where source = 'pin_and_pop';`
    If the answer is close to 0, every match tops out at *Possible*. That still works, but expect more manual choosing.
-4. **Run it.** In the web app (signed in as App Creator), go to **Admin → Bulk Image Matcher → + New batch**. Fill in the permission record, tick public display, drop in 20 photos and review them.
-5. **Record.** For each photo, note whether the correct pin was rank 1, ranks 2–5, or missing. Note the seconds per photo, from the API log. Note how many were *Confident* but wrong; this should be 0. These numbers decide the next step below.
+4. **Try it.** In the web app (signed in as App Creator), go to **Admin → Bulk Image Matcher → + New batch**. Fill in the permission record, tick public display, drop in about 20 photos and check them. Note how often the right pin is first or in the top 5, and how many *Confident* matches are wrong (this should be 0). **Accuracy check** on the batch page reports the first two for you.
 
 ## Live photos
 
@@ -190,13 +191,12 @@ Admin → Bulk Image Matcher → **Live photos** → **On pin pages** → **eBay
 
 Decisions are kept in `catalogue_addition_reviews` (service role only). Without migration 115 the screen says so and changes nothing.
 
+## Picture index
+
+Built and in use (migration 085, `services/pictureIndex/`). It holds Google Vertex AI image embeddings in pgvector, as an internal-only index: the Pin & Pop reference pictures, and each catalogue photo as it's published (matcher and seller publishes, `pictureIndex/queue.ts`, [issue #945](https://github.com/alperahmet1990-debug/Pin-hunt-uk/issues/945)). With `PICTURE_INDEX_ENABLED` on, matching adds the pins that look most like each photo to the text-search candidates, and **Which pin is it?** and **Find pin** show look-alikes. How to build and run it: `artifacts/api-server/scripts/BOARD-SCANNING.md` → Picture index.
+
+**Licence:** the index stores derived embeddings of Pin & Pop's pictures (not the pictures themselves, which can't be rebuilt from them). That is only acceptable if the Pin & Pop licence allows storing derived embeddings of their images. If it doesn't, index PinHunt-owned photos only.
+
 ## Not done yet / next
 
-- **Not yet run against real photos or staging.** This container had no credentials.
-- **No visual-similarity index exists.** There is no pgvector and there are no embeddings anywhere in the repo. If the 20-photo run shows retrieval misses the right pin (it isn't in the top 5 because text search didn't surface it), the simplest scalable next step is image embeddings with pgvector, kept as an internal-only index:
-  - an image encoder such as CLIP or SigLIP over the reference images
-  - nearest neighbours to add candidates alongside the text search
-  - the existing ranking and compare steps unchanged
-
-  Do this only if the Pin & Pop licence allows storing derived embeddings of their images. Otherwise, index PinHunt-owned photos only. Each published batch grows that set.
 - Possible later addition: keyboard shortcuts on the publish grid.

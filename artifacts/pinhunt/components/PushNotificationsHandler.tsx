@@ -4,7 +4,8 @@
  *    given (never asks: see usePushPrompt).
  *  - Tapping a notification opens its conversation, trade or review lane,
  *    including one that launched the app. A tap before anyone is signed in
- *    waits until they are.
+ *    waits until they are, but is dropped if a different account signs in
+ *    than the one last signed in when it arrived.
  * Mounted inside AuthGuard, so start-up checks are done before it routes.
  */
 import { useCallback, useEffect, useRef } from 'react';
@@ -32,7 +33,10 @@ export function PushNotificationsHandler() {
   const userId = session?.user?.id;
   const accessToken = useRef(session?.access_token);
   accessToken.current = session?.access_token;
-  const pending = useRef<Href | null>(null);
+  const pending = useRef<{ route: Href; forUser: string | null } | null>(null);
+  // The last account signed in on this device, kept through a sign-out.
+  const lastUser = useRef<string | null>(userId ?? null);
+  if (userId) lastUser.current = userId;
   const canOpen = !!userId && navReady;
   const canOpenRef = useRef(canOpen);
   canOpenRef.current = canOpen;
@@ -46,7 +50,7 @@ export function PushNotificationsHandler() {
     const route = pushRoute(data);
     if (!route) return;
     if (canOpenRef.current) router.push(route);
-    else pending.current = route;
+    else pending.current = { route, forUser: lastUser.current };
   }, [router]);
 
   useEffect(() => {
@@ -63,10 +67,12 @@ export function PushNotificationsHandler() {
 
   useEffect(() => {
     if (!canOpen || !pending.current) return;
-    const route = pending.current;
+    const { route, forUser } = pending.current;
     pending.current = null;
+    // Meant for another account: don't open it for this one.
+    if (forUser && forUser !== userId) return;
     router.push(route);
-  }, [canOpen, router]);
+  }, [canOpen, router, userId]);
 
   return null;
 }

@@ -88,6 +88,16 @@ describe('askOnce: the permission prompt', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('after the first answer, sending more messages never re-registers', async () => {
+    push().answer = granted;
+    perm().mockResolvedValueOnce(undetermined).mockResolvedValue(granted) as never;
+    expect(await askOnce('access-1')).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await askOnce('access-1')).toBe(false);
+    expect(await askOnce('access-1')).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('does not ask when the phone will not show the prompt again', async () => {
     perm().mockResolvedValue({ granted: false, canAskAgain: false, status: 'denied' }) as never;
     expect(await askOnce('access-1')).toBe(false);
@@ -123,6 +133,28 @@ describe('registerIfAllowed and forgetDevice', () => {
     expect(url).toMatch(/\/push\/tokens$/);
     expect(init.method).toBe('DELETE');
     expect(JSON.parse(init.body)).toEqual({ token: TOKEN });
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
+  it('a failed removal keeps the token on the device, so it is not lost', async () => {
+    await AsyncStorage.setItem(TOKEN_KEY, TOKEN);
+    fetchMock.mockResolvedValue({ ok: false, status: 401, json: async () => ({}) });
+    await forgetDevice('access-1');
+    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBe(TOKEN);
+  });
+
+  it('signing out while a registration is in flight takes the token off that account', async () => {
+    perm().mockResolvedValue(granted) as never;
+    let finishPost: (v: unknown) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((r) => { finishPost = r; }));
+    const registering = registerIfAllowed('access-1');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await forgetDevice('access-1'); // nothing saved yet: no DELETE from here
+    finishPost({ ok: true, status: 200, json: async () => ({}) });
+    expect(await registering).toBe(false);
+    expect(fetchMock.mock.calls.map((c) => c[1].method)).toEqual(['POST', 'DELETE']);
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer access-1');
     expect(await AsyncStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
@@ -167,6 +199,28 @@ describe('PushNotificationsHandler', () => {
     await act(async () => { await rerender(<PushNotificationsHandler />); });
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith('/trade/tr-1');
+  });
+
+  it('a tap that arrives after one account signs out never opens for a different account', async () => {
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    const { rerender } = await render(<PushNotificationsHandler />);
+    mockSession = null;
+    await act(async () => { await rerender(<PushNotificationsHandler />); });
+    await act(async () => N.__tap({ tradeId: 'tr-3' }));
+    mockSession = { access_token: 'access-2', user: { id: 'u2' } };
+    await act(async () => { await rerender(<PushNotificationsHandler />); });
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('the same account signing back in still opens it', async () => {
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    const { rerender } = await render(<PushNotificationsHandler />);
+    mockSession = null;
+    await act(async () => { await rerender(<PushNotificationsHandler />); });
+    await act(async () => N.__tap({ tradeId: 'tr-4' }));
+    mockSession = { access_token: 'access-1b', user: { id: 'u1' } };
+    await act(async () => { await rerender(<PushNotificationsHandler />); });
+    expect(mockPush).toHaveBeenCalledWith('/trade/tr-4');
   });
 
   it('a tap before sign-in waits until someone is signed in', async () => {

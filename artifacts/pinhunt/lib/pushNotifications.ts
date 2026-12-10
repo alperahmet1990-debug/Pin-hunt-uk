@@ -6,9 +6,13 @@
  * Here:
  *  - permission is never asked at launch, only after the collector's first
  *    message or trade proposal (askOnce), and only once per device;
- *  - if permission is already granted, the device is registered on sign-in;
- *  - signing out removes this device's token, so the next person to use the
- *    phone doesn't get the last account's messages;
+ *  - if permission is already granted, the device is registered on sign-in
+ *    and on each app start while signed in (PushNotificationsHandler);
+ *  - signing out removes this device's token before the session ends, so the
+ *    next person to use the phone doesn't get the last account's messages.
+ *    The device forgets its token only once the server has removed it; if
+ *    that fails, the next sign-in's registration moves the token to the new
+ *    account (the server keys tokens by token, not by account);
  *  - tapping a notification opens the conversation, trade or review lane
  *    (pushRoute), checking what the push says before using it.
  */
@@ -77,8 +81,12 @@ async function ensureAndroidChannel(): Promise<void> {
  * Registers this device for the signed-in account if permission is granted.
  * Never asks. Returns whether a token was saved.
  */
+/** Bumped by every sign-out, so a registration that was in flight can tell. */
+let signOuts = 0;
+
 export async function registerIfAllowed(accessToken: string | undefined): Promise<boolean> {
   if (!accessToken || !pushSupported()) return false;
+  const started = signOuts;
   try {
     const perm = await Notifications.getPermissionsAsync();
     if (!perm.granted) return false;
@@ -91,6 +99,12 @@ export async function registerIfAllowed(accessToken: string | undefined): Promis
       body: JSON.stringify({ token, platform: Platform.OS }),
     });
     if (!res.ok) return false;
+    if (signOuts !== started) {
+      // Signed out while this was in flight: take the token off that account
+      // again (its access token is still valid for a short while).
+      await removeOnServer(token, accessToken);
+      return false;
+    }
     await AsyncStorage.setItem(TOKEN_KEY, token);
     return true;
   } catch {
@@ -118,7 +132,9 @@ export async function askOnce(token?: string): Promise<boolean> {
   try {
     const accessToken = token ?? (await currentAccessToken());
     if (!accessToken) return false;
-    if (await AsyncStorage.getItem(ASKED_KEY)) return registerIfAllowed(accessToken);
+    // Asked before: nothing to do. Registration on sign-in and app start is
+    // PushNotificationsHandler's, so sending a message never re-registers.
+    if (await AsyncStorage.getItem(ASKED_KEY)) return false;
     const perm = await Notifications.getPermissionsAsync();
     if (perm.granted) {
       await AsyncStorage.setItem(ASKED_KEY, '1');
@@ -136,18 +152,33 @@ export async function askOnce(token?: string): Promise<boolean> {
   }
 }
 
-/** On sign-out: removes this device's token from the account. */
-export async function forgetDevice(accessToken: string | undefined): Promise<void> {
+async function removeOnServer(token: string, accessToken: string): Promise<boolean> {
   try {
-    const token = await AsyncStorage.getItem(TOKEN_KEY);
-    if (!token) return;
-    await AsyncStorage.removeItem(TOKEN_KEY);
-    if (!accessToken) return;
-    await fetch(`${API_BASE}/push/tokens`, {
+    const res = await fetch(`${API_BASE}/push/tokens`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),
     });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * On sign-out, before the session ends: removes this device's token from the
+ * account. Uses a fresh access token (the one in context may have expired).
+ * The device forgets the token only once the server confirms; otherwise the
+ * next sign-in's registration moves it to whoever signs in. Never throws.
+ */
+export async function forgetDevice(accessToken: string | undefined): Promise<void> {
+  signOuts += 1;
+  try {
+    const token = await AsyncStorage.getItem(TOKEN_KEY);
+    if (!token) return;
+    const fresh = (await currentAccessToken()) ?? accessToken;
+    if (!fresh) return;
+    if (await removeOnServer(token, fresh)) await AsyncStorage.removeItem(TOKEN_KEY);
   } catch {
     // Signing out must never fail because of this.
   }

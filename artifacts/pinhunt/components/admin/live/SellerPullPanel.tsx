@@ -20,7 +20,7 @@ import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { isSafeListingUrl } from '@/utils/safeListingUrl';
-import { Btn, FilterChip } from './shared';
+import { Btn, FilterChip, linkHitSlop } from './shared';
 
 export const PHOTO_STATUSES = ['discovered', 'stored', 'duplicate', 'queued', 'rejected', 'removed'] as const;
 export type PhotoStatus = (typeof PHOTO_STATUSES)[number];
@@ -237,12 +237,13 @@ function PhotoTile({ photo: p, onOpenBatch }: { photo: SellerPhoto; onOpenBatch:
       {p.error ? <Text style={[styles.small, { color: colors.destructive }]} numberOfLines={3}>{p.error}</Text> : null}
       <View style={styles.statusRow}>
         {p.matcher ? (
-          <Pressable onPress={() => onOpenBatch(p.matcher!.batchId)} accessibilityRole="link" hitSlop={6}>
+          <Pressable onPress={() => onOpenBatch(p.matcher!.batchId)} accessibilityRole="link" accessibilityLabel="Open batch" hitSlop={linkHitSlop(15)}>
             <Text style={[styles.small, { color: colors.homeCoral, textDecorationLine: 'underline' }]}>Open batch</Text>
           </Pressable>
         ) : null}
         {url && isSafeListingUrl(url) ? (
-          <Pressable onPress={() => (Platform.OS === 'web' ? window.open(url, '_blank', 'noopener') : Linking.openURL(url))} accessibilityRole="link" hitSlop={6}>
+          <Pressable onPress={() => (Platform.OS === 'web' ? window.open(url, '_blank', 'noopener') : Linking.openURL(url))} accessibilityRole="link"
+            accessibilityLabel="Open the eBay listing" hitSlop={linkHitSlop(15)}>
             <Text style={[styles.small, { color: colors.homeCoral, textDecorationLine: 'underline' }]}>Listing ↗</Text>
           </Pressable>
         ) : null}

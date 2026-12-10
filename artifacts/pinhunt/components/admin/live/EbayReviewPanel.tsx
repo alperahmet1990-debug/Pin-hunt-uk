@@ -26,7 +26,7 @@ import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { formatDate } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
-import { Btn, FilterChip, LiveRow, Tag, liveStyles } from './shared';
+import { Btn, FilterChip, LiveRow, Tag, linkHitSlop, liveStyles } from './shared';
 
 type Tab = 'photos' | 'waiting' | 'pins';
 export type ReviewState = 'to_review' | 'confirmed' | 'removed';
@@ -181,6 +181,7 @@ function Listing({ title, url }: { title: string | null; url: string | null }) {
   if (!title && !url) return null;
   return (
     <Pressable disabled={!url} onPress={() => url && Linking.openURL(url)} accessibilityRole="link"
+      accessibilityLabel={`eBay listing: ${title ?? 'open'}`} hitSlop={linkHitSlop(17)}
       style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
       <Feather name="external-link" size={12} color={colors.homeMuted} />
       <Text style={[liveStyles.meta, { color: colors.homeMuted, flex: 1 }]} numberOfLines={2}>{title ?? 'eBay listing'}</Text>

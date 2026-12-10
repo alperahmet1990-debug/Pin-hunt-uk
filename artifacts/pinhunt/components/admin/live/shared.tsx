@@ -19,6 +19,16 @@ type FeatherName = React.ComponentProps<typeof Feather>['name'];
 /** Every tap target here is at least this tall (or reaches it with hitSlop). */
 export const MIN_TOUCH = 44;
 
+/**
+ * hitSlop that brings a one-line text link of this line height up to a
+ * 44 pt target without changing how it looks (e.g. 19 pt line: 13 pt above
+ * and below; 6 pt either side).
+ */
+export function linkHitSlop(lineHeight: number) {
+  const v = Math.max(0, Math.ceil((MIN_TOUCH - lineHeight) / 2));
+  return { top: v, bottom: v, left: 6, right: 6 };
+}
+
 export function Btn({ label, onPress, kind = 'secondary', disabled, icon, accessibilityLabel, testID }: {
   label: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; disabled?: boolean;
   icon?: FeatherName; accessibilityLabel?: string; testID?: string;
@@ -104,7 +114,7 @@ export function LiveRow({
         </View>
         <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
           {onOpen ? (
-            <Pressable onPress={onOpen} accessibilityRole="link" accessibilityLabel={`Open pin: ${title}`} hitSlop={{ top: 8, bottom: 8 }}>
+            <Pressable onPress={onOpen} accessibilityRole="link" accessibilityLabel={`Open pin: ${title}`} hitSlop={linkHitSlop(TITLE_LINE)}>
               <Text style={[styles.title, { color: colors.homeInk }]} numberOfLines={2}>{title}</Text>
             </Pressable>
           ) : <Text style={[styles.title, { color: colors.homeMuted }]} numberOfLines={2}>{title}</Text>}
@@ -142,6 +152,8 @@ export function LiveRow({
   );
 }
 
+const TITLE_LINE = 19;
+
 export const liveStyles = StyleSheet.create({
   note: { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 18 },
   meta: { fontSize: 12, fontFamily: 'Inter_400Regular', lineHeight: 17 },
@@ -161,7 +173,7 @@ const styles = StyleSheet.create({
   thumb: { width: 64, height: 64, borderRadius: radius.sm, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   thumbImg: { width: '100%', height: '100%' },
   caption: { fontSize: 10, fontFamily: 'Inter_500Medium', maxWidth: 64 },
-  title: { fontSize: 14, fontFamily: 'Inter_600SemiBold', lineHeight: 19 },
+  title: { fontSize: 14, fontFamily: 'Inter_600SemiBold', lineHeight: TITLE_LINE },
   meta: { fontSize: 12, fontFamily: 'Inter_400Regular', lineHeight: 17 },
   issue: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },

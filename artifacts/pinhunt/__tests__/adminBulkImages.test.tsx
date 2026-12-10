@@ -513,7 +513,7 @@ describe('faster review and reliable publishing (#824)', () => {
   });
 
   it('hides the upload box for seller batches', async () => {
-    serve({ ...batch, batch: { ...batch.batch, permission_notes: 'Authorised seller ebay:disneypinlocators23 (authorised_sellers 1). Evidence: x' } },
+    serve({ ...batch, batch: { ...batch.batch, permission_notes: 'Authorised seller ebay:sampleseller-a (authorised_sellers 1). Evidence: x' } },
       (url) => (url.includes('/items/') ? detail('a', 'Castle Mickey') : {}));
     await openScreen();
     await screen.findByText('Castle Mickey');

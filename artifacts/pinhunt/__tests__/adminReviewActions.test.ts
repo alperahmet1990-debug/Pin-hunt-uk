@@ -150,8 +150,8 @@ describe('pin submissions', () => {
 
 describe('card facts', () => {
   it('reads like the mock-up', () => {
-    expect(cardFacts(card('seller_matches', { confidence: 0.94, pin: { pinhuntId: 'PHUK-1', title: 'Stitch', imageUrl: null }, source: 'Seller: Dream499', context: { verified: true } })))
-      .toBe('Matched 94% · picture-checked · no photo yet · Seller: Dream499');
+    expect(cardFacts(card('seller_matches', { confidence: 0.94, pin: { pinhuntId: 'PHUK-1', title: 'Stitch', imageUrl: null }, source: 'Seller: SampleSellerC', context: { verified: true } })))
+      .toBe('Matched 94% · picture-checked · no photo yet · Seller: SampleSellerC');
   });
 });
 

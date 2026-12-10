@@ -67,10 +67,10 @@ beforeEach(() => {
     const body = u.endsWith('/batches') ? { batches }
       : u.includes('/published-today') ? { date: '2026-12-09', since: '', truncated: false, total: 6, counts: { matcher: 6, board_scan: 0, admin: 0, contributor: 0, other: 0 }, photos: [] }
       : u.includes('/review/summary') ? { photos: { to_review: 40, confirmed: 0, removed: 0, waiting: 3, bySeller: {} }, pins: { to_review: 2, confirmed: 0, removed: 0 }, bulkAutomationPaused: false }
-      : u.includes('/review/photos') ? { total: 1, nextOffset: null, photos: [{ itemId: 'r1', batchId: 'B', seller: 'Dream499', pinhuntId: 'PHUK-R1', pinTitle: 'Baloo Jungle Book', pinImageUrl: null, live: true, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z', listingTitle: null, listingUrl: null, state: 'to_review', note: null, reviewedAt: null }] }
-      : u.includes('/published?filter=flagged') ? { nextOffset: null, photos: [{ id: 'f1', batchId: 'B', status: 'published', state: 'live', error: null, problems: ['too_small'], pinhuntId: 'PHUK-F1', pinTitle: 'Tiana Bayou', supplier: 'DisneyPinLocators23', imageUrl: 'https://cdn/f1.jpg', originalUrl: 'https://signed/f1.jpg', cleanedUrl: null, pixian_calls: 1, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z' }] }
+      : u.includes('/review/photos') ? { total: 1, nextOffset: null, photos: [{ itemId: 'r1', batchId: 'B', seller: 'SampleSellerC', pinhuntId: 'PHUK-R1', pinTitle: 'Baloo Jungle Book', pinImageUrl: null, live: true, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z', listingTitle: null, listingUrl: null, state: 'to_review', note: null, reviewedAt: null }] }
+      : u.includes('/published?filter=flagged') ? { nextOffset: null, photos: [{ id: 'f1', batchId: 'B', status: 'published', state: 'live', error: null, problems: ['too_small'], pinhuntId: 'PHUK-F1', pinTitle: 'Tiana Bayou', supplier: 'SampleSellerA', imageUrl: 'https://cdn/f1.jpg', originalUrl: 'https://signed/f1.jpg', cleanedUrl: null, pixian_calls: 1, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z' }] }
       : u.includes('/published?filter=all') ? { nextOffset: null, ...(publishedTotal === undefined ? {} : { total: publishedTotal }), photos: [{ id: 'a1', batchId: 'B', status: 'published', state: 'live', error: null, problems: [], pinhuntId: 'PHUK-A1', pinTitle: 'Figment Painter', supplier: null, imageUrl: 'https://cdn/a1.jpg', originalUrl: null, cleanedUrl: null, pixian_calls: 1, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z' }] }
-      : u.includes('/seller-photos/sellers') ? { sellers: [{ id: 's1', name: 'Dream499', username: 'd', platform: 'ebay', status: 'active', counts: { discovered: 0, stored: 5, duplicate: 0, queued: 0, rejected: 0, removed: 0 }, total: 35500 }] }
+      : u.includes('/seller-photos/sellers') ? { sellers: [{ id: 's1', name: 'SampleSellerC', username: 'd', platform: 'ebay', status: 'active', counts: { discovered: 0, stored: 5, duplicate: 0, queued: 0, rejected: 0, removed: 0 }, total: 35500 }] }
       : u.includes('/seller-photos?') ? { total: 0, offset: 0, nextOffset: null, photos: [] }
       : {};
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
@@ -224,7 +224,7 @@ describe('Live photos', () => {
     await waitFor(() => expect(screen.queryByText('Tiana Bayou')).toBeNull());
 
     await fireEvent.press(screen.getByText('Seller pull (35,500)'));
-    expect(await screen.findByText('Dream499 35,500')).toBeTruthy();
+    expect(await screen.findByText('SampleSellerC 35,500')).toBeTruthy();
     expect(screen.queryByTestId('live-filters')).toBeNull();
     expect(mockSetParams).toHaveBeenLastCalledWith({ view: 'seller', filter: 'all' });
   });
@@ -249,7 +249,7 @@ describe('Live photos', () => {
     expect(await screen.findByText('Tiana Bayou')).toBeTruthy();
     mockParams = { view: 'seller' };
     await render(<LivePhotosScreen />);
-    expect(await screen.findByText('Dream499 35,500')).toBeTruthy();
+    expect(await screen.findByText('SampleSellerC 35,500')).toBeTruthy();
   });
 });
 

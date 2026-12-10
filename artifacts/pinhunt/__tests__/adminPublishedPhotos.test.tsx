@@ -20,7 +20,7 @@ jest.mock('@/utils/bulkImageUpload', () => ({ filesToUploads: () => [], pickPhot
 
 const photo = (id: string, extra: Record<string, unknown> = {}) => ({
   id, batchId: 'B', status: 'published', state: 'live', error: null, problems: ['uncropped'],
-  pinhuntId: `PHUK-${id}`, pinTitle: `Pin ${id}`, supplier: 'DisneyPinLocators23',
+  pinhuntId: `PHUK-${id}`, pinTitle: `Pin ${id}`, supplier: 'SampleSellerA',
   imageUrl: `https://cdn/${id}.jpg`, originalUrl: `https://signed/${id}.jpg`, cleanedUrl: null,
   pixian_calls: 1, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z', ...extra,
 });

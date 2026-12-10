@@ -57,7 +57,7 @@ import {
 } from "@workspace/pin-repository";
 import { valuationV2Enabled } from "../services/market/valuation-v2-service";
 import { basisForCounts, primaryMarket, providerOf, type ValuationBasis } from "../services/market/valuation-v2";
-import { isRegionVerifiedMethod, publishedMarkets } from "../services/market/publication";
+import { isRegionVerifiedMethod, meetsMinBand, publishedMarkets } from "../services/market/publication";
 import { askingRangesForPin } from "../services/market/asking";
 import { createRateLimiter, type RateLimiter } from "../services/market/price-request/rate-limit";
 
@@ -210,7 +210,7 @@ router.get("/pins/:pinId/market-valuations", requireUser, async (req: AuthedRequ
     const now = Date.now();
     const published = new Set<string>(publishedMarkets());
     const valuations = rows
-      .filter(v => published.has(v.market) && isRegionVerifiedMethod(v.methodVersion))
+      .filter(v => published.has(v.market) && isRegionVerifiedMethod(v.methodVersion) && meetsMinBand(v.confidenceBand))
       .map(v => toResponseItem(v, now));
     res.json({ pinId: pinhuntId, primaryMarket: primaryMarket(valuations), valuations });
   } catch (err) {
@@ -276,7 +276,7 @@ router.post("/pins/sold-values", requireUser, async (req: AuthedRequest, res) =>
       for (const row of (rows ?? []) as unknown as Record<string, unknown>[]) {
         const v = mapMarketValuationRow(row);
         const id = v && publicId.get(v.pinId);
-        if (!v || !id || v.market !== market || !isRegionVerifiedMethod(v.methodVersion)) continue;
+        if (!v || !id || v.market !== market || !isRegionVerifiedMethod(v.methodVersion) || !meetsMinBand(v.confidenceBand)) continue;
         if (v.soldCount <= 0 || v.fair == null || !(v.fair > 0)) continue;
         values[id] = { currency: v.currency, fair: v.fair, soldCount: v.soldCount };
       }

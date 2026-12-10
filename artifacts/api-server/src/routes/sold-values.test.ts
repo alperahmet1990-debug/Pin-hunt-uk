@@ -102,6 +102,15 @@ describe("POST /api/pins/sold-values", () => {
     expect(sb.writes).toBe(0);
   });
 
+  it("MARKET_VALUATION_MIN_BAND leaves out values below it (#914)", async () => {
+    sb.rows = [row(U1), row(U2, { confidence_band: "medium" }), row(U3, { confidence_band: "low", sold_count: 1 })];
+    const ids = { pinIds: ["PHUK-1", "PHUK-2", "PHUK-3"], market: "UK" };
+    expect(Object.keys((await post(ids)).body.values)).toEqual(["PHUK-1", "PHUK-2", "PHUK-3"]);
+    vi.stubEnv("MARKET_VALUATION_MIN_BAND", "medium");
+    resetSoldValuesLimitForTests();
+    expect(Object.keys((await post(ids)).body.values)).toEqual(["PHUK-1", "PHUK-2"]);
+  });
+
   it("ignores another market's rows", async () => {
     sb.rows = [row(U1, { market: "US", currency: "USD" })];
     expect((await post({ pinIds: ["PHUK-1"], market: "UK" })).body.values).toEqual({});

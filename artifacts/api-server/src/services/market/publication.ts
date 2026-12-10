@@ -6,6 +6,10 @@
  *   whose valuations the read returns. Empty (the default) = none. A market
  *   is listed only once its evidence is verified region-true (#411, #450).
  *   Valuations are still computed and stored for every market.
+ * - MARKET_VALUATION_MIN_BAND: the lowest confidence band published
+ *   (low, medium or high). Unset = no minimum. A value below it is left out
+ *   as if its market weren't published; it is still computed and stored.
+ *   An unrecognised value publishes only 'high', never everything.
  * - MARKET_COMPS_PUBLIC_ENABLED: the comparable-sales endpoint. Off = 404
  *   for everyone. Separate from the valuation flags: turning valuations on
  *   never turns this on. It stays off until marketplace terms are resolved
@@ -14,11 +18,29 @@
  * Values are published only when built by a method version that uses
  * region-verified evidence only (REGION_VERIFIED_METHOD_VERSIONS).
  */
-import type { MarketCode } from "@workspace/pin-repository";
+import type { MarketCode, MarketConfidenceBand } from "@workspace/pin-repository";
 import { MARKET_PRIORITY, REGION_VERIFIED_METHOD_VERSIONS } from "./valuation-v2";
 
 export const PUBLISHED_MARKETS_ENV = "MARKET_VALUATION_PUBLISHED_MARKETS";
 export const COMPS_PUBLIC_FLAG_ENV = "MARKET_COMPS_PUBLIC_ENABLED";
+export const MIN_BAND_ENV = "MARKET_VALUATION_MIN_BAND";
+
+const BAND_RANK: Record<MarketConfidenceBand, number> = { insufficient: 0, low: 1, medium: 2, high: 3 };
+
+/** The lowest band published: null when unset (no minimum), 'high' when the value isn't a band. */
+export function minPublishedBand(env: NodeJS.ProcessEnv = process.env): MarketConfidenceBand | null {
+  const raw = String(env[MIN_BAND_ENV] ?? "").trim().toLowerCase();
+  if (!raw) return null;
+  return raw === "low" || raw === "medium" || raw === "high" ? raw : "high";
+}
+
+/** Whether a value with this band clears MARKET_VALUATION_MIN_BAND. */
+export function meetsMinBand(band: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const min = minPublishedBand(env);
+  if (!min) return true;
+  const rank = BAND_RANK[band as MarketConfidenceBand];
+  return rank !== undefined && rank >= BAND_RANK[min];
+}
 
 /** Markets in the publication allow-list, in UK > FR > US order. Unknown entries are ignored. */
 export function publishedMarkets(env: NodeJS.ProcessEnv = process.env): MarketCode[] {

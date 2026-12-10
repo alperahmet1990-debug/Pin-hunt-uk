@@ -107,3 +107,14 @@ export function autoConfirmVerdict(item: AutoConfirmItem, listing: AutoConfirmLi
   if (listing?.edition_size && pin.limitedEditionSize && listing.edition_size !== pin.limitedEditionSize) return { ok: false, reason: "edition_size_differs" };
   return { ok: true, pinhuntId: top, via: ranked[0] === top ? "listing_top" : "ambiguous_top_n" };
 }
+
+/**
+ * Which ready photos "Yes to all" confirms. Without onlyIds: all of them (the old behaviour).
+ * With onlyIds: only those the admin was shown, so photos that background matching made
+ * eligible after the banner appeared are left for the next check.
+ */
+export function pickAutoConfirm<T extends { row: { id: string } }>(ready: T[], onlyIds: unknown): T[] {
+  if (!Array.isArray(onlyIds)) return ready;
+  const want = new Set(onlyIds.filter((x): x is string => typeof x === "string"));
+  return ready.filter((r) => want.has(r.row.id));
+}

@@ -55,10 +55,11 @@ export function pipelineLines(data: PipelineStatus | null, now: number, market: 
   ].filter(Boolean).join(' · ') : undefined;
   const seller: PipelineLine = !s
     ? { key: 'seller', title: 'Seller nightly', text: unread, tone: 'muted' }
-    : s.state === 'never' || !s.lastPhotoAt
-      ? { key: 'seller', title: 'Seller nightly', text: 'No seller photos yet', tone: 'muted' }
-      : s.state === 'failed'
-        ? { key: 'seller', title: 'Seller nightly', text: 'Failed: no new photos stored', detail: lastDay, tone: 'bad' }
+    : s.state === 'failed'
+      // A failure always says when the last photo arrived, or that none ever has.
+      ? { key: 'seller', title: 'Seller nightly', text: `Failed: no new photos stored · ${s.lastPhotoAt ? `newest photo ${ago(s.lastPhotoAt)}` : 'no photo stored yet'}`, detail: lastDay, tone: 'bad' }
+      : s.state === 'never' || !s.lastPhotoAt
+        ? { key: 'seller', title: 'Seller nightly', text: 'No seller photos yet', tone: 'muted' }
         : s.state === 'quiet'
           ? { key: 'seller', title: 'Seller nightly', text: `Quiet: newest photo ${ago(s.lastPhotoAt)}`, detail: lastDay, tone: 'warn' }
           : { key: 'seller', title: 'Seller nightly', text: `OK · newest photo ${ago(s.lastPhotoAt)}`, detail: lastDay, tone: s.failedPhotos24h > 0 ? 'warn' : 'ok' };

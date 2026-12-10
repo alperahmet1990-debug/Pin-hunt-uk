@@ -29,7 +29,9 @@ describe('pipelineLines', () => {
   it('failures, quiet nights and some failed photos stand out', () => {
     const s = healthy.sellerNightly!;
     expect(pipelineLines({ ...healthy, sellerNightly: { ...s, state: 'failed', newPhotos24h: 0, failedPhotos24h: 4 } }, NOW)[0])
-      .toMatchObject({ text: 'Failed: no new photos stored', detail: '0 new photos in the last day · 4 failed', tone: 'bad' });
+      .toMatchObject({ text: 'Failed: no new photos stored · newest photo 5h ago', detail: '0 new photos in the last day · 4 failed', tone: 'bad' });
+    expect(pipelineLines({ ...healthy, sellerNightly: { ...s, state: 'failed', lastPhotoAt: null, newPhotos24h: 0, failedPhotos24h: 2 } }, NOW)[0])
+      .toMatchObject({ text: 'Failed: no new photos stored · no photo stored yet', tone: 'bad' });
     expect(pipelineLines({ ...healthy, sellerNightly: { ...s, state: 'quiet', lastPhotoAt: '2026-12-06T09:00:00Z', newPhotos24h: 0 } }, NOW)[0])
       .toMatchObject({ text: 'Quiet: newest photo 3d ago', tone: 'warn' });
     expect(pipelineLines({ ...healthy, sellerNightly: { ...s, failedPhotos24h: 2 } }, NOW)[0])
@@ -58,7 +60,9 @@ describe('pipelineLines', () => {
 });
 
 describe('PipelineCard', () => {
+  const realFetch = globalThis.fetch;
   beforeEach(() => mockPush.mockReset());
+  afterEach(() => { globalThis.fetch = realFetch; });
 
   it('reads the status with the admin token; the waiting row opens the seller lane', async () => {
     const fetchMock = jest.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, json: async () => healthy }));

@@ -19,7 +19,6 @@ import {
   ActivityIndicator,
   Image,
   Modal,
-  PanResponder,
   Platform,
   Pressable,
   RefreshControl,
@@ -42,6 +41,9 @@ import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { localeFor } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
+import { DragHandle, adjustBox, type BoxHandle } from '@/components/admin/BoxAdjust';
+
+export { adjustBox, MIN_BOX_SIDE, type BoxHandle } from '@/components/admin/BoxAdjust';
 
 interface Box { x: number; y: number; w: number; h: number }
 interface Candidate { pinId: string; title: string; collection: string; imageUrl: string | null; confidence: number; reasoning: string; verified?: boolean; lookalike?: boolean }
@@ -190,30 +192,6 @@ export function drawPrompt(drawing: { x: number; y: number } | 'armed'): string 
   return `${drawing === 'armed' ? 'Tap the top-left corner' : 'Now the bottom-right corner'}… (cancel)`;
 }
 
-export type BoxHandle = 'tl' | 'tr' | 'bl' | 'br' | 'move';
-/** Smallest box side while adjusting, as a fraction of the photo. */
-export const MIN_BOX_SIDE = 0.02;
-
-/**
- * A box after dragging one of its handles by (dx, dy), all as fractions of
- * the photo: a corner moves that corner (the opposite one stays put), the
- * middle moves the whole box. Kept on the photo and never smaller than
- * MIN_BOX_SIDE.
- */
-export function adjustBox(start: Box, handle: BoxHandle, dx: number, dy: number): Box {
-  if (handle === 'move') {
-    const x = Math.max(0, Math.min(1 - start.w, start.x + dx));
-    const y = Math.max(0, Math.min(1 - start.h, start.y + dy));
-    return { ...start, x, y };
-  }
-  let left = start.x; let top = start.y; let right = start.x + start.w; let bottom = start.y + start.h;
-  if (handle === 'tl' || handle === 'bl') left = Math.max(0, Math.min(right - MIN_BOX_SIDE, left + dx));
-  if (handle === 'tr' || handle === 'br') right = Math.min(1, Math.max(left + MIN_BOX_SIDE, right + dx));
-  if (handle === 'tl' || handle === 'tr') top = Math.max(0, Math.min(bottom - MIN_BOX_SIDE, top + dy));
-  if (handle === 'bl' || handle === 'br') bottom = Math.min(1, Math.max(top + MIN_BOX_SIDE, bottom + dy));
-  return { x: left, y: top, w: right - left, h: bottom - top };
-}
-
 /** Whether a pin's box can still be adjusted: not excluded, photo not published. */
 export function boxEditable(i: { decision: string; image_review: string }): boolean {
   return i.decision !== 'excluded' && i.image_review !== 'approved';
@@ -227,23 +205,6 @@ export function sameBox(a: Box, b: Box): boolean {
 /** The boxes that were actually changed while adjusting, in board order, ready to save. */
 export function changedBoxEdits(items: Array<{ id: string; box: Box }>, boxes: Record<string, Box>): Array<{ itemId: string; box: Box }> {
   return items.filter((i) => boxes[i.id] && !sameBox(boxes[i.id], i.box)).map((i) => ({ itemId: i.id, box: boxes[i.id] }));
-}
-
-/** One draggable part of the box being adjusted: reports how far it was dragged, in points. */
-function DragHandle({ style, onStart, onMove, label }: {
-  style: object; onStart: () => void; onMove: (dx: number, dy: number) => void; label: string;
-}) {
-  const cb = useRef({ onStart, onMove });
-  cb.current = { onStart, onMove };
-  const responder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    // Keep the drag: don't let the page scroll take it over.
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: () => cb.current.onStart(),
-    onPanResponderMove: (_e, g) => cb.current.onMove(g.dx, g.dy),
-  }), []);
-  return <View accessibilityLabel={label} style={style} {...responder.panHandlers} />;
 }
 
 function pct(n: number | null) { return n == null ? '—' : `${Math.round(n * 100)}%`; }

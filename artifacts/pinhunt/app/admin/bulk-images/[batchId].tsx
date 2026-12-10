@@ -967,6 +967,7 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const [gridOpen, setGridOpen] = useState(false);
+  const [cropping, setCropping] = useState(false);
   const searchRef = useRef<TextInput>(null);
   const detailCache = useRef(new Map<string, ItemDetail>());
 
@@ -1042,6 +1043,18 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
   }, [act]);
   const skip = useCallback(() => act('skip', {}, { status: 'skipped' }), [act]);
   const flag = useCallback(() => act('flag', {}, { status: 'flagged' }), [act]);
+  /** After Edit crop: matched again → it leaves Review; else show the new crop. */
+  const onCropped = useCallback((id: string, status?: string) => {
+    setCropping(false);
+    detailCache.current.delete(id);
+    if (status === 'uploaded') {
+      patchItem(id, { status: 'uploaded' });
+      advance();
+    } else {
+      fetchDetail(id).then(setDetail).catch((e) => setActionError(e.message));
+    }
+    reload();
+  }, [patchItem, advance, fetchDetail, reload]);
   /** Back to the matching queue: it leaves Review and comes back once matched again. */
   const matchAgain = useCallback(() => act('rematch', {}, { status: 'uploaded' }), [act]);
 
@@ -1202,10 +1215,15 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
             )}
             <Btn icon="flag" label="Flag" onPress={flag} disabled={busy || detail.item.status === 'flagged'} />
             <Btn icon="refresh-cw" label="Match again" onPress={matchAgain} disabled={busy} />
+            <Btn icon="crop" label="Edit crop" onPress={() => setCropping(true)} disabled={busy} />
             {!current && <Btn icon="plus-circle" label="Create new pin" onPress={() => createPin(detail.item.id, detail.listing)} disabled={busy} />}
             <Btn icon="search" label="Search" onPress={() => { setSearchOpen((o) => !o); setTimeout(() => searchRef.current?.focus(), 0); }} />
           </View>
           {actionError && <Text style={{ color: colors.destructive, fontSize: 13 }}>{actionError}</Text>}
+          {cropping && (
+            <CropModal item={{ id: detail.item.id, originalUrl: detail.item.originalUrl, pixian_calls: detail.item.pixian_calls }}
+              onClose={() => setCropping(false)} onDone={(r) => onCropped(detail.item.id, r?.status)} />
+          )}
 
           {searchOpen && (
             <View style={{ gap: 8 }}>

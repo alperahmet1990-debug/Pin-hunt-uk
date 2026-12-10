@@ -94,6 +94,13 @@ export function isRunning(scanId: string): boolean {
   return running.has(scanId) || waiting.includes(scanId);
 }
 
+/** Called after each board's processing run ends, however it ended (#930's admin pushes). */
+const finishedListeners = new Set<(scanId: string) => void>();
+export function onBoardFinished(listener: (scanId: string) => void): () => void {
+  finishedListeners.add(listener);
+  return () => finishedListeners.delete(listener);
+}
+
 export function enqueue(scanId: string): void {
   if (running.has(scanId)) { rerun.add(scanId); return; }
   if (waiting.includes(scanId)) return;
@@ -109,7 +116,9 @@ function pump() {
       .catch((err) => console.error(`[board-scan] ${id} crashed:`, err))
       .finally(() => {
         running.delete(id);
-        if (rerun.delete(id)) waiting.push(id);
+        const again = rerun.delete(id);
+        if (again) waiting.push(id);
+        else for (const l of finishedListeners) { try { l(id); } catch { /* a listener never stops the queue */ } }
         pump();
       });
   }

@@ -100,6 +100,17 @@ describe("editing a bulk photo's crop", () => {
     expect(item().original_path).toBe(before);
   });
 
+  it("refuses an older app's box that comes out too small on the first upload, before any crop", async () => {
+    await crop({ box: [0.4, 0.4, 0.6, 0.6], on: "source" });
+    item().status = "cleaned";
+    const before = item().original_path;
+    // 20% of a 20% crop: 4% of the first upload, under the 10% limit.
+    const res = await crop({ box: [0, 0, 0.2, 0.2] });
+    expect(res.status).toBe(400);
+    expect(item().original_path).toBe(before);
+    expect(adminBox()).toEqual([0.4, 0.4, 0.6, 0.6]);
+  });
+
   it("maps an older app's box (drawn on the current crop) onto the first upload", async () => {
     await crop({ box: [0.5, 0, 1, 1], on: "source" });
     item().status = "cleaned";

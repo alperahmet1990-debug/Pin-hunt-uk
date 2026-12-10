@@ -989,7 +989,14 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
     // The box is on the first upload (never overwritten), so a crop that was
     // too tight can be widened again. Kept in description.adminCrop, so the
     // editor reopens on it and re-matching keeps it (pipeline.ts matchItem).
-    const sourceBox = sourceBoxFor(item, box, req.body?.on);
+    const mapped = sourceBoxFor(item, box, req.body?.on);
+    // An older app's box is mapped through the saved crop, so it can come out
+    // smaller on the first upload than the limit the box itself passed: check it again.
+    const sourceBox = mapped ? parseBox(mapped) : null;
+    if (mapped && !sourceBox) {
+      res.status(400).json({ error: "That box is too small on the whole photo. Update the app, or draw a bigger box." });
+      return;
+    }
     const saved = savedAdminCrop(item.description);
     if (sourceBox && saved && isManualCrop(item.original_path) && sameCropBox(sourceBox, saved.box)) {
       res.status(409).json({ error: "That's the crop already. Move a corner to change it." });

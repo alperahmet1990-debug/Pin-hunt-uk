@@ -78,28 +78,48 @@ The database is the queue. Items are claimed with a conditional status update, s
 3. **Reference images.** Matching is much stronger when candidates have a reference image. Check how many staging pins have one:
    `select count(*) from pin_images where source = 'pin_and_pop';`
    If the answer is close to 0, every match tops out at *Possible*. That still works, but expect more manual choosing.
-4. **Run it.** In the web app (signed in as App Creator), go to **Admin → Bulk Image Matcher → New batch**. Fill in the permission record, tick public display, drop in 20 photos and review them.
+4. **Run it.** In the web app (signed in as App Creator), go to **Admin → Bulk Image Matcher → + New batch**. Fill in the permission record, tick public display, drop in 20 photos and review them.
 5. **Record.** For each photo, note whether the correct pin was rank 1, ranks 2–5, or missing. Note the seconds per photo, from the API log. Note how many were *Confident* but wrong; this should be 0. These numbers decide the next step below.
+
+## Live photos
+
+Admin → Bulk Image Matcher → **Live photos** (`app/admin/bulk-images/live.tsx`) is one screen for every matcher photo that is, or could be, on a pin page. It replaces four older screens. The matcher home shows **Needs you**, **+ New batch**, **Your batches** (with progress bars) and a **Live photos** card.
+
+A switch at the top picks the view:
+
+- **On pin pages**, with the filters **Today** (was Published today), **eBay, to check** (was Review eBay additions; see below), **Needs fixing** and **All** (were the two lists on Published photos).
+- **Seller pull**: the old Seller photos screen, unchanged.
+
+Every row has one primary action, such as **Open**, **Keep** or **Fix crop**. The others (**Take down**, **Publish new photo**, **Crop & clean again**, **Remove**, **Reject**, **Open batch**) sit under **More**.
+
+The old addresses still work and redirect to Live photos:
+
+| Old address | Opens |
+|---|---|
+| `/admin/bulk-images/published-today` | `/admin/bulk-images/live?filter=today` |
+| `/admin/bulk-images/review` | `/admin/bulk-images/live?filter=ebay` |
+| `/admin/bulk-images/published` | `/admin/bulk-images/live?filter=fix` |
+| `/admin/bulk-images/seller-photos` | `/admin/bulk-images/live?view=seller` |
 
 ## Fixing published photos
 
-Admin → Bulk Image Matcher → **Published photos** lists every matcher photo a pin page still shows, newest first. **Needs fixing** shows the ones flagged the same way as `supabase/verify/published-photo-recrop-audit.sql`: *Card or stand in frame* (cleaned with no crop to the pin), *Crop takes in the card* (box over 60% of the photo) and *Too small, looks soft* (pin under 480 px in the original). A photo being cropped and cleaned again also stays in **Needs fixing** (cleaning, new photo ready, or clean-up failed) until its new photo is published. **All** is for the rest, such as a crop that cuts off part of the pin, which has no flag.
+Admin → Bulk Image Matcher → **Live photos** → **On pin pages** lists every matcher photo a pin page still shows, newest first. **Needs fixing** shows the ones flagged the same way as `supabase/verify/published-photo-recrop-audit.sql`: *Card or stand in frame* (cleaned with no crop to the pin), *Crop takes in the card* (box over 60% of the photo) and *Too small, looks soft* (pin under 480 px in the original). A photo being cropped and cleaned again also stays in **Needs fixing** (cleaning, new photo ready, or clean-up failed) until its new photo is published. **All** is for the rest, such as a crop that cuts off part of the pin, which has no flag.
 
-- **Take down** (pick a reason): the pin goes back to the photo it had before the matcher replaced it, or to no photo, so collectors are asked for the first one again. The `pin_images` row is marked `rejected` and the item `skipped` with the reason in its notes, so it can be reopened later. Nothing changes if the pin shows a different photo by then.
-- **Crop & clean again**: draw the box on the seller's original. It is cleaned again (one Pixian call, counted against `BULK_PIXIAN_MAX_PER_ITEM`) while the pin keeps the old photo. When the clean is ready, the card shows both side by side: **Publish new photo** puts it live at a new address (`bulk-<item>-<hash>.jpg`, so phones and the CDN don't keep the old one) and moves the same `pin_images` row to it. Batch **Publish all** also publishes these.
+- **Take down** (under **More**; pick a reason): the pin goes back to the photo it had before the matcher replaced it, or to no photo, so collectors are asked for the first one again. The `pin_images` row is marked `rejected` and the item `skipped` with the reason in its notes, so it can be reopened later. Nothing changes if the pin shows a different photo by then.
+- **Fix crop** (the row's main button on a flagged photo; **Crop & clean again** under **More** otherwise): draw the box on the seller's original. It is cleaned again (one Pixian call, counted against `BULK_PIXIAN_MAX_PER_ITEM`) while the pin keeps the old photo. When the clean is ready, the card shows both side by side: **Publish new photo** (under **More**) puts it live at a new address (`bulk-<item>-<hash>.jpg`, so phones and the CDN don't keep the old one) and moves the same `pin_images` row to it. Batch **Publish all** also publishes these.
 - A too-small photo stays soft however it is cropped: take it down, or wait for a sharper photo.
 
 Picture-index entries (look-alike search) for a taken-down photo are left in place: the photo still shows the right pin.
 
-## Reviewing eBay additions (migration 115)
+## eBay, to check (migration 115)
 
 Since 9 Dec 2026, bulk confirming and publishing are **paused**: the batch screen hides **Auto-confirm**, **Confirm all confident** and **Publish all**, the server refuses them (409 `automation_paused`), and `promote-seller-matches.mjs import --apply` and `bulk-images-publish.mjs --apply` stop before connecting. Counting with Auto-confirm, dry runs and one-at-a-time Confirm and Publish still work. Set `BULK_AUTOMATION_ENABLED=true` on the API (and in the shell for the scripts) to lift the pause.
 
-Admin → Bulk Image Matcher → **Review eBay additions**:
+Admin → Bulk Image Matcher → **Live photos** → **On pin pages** → **eBay, to check** (was Review eBay additions):
 
-- **Photos**: seller photos (any matcher item linked from `seller_photos`) that a pin page still shows, newest first, with the seller, the eBay listing and counts per seller. **Confirm** keeps one and takes it out of the queue. **Remove** (pick a reason) takes it down exactly as Published photos does: the pin goes back to its earlier photo or to none. A removed photo can only be reopened in its batch.
-- **Waiting to go live**: seller photos confirmed but never published. **Publish** one at a time (asks before replacing a photo the pin already has) or **Reject** it.
-- **New pins**: live pins made from a seller listing (`external_identifiers.sellerListingUrl`; drafts stay in their batch's Drafts tab). **Remove** hides the pin (`is_searchable=false`, `catalogue_status='archived'`); collectors who own it still see it. **Undo** puts back exactly what it was.
+- **Photos**: seller photos (any matcher item linked from `seller_photos`) that a pin page still shows, newest first, with the seller, the eBay listing and counts per seller. **Keep** keeps one and takes it out of the queue; it then shows as **Kept**. **Remove** (under **More**; pick a reason) takes it down exactly as **Take down** under Needs fixing does: the pin goes back to its earlier photo or to none. A removed photo can only be reopened in its batch.
+- **Waiting to go live**: seller photos confirmed but never published. **Publish** one at a time (asks before replacing a photo the pin already has) or **Reject** it (under **More**).
+- **New pins**: live pins made from a seller listing (`external_identifiers.sellerListingUrl`; drafts stay in their batch's Drafts tab). **Keep** confirms one (shown as **Kept**). **Remove** (under **More**) hides the pin (`is_searchable=false`, `catalogue_status='archived'`); collectors who own it still see it. **Undo** puts back exactly what it was.
 
 Decisions are kept in `catalogue_addition_reviews` (service role only). Without migration 115 the screen says so and changes nothing.
 

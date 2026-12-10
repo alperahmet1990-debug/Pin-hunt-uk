@@ -12,8 +12,9 @@
  * A photo never fails because of this setting:
  *   - the model or account refuses the tier (HTTP 400 naming it): switched
  *     off for this server process, and the call is repeated without it;
- *   - flex has no capacity right now (HTTP 429), or the slower answer timed
- *     out: that one call is repeated at the normal tier.
+ *   - flex has no capacity right now (HTTP 429), the slower answer timed
+ *     out, or the attempt hit a server (5xx) or connection error: that one
+ *     call is repeated at the normal tier, which keeps the SDK's usual retry.
  */
 import type { OpenAIClient } from "./match";
 
@@ -44,12 +45,18 @@ export function isServiceTierRejected(err: unknown): boolean {
   return e.param === "service_tier" || /service[_ ]tier|flex/i.test(String(e.message ?? ""));
 }
 
-/** Flex couldn't take the call right now (no capacity) or was too slow: worth one try at the normal tier. */
+/**
+ * Worth one try at the normal tier: flex had no capacity (429, not quota),
+ * was too slow, or hit a server or connection error. The flex attempt runs
+ * without the SDK's own retry, so these must fall back rather than fail.
+ */
 export function isFlexUnavailable(err: unknown): boolean {
   const e = err as ApiError;
   if (!e) return false;
-  if (e.status === 429 && !/quota|billing|credit/i.test(String(e.message ?? ""))) return true;
-  return e.name === "APIConnectionTimeoutError" || /timed? ?out/i.test(String(e.message ?? ""));
+  if (e.status === 429) return !/quota|billing|credit/i.test(String(e.message ?? ""));
+  if (typeof e.status === "number" && e.status >= 500) return true;
+  if (e.name === "APIConnectionTimeoutError" || e.name === "APIConnectionError") return true;
+  return e.status === undefined && /timed? ?out|connection|network|ECONNRESET|socket/i.test(String(e.message ?? ""));
 }
 
 let rejected = false;
@@ -67,7 +74,7 @@ export function withBulkServiceTier(client: OpenAIClient, env: NodeJS.ProcessEnv
   if (!bulkServiceTier(env)) return client;
   const create = client.chat.completions.create.bind(client.chat.completions) as (body: object, opts?: object) => Promise<unknown>;
   const tiered = async (body: object, opts?: object) => {
-    const normal = { ...(opts ?? {}), timeout: NORMAL_TIMEOUT_MS };
+    const normal = { timeout: NORMAL_TIMEOUT_MS, ...(opts ?? {}) };
     const tier = rejected ? null : bulkServiceTier(env);
     if (!tier) return create(body, normal);
     try {

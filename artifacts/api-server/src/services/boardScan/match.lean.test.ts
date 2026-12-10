@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CataloguePin, PinRepository } from "@workspace/pin-repository";
 
 vi.mock("../scanReasoning", () => ({ withScanReasoning: (fn: (extra: object) => unknown) => fn({}) }));
@@ -44,6 +44,8 @@ const deps = (openai: never) => ({
 const listing = { candidates: ["PHUK-1", "PHUK-4"], strong: true, editionSize: 300 };
 
 describe("matchCrop lean picture check", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("compares only the top two pictures when the ranking is confident and agrees with the listing", async () => {
     const confirmed = JSON.stringify([{ pinId: "PHUK-1", confidence: 95, reasoning: "same pin" }]);
     const { create, openai } = fakeOpenAI(rankingOf("PHUK-1", 95, 40), confirmed);
@@ -54,12 +56,11 @@ describe("matchCrop lean picture check", () => {
     expect(out.candidates[0]).toMatchObject({ pinId: "PHUK-1", confidence: 95, verified: true });
   });
 
-  it("still runs the picture check in lean mode when SCAN_ALWAYS_COMPARE is off", async () => {
-    vi.stubEnv("SCAN_ALWAYS_COMPARE", "false");
+  it("still runs the picture check in lean mode when BOARD_MATCH_ALWAYS_COMPARE is off", async () => {
+    vi.stubEnv("BOARD_MATCH_ALWAYS_COMPARE", "false");
     const confirmed = JSON.stringify([{ pinId: "PHUK-1", confidence: 95, reasoning: "same pin" }]);
     const { create, openai } = fakeOpenAI(rankingOf("PHUK-1", 95, 40), confirmed);
     const out = await matchCrop(Buffer.from("x"), { characters: ["Woody"], keywords: [], text: "" }, deps(openai), emptyUsage(), { listing, lean: true });
-    vi.unstubAllEnvs();
     expect(verifyCall(create)).toBeDefined();
     expect(out.candidates[0]).toMatchObject({ verified: true });
   });
@@ -79,6 +80,21 @@ describe("matchCrop lean picture check", () => {
   it("changes nothing without lean (board scans)", async () => {
     const { create, openai } = fakeOpenAI(rankingOf("PHUK-1", 95, 40), JSON.stringify([{ pinId: "PHUK-1", confidence: 95, reasoning: "r" }]));
     await matchCrop(Buffer.from("x"), { characters: ["Woody"], keywords: [], text: "" }, deps(openai), emptyUsage(), { listing });
+    expect(imagesIn(verifyCall(create)!)).toBeGreaterThan(1 + LEAN_REFERENCES);
+  });
+
+  it("without lean and with the check forced off, a confident match isn't checked (control for the test above)", async () => {
+    vi.stubEnv("BOARD_MATCH_ALWAYS_COMPARE", "false");
+    const { create, openai } = fakeOpenAI(rankingOf("PHUK-1", 95, 40), "[]");
+    const noExtras = { openai, model: "m", repository, referenceImages: async () => refs };
+    await matchCrop(Buffer.from("x"), { characters: ["Woody"], keywords: [], text: "" }, noExtras as never, emptyUsage(), { listing: { candidates: ["PHUK-1"] } });
+    expect(verifyCall(create)).toBeUndefined();
+  });
+
+  it("uses the listing's best match, not the first search hit, to decide", async () => {
+    // The listing's best is PHUK-4; the ranking's confident top is PHUK-1 (the first search hit): full check.
+    const { create, openai } = fakeOpenAI(rankingOf("PHUK-1", 95, 40), JSON.stringify([{ pinId: "PHUK-1", confidence: 90, reasoning: "r" }]));
+    await matchCrop(Buffer.from("x"), { characters: ["Woody"], keywords: [], text: "" }, deps(openai), emptyUsage(), { listing: { candidates: ["PHUK-4", "PHUK-1"], strong: true }, lean: true });
     expect(imagesIn(verifyCall(create)!)).toBeGreaterThan(1 + LEAN_REFERENCES);
   });
 });

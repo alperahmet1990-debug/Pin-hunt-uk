@@ -58,6 +58,26 @@ describe("bulk matcher service tier", () => {
     expect(bodyOf(create, 1)).not.toHaveProperty("service_tier");
   });
 
+  it.each([
+    ["a server error", apiError(503, "Service unavailable")],
+    ["a connection error", Object.assign(new Error("Connection error."), { name: "APIConnectionError" })],
+  ])("retries at the normal tier after %s on the flex attempt", async (_what, err) => {
+    const create = vi.fn().mockRejectedValueOnce(err).mockResolvedValue(ok);
+    const c = withBulkServiceTier(client(create), {}) as never as { chat: { completions: { create: (b: object, o?: object) => Promise<unknown> } } };
+    await expect(c.chat.completions.create({ model: "m" }, { timeout: 45_000, maxRetries: 1 })).resolves.toBe(ok);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(bodyOf(create, 1)).not.toHaveProperty("service_tier");
+    // The normal-tier call keeps the caller's own retry and time limit.
+    expect(optsOf(create, 1)).toMatchObject({ timeout: 45_000, maxRetries: 1 });
+  });
+
+  it("doesn't retry a bad request that isn't about the tier", async () => {
+    const create = vi.fn().mockRejectedValue(apiError(400, "Invalid image"));
+    const c = withBulkServiceTier(client(create), {}) as never as { chat: { completions: { create: (b: object) => Promise<unknown> } } };
+    await expect(c.chat.completions.create({ model: "m" })).rejects.toThrow(/Invalid image/);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("stops asking for flex once the API refuses the option", async () => {
     const create = vi.fn()
       .mockRejectedValueOnce(apiError(400, "Unsupported value: 'service_tier'", { param: "service_tier" }))

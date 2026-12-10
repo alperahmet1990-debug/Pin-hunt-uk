@@ -91,7 +91,8 @@ export function PushNotificationsHandler() {
     void (async () => {
       // Meant for another account: don't open it for this one.
       const owner = forUser ?? (await storedLast.current);
-      if (active && (!owner || owner === userId)) router.push(route);
+      // No known owner: don't guess, drop it.
+      if (active && owner && owner === userId) router.push(route);
     })();
     return () => { active = false; };
   }, [canOpen, router, userId]);

@@ -81,6 +81,8 @@ async function ensureAndroidChannel(): Promise<void> {
 
 /** Bumped by every sign-out, so a registration that was in flight can tell. */
 let signOuts = 0;
+/** Bumped by every registration attempt, so a late sign-out can tell a new account is in. */
+let signIns = 0;
 
 /**
  * Registers this device for the signed-in account if permission is granted.
@@ -88,7 +90,9 @@ let signOuts = 0;
  */
 export async function registerIfAllowed(accessToken: string | undefined): Promise<boolean> {
   if (!accessToken || !pushSupported()) return false;
+  signIns += 1;
   const started = signOuts;
+  let posted: string | null = null;
   try {
     const perm = await Notifications.getPermissionsAsync();
     if (!perm.granted) return false;
@@ -101,6 +105,7 @@ export async function registerIfAllowed(accessToken: string | undefined): Promis
       body: JSON.stringify({ token, platform: Platform.OS }),
     });
     if (!res.ok) return false;
+    posted = token;
     if (signOuts !== started) {
       // Signed out while this was in flight: take the token off that account
       // again (its access token is still valid for a short while).
@@ -116,7 +121,10 @@ export async function registerIfAllowed(accessToken: string | undefined): Promis
     }
     return true;
   } catch {
-    // Retried on the next sign-in or app start; push is never in the way.
+    // Registered on the server but not saved here: undo it, so a later
+    // sign-out isn't left with nothing to remove. Retried on the next
+    // sign-in or app start; push is never in the way.
+    if (posted) await removeOnServer(posted, accessToken).catch(() => false);
     return false;
   }
 }
@@ -196,16 +204,20 @@ export async function releaseDevice(): Promise<void> {
  */
 export async function forgetDevice(accessToken: string | undefined): Promise<void> {
   signOuts += 1;
+  const ins = signIns;
+  // If another account has signed in since (this can finish late, after the
+  // sign-out's time limit), the device now belongs to them: leave it alone.
+  const stillSignedOut = () => signIns === ins;
   try {
     const token = await AsyncStorage.getItem(TOKEN_KEY);
     if (!token) return;
     const fresh = (await currentAccessToken()) ?? accessToken;
     if (fresh && (await removeOnServer(token, fresh))) {
-      await AsyncStorage.removeItem(TOKEN_KEY);
+      if (stillSignedOut()) await AsyncStorage.removeItem(TOKEN_KEY);
       return;
     }
-    await releaseDevice();
+    if (stillSignedOut()) await releaseDevice();
   } catch {
-    await releaseDevice();
+    if (stillSignedOut()) await releaseDevice();
   }
 }

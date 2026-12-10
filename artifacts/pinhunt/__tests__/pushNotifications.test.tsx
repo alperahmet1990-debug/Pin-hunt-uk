@@ -264,12 +264,46 @@ describe('PushNotificationsHandler', () => {
     expect(mockPush).toHaveBeenCalledWith('/trade/tr-4');
   });
 
-  it('a tap before sign-in waits until someone is signed in', async () => {
+  it('a tap before sign-in waits until its account is signed in', async () => {
+    await AsyncStorage.setItem(LAST_USER_KEY, 'u1');
     const { rerender } = await render(<PushNotificationsHandler />);
     await act(async () => N.__tap({ tradeId: 'tr-2' }));
     expect(mockPush).not.toHaveBeenCalled();
     mockSession = { access_token: 'access-1', user: { id: 'u1' } };
     await act(async () => { await rerender(<PushNotificationsHandler />); });
     expect(mockPush).toHaveBeenCalledWith('/trade/tr-2');
+  });
+
+  it('a tap with no known account is dropped, not opened for whoever signs in', async () => {
+    const { rerender } = await render(<PushNotificationsHandler />);
+    await act(async () => N.__tap({ tradeId: 'tr-3' }));
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    await act(async () => { await rerender(<PushNotificationsHandler />); });
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+describe('late sign-out and unsaved registration', () => {
+  it('a sign-out that finishes after the next account signed in leaves the phone alone', async () => {
+    await AsyncStorage.setItem(TOKEN_KEY, TOKEN);
+    perm().mockResolvedValue(granted) as never;
+    let finishDelete: (v: unknown) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((r) => { finishDelete = r; }));
+    const signingOut = forgetDevice('access-1');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const registering = registerIfAllowed('access-2'); // the next account
+    finishDelete({ ok: false, status: 503, json: async () => ({}) });
+    await signingOut;
+    await registering;
+    expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBe(TOKEN);
+  });
+
+  it('registered on the server but not saved on the phone: the registration is undone', async () => {
+    perm().mockResolvedValue(granted) as never;
+    const setItem = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    expect(await registerIfAllowed('access-1')).toBe(false);
+    expect(fetchMock.mock.calls.map((c) => c[1].method)).toEqual(['POST', 'DELETE']);
+    setItem.mockRestore();
   });
 });

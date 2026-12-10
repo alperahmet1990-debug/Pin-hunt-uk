@@ -1,7 +1,7 @@
 /**
  * Bulk Image Matcher: "Crop to the pin". Shared by the batch screen
- * (app/admin/bulk-images/[batchId].tsx) and Published photos
- * (app/admin/bulk-images/published.tsx); kept out of the route files so
+ * (app/admin/bulk-images/[batchId].tsx) and Live photos' Needs fixing / All
+ * (components/admin/live/PublishedPhotosPanel.tsx); kept out of the route files so
  * expo-router never treats a route module as a library.
  *
  * Edited like a board scan's box (components/admin/BoxAdjust.tsx): the

@@ -166,6 +166,45 @@ describe('eBay seller photos, by seller', () => {
     expect(screen.getByTestId('seller-tile-a')).toBeTruthy();
   });
 
+  it('the Undo bar says "kept" for a Keep and "removed" for a held Remove, in the viewer and in the grid', async () => {
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    await fireEvent.press(screen.getByTestId('viewer-keep'));
+    await waitFor(() => expect(bodies('/confirm-many')).toEqual([{ itemIds: ['a'] }]));
+    expect(screen.getAllByText('1 kept').length).toBeGreaterThan(0);
+    expect(screen.queryByText('1 removed')).toBeNull();
+    await fireEvent.press(screen.getByTestId('viewer-close'));
+    expect(screen.getAllByText('1 kept').length).toBeGreaterThan(0);
+    expect(screen.queryByText('1 removed')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('seller-tile-b'));
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByTestId('viewer-remove'));
+    await fireEvent.press(screen.getByLabelText('Remove: Wrong pin'));
+    // While the removal is held, the bar never calls it a keep.
+    expect(screen.getAllByText('1 removed').length).toBeGreaterThan(0);
+    expect(screen.queryByText('1 kept')).toBeNull();
+    await fireEvent.press(screen.getByTestId('viewer-close'));
+    expect(screen.getAllByText('1 removed').length).toBeGreaterThan(0);
+    expect(screen.queryByText('1 kept')).toBeNull();
+  });
+
+  it.each([
+    ['going back to All sellers', 'seller-back'],
+    ['switching to the Kept filter', 'seller-state-confirmed'],
+  ])('a held Remove is still sent after %s', async (_what, testID) => {
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByTestId('viewer-remove'));
+    await fireEvent.press(screen.getByLabelText('Remove: Poor quality'));
+    await fireEvent.press(screen.getByTestId('viewer-close'));
+    await fireEvent.press(screen.getByTestId(testID));
+    expect(calls('/remove')).toHaveLength(0);
+    await passUndo();
+    await waitFor(() => expect(bodies('/review/photos/a/remove')).toEqual([{ reason: 'Poor quality' }]));
+  });
+
   it('Select + "Keep N" keeps several photos in one call', async () => {
     await openSeller();
     await screen.findByText('Pin a');

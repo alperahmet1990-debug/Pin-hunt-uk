@@ -32,8 +32,10 @@ import { APPEARANCE_OPTIONS, appearanceLabel, useAppearancePreference } from '@/
 import {
   EXPORT_COLLECTION_ENABLED,
   RATE_APP_ENABLED,
+  SUPPORT_EMAIL,
   feedbackMailtoUrl,
 } from '@/constants/appConfig';
+import { currentSupportSubject } from '@/utils/currentBuild';
 import { tabScreenBottomPad } from '@/utils/tabBarSpace';
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -176,7 +178,9 @@ export default function ProfileScreen() {
     else signOut();
   };
   const { pins } = usePinCatalogue();
-  const feedbackUrl = feedbackMailtoUrl();
+  // Contact us (#941): a mail draft to the legal pages' contact address, with the
+  // app version in the subject. Hidden until that address is set.
+  const contactUrl = feedbackMailtoUrl(SUPPORT_EMAIL, currentSupportSubject());
   // Appearance (#224): System · Light Side · Dark Side, on its own settings screen.
   const appearance = useAppearancePreference();
 
@@ -357,13 +361,13 @@ export default function ProfileScreen() {
                 icon="info"
                 label="About PinHunt"
                 onPress={() => router.push('/about' as any)}
-                last={!feedbackUrl && !RATE_APP_ENABLED}
+                last={!contactUrl && !RATE_APP_ENABLED}
               />
-              {feedbackUrl && (
+              {contactUrl && (
                 <SettingsRow
-                  icon="message-circle"
-                  label="Send Feedback"
-                  onPress={() => { void Linking.openURL(feedbackUrl); }}
+                  icon="mail"
+                  label="Contact us / Report a problem"
+                  onPress={() => { void Linking.openURL(contactUrl); }}
                   last={!RATE_APP_ENABLED}
                 />
               )}

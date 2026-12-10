@@ -135,7 +135,7 @@ describe('Bulk Image Matcher home', () => {
     const busy = await screen.findByTestId('batch-B1');
     expect(within(busy).getByText('226 need you')).toBeTruthy();
     expect(within(busy).getByText('800 photos · 486 done · 31 ready to publish · 6 Dec')).toBeTruthy();
-    expect(within(busy).getByLabelText('486 done, 88 working, 214 need you, 12 problems')).toBeTruthy();
+    expect(busy.props.accessibilityLabel).toBe('December wave. 226 need you. Progress: 486 done, 88 working, 214 need you, 12 problems. 800 photos · 486 done · 31 ready to publish · 6 Dec');
     expect(within(screen.getByTestId('batch-B3')).getByText('All done')).toBeTruthy();
     expect(screen.getAllByTestId('batch-legend')).toHaveLength(1);
     await fireEvent.press(busy);

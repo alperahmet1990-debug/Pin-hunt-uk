@@ -183,6 +183,7 @@ function PhotoRow({ photo: p, api, onOpenPin, onCrop, onChanged }: {
     ...(flagged ? [] : [cropAction]),
     { label: 'Take down', icon: 'eye-off', kind: 'danger', disabled: busy || waiting, onPress: () => setAskReason(true) },
   ];
+  // GET /published lists bulk-matcher items only (services/bulkImages/publishedPhotos.ts), so the route is fixed.
   const meta = ['Bulk matcher', p.publishedAt ? formatDate(p.publishedAt, 'short', { market }) : null, p.supplier].filter(Boolean).join(' · ');
 
   return (

@@ -252,28 +252,34 @@ export default function BulkImageBatchesScreen() {
                 : p.working > 0
                   ? <Chip label="Working" tone="coral" size="sm" />
                   : <Chip label="All done" tone="owned" size="sm" icon="check" />;
+              const meta = [
+                plural(p.total, 'photo'),
+                `${p.done.toLocaleString()} done`,
+                p.readyToPublish > 0 ? `${p.readyToPublish.toLocaleString()} ready to publish` : null,
+                formatDate(b.created_at, 'short', { market }),
+                b.permission_public_display ? null : 'not publishable',
+              ].filter(Boolean).join(' · ');
               return (
                 <TouchableOpacity key={b.id} testID={`batch-${b.id}`} onPress={() => router.push(`/admin/bulk-images/${b.id}` as Href)}
                   accessibilityRole="button"
+                  // The card is one accessible element, so its parts are read from here (VoiceOver
+                  // would skip a label on the bar inside it).
+                  accessibilityLabel={[
+                    b.title,
+                    p.needsYou > 0 ? `${p.needsYou.toLocaleString()} need you` : p.working > 0 ? 'Working' : 'All done',
+                    `Progress: ${p.done} done, ${p.working} working, ${p.toCheck} need you, ${p.problems} problems`,
+                    meta,
+                  ].join('. ')}
                   style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
                   <View style={styles.rowBetween}>
                     <Text style={[styles.h2, { color: colors.homeInk, flex: 1 }]} numberOfLines={1}>{b.title}</Text>
                     {pill}
                     <Feather name="chevron-right" size={18} color={colors.homeMuted} />
                   </View>
-                  <View style={[styles.bar, { backgroundColor: colors.homeAqua }]}
-                    accessibilityLabel={`${p.done} done, ${p.working} working, ${p.toCheck} need you, ${p.problems} problems`}>
+                  <View style={[styles.bar, { backgroundColor: colors.homeAqua }]}>
                     {segments.map((x) => <View key={x.key} style={{ flex: x.n, backgroundColor: x.color }} />)}
                   </View>
-                  <Text style={[styles.meta, { color: colors.homeInk }]}>
-                    {[
-                      plural(p.total, 'photo'),
-                      `${p.done.toLocaleString()} done`,
-                      p.readyToPublish > 0 ? `${p.readyToPublish.toLocaleString()} ready to publish` : null,
-                      formatDate(b.created_at, 'short', { market }),
-                      b.permission_public_display ? null : 'not publishable',
-                    ].filter(Boolean).join(' · ')}
-                  </Text>
+                  <Text style={[styles.meta, { color: colors.homeInk }]}>{meta}</Text>
                 </TouchableOpacity>
               );
             })}

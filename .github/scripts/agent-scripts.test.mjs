@@ -212,8 +212,26 @@ test('approval sweep: is idempotent, and a swept issue is ranked in the same run
 });
 
 test('agent review: long lines and inline images are cut from the diff; at most 6 screenshots', async () => {
-  const { trimPatch, screenshotUrls, MAX_LINE_CHARS, QA_MODEL, SECURITY_MODEL } = await import('./agent-review.mjs');
+  const { trimPatch, screenshotUrls, isGenerated, buildContext, MAX_LINE_CHARS, QA_MODEL, SECURITY_MODEL } = await import('./agent-review.mjs');
+  // Only generated files are shortened; anything a person wrote is sent whole.
+  assert.ok(isGenerated('artifacts/pinhunt/scripts/screenshot-routes.json'));
+  assert.ok(isGenerated('pnpm-lock.yaml'));
+  assert.ok(!isGenerated('artifacts/pinhunt/app/index.tsx'));
+  assert.ok(!isGenerated('.github/scripts/agent-review.mjs'));
+  const long = `+${'y'.repeat(MAX_LINE_CHARS + 500)}`;
+  const js = `+const s = "data:text/javascript;base64,${'B'.repeat(500)}";`;
+  const ctx = buildContext({
+    pr: { number: 1, head: { sha: 'abc', ref: 'claude/x' }, title: 't', body: 'b' }, issues: [], maintainerComments: [], ciSummary: '',
+    files: [
+      { status: 'modified', filename: 'artifacts/pinhunt/app/index.tsx', additions: 2, deletions: 0, patch: `${long}\n${js}` },
+      { status: 'modified', filename: 'artifacts/pinhunt/scripts/screenshot-routes.json', additions: 1, deletions: 0, patch: long },
+    ],
+  });
+  assert.ok(ctx.text.includes(long), 'a hand-written file is never shortened');
+  assert.ok(ctx.text.includes('B'.repeat(500)), 'non-image data URIs are never shortened');
+  assert.ok(ctx.text.includes('more characters left out'), 'the generated file is shortened');
   const img = `data:image/png;base64,${'A'.repeat(5000)}`;
+  assert.ok(trimPatch(`data:text/plain;base64,${'C'.repeat(500)}`).includes('C'.repeat(500)), 'only image payloads are cut');
   const out = trimPatch(`+ok line\n+{"src": "${img}"}\n+${'x'.repeat(MAX_LINE_CHARS + 500)}`).split('\n');
   assert.equal(out[0], '+ok line');
   assert.match(out[1], /^\+\{"src": "data:…\(5,022 characters left out\)"\}$/);

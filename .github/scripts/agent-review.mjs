@@ -14,8 +14,8 @@
 // model call). Any error or refusal fails closed.
 //
 // Cost (#1076 follow-up): QA runs on Sonnet at medium effort, security on Opus
-// at high; very long lines and inline data: images are left out of the diff;
-// at most 6 screenshots are sent.
+// at high; in known generated files only (GENERATED_PATHS), very long lines
+// and inline data:image/ payloads are shortened; at most 6 screenshots are sent.
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -31,8 +31,20 @@ export const QA_EFFORT = 'medium';
 export const SECURITY_MODEL = process.env.REVIEW_MODEL || 'claude-opus-5-5';
 export const SECURITY_EFFORT = 'high';
 const MAX_DIFF_CHARS = 350_000;
-/** Longer diff lines (generated JSON, inline images) are shortened to this. */
+/** In generated files only, longer diff lines are shortened to this. */
 export const MAX_LINE_CHARS = 2_000;
+/**
+ * Generated files whose patch may be shortened: screenshot mock data and
+ * lockfiles. Every other file is sent whole, so nothing a person wrote is
+ * hidden from either review; if that makes the diff too large, the PR goes
+ * to hand review as before.
+ */
+export const GENERATED_PATHS = [
+  /^artifacts\/[^/]+\/scripts\/screenshot-routes\.json$/,
+  /(^|\/)pnpm-lock\.yaml$/,
+  /(^|\/)package-lock\.json$/,
+];
+export const isGenerated = (filename) => GENERATED_PATHS.some((re) => re.test(filename));
 const MAX_IMAGES = 6;
 const MAX_IMAGE_BYTES = 4_000_000;
 
@@ -143,13 +155,12 @@ export function hardBlockers({ files, paths, labels, events }) {
 }
 
 /**
- * A patch with inline data: URIs and very long lines shortened, so generated
- * fixtures (screenshot mocks, lockfiles) don't fill the review with noise.
- * Says how much was left out, so the reviewer knows the line was cut.
+ * A generated file's patch with inline image payloads and very long lines
+ * shortened, saying how much was left out. Only for GENERATED_PATHS.
  */
 export function trimPatch(patch) {
   return String(patch).split('\n').map((line) => {
-    const out = line.replace(/data:[\w.+-]+\/[\w.+-]+;base64,[A-Za-z0-9+/=]{100,}/g, (m) => `data:…(${m.length.toLocaleString('en')} characters left out)`);
+    const out = line.replace(/data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=]{100,}/g, (m) => `data:…(${m.length.toLocaleString('en')} characters left out)`);
     return out.length > MAX_LINE_CHARS
       ? `${out.slice(0, MAX_LINE_CHARS)} …(${(out.length - MAX_LINE_CHARS).toLocaleString('en')} more characters left out)`
       : out;
@@ -163,7 +174,7 @@ export function buildContext({ pr, issues, maintainerComments, files, ciSummary 
   let diff = '';
   for (const f of files) {
     diff += `\n### ${f.status} ${f.filename}${f.previous_filename ? ` (from ${f.previous_filename})` : ''} (+${f.additions}/-${f.deletions})\n`;
-    diff += f.patch ? `${trimPatch(f.patch)}\n` : '(no textual diff: binary or too large)\n';
+    diff += f.patch ? `${isGenerated(f.filename) ? trimPatch(f.patch) : f.patch}\n` : '(no textual diff: binary or too large)\n';
   }
   return {
     tooLarge: diff.length > MAX_DIFF_CHARS,

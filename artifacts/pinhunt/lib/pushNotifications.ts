@@ -56,6 +56,12 @@ export function pushRoute(data: unknown): Href | null {
   return null;
 }
 
+/** Whether a route opens an admin screen (opened from a push for admins only). */
+export function isAdminRoute(route: Href): boolean {
+  const path = typeof route === 'string' ? route : String((route as { pathname?: string }).pathname ?? '');
+  return path.startsWith('/admin');
+}
+
 /** Push works on a phone build only: not on web. */
 export const pushSupported = (): boolean => Platform.OS === 'ios' || Platform.OS === 'android';
 
@@ -91,7 +97,15 @@ let signIns = 0;
 export async function registerIfAllowed(accessToken: string | undefined): Promise<boolean> {
   if (!accessToken || !pushSupported()) return false;
   signIns += 1;
+  const mine = signIns;
   const started = signOuts;
+  // Takes a registration back off the server; if the server won't confirm
+  // (the session may already be revoked), stops delivery on the phone
+  // instead, unless a newer sign-in has taken the device since.
+  const undo = async (token: string) => {
+    const removed = await removeOnServer(token, accessToken).catch(() => false);
+    if (!removed && signIns === mine) await releaseDevice();
+  };
   let posted: string | null = null;
   try {
     const perm = await Notifications.getPermissionsAsync();
@@ -109,16 +123,15 @@ export async function registerIfAllowed(accessToken: string | undefined): Promis
     });
     if (!res.ok) return false;
     if (signOuts !== started) {
-      // Signed out while this was in flight: take the token off that account
-      // again (its access token is still valid for a short while).
-      await removeOnServer(token, accessToken);
+      // Signed out while this was in flight: take the token off that account.
+      await undo(token);
       return false;
     }
     await AsyncStorage.setItem(TOKEN_KEY, token);
     if (signOuts !== started) {
       // A sign-out landed while the token was being saved.
-      await removeOnServer(token, accessToken);
       await AsyncStorage.removeItem(TOKEN_KEY);
+      await undo(token);
       return false;
     }
     return true;
@@ -126,7 +139,7 @@ export async function registerIfAllowed(accessToken: string | undefined): Promis
     // Registered on the server but not saved here: undo it, so a later
     // sign-out isn't left with nothing to remove. Retried on the next
     // sign-in or app start; push is never in the way.
-    if (posted) await removeOnServer(posted, accessToken).catch(() => false);
+    if (posted) await undo(posted).catch(() => {});
     return false;
   }
 }

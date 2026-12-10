@@ -18,6 +18,10 @@ jest.mock('expo-router', () => ({
 
 let mockLoading = false;
 let mockSession: { access_token: string; user: { id: string } } | null = null;
+let mockIsAdmin = false;
+jest.mock('@/context/ProfileContext', () => ({
+  useProfile: () => ({ profile: { isAdmin: mockIsAdmin }, loading: false }),
+}));
 jest.mock('@/context/AuthContext', () => ({
   useAuth: () => ({ session: mockSession, loading: mockLoading }),
 }));
@@ -38,6 +42,7 @@ beforeEach(async () => {
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   mockSession = null;
   mockLoading = false;
+  mockIsAdmin = false;
   mockNavKey = 'root';
   perm().mockReset().mockResolvedValue({ granted: false, canAskAgain: true, status: 'undetermined' });
 });
@@ -301,10 +306,9 @@ describe('late sign-out and unsaved registration', () => {
 
   it('registered on the server but not saved on the phone: the registration is undone', async () => {
     perm().mockResolvedValue(granted) as never;
-    const setItem = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    (AsyncStorage.setItem as jest.Mock).mockImplementationOnce(() => Promise.reject(new Error('disk full')));
     expect(await registerIfAllowed('access-1')).toBe(false);
     expect(fetchMock.mock.calls.map((c) => c[1].method)).toEqual(['POST', 'DELETE']);
-    setItem.mockRestore();
   });
 
   it('a stalled registration is given up after the time limit, and undone', async () => {
@@ -323,5 +327,63 @@ describe('late sign-out and unsaved registration', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('signed out mid-registration and the undo is refused: the phone stops delivery itself', async () => {
+    perm().mockResolvedValue(granted) as never;
+    let finishPost: (v: unknown) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((r) => { finishPost = r; }));
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) }); // the undo
+    const registering = registerIfAllowed('access-1');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await forgetDevice('access-1');
+    finishPost({ ok: true, status: 200, json: async () => ({}) });
+    expect(await registering).toBe(false);
+    expect(fetchMock.mock.calls.map((c) => c[1].method)).toEqual(['POST', 'DELETE']);
+    expect(Notifications.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
+  it('the POST may have landed and the undo fails too: the phone stops delivery itself', async () => {
+    perm().mockResolvedValue(granted) as never;
+    fetchMock.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({}) });
+    expect(await registerIfAllowed('access-1')).toBe(false);
+    expect(fetchMock.mock.calls.map((c) => c[1].method)).toEqual(['POST', 'DELETE']);
+    expect(Notifications.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused undo leaves the phone alone if a newer sign-in has taken it', async () => {
+    perm().mockResolvedValue(granted) as never;
+    let finishPost: (v: unknown) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((r) => { finishPost = r; }));
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) }); // the undo
+    const registering = registerIfAllowed('access-1');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await forgetDevice('access-1');
+    const next = registerIfAllowed('access-2'); // the next account signs in
+    finishPost({ ok: true, status: 200, json: async () => ({}) });
+    await registering;
+    await next;
+    expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('admin taps', () => {
+  it('an admin-review push opens the lane for an admin', async () => {
+    mockIsAdmin = true;
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    await render(<PushNotificationsHandler />);
+    await act(async () => N.__tap({ screen: 'admin-review', lane: 'board_photos' }));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/admin/review-run', params: { lane: 'board_photos' } });
+  });
+
+  it('is ignored for anyone else; their other taps still open', async () => {
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    await render(<PushNotificationsHandler />);
+    await act(async () => N.__tap({ screen: 'admin-review', lane: 'board_photos' }));
+    await act(async () => N.__tap({ screen: 'admin-review' }));
+    expect(mockPush).not.toHaveBeenCalled();
+    await act(async () => N.__tap({ tradeId: 'tr-1' }));
+    expect(mockPush).toHaveBeenCalledWith('/trade/tr-1');
   });
 });

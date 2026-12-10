@@ -16,7 +16,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { useRootNavigationState, useRouter, type Href } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
-import { LAST_USER_KEY, pushRoute, pushSupported, registerIfAllowed, releaseDevice, TOKEN_KEY } from '@/lib/pushNotifications';
+import { useProfile } from '@/context/ProfileContext';
+import { isAdminRoute, LAST_USER_KEY, pushRoute, pushSupported, registerIfAllowed, releaseDevice, TOKEN_KEY } from '@/lib/pushNotifications';
 
 /** Whether someone is signed in, for the in-app banner below. */
 let signedIn = false;
@@ -36,6 +37,12 @@ if (pushSupported()) {
 
 export function PushNotificationsHandler() {
   const { session, loading } = useAuth();
+  const { profile, loading: profileLoading } = useProfile();
+  // Admin screens open from a push only for an admin (the screens and their
+  // API check the role too).
+  const isAdmin = !!profile?.isAdmin;
+  const isAdminRef = useRef(isAdmin);
+  isAdminRef.current = isAdmin;
   const router = useRouter();
   const navReady = !!useRootNavigationState()?.key;
   const userId = session?.user?.id;
@@ -49,7 +56,7 @@ export function PushNotificationsHandler() {
   // The account signed in before this app start, read once before any write.
   const storedLast = useRef<Promise<string | null> | null>(null);
   if (!storedLast.current) storedLast.current = AsyncStorage.getItem(LAST_USER_KEY).catch(() => null);
-  const canOpen = !!userId && navReady;
+  const canOpen = !!userId && navReady && !profileLoading;
   const canOpenRef = useRef(canOpen);
   canOpenRef.current = canOpen;
 
@@ -67,8 +74,9 @@ export function PushNotificationsHandler() {
   const open = useCallback((data: unknown) => {
     const route = pushRoute(data);
     if (!route) return;
-    if (canOpenRef.current) router.push(route);
-    else pending.current = { route, forUser: lastUser.current };
+    if (canOpenRef.current) {
+      if (!isAdminRoute(route) || isAdminRef.current) router.push(route);
+    } else pending.current = { route, forUser: lastUser.current };
   }, [router]);
 
   useEffect(() => {
@@ -92,10 +100,10 @@ export function PushNotificationsHandler() {
       // Meant for another account: don't open it for this one.
       const owner = forUser ?? (await storedLast.current);
       // No known owner: don't guess, drop it.
-      if (active && owner && owner === userId) router.push(route);
+      if (active && owner && owner === userId && (!isAdminRoute(route) || isAdmin)) router.push(route);
     })();
     return () => { active = false; };
-  }, [canOpen, router, userId]);
+  }, [canOpen, router, userId, isAdmin]);
 
   return null;
 }

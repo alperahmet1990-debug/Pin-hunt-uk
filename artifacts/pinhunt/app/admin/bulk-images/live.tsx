@@ -22,7 +22,8 @@ import { SegmentedControl } from '@/components/ui';
 import { FilterChip, liveStyles } from '@/components/admin/live/shared';
 import { PublishedTodayPanel } from '@/components/admin/live/PublishedTodayPanel';
 import { EbayReviewPanel } from '@/components/admin/live/EbayReviewPanel';
-import { PublishedPhotosPanel } from '@/components/admin/live/PublishedPhotosPanel';
+import { PublishedPhotosPanel, fetchPublishedTotal } from '@/components/admin/live/PublishedPhotosPanel';
+import { useAuth } from '@/context/AuthContext';
 import { SellerPullPanel, useSellerApi, type Seller } from '@/components/admin/live/SellerPullPanel';
 import {
   LIVE_FILTERS, LIVE_FILTER_HINT, LIVE_FILTER_LABEL, SELLER_PULL_HINT, liveParams, type LiveFilter, type LiveView,
@@ -36,6 +37,9 @@ export default function LivePhotosScreen() {
   const [view, setView] = useState<LiveView>(initial.view);
   const [filter, setFilter] = useState<LiveFilter>(initial.filter);
   const [pullTotal, setPullTotal] = useState<number | null>(null);
+  const [allTotal, setAllTotal] = useState<number | null>(null);
+  const { session } = useAuth();
+  const token = session?.access_token;
   const sellerApi = useSellerApi();
 
   // A new address (a push or a notification) while the screen is open.
@@ -53,6 +57,13 @@ export default function LivePhotosScreen() {
       .catch(() => {});
     return () => { live = false; };
   }, [sellerApi]);
+
+  // "All N": the total on the first page of GET /published. Plain "All" on an older server.
+  useEffect(() => {
+    let live = true;
+    fetchPublishedTotal(token).then((n) => { if (live) setAllTotal(n); }).catch(() => {});
+    return () => { live = false; };
+  }, [token]);
 
   // Keep the address in step, so a refresh or a shared link lands on the same list.
   const show = (v: LiveView, f: LiveFilter) => {
@@ -78,7 +89,7 @@ export default function LivePhotosScreen() {
         {view === 'pins' && (
           <View style={liveStyles.wrap} testID="live-filters">
             {LIVE_FILTERS.map((f) => (
-              <FilterChip key={f} testID={`live-filter-${f}`} label={LIVE_FILTER_LABEL[f]} on={filter === f} onPress={() => show('pins', f)} />
+              <FilterChip key={f} testID={`live-filter-${f}`} label={f === 'all' && allTotal !== null ? `${LIVE_FILTER_LABEL[f]} ${allTotal.toLocaleString()}` : LIVE_FILTER_LABEL[f]} on={filter === f} onPress={() => show('pins', f)} />
             ))}
           </View>
         )}

@@ -110,4 +110,15 @@ describe("published photos routes", () => {
     expect(later.body).not.toHaveProperty("total");
     expect(state.count).toHaveBeenCalledTimes(1);
   });
+
+  it("gives no total on the Needs fixing list, and doesn't count", async () => {
+    state.list.mockResolvedValue({ nextOffset: null, photos: [] });
+    state.count.mockResolvedValue(1474);
+    const flagged = await get("?filter=flagged");
+    expect(flagged.status).toBe(200);
+    expect(flagged.body).not.toHaveProperty("total");
+    const byDefault = await get("");
+    expect(byDefault.body).not.toHaveProperty("total");
+    expect(state.count).not.toHaveBeenCalled();
+  });
 });

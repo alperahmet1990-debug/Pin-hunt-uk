@@ -12,7 +12,7 @@
  *   Your batches  each with a progress bar (done / working / needs you /
  *                 problems) and its own "N need you", then one legend.
  *   Live photos   one card into app/admin/bulk-images/live.tsx, with Today,
- *                 To check and All live.
+ *                 To check and Published (matcher photos live on pin pages).
  *
  * Every number comes from existing endpoints (GET /batches, /published-today,
  * /review/summary); see utils/bulkMatcherHome.ts.
@@ -32,6 +32,7 @@ import { formatDate } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { Button, Chip } from '@/components/ui';
 import { fetchPublishedToday } from '@/components/admin/live/PublishedTodayPanel';
+import { fetchPublishedTotal } from '@/components/admin/live/PublishedPhotosPanel';
 import { batchProgress, needsYou, plural, type BatchSummary } from '@/utils/bulkMatcherHome';
 
 interface Batch {
@@ -71,6 +72,7 @@ export default function BulkImageBatchesScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [today, setToday] = useState<number | null>(null);
   const [toCheck, setToCheck] = useState<number | null>(null);
+  const [published, setPublished] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -95,6 +97,7 @@ export default function BulkImageBatchesScreen() {
     if (!token) return;
     let live = true;
     fetchPublishedToday(token).then((d) => { if (live) setToday(d.total); }).catch(() => {});
+    fetchPublishedTotal(token).then((n) => { if (live) setPublished(n); }).catch(() => {});
     fetch(`${API_BASE}/admin/bulk-images/review/summary`, { headers: { Authorization: `Bearer ${token}` } })
       .then(async (res) => {
         if (!res.ok) return;
@@ -308,7 +311,8 @@ export default function BulkImageBatchesScreen() {
             {[
               { key: 'today', label: 'Today', n: today, href: `${LIVE}?filter=today` },
               { key: 'ebay', label: 'To check', n: toCheck, href: `${LIVE}?filter=ebay` },
-              { key: 'all', label: 'All live', n: null, href: `${LIVE}?filter=all` },
+              // An upper bound (a pin given another picture since still counts), so "Published", not "All live".
+              { key: 'all', label: 'Published', n: published, href: `${LIVE}?filter=all` },
             ].map((t) => (
               <Pressable key={t.key} testID={`live-tile-${t.key}`} onPress={() => router.push(t.href as Href)}
                 accessibilityRole="button" accessibilityLabel={t.n === null ? t.label : `${t.label}: ${t.n.toLocaleString()}`}

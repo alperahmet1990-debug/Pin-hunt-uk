@@ -26,6 +26,7 @@ import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { formatDate } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
+import { isSafeListingUrl } from '@/utils/safeListingUrl';
 import { Btn, FilterChip, LiveRow, Tag, linkHitSlop, liveStyles } from './shared';
 
 type Tab = 'photos' | 'waiting' | 'pins';
@@ -178,9 +179,10 @@ function StateChips({ state, setState, counts }: { state: ReviewState; setState:
 
 function Listing({ title, url }: { title: string | null; url: string | null }) {
   const colors = useColors();
-  if (!title && !url) return null;
+  // Only https eBay / Pin & Pop links may be opened; anything else is hidden.
+  if (!isSafeListingUrl(url)) return null;
   return (
-    <Pressable disabled={!url} onPress={() => url && Linking.openURL(url)} accessibilityRole="link"
+    <Pressable onPress={() => Linking.openURL(url)} accessibilityRole="link"
       accessibilityLabel={`eBay listing: ${title ?? 'open'}`} hitSlop={linkHitSlop(17)}
       style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
       <Feather name="external-link" size={12} color={colors.homeMuted} />

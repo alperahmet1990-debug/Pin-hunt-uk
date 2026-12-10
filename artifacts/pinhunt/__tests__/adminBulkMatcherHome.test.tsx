@@ -52,6 +52,7 @@ const DONE = batch('B3', 'Own photos', { published: 64, skipped: 2 });
 
 const fetchMock = jest.fn();
 let batches: unknown[] = [];
+let publishedTotal: number | undefined = 1474;
 beforeEach(() => {
   mockPush.mockReset();
   mockSetParams.mockReset();
@@ -59,6 +60,7 @@ beforeEach(() => {
   mockParams = {};
   fetchMock.mockReset();
   batches = [BUSY, SMALL, DONE];
+  publishedTotal = 1474;
   fetchMock.mockImplementation((url: string) => {
     const u = String(url);
     const body = u.endsWith('/batches') ? { batches }
@@ -66,7 +68,7 @@ beforeEach(() => {
       : u.includes('/review/summary') ? { photos: { to_review: 40, confirmed: 0, removed: 0, waiting: 3, bySeller: {} }, pins: { to_review: 2, confirmed: 0, removed: 0 }, bulkAutomationPaused: false }
       : u.includes('/review/photos') ? { total: 1, nextOffset: null, photos: [{ itemId: 'r1', batchId: 'B', seller: 'Dream499', pinhuntId: 'PHUK-R1', pinTitle: 'Baloo Jungle Book', pinImageUrl: null, live: true, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z', listingTitle: null, listingUrl: null, state: 'to_review', note: null, reviewedAt: null }] }
       : u.includes('/published?filter=flagged') ? { nextOffset: null, photos: [{ id: 'f1', batchId: 'B', status: 'published', state: 'live', error: null, problems: ['too_small'], pinhuntId: 'PHUK-F1', pinTitle: 'Tiana Bayou', supplier: 'DisneyPinLocators23', imageUrl: 'https://cdn/f1.jpg', originalUrl: 'https://signed/f1.jpg', cleanedUrl: null, pixian_calls: 1, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z' }] }
-      : u.includes('/published?filter=all') ? { nextOffset: null, photos: [{ id: 'a1', batchId: 'B', status: 'published', state: 'live', error: null, problems: [], pinhuntId: 'PHUK-A1', pinTitle: 'Figment Painter', supplier: null, imageUrl: 'https://cdn/a1.jpg', originalUrl: null, cleanedUrl: null, pixian_calls: 1, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z' }] }
+      : u.includes('/published?filter=all') ? { nextOffset: null, ...(publishedTotal === undefined ? {} : { total: publishedTotal }), photos: [{ id: 'a1', batchId: 'B', status: 'published', state: 'live', error: null, problems: [], pinhuntId: 'PHUK-A1', pinTitle: 'Figment Painter', supplier: null, imageUrl: 'https://cdn/a1.jpg', originalUrl: null, cleanedUrl: null, pixian_calls: 1, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z' }] }
       : u.includes('/seller-photos/sellers') ? { sellers: [{ id: 's1', name: 'Dream499', username: 'd', platform: 'ebay', status: 'active', counts: { discovered: 0, stored: 5, duplicate: 0, queued: 0, rejected: 0, removed: 0 }, total: 35500 }] }
       : u.includes('/seller-photos?') ? { total: 0, offset: 0, nextOffset: null, photos: [] }
       : {};
@@ -170,11 +172,22 @@ describe('Bulk Image Matcher home', () => {
     await render(<BulkImagesHomeScreen />);
     expect(await screen.findByLabelText('Today: 6')).toBeTruthy();
     expect(await screen.findByLabelText('To check: 42')).toBeTruthy();
-    expect(screen.getByLabelText('All live')).toBeTruthy(); // no count endpoint: no number
+    expect(await screen.findByLabelText('Published: 1,474')).toBeTruthy(); // total from GET /published
     await fireEvent.press(screen.getByTestId('live-tile-ebay'));
     expect(mockPush).toHaveBeenLastCalledWith('/admin/bulk-images/live?filter=ebay');
     await fireEvent.press(screen.getByLabelText('Live photos'));
     expect(mockPush).toHaveBeenLastCalledWith('/admin/bulk-images/live');
+  });
+});
+
+describe('Published total on an older server (no total)', () => {
+  it('shows the arrow on the home tile and plain All on the chip', async () => {
+    publishedTotal = undefined;
+    await render(<BulkImagesHomeScreen />);
+    await screen.findByLabelText('Today: 6');
+    expect(screen.getByLabelText('Published')).toBeTruthy();
+    await render(<LivePhotosScreen />);
+    expect(within(await screen.findByTestId('live-filters')).getByText('All')).toBeTruthy();
   });
 });
 
@@ -184,7 +197,8 @@ describe('Live photos', () => {
     expect(await screen.findByText('Seller pull (35,500)')).toBeTruthy();
     expect(screen.getByText('On pin pages')).toBeTruthy();
     const filters = screen.getByTestId('live-filters');
-    for (const label of ['Today', 'eBay, to check', 'Needs fixing', 'All']) expect(within(filters).getByText(label)).toBeTruthy();
+    for (const label of ['Today', 'eBay, to check', 'Needs fixing']) expect(within(filters).getByText(label)).toBeTruthy();
+    expect(await within(filters).findByText('All 1,474')).toBeTruthy();
     expect(await screen.findByTestId('published-today-counts')).toBeTruthy();
     expect(screen.getByTestId('live-hint').props.children).toMatch(/went live today/);
   });

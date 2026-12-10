@@ -148,6 +148,22 @@ describe('Live photos · eBay, to check', () => {
     expect(bodyOf('/review/pins/n1/remove')).toEqual({ reason: 'Not a real release' });
   });
 
+  it('opens only safe listing links and hides the rest', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: unknown) => (String(url).includes('/review/photos?state=to_review')
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ total: 3, nextOffset: null, photos: [
+        photo('a'),
+        photo('x', { listingTitle: 'Script link', listingUrl: 'javascript:alert(1)' }),
+        photo('h', { listingTitle: 'Plain http', listingUrl: 'http://www.ebay.com/itm/1' }),
+      ] }) })
+      : base(url, init)));
+    await render(<EbayReviewPanel />);
+    expect(await screen.findByLabelText('eBay listing: Listing a')).toBeTruthy();
+    expect(screen.getByText('Pin x')).toBeTruthy();
+    expect(screen.queryByText('Script link')).toBeNull();
+    expect(screen.queryByText('Plain http')).toBeNull();
+  });
+
   it('opens the pin page', async () => {
     await render(<EbayReviewPanel />);
     await fireEvent.press(await screen.findByText('Pin a'));

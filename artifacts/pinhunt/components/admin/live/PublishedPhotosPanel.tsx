@@ -84,6 +84,18 @@ function useApi() {
   }, [token]);
 }
 
+/**
+ * How many matcher photos went live and aren't taken down: `total` on the
+ * first page of GET /published. An upper bound on the All list (a pin given
+ * another picture since still counts). Null when the server doesn't send it.
+ */
+export async function fetchPublishedTotal(token: string | undefined): Promise<number | null> {
+  const res = await fetch(`${API_BASE}/admin/bulk-images/published?filter=all&offset=0`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) return null;
+  const body = await res.json().catch(() => ({}));
+  return typeof body?.total === 'number' ? body.total : null;
+}
+
 export function PublishedPhotosPanel({ filter }: { filter: PublishedFilter }) {
   const colors = useColors();
   const router = useRouter();

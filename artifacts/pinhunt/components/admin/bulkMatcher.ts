@@ -5,10 +5,10 @@
  * a route module as a library.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, Linking, Platform } from 'react-native';
+import { Image, Platform } from 'react-native';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
-import { isSafeListingUrl } from '@/utils/safeListingUrl';
+import { openListingUrl } from '@/utils/openListingUrl';
 
 // ── Shapes (from api-server routes/bulk-images.ts) ──────────────────────────
 
@@ -105,11 +105,8 @@ export function pickPicture(c: Candidate, refs: Record<string, PinAndPopRef>): s
   return c.imageUrl ?? refs[c.pinhuntId]?.imageUrl ?? null;
 }
 
-export function openLink(url: string) {
-  if (!isSafeListingUrl(url)) return;
-  if (Platform.OS === 'web') window.open(url, '_blank', 'noopener');
-  else Linking.openURL(url).catch(() => {});
-}
+/** Open a listing link: new tab on web, the system on native (utils/openListingUrl.ts). */
+export const openLink = openListingUrl;
 
 export function useApi() {
   const { session } = useAuth();

@@ -18,7 +18,7 @@
  * Rules: services/bulkImages/additionsReview.ts.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
@@ -27,6 +27,7 @@ import { API_BASE } from '@/lib/apiBase';
 import { formatDate } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { isSafeListingUrl } from '@/utils/safeListingUrl';
+import { openListingUrl } from '@/utils/openListingUrl';
 import { Btn, FilterChip, LiveRow, Tag, linkHitSlop, liveStyles } from './shared';
 
 type Tab = 'photos' | 'waiting' | 'pins';
@@ -191,7 +192,7 @@ function Listing({ title, url }: { title: string | null; url: string | null }) {
     );
   }
   return (
-    <Pressable onPress={() => Linking.openURL(url)} accessibilityRole="link"
+    <Pressable onPress={() => openListingUrl(url)} accessibilityRole="link"
       accessibilityLabel={`eBay listing: ${title ?? 'open'}`} hitSlop={linkHitSlop(17)}
       style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
       <Feather name="external-link" size={12} color={colors.homeMuted} />

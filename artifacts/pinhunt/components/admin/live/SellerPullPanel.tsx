@@ -13,13 +13,14 @@
  * /seller-photos). Rules: services/bulkImages/sellerPhotos.ts.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { isSafeListingUrl } from '@/utils/safeListingUrl';
+import { openListingUrl } from '@/utils/openListingUrl';
 import { Btn, FilterChip, linkHitSlop } from './shared';
 
 export const PHOTO_STATUSES = ['discovered', 'stored', 'duplicate', 'queued', 'rejected', 'removed'] as const;
@@ -242,7 +243,7 @@ function PhotoTile({ photo: p, onOpenBatch }: { photo: SellerPhoto; onOpenBatch:
           </Pressable>
         ) : null}
         {url && isSafeListingUrl(url) ? (
-          <Pressable onPress={() => (Platform.OS === 'web' ? window.open(url, '_blank', 'noopener') : Linking.openURL(url))} accessibilityRole="link"
+          <Pressable onPress={() => openListingUrl(url)} accessibilityRole="link"
             accessibilityLabel="Open the eBay listing" hitSlop={linkHitSlop(15)}>
             <Text style={[styles.small, { color: colors.homeCoral, textDecorationLine: 'underline' }]}>Listing ↗</Text>
           </Pressable>

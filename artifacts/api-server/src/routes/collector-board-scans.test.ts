@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   contributions: [] as Array<{ userId: string; pinId: string; storagePath: string; consentGranted: boolean }>,
   published: 0,
   removed: [] as string[],
+  featureAllowed: true as boolean | "error",
+  featureChecks: [] as Array<[string, string]>,
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
@@ -101,6 +103,11 @@ vi.mock("../services/boardScan/store", async (importOriginal) => ({
     state.inserted.push(row);
     return { outcome: "ok", scan: { id: "scan-new", created_at: new Date().toISOString(), stats: {}, ...row } };
   },
+  canUseFeature: async (userId: string, key: string) => {
+    state.featureChecks.push([userId, key]);
+    if (state.featureAllowed === "error") throw new Error("database down");
+    return state.featureAllowed;
+  },
   updateScan: async () => {},
   uploadObject: async (bucket: string, path: string) => { state.uploads.push(`${bucket}/${path}`); },
   downloadObject: async () => Buffer.from("crop"),
@@ -161,6 +168,7 @@ beforeEach(() => {
     userId: "collector-1", mine: 0, mineByUser: {}, everyone: 0, countFails: false, reserveFails: false, reserveCalls: [],
     existing: null, inserted: [], uploads: [], enqueued: [],
     itemUpdates: [], photoCapOk: true, pending: false, contributions: [], published: 0, removed: [],
+    featureAllowed: true, featureChecks: [],
   });
   state.scans.clear();
   state.items.clear();
@@ -187,6 +195,41 @@ describe("collector board scans (#923)", () => {
       expect((await upload()).status).toBe(404);
       expect((await request(app).get("/api/scan/board/b1").set("Authorization", "Bearer t")).status).toBe(404);
     }
+    expect(state.inserted).toEqual([]);
+  });
+
+  it("only accounts the collector_board_scan flag covers may start a board or send a photo (#924)", async () => {
+    state.featureAllowed = false;
+    const start = await upload();
+    expect(start.status).toBe(404);
+    expect(start.body).toEqual({ error: "Not found" });
+    const sent = await request(app).post("/api/scan/board/b1/pins/i1/send").set("Authorization", "Bearer t")
+      .send({ pinId: "PHUK-1", consentGranted: true });
+    expect(sent.status).toBe(404);
+    expect(state.featureChecks).toEqual([["collector-1", "collector_board_scan"], ["collector-1", "collector_board_scan"]]);
+    expect(state.inserted).toEqual([]);
+    expect(state.uploads).toEqual([]);
+    expect(state.contributions).toEqual([]);
+    // Reading your own board isn't paid work and isn't gated.
+    expect((await request(app).get("/api/scan/board/b1").set("Authorization", "Bearer t")).status).toBe(200);
+  });
+
+  it("the per-minute limits run before the flag check, so refused accounts can't make unlimited reads", async () => {
+    state.featureAllowed = false;
+    for (let i = 0; i < 6; i++) expect((await upload()).status).toBe(404);
+    expect((await upload()).status).toBe(429);
+    expect(state.featureChecks).toHaveLength(6);
+    const send = () => request(app).post("/api/scan/board/b1/pins/i1/send").set("Authorization", "Bearer t").send({ pinId: "PHUK-1", consentGranted: true });
+    for (let i = 0; i < 30; i++) expect((await send()).status).toBe(404);
+    expect((await send()).status).toBe(429);
+    expect(state.featureChecks).toHaveLength(36);
+  });
+
+  it("a flag check that fails is a 503, never let through", async () => {
+    state.featureAllowed = "error";
+    const res = await upload();
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(res.body)).not.toContain("database down");
     expect(state.inserted).toEqual([]);
   });
 
@@ -347,6 +390,13 @@ describe("collector board scans (#923)", () => {
 
   describe("reading a board", () => {
     const get = (id: string) => request(app).get(`/api/scan/board/${id}`).set("Authorization", "Bearer t");
+
+    it("a runaway client is slowed: 60 reads a minute, then 429", async () => {
+      for (let i = 0; i < 60; i++) expect((await get("b1")).status).toBe(200);
+      const res = await get("b1");
+      expect(res.status).toBe(429);
+      expect(res.body.code).toBe("rate_limited");
+    });
 
     it("another collector's board, or an admin's catalogue board, is not found", async () => {
       expect((await get("other")).status).toBe(404);

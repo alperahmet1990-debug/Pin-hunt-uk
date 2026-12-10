@@ -1,22 +1,24 @@
 /**
  * Admin Bulk Image Matcher — one batch (App Creator only, staging first).
  *
- *   Dashboard  counts for every stage, auto-refreshing while work runs.
- *   Upload     drag-and-drop (web) or choose photos; a few at a time.
- *   Review     Quick review (default): a grid of photos beside their best
- *              match, confident ones pre-ticked, "Confirm ticked" confirms
- *              them all; "Auto-confirm" takes 99% matches the listing agrees
- *              with. No match? "Create new pin" opens the pin editor
- *              pre-filled from the seller's listing.
- *              One at a time: each photo beside its best catalogue match. Enter
- *              confirms, 1–5 picks another candidate, S skips, F flags,
- *              / searches the catalogue. Advances automatically.
- *   No match   draft pins made from the seller's listing (hidden, pending
- *              review), one at a time: edit and Approve, pick the existing
- *              pin it duplicates, or Reject.
- *   Publish    Pixian results to approve, re-match, or crop to the pin and
- *              clean again (photos with neighbouring pins in frame).
- *   Problems   failed steps (retry only that step), skipped photos.
+ *   Header     "N of M done", a strip while photos are still being matched,
+ *              and one switch: Check / Problems / All (#1055).
+ *   Check      (default) one card per matched photo, seller photo beside the
+ *              catalogue pin, with plain reasons (picture, listing) instead
+ *              of percentages. Tap to tick, "Yes to N ticked"; the next two
+ *              suggestions sit under each card; Find pin opens the set and
+ *              search. Every Yes shows Undo for a few seconds before it's
+ *              sent. Sure matches the listing agrees with: "Yes to all N".
+ *              components/admin/BulkCheckPanel.tsx and friends.
+ *              One at a time (from the header): each photo beside its best
+ *              catalogue match. Enter says yes, 1–5 picks another candidate,
+ *              N moves on, S skips, F flags, / searches.
+ *   Problems   photos with no match (draft pins from the seller's listing,
+ *              Find pin, create a new pin), failed steps (retry only that
+ *              step), too-small and skipped photos.
+ *   All        every photo with where it is; Matching shows the queue,
+ *              Cleaning and Ready to publish open the publish grid (approve,
+ *              re-match, or crop to the pin and clean again).
  *
  * Photos already published across all batches: ./published.tsx.
  *
@@ -28,7 +30,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity,
+  ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity,
   useWindowDimensions, View,
 } from 'react-native';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -36,39 +38,25 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
-import { API_BASE } from '@/lib/apiBase';
 import { isSafeListingUrl } from '@/utils/safeListingUrl';
 import { CropModal } from '@/components/admin/BulkCropModal';
+import { BulkBatchHeader } from '@/components/admin/BulkBatchHeader';
+import { BulkCheckPanel } from '@/components/admin/BulkCheckPanel';
+import { BulkFindPinSheet, type FindPinTarget } from '@/components/admin/BulkFindPinSheet';
+import { BulkUndoBar } from '@/components/admin/BulkUndoBar';
+import {
+  CHECK_STATUSES, openLink, pickPicture, pinFacts, useApi, useUndoableAction, viewCounts,
+  type Band, type BatchView, type Candidate, type ItemDetail, type ListingInfo, type ListItem, type PickList,
+  type Picks, type PinAndPopRef, type SearchResults, type Status, type UndoState,
+} from '@/components/admin/bulkMatcher';
 import {
   filesToUploads, pickPhotos, uploadAll, type PendingUpload, type UploadOutcome,
 } from '@/utils/bulkImageUpload';
 
+export { pickPicture };
+
 // ── Types (shapes from routes/bulk-images.ts) ────────────────────────────────
 
-type Status = 'uploaded' | 'matching' | 'suggested' | 'unmatched' | 'flagged' | 'skipped'
-  | 'confirmed' | 'cleaning' | 'cleaned' | 'published' | 'failed';
-type Band = 'confident' | 'possible' | 'uncertain' | 'none';
-
-interface ListItem {
-  id: string;
-  status: Status;
-  failed_stage: 'match' | 'clean' | 'publish' | null;
-  error: string | null;
-  original_filename: string | null;
-  originalUrl: string | null;
-  cleanedUrl: string | null;
-  top_confidence: number | null;
-  match_band: Band | null;
-  matched_pinhunt_id: string | null;
-  matchedTitle: string | null;
-  topCandidate: { pinhuntId: string; title: string; imageUrl?: string | null } | null;
-  match_verified?: boolean;
-  pixian_calls: number;
-  published_image_url: string | null;
-  created_at?: string;
-  /** When the current (or last) match started: only meaningful while status is 'matching'. */
-  matching_started_at?: string | null;
-}
 interface Summary {
   total: number;
   awaitingMatching: number;
@@ -149,63 +137,6 @@ export function isSellerBatch(batch: { permission_notes?: string | null }): bool
 function summaryKey(d: Pick<SummaryData, 'summary' | 'running' | 'accuracyRunning' | 'publishing'>): string {
   return JSON.stringify([d.summary.counts, d.running, !!d.accuracyRunning, d.publishing?.running ?? false, d.publishing?.published ?? 0, d.publishing?.failed ?? 0]);
 }
-interface Candidate {
-  pinhuntId: string;
-  title: string;
-  collection: string;
-  brand: string;
-  edition: string | null;
-  characters: string[];
-  imageUrl: string | null;
-  confidence?: number;
-  reasoning?: string;
-  releaseYear?: number | null;
-  limitedEditionSize?: number | null;
-  origin?: string | null;
-  /** Listing-first text score (seller imports). */
-  score?: number | null;
-}
-interface PinAndPopRef { externalId?: string; imageUrl?: string; pageUrl?: string }
-/** What an authorised seller's listing said about the photo (seller imports only). */
-interface ListingInfo {
-  source: string;
-  externalId: string;
-  url: string | null;
-  title: string | null;
-  itemSpecifics: Record<string, string[]>;
-  photoPosition: number;
-  read: {
-    pinName: string | null; characters: string[]; franchise: string | null; year: number | null;
-    editionType: string | null; editionSize: number | null; location: string | null; series: string | null; set: string | null;
-  };
-  check: string | null;
-  candidates: Candidate[];
-}
-interface ItemDetail {
-  item: ListItem & { candidates: Candidate[]; match_verified: boolean; review_notes: string | null };
-  pinAndPop: Record<string, PinAndPopRef>;
-  listing?: ListingInfo | null;
-  /** The photo shows several pins (a set or group shot). */
-  multiPin?: boolean;
-}
-interface SearchResults {
-  results: Candidate[];
-  pinAndPop: Record<string, PinAndPopRef>;
-  /** Set when the search was a pasted Pin & Pop link. */
-  pinAndPopLink?: { id: string; found: boolean; pageUrl: string };
-}
-
-/** "2024 · LE 400 · Disney Employee Center": the details that tell series siblings apart. */
-function pinFacts(c: Candidate): string {
-  return [c.releaseYear, c.limitedEditionSize ? `LE ${c.limitedEditionSize}` : c.edition, c.origin].filter(Boolean).join(' · ');
-}
-
-function openLink(url: string) {
-  if (!isSafeListingUrl(url)) return;
-  if (Platform.OS === 'web') window.open(url, '_blank', 'noopener');
-  else Linking.openURL(url).catch(() => {});
-}
-
 /** "Limited Edition 2000" / "LE" / "Limited Release" → the catalogue's edition values. */
 export function editionFromListing(type: string | null, size: number | null): string | undefined {
   const t = (type ?? '').toLowerCase();
@@ -251,9 +182,7 @@ function LinkText({ url, label }: { url: string; label: string }) {
   );
 }
 
-const REVIEW: Status[] = ['suggested', 'unmatched', 'flagged'];
 const WORKING: Status[] = ['uploaded', 'matching', 'confirmed', 'cleaning'];
-type Tab = 'all' | 'matching' | 'review' | 'drafts' | 'publish' | 'problems';
 
 /** Where a photo is, as the All photos tab groups it. */
 export type StageKey = 'matching' | 'review' | 'nomatch' | 'cleaning' | 'ready' | 'published' | 'problems';
@@ -267,7 +196,7 @@ export const STAGE_OF: Record<Status, StageKey> = {
   failed: 'problems', skipped: 'problems',
 };
 export const STAGE_LABEL: Record<StageKey, string> = {
-  matching: 'Matching', review: 'To review', nomatch: 'No match', cleaning: 'Cleaning',
+  matching: 'Matching', review: 'To check', nomatch: 'No match', cleaning: 'Cleaning',
   ready: 'Ready to publish', published: 'Published', problems: 'Problems',
 };
 /** A finer label for one photo (e.g. Flagged, Skipped, Failed at clean-up). */
@@ -275,7 +204,7 @@ export function statusLabel(i: Pick<ListItem, 'status' | 'failed_stage'>): strin
   switch (i.status) {
     case 'uploaded': return 'Queued';
     case 'matching': return 'Matching';
-    case 'suggested': return 'Matched · to review';
+    case 'suggested': return 'Matched · to check';
     case 'flagged': return 'Flagged';
     case 'unmatched': return 'No match';
     case 'confirmed': return 'Confirmed · waiting to clean';
@@ -298,23 +227,6 @@ export function filterAll<T extends Pick<ListItem, 'status' | 'original_filename
   ].some((v) => v?.toLowerCase().includes(q))));
 }
 
-// ── API helper ───────────────────────────────────────────────────────────────
-
-function useApi() {
-  const { session } = useAuth();
-  const token = session?.access_token;
-  return useCallback(async <T,>(path: string, init?: { method?: string; body?: unknown }): Promise<T> => {
-    const res = await fetch(`${API_BASE}${path}`, {
-      method: init?.method ?? 'GET',
-      headers: { Authorization: `Bearer ${token}`, ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error ?? `Request failed (${res.status})`), { status: res.status, data });
-    return data as T;
-  }, [token]);
-}
-
 // ── Screen ───────────────────────────────────────────────────────────────────
 
 export default function BulkImageBatchScreen() {
@@ -322,29 +234,26 @@ export default function BulkImageBatchScreen() {
   const { batchId } = useLocalSearchParams<{ batchId: string }>();
   const { session } = useAuth();
   const api = useApi();
+  const router = useRouter();
+  // Every Yes on this screen waits here for its Undo bar before it's sent.
+  const undo = useUndoableAction();
 
   const [data, setData] = useState<BatchData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('review');
+  const [view, setView] = useState<BatchView>('check');
+  const [mode, setMode] = useState<'cards' | 'one'>('cards');
   const [allFilter, setAllFilter] = useState<AllFilter>('everything');
   const [toolsOpen, setToolsOpen] = useState<boolean | null>(null);
   const lastKey = useRef('');
-  const tabChosen = useRef(false);
-  const chooseTab = useCallback((t: Tab, filter?: AllFilter) => {
-    tabChosen.current = true;
-    setTab(t);
-    if (t === 'all') setAllFilter(filter ?? 'everything');
+  const chooseView = useCallback((v: BatchView, filter?: AllFilter) => {
+    setView(v);
+    if (v === 'all') setAllFilter(filter ?? 'everything');
   }, []);
 
   const load = useCallback(async () => {
     try {
       const d = await api<BatchData>(`/admin/bulk-images/batches/${batchId}`);
       lastKey.current = summaryKey(d);
-      // Opening a batch that is still matching with nothing to review yet: show the matching.
-      if (!tabChosen.current) {
-        tabChosen.current = true;
-        if (d.summary.awaitingReview === 0 && d.summary.awaitingMatching > 0) setTab('matching');
-      }
       setData(d);
       setError(null);
     } catch (e) {
@@ -362,8 +271,9 @@ export default function BulkImageBatchScreen() {
   // Coming back from "Create new pin" (or anywhere else): show the latest.
   useFocusEffect(useCallback(() => { if (lastKey.current) load(); }, [load]));
 
-  // While something is working: a counts-only request every 10 s, and the full
-  // batch only when the counts change. Nothing at all when idle.
+  // While something is working: a counts-only request every 10 s (4 s while
+  // photos are being matched), and the full batch only when the counts
+  // change, so new matches appear on Check by themselves. Nothing when idle.
   const working = !!data && (
     data.items.some((i) => WORKING.includes(i.status)) || data.running.match || data.running.clean
     || !!data.accuracyRunning || !!data.publishing?.running
@@ -384,6 +294,10 @@ export default function BulkImageBatchScreen() {
   const patchItem = useCallback((id: string, patch: Partial<ListItem>) => {
     setData((d) => d && { ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) });
   }, []);
+  const createPin = useCallback((itemId: string, listing: ListingInfo | null | undefined) => {
+    router.push({ pathname: '/admin/pin/[id]' as never, params: newPinParams(itemId, listing) });
+  }, [router]);
+  const counts = useMemo(() => viewCounts(data?.items ?? [], undo.hidden), [data?.items, undo.hidden]);
 
   if (!data) {
     return (
@@ -395,130 +309,127 @@ export default function BulkImageBatchScreen() {
   }
 
   const s = data.summary;
-  const problems = s.counts.failed + s.counts.skipped;
   const seller = isSellerBatch(data.batch);
   const showTools = toolsOpen ?? !seller;
+  const bulkPaused = !!data.services.bulkAutomationPaused;
+  const cleanedNow = data.items.filter((i) => i.status === 'cleaned').length;
+  const cleaningNow = data.items.filter((i) => i.status === 'confirmed' || i.status === 'cleaning').length;
 
+  const header = (
+    <View style={{ gap: 14 }}>
+      <BulkBatchHeader
+        done={counts.done}
+        total={counts.all}
+        matching={s.awaitingMatching}
+        counts={counts}
+        view={view}
+        onView={chooseView}
+        onMatching={() => chooseView('all', 'matching')}
+        readyToPublish={cleanedNow}
+        cleaning={cleaningNow}
+        onPublish={() => chooseView('all', cleanedNow ? 'ready' : 'cleaning')}
+        mode={mode}
+        onMode={setMode}
+        meta={`Supplied by ${data.batch.supplier_name}${data.batch.permission_public_display ? '' : ' · no public display permission — photos can\'t be published'}`}
+      />
+      {!data.services.matching && <Notice text="AI matching isn't configured on this server — photos will wait as uploaded." />}
+      {!data.services.pixian && <Notice text="Pixian isn't configured on this server — confirmed photos will wait for clean-up." />}
+      {data.paused.match && <Notice text={data.paused.match} />}
+      {data.paused.clean && <Notice text={data.paused.clean} />}
+      {bulkPaused && view === 'check' && (
+        <Notice text="Yes to all sure matches and Publish all are paused while seller additions are reviewed. Tick photos and say Yes, and publish them one at a time." />
+      )}
+    </View>
+  );
+
+  const tools = (
+    <View style={{ gap: 12 }}>
+      <Pressable onPress={() => setToolsOpen(!showTools)} accessibilityRole="button" hitSlop={12}>
+        <Text style={[styles.meta, { color: colors.homeCoralDeep }]}>{showTools ? 'Hide' : 'Show'} batch tools (sets, accuracy check{seller ? '' : ', upload'})</Text>
+      </Pressable>
+      {showTools && (
+        <View style={{ gap: 12 }}>
+          {data.batch.stats?.tokens && (
+            <Text style={[styles.meta, { color: colors.homeMuted }]}>
+              AI tokens used: {data.batch.stats.tokens.input.toLocaleString()} in / {data.batch.stats.tokens.output.toLocaleString()} out
+            </Text>
+          )}
+          <SetsPanel batchId={data.batch.id} sets={data.batch.stats?.setHints ?? []} reload={load} />
+          <AccuracyPanel
+            batchId={data.batch.id}
+            report={data.batch.stats?.accuracy ?? null}
+            running={!!data.accuracyRunning}
+            answered={data.items.filter((i) => ANSWERED.includes(i.status) && !!i.matched_pinhunt_id).length}
+            reload={load}
+          />
+          {/* Seller batches come from the seller script, not from uploads here. */}
+          {!seller && <UploadPanel batchId={data.batch.id} token={session?.access_token} onUploaded={load} onStart={() => chooseView('all', 'matching')} />}
+        </View>
+      )}
+    </View>
+  );
+
+  const matchingPanel = (
+    <MatchingPanel batchId={data.batch.id} items={data.items} running={data.running.match}
+      paused={!!data.paused.match} configured={data.services.matching} reload={load} />
+  );
+
+  if (view === 'check' && mode === 'cards') {
+    return (
+      <>
+        <Stack.Screen options={{ title: data.batch.title }} />
+        <View style={{ flex: 1, backgroundColor: colors.homeBackground }}>
+          <BulkCheckPanel
+            batchId={data.batch.id}
+            items={data.items}
+            patchItem={patchItem}
+            reload={load}
+            undo={undo}
+            header={header}
+            footer={tools}
+            emptyExtra={s.awaitingMatching > 0 ? matchingPanel : counts.problems > 0 ? (
+              <Text style={[styles.meta, { color: colors.homeMuted }]}>{counts.problems} in Problems.</Text>
+            ) : null}
+            bulkPaused={bulkPaused}
+            onCreatePin={createPin}
+          />
+        </View>
+      </>
+    );
+  }
+
+  const publishItems = data.items.filter((i) => i.status === 'cleaned' || i.status === 'confirmed' || i.status === 'cleaning');
   return (
     <>
       <Stack.Screen options={{ title: data.batch.title }} />
-      <ScrollView style={{ flex: 1, backgroundColor: colors.homeBackground }} contentContainerStyle={styles.content}>
-        <Text style={[styles.meta, { color: colors.homeMuted }]}>
-          Supplied by {data.batch.supplier_name}
-          {data.batch.permission_public_display ? '' : ' · no public display permission — photos can\'t be published'}
-        </Text>
-
-        <StageBar summary={s} running={data.running} publishing={data.publishing ?? null} tab={tab} allFilter={allFilter} onTab={chooseTab} />
-
-        {!data.services.matching && <Notice text="AI matching isn't configured on this server — photos will wait as uploaded." />}
-        {!data.services.pixian && <Notice text="Pixian isn't configured on this server — confirmed photos will wait for clean-up." />}
-        {data.paused.match && <Notice text={data.paused.match} />}
-        {data.paused.clean && <Notice text={data.paused.clean} />}
-
-        {tab === 'all' && <AllPhotosPanel items={data.items} filter={allFilter} onFilter={setAllFilter} />}
-        {tab === 'matching' && (
-          <MatchingPanel batchId={data.batch.id} items={data.items} running={data.running.match}
-            paused={!!data.paused.match} configured={data.services.matching} reload={load} />
-        )}
-        {data.services.bulkAutomationPaused && (tab === 'review' || tab === 'publish') && (
-          <Notice text="Auto-confirm, Confirm all confident and Publish all are paused while seller additions are reviewed. Confirm and publish photos one at a time." />
-        )}
-        {tab === 'review' && !data.services.bulkAutomationPaused && (
-          <AutoConfirmBar batchId={data.batch.id} suggested={data.items.filter((i) => i.status === 'suggested').length} reload={load} />
-        )}
-        {tab === 'review' && (
-          <ReviewPanel batchId={data.batch.id} items={data.items} patchItem={patchItem} reload={load} bulkPaused={!!data.services.bulkAutomationPaused} />
-        )}
-        {tab === 'drafts' && <DraftsPanel batchId={data.batch.id} reload={load} />}
-        {tab === 'publish' && (
-          <PublishPanel batchId={data.batch.id} items={data.items.filter((i) => i.status === 'cleaned' || i.status === 'confirmed' || i.status === 'cleaning')}
-            canPublish={data.batch.permission_public_display} services={data.services} publishing={data.publishing ?? null}
-            patchItem={patchItem} reload={load} />
-        )}
-        {tab === 'problems' && <ProblemsPanel batchId={data.batch.id} items={data.items} reload={load} />}
-
-        <Pressable onPress={() => setToolsOpen(!showTools)} accessibilityRole="button">
-          <Text style={[styles.meta, { color: colors.homeCoral }]}>{showTools ? 'Hide' : 'Show'} batch tools (sets, accuracy check{seller ? '' : ', upload'})</Text>
-        </Pressable>
-        {showTools && (
-          <View style={{ gap: 12 }}>
-            {data.batch.stats?.tokens && (
-              <Text style={[styles.meta, { color: colors.homeMuted }]}>
-                AI tokens used: {data.batch.stats.tokens.input.toLocaleString()} in / {data.batch.stats.tokens.output.toLocaleString()} out
-              </Text>
-            )}
-            <SetsPanel batchId={data.batch.id} sets={data.batch.stats?.setHints ?? []} reload={load} />
-            <AccuracyPanel
-              batchId={data.batch.id}
-              report={data.batch.stats?.accuracy ?? null}
-              running={!!data.accuracyRunning}
-              answered={data.items.filter((i) => ANSWERED.includes(i.status) && !!i.matched_pinhunt_id).length}
-              reload={load}
-            />
-            {/* Seller batches come from the seller script, not from uploads here. */}
-            {!seller && <UploadPanel batchId={data.batch.id} token={session?.access_token} onUploaded={load} onStart={() => chooseTab('matching')} />}
-          </View>
-        )}
-        {problems > 0 && tab !== 'problems' && (
-          <Text style={[styles.meta, { color: colors.homeMuted }]}>{problems} in Problems.</Text>
-        )}
-      </ScrollView>
-    </>
-  );
-}
-
-/**
- * Where the batch is: one bar, Matching → Review → Clean → Publish → Done,
- * plus Problems. Review, Publish and Problems open their view.
- */
-function StageBar({ summary: s, running, publishing, tab, allFilter, onTab }: {
-  summary: Summary; running: { match: boolean; clean: boolean }; publishing: PublishProgress | null;
-  tab: Tab; allFilter: AllFilter; onTab: (t: Tab, filter?: AllFilter) => void;
-}) {
-  const colors = useColors();
-  const problems = s.counts.failed + s.counts.skipped;
-  const stages: Array<{ key: string; label: string; n: number; color: string; tab?: Tab; filter?: AllFilter; busy?: boolean; inTrack?: false }> = [
-    { key: 'all', label: 'All photos', n: s.total, color: colors.homeInk, tab: 'all', filter: 'everything', inTrack: false },
-    { key: 'match', label: 'Matching', n: s.awaitingMatching, color: colors.homeMuted, tab: 'matching', busy: running.match },
-    { key: 'review', label: 'Review', n: s.awaitingReview, color: colors.wanted, tab: 'review' },
-    { key: 'nomatch', label: 'No match', n: s.counts.unmatched, color: colors.wanted, tab: 'drafts', inTrack: false },
-    { key: 'clean', label: 'Cleaning', n: s.counts.confirmed + s.counts.cleaning, color: colors.homeCoral, tab: 'publish', busy: running.clean },
-    { key: 'publish', label: 'Publish', n: s.awaitingPublish, color: colors.homeCoral, tab: 'publish', busy: !!publishing?.running },
-    { key: 'done', label: 'Published', n: s.published, color: colors.owned, tab: 'all', filter: 'published' },
-    { key: 'problems', label: 'Problems', n: problems, color: colors.destructive, tab: 'problems' },
-  ];
-  const track = stages.filter((x) => x.inTrack !== false);
-  const total = Math.max(1, track.reduce((n, x) => n + x.n, 0));
-  return (
-    <View style={{ gap: 6 }}>
-      <View style={[styles.stageTrack, { backgroundColor: colors.homeAqua }]} accessibilityLabel="Batch progress">
-        {track.filter((x) => x.n > 0).map((x) => (
-          <View key={x.key} style={{ flex: x.n / total, backgroundColor: x.color }} />
-        ))}
-      </View>
-      <View style={styles.rowWrap}>
-        {stages.map((x) => {
-          const on = !!x.tab && x.tab === tab && (x.key !== 'clean' || tab !== 'publish')
-            // In All photos, the chip matching the filter is the selected one (All photos for any other filter).
-            && (x.tab !== 'all' || (x.filter === 'published') === (allFilter === 'published'));
-          const label = `${x.label} ${x.n}`;
-          return x.tab ? (
-            <Pressable key={x.key} onPress={() => onTab(x.tab!, x.filter)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-              style={[styles.stageChip, { borderColor: on ? colors.homeCoral : colors.homeLine, backgroundColor: on ? colors.homeAqua : 'transparent' }]}>
-              <View style={[styles.stageDot, { backgroundColor: x.color }]} />
-              <Text style={[styles.meta, { color: colors.homeInk, fontFamily: on ? 'Inter_600SemiBold' : 'Inter_400Regular' }]}>{label}</Text>
-              {x.busy ? <ActivityIndicator size="small" color={colors.homeCoral} /> : null}
-            </Pressable>
-          ) : (
-            <View key={x.key} style={[styles.stageChip, { borderColor: 'transparent' }]}>
-              <View style={[styles.stageDot, { backgroundColor: x.color }]} />
-              <Text style={[styles.meta, { color: colors.homeMuted }]}>{label}</Text>
-              {x.busy ? <ActivityIndicator size="small" color={colors.homeCoral} /> : null}
+      <View style={{ flex: 1, backgroundColor: colors.homeBackground }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+          {header}
+          {view === 'check' && (
+            <OneAtATimePanel items={data.items} patchItem={patchItem} reload={load}
+              bulkPaused={bulkPaused} undo={undo} batchId={data.batch.id} onCreatePin={createPin} />
+          )}
+          {view === 'problems' && (
+            <ProblemsView batchId={data.batch.id} items={data.items} patchItem={patchItem} reload={load} undo={undo} onCreatePin={createPin} />
+          )}
+          {view === 'all' && (
+            <View style={{ gap: 12 }}>
+              <AllFilterChips items={data.items} filter={allFilter} onFilter={setAllFilter} />
+              {allFilter === 'matching' ? matchingPanel
+                : allFilter === 'ready' || allFilter === 'cleaning' ? (
+                  <PublishPanel batchId={data.batch.id} items={publishItems}
+                    canPublish={data.batch.permission_public_display} services={data.services} publishing={data.publishing ?? null}
+                    patchItem={patchItem} reload={load} />
+                ) : <AllPhotosPanel items={data.items} filter={allFilter} />}
             </View>
-          );
-        })}
+          )}
+          {tools}
+        </ScrollView>
+        <View style={styles.undoFloat} pointerEvents="box-none">
+          <BulkUndoBar undo={undo} />
+        </View>
       </View>
-    </View>
+    </>
   );
 }
 
@@ -763,19 +674,39 @@ const ALL_PAGE = 60;
 const STAGE_ORDER: StageKey[] = ['matching', 'review', 'nomatch', 'cleaning', 'ready', 'published', 'problems'];
 
 /**
- * Every photo in the batch with where it is now: filter by stage, or find
- * one by filename or matched pin.
+ * The All view's stage filter: everything, or one stage. Matching shows the
+ * queue, Cleaning and Ready to publish open the publish grid.
  */
-function AllPhotosPanel({ items, filter, onFilter }: { items: ListItem[]; filter: AllFilter; onFilter: (f: AllFilter) => void }) {
+function AllFilterChips({ items, filter, onFilter }: { items: ListItem[]; filter: AllFilter; onFilter: (f: AllFilter) => void }) {
   const colors = useColors();
-  const [query, setQuery] = useState('');
-  const [shown, setShown] = useState(ALL_PAGE);
-  useEffect(() => { setShown(ALL_PAGE); }, [filter, query]);
   const counts = useMemo(() => {
     const c = Object.fromEntries(STAGE_ORDER.map((k) => [k, 0])) as Record<StageKey, number>;
     for (const i of items) c[STAGE_OF[i.status]]++;
     return c;
   }, [items]);
+  const chip = (key: AllFilter, label: string, n: number) => {
+    const on = filter === key;
+    return (
+      <Pressable key={key} onPress={() => onFilter(key)} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={6}
+        style={[styles.chip, { borderColor: on ? colors.homeCoral : colors.homeLine, backgroundColor: on ? colors.homeAqua : 'transparent' }]}>
+        <Text style={[styles.meta, { color: colors.homeInk, fontFamily: on ? 'Inter_600SemiBold' : 'Inter_400Regular' }]}>{label} {n}</Text>
+      </Pressable>
+    );
+  };
+  return (
+    <View style={styles.rowWrap}>
+      {chip('everything', 'Everything', items.length)}
+      {STAGE_ORDER.map((k) => chip(k, STAGE_LABEL[k], counts[k]))}
+    </View>
+  );
+}
+
+/** Every photo in the batch (or one stage) with where it is now; find one by filename or matched pin. */
+function AllPhotosPanel({ items, filter }: { items: ListItem[]; filter: AllFilter }) {
+  const colors = useColors();
+  const [query, setQuery] = useState('');
+  const [shown, setShown] = useState(ALL_PAGE);
+  useEffect(() => { setShown(ALL_PAGE); }, [filter, query]);
   const list = useMemo(() => filterAll(items, filter, query), [items, filter, query]);
   const stageColor = (k: StageKey) => (
     k === 'published' ? colors.owned
@@ -783,22 +714,8 @@ function AllPhotosPanel({ items, filter, onFilter }: { items: ListItem[]; filter
       : k === 'review' || k === 'nomatch' ? colors.wanted
       : k === 'matching' ? colors.homeMuted : colors.homeCoral);
 
-  const chip = (key: AllFilter, label: string, n: number) => {
-    const on = filter === key;
-    return (
-      <Pressable key={key} onPress={() => onFilter(key)} accessibilityRole="button" accessibilityState={{ selected: on }}
-        style={[styles.chip, { borderColor: on ? colors.homeCoral : colors.homeLine, backgroundColor: on ? colors.homeAqua : 'transparent' }]}>
-        <Text style={[styles.meta, { color: colors.homeInk, fontFamily: on ? 'Inter_600SemiBold' : 'Inter_400Regular' }]}>{label} {n}</Text>
-      </Pressable>
-    );
-  };
-
   return (
     <View style={{ gap: 10 }}>
-      <View style={styles.rowWrap}>
-        {chip('everything', 'Everything', items.length)}
-        {STAGE_ORDER.map((k) => chip(k, STAGE_LABEL[k], counts[k]))}
-      </View>
       <TextInput value={query} onChangeText={setQuery} placeholder="Find by filename or pin"
         placeholderTextColor={colors.homeMuted} accessibilityLabel="Find a photo"
         style={[styles.input, { borderColor: colors.homeLine, color: colors.homeInk, backgroundColor: colors.homeSurface }]} />
@@ -939,23 +856,20 @@ function MatchingPanel({ batchId, items, running, paused, configured, reload }: 
 // ── Review ───────────────────────────────────────────────────────────────────
 
 /**
- * One photo per screen: the seller's photo and the selected candidate's
- * reference picture side by side at the same size, the top candidates as a
- * thumbnail row (1–5), and the actions. Enter confirms (or skips a photo of
- * several pins), S skips, F flags, / opens search. Confident suggestions can
- * be confirmed together from a grid.
+ * One at a time (the secondary mode, from the header): the seller's photo and
+ * the selected candidate's reference picture side by side at the same size,
+ * the top candidates as a thumbnail row (1–5), and the actions. Enter says
+ * yes (or skips a photo of several pins), N moves on without answering,
+ * S skips, F flags, / opens search. Confident suggestions can be said yes to
+ * together from a grid. Every Yes waits for the Undo bar before it's sent.
  */
-function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: {
+function OneAtATimePanel({ batchId, items, patchItem, reload, bulkPaused = false, undo, onCreatePin: createPin }: {
   batchId: string; items: ListItem[]; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void; bulkPaused?: boolean;
+  undo: UndoState; onCreatePin: (itemId: string, listing: ListingInfo | null | undefined) => void;
 }) {
   const colors = useColors();
   const api = useApi();
   const { width, height } = useWindowDimensions();
-  const router = useRouter();
-  const createPin = useCallback((itemId: string, listing: ListingInfo | null | undefined) => {
-    router.push({ pathname: '/admin/pin/[id]' as never, params: newPinParams(itemId, listing) });
-  }, [router]);
-  const [mode, setMode] = useState<'quick' | 'detail'>('quick');
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ItemDetail | null>(null);
   const [selected, setSelected] = useState(0);
@@ -971,8 +885,8 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
   const searchRef = useRef<TextInput>(null);
   const detailCache = useRef(new Map<string, ItemDetail>());
 
-  const queue = useMemo(() => items.filter((i) => REVIEW.includes(i.status)), [items]);
-  const confident = useMemo(() => items.filter((i) => i.status === 'suggested' && i.match_band === 'confident' && i.match_verified !== false), [items]);
+  const queue = useMemo(() => items.filter((i) => CHECK_STATUSES.includes(i.status) && !undo.hidden.has(i.id)), [items, undo.hidden]);
+  const confident = useMemo(() => queue.filter((i) => i.status === 'suggested' && i.match_band === 'confident' && i.match_verified !== false), [queue]);
 
   // Keep the current photo while it's still in the queue; otherwise take the next.
   useEffect(() => {
@@ -1037,10 +951,27 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
   const current = row[selected];
   const multiPin = !!detail?.multiPin;
 
+  /** Yes: the photo leaves now and the answer is sent once the Undo bar goes. */
   const confirm = useCallback((c: Candidate | undefined, method?: 'manual_search') => {
-    if (!c) return;
-    act('confirm', { pinhuntId: c.pinhuntId, method }, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
-  }, [act]);
+    const id = currentId;
+    if (!c || !id) return;
+    setActionError(null);
+    advance();
+    undo.start({
+      ids: [id],
+      count: 1,
+      run: async (send) => {
+        try {
+          await api(`/admin/bulk-images/items/${encodeURIComponent(id)}/confirm`, { method: 'POST', ...send, body: { pinhuntId: c.pinhuntId, method } });
+          detailCache.current.delete(id);
+          patchItem(id, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
+        } catch (e) {
+          setActionError(`Couldn't save the Yes for ${c.title} (${e instanceof Error ? e.message : 'failed'}). It's back in Check.`);
+        }
+        reload();
+      },
+    });
+  }, [currentId, advance, undo, api, patchItem, reload]);
   const skip = useCallback(() => act('skip', {}, { status: 'skipped' }), [act]);
   const flag = useCallback(() => act('flag', {}, { status: 'flagged' }), [act]);
   /** After Edit crop: matched again → it leaves Review; else show the new crop. */
@@ -1070,22 +1001,23 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
     }
   }, [api, query]);
 
-  // Keyboard on web: Enter confirm (skip for a photo of several pins) · 1–5 pick · S skip · F flag · / search.
+  // Keyboard on web: Enter yes (skip for a photo of several pins) · 1–5 pick · N not this pin · S skip · F flag · / search.
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-      if (mode !== 'detail' || busy || !detail || gridOpen) return;
+      if (busy || !detail || gridOpen) return;
       if (e.key === 'Enter') { e.preventDefault(); if (multiPin) skip(); else if (current) confirm(current); }
       else if (/^[1-5]$/.test(e.key) && Number(e.key) <= row.length) setSelected(Number(e.key) - 1);
+      else if (e.key === 'n' || e.key === 'N') advance();
       else if (e.key === 's' || e.key === 'S') skip();
       else if (e.key === 'f' || e.key === 'F') flag();
       else if (e.key === '/') { e.preventDefault(); setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, busy, detail, gridOpen, row, current, multiPin, confirm, skip, flag]);
+  }, [busy, detail, gridOpen, row, current, multiPin, confirm, skip, flag, advance]);
 
   const reviewed = items.filter((i) => ['confirmed', 'cleaning', 'cleaned', 'published', 'skipped'].includes(i.status)).length;
   // Two pictures side by side at the same size, fitting a laptop screen without scrolling.
@@ -1126,27 +1058,37 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
     <View style={{ gap: 10 }}>
       <View style={styles.rowWrap}>
         <Text style={[styles.meta, { color: colors.homeMuted }]}>
-          {reviewed} reviewed · {queue.length} left
-          {mode === 'detail' && Platform.OS === 'web' ? '  ·  Enter confirm · 1–5 choose · S skip · F flag · / search' : ''}
+          One at a time · {reviewed} answered · {queue.length} left
+          {Platform.OS === 'web' ? '  ·  Enter yes · 1–5 choose · N not this pin · S skip · F flag · / search' : ''}
         </Text>
         <View style={{ flex: 1 }} />
-        <ModeButton label="Quick review" on={mode === 'quick'} onPress={() => setMode('quick')} />
-        <ModeButton label="One at a time" on={mode === 'detail'} onPress={() => setMode('detail')} />
-        {mode === 'detail' && confident.length > 0 && !bulkPaused && (
-          <Btn kind="primary" icon="check-square" label={`Confirm all ${confident.length} confident…`} onPress={() => setGridOpen(true)} disabled={busy} />
+        {confident.length > 0 && !bulkPaused && (
+          <Btn kind="primary" icon="check-square" label={`Yes to all ${confident.length} confident…`} onPress={() => setGridOpen(true)} disabled={busy} />
         )}
       </View>
 
       {gridOpen && (
-        <ConfidentGrid batchId={batchId} items={confident} onClose={() => setGridOpen(false)}
-          onDone={(ids) => { ids.forEach((id) => patchItem(id, { status: 'confirmed' })); setGridOpen(false); reload(); }} />
+        <ConfidentGrid items={confident} onClose={() => setGridOpen(false)}
+          onYes={(ids) => {
+            setGridOpen(false);
+            undo.start({
+              ids,
+              count: ids.length,
+              run: async (send) => {
+                try {
+                  await api(`/admin/bulk-images/batches/${encodeURIComponent(batchId)}/confirm-confident`, { method: 'POST', ...send, body: { itemIds: ids } });
+                  ids.forEach((id) => patchItem(id, { status: 'confirmed' }));
+                } catch (e) {
+                  setActionError(`Couldn't save the Yes (${e instanceof Error ? e.message : 'failed'}). They're back in Check.`);
+                }
+                reload();
+              },
+            });
+          }} />
       )}
 
-      {mode === 'quick' ? (
-        <QuickReview queue={queue} patchItem={patchItem} reload={reload} fetchDetail={fetchDetail}
-          onOpen={(id) => { setCurrentId(id); setMode('detail'); }} onCreatePin={createPin} />
-      ) : !currentId ? (
-        <Text style={[styles.meta, { color: colors.homeMuted }]}>Nothing to review here right now.</Text>
+      {!currentId ? (
+        <Text style={[styles.meta, { color: colors.homeMuted }]}>Nothing to check here right now.</Text>
       ) : !detail ? (
         actionError ? <Text style={{ color: colors.destructive }}>{actionError}</Text> : <ActivityIndicator color={colors.homeCoral} />
       ) : (
@@ -1204,13 +1146,14 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
             {multiPin ? (
               <>
                 <Btn kind="primary" icon="skip-forward" label="Skip (Enter)" onPress={skip} disabled={busy} />
-                <Btn icon="check" label="Confirm anyway" onPress={() => confirm(current)} disabled={busy || !current} />
+                <Btn icon="check" label="Yes anyway" onPress={() => confirm(current)} disabled={busy || !current} />
               </>
             ) : (
               <>
-                <Btn kind="primary" icon="check" label={selected === 0 ? 'Confirm match' : `Confirm candidate ${selected + 1}`}
+                <Btn kind="primary" icon="check" label={selected === 0 ? 'Yes, this' : `Yes, candidate ${selected + 1}`}
                   onPress={() => confirm(current)} disabled={busy || !current} />
-                <Btn icon="skip-forward" label="Skip" onPress={skip} disabled={busy} />
+                <Btn icon="arrow-right" label="Not this pin" onPress={advance} disabled={busy || queue.length < 2} />
+                <Btn icon="skip-forward" label="Skip photo" onPress={skip} disabled={busy} />
               </>
             )}
             <Btn icon="flag" label="Flag" onPress={flag} disabled={busy || detail.item.status === 'flagged'} />
@@ -1221,7 +1164,7 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
           </View>
           {actionError && <Text style={{ color: colors.destructive, fontSize: 13 }}>{actionError}</Text>}
           {cropping && (
-            <CropModal item={{ id: detail.item.id, originalUrl: detail.item.originalUrl, pixian_calls: detail.item.pixian_calls }}
+            <CropModal keepLabel="Use the same match" item={{ id: detail.item.id, originalUrl: detail.item.originalUrl, pixian_calls: detail.item.pixian_calls }}
               onClose={() => setCropping(false)} onDone={(r) => onCropped(detail.item.id, r?.status)} />
           )}
 
@@ -1238,7 +1181,7 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
                 <View style={[styles.notice, { borderColor: colors.homeLine }]}>
                   <Text style={[styles.meta, { color: colors.homeInk, flexShrink: 1 }]}>
                     {searchResults.pinAndPopLink.found
-                      ? `Pin & Pop #${searchResults.pinAndPopLink.id} is this catalogue pin. Check it, then use it.`
+                      ? `Pin & Pop #${searchResults.pinAndPopLink.id} is this catalogue pin. Check it, then say yes.`
                       : `Pin & Pop #${searchResults.pinAndPopLink.id} isn't linked to any catalogue pin yet, so this pin is probably missing from the catalogue. Skip the photo (or flag it) for now.`}
                   </Text>
                   <LinkText url={searchResults.pinAndPopLink.pageUrl} label="Open on Pin & Pop" />
@@ -1258,7 +1201,7 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
                       <Text style={[styles.meta, { color: colors.homeMuted }]}>{c.pinhuntId} · {c.collection}{pinFacts(c) ? ` · ${pinFacts(c)}` : ''}</Text>
                       {searchResults.pinAndPop[c.pinhuntId]?.pageUrl ? <LinkText url={searchResults.pinAndPop[c.pinhuntId].pageUrl!} label="View on Pin & Pop" /> : null}
                     </View>
-                    <Btn label="Use this pin" onPress={() => confirm(c, 'manual_search')} disabled={busy} />
+                    <Btn label="Yes, this" onPress={() => confirm(c, 'manual_search')} disabled={busy} />
                   </View>
                 );
               }))}
@@ -1267,207 +1210,6 @@ function ReviewPanel({ batchId, items, patchItem, reload, bulkPaused = false }: 
           )}
         </View>
       )}
-    </View>
-  );
-}
-
-/** Quick review / One at a time switch. */
-function ModeButton({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
-  const colors = useColors();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: on }}
-      style={[styles.chip, { borderColor: on ? colors.homeCoral : colors.homeLine, backgroundColor: on ? colors.homeAqua : 'transparent' }]}>
-      <Text style={{ color: colors.homeInk, fontSize: 12, fontFamily: on ? 'Inter_600SemiBold' : 'Inter_500Medium' }}>{label}</Text>
-    </Pressable>
-  );
-}
-
-// ── Quick review (grid) ──────────────────────────────────────────────────────
-
-const QUICK_PAGE = 12;
-
-/**
- * Many photos at once: each card shows the uploaded photo beside its chosen
- * catalogue pin. Confident matches start ticked; "Confirm ticked" confirms
- * them all. Tap a candidate thumbnail to switch the pin; "More" opens the
- * one-at-a-time view (listing details, search, look-alikes).
- */
-function QuickReview({ queue, patchItem, reload, fetchDetail, onOpen, onCreatePin }: {
-  queue: ListItem[];
-  patchItem: (id: string, p: Partial<ListItem>) => void;
-  reload: () => void;
-  fetchDetail: (id: string) => Promise<ItemDetail>;
-  onOpen: (id: string) => void;
-  onCreatePin: (itemId: string, listing: ListingInfo | null | undefined) => void;
-}) {
-  const colors = useColors();
-  const api = useApi();
-  const page = useMemo(() => queue.slice(0, QUICK_PAGE), [queue]);
-  const [details, setDetails] = useState<Record<string, ItemDetail>>({});
-  const [choice, setChoice] = useState<Record<string, number>>({});
-  const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const seen = useRef(new Set<string>());
-  const [working, setWorking] = useState(false);
-  const [doing, setDoing] = useState<Set<string>>(new Set());
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  // Load the cards on this page (and the next page in the background).
-  useEffect(() => {
-    let live = true;
-    for (const it of queue.slice(0, QUICK_PAGE * 2)) {
-      if (details[it.id]) continue;
-      fetchDetail(it.id).then((d) => {
-        if (!live) return;
-        setDetails((m) => ({ ...m, [it.id]: d }));
-        if (!seen.current.has(it.id)) {
-          seen.current.add(it.id);
-          if (it.status === 'suggested' && it.match_band === 'confident' && it.match_verified !== false && !d.multiPin && d.item.candidates.length > 0) {
-            setTicked((s) => new Set(s).add(it.id));
-          }
-        }
-      }).catch(() => {});
-    }
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queue]);
-
-  const candidateFor = (id: string): Candidate | undefined => details[id]?.item.candidates[choice[id] ?? 0];
-  const tickedOnPage = page.filter((i) => ticked.has(i.id) && candidateFor(i.id));
-
-  const run = useCallback(async (ids: string[], path: 'confirm' | 'skip') => {
-    setWorking(true);
-    setDoing(new Set(ids));
-    const failed: Record<string, string> = {};
-    const one = async (id: string) => {
-      const c = details[id]?.item.candidates[choice[id] ?? 0];
-      if (path === 'confirm' && !c) return;
-      try {
-        await api(`/admin/bulk-images/items/${id}/${path}`, { method: 'POST', body: path === 'confirm' ? { pinhuntId: c!.pinhuntId } : {} });
-        patchItem(id, path === 'confirm'
-          ? { status: 'confirmed', matched_pinhunt_id: c!.pinhuntId, matchedTitle: c!.title }
-          : { status: 'skipped' });
-        setTicked((s) => { const n = new Set(s); n.delete(id); return n; });
-      } catch (e) {
-        failed[id] = e instanceof Error ? e.message : 'Failed';
-      }
-    };
-    // A few at a time, so the server isn't flooded.
-    const rest = [...ids];
-    await Promise.all(Array.from({ length: Math.min(4, rest.length) }, async () => {
-      while (rest.length) await one(rest.shift()!);
-    }));
-    setErrors((e) => ({ ...e, ...failed }));
-    setDoing(new Set());
-    setWorking(false);
-    reload();
-  }, [api, details, choice, patchItem, reload]);
-
-  const setTick = (id: string, on: boolean) => setTicked((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
-
-  if (page.length === 0) {
-    return <Text style={[styles.meta, { color: colors.homeMuted }]}>Nothing to review here right now.</Text>;
-  }
-
-  return (
-    <View style={{ gap: 12 }}>
-      <View style={[styles.quickBar, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
-        <Btn kind="primary" icon="check-circle" label={working ? 'Working…' : `Confirm ticked (${tickedOnPage.length})`}
-          onPress={() => run(tickedOnPage.map((i) => i.id), 'confirm')} disabled={working || tickedOnPage.length === 0} />
-        <Btn icon="skip-forward" label={`Skip ticked (${tickedOnPage.length})`}
-          onPress={() => run(tickedOnPage.map((i) => i.id), 'skip')} disabled={working || tickedOnPage.length === 0} />
-        <View style={{ flex: 1 }} />
-        <Pressable onPress={() => setTicked(new Set(page.filter((i) => details[i.id]?.item.candidates.length).map((i) => i.id)))}>
-          <Text style={[styles.meta, { color: colors.homeCoral }]}>Tick all</Text>
-        </Pressable>
-        <Pressable onPress={() => setTicked(new Set())}>
-          <Text style={[styles.meta, { color: colors.homeCoral }]}>Untick all</Text>
-        </Pressable>
-      </View>
-      <Text style={[styles.meta, { color: colors.homeMuted }]}>
-        Showing {page.length} of {queue.length}. Confident matches start ticked — untick any that are wrong, then confirm. The next photos appear as these are done.
-      </Text>
-
-      <View style={styles.grid}>
-        {page.map((it) => {
-          const d = details[it.id];
-          const cands = d?.item.candidates ?? [];
-          const idx = choice[it.id] ?? 0;
-          const c = cands[idx];
-          const ref = c ? (c.imageUrl ?? d?.pinAndPop[c.pinhuntId]?.imageUrl ?? pickPicture(c, d?.pinAndPop ?? {})) : null;
-          const on = ticked.has(it.id);
-          const busyHere = doing.has(it.id);
-          return (
-            <View key={it.id} style={[styles.quickCard, {
-              backgroundColor: colors.homeSurface,
-              borderColor: on ? colors.homeCoral : colors.homeLine,
-              opacity: busyHere ? 0.5 : 1,
-            }]}>
-              <Pressable onPress={() => c && setTick(it.id, !on)} style={styles.quickHead} disabled={!c}>
-                <Feather name={on ? 'check-square' : 'square'} size={18} color={c ? colors.homeCoral : colors.homeLine} />
-                <BandBadge band={it.status === 'unmatched' ? 'none' : it.match_band} confidence={idx === 0 ? it.top_confidence : c?.confidence} />
-                {it.status === 'flagged' && <Text style={[styles.meta, { color: colors.wanted }]}>Flagged</Text>}
-              </Pressable>
-
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                {[it.originalUrl, ref].map((uri, k) => (
-                  <View key={k} style={[styles.quickImg, { backgroundColor: colors.homeAqua, borderColor: colors.homeLine }]}>
-                    {uri ? <Image source={{ uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : (
-                      <View style={styles.center}>
-                        {d || k === 0 ? <Feather name="image" size={18} color={colors.homeMuted} /> : <ActivityIndicator color={colors.homeCoral} />}
-                      </View>
-                    )}
-                  </View>
-                ))}
-              </View>
-              <View style={{ flexDirection: 'row' }}>
-                <Text style={[styles.meta, { color: colors.homeMuted, flex: 1 }]}>Seller photo</Text>
-                <Text style={[styles.meta, { color: colors.homeMuted, flex: 1 }]}>Catalogue pin</Text>
-              </View>
-
-              {c ? (
-                <View style={{ gap: 2 }}>
-                  <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]} numberOfLines={2}>{c.title}</Text>
-                  <Text style={[styles.meta, { color: colors.homeMuted }]} numberOfLines={1}>{[pinFacts(c), c.collection].filter(Boolean).join(' · ')}</Text>
-                </View>
-              ) : (
-                <Text style={[styles.meta, { color: colors.homeMuted }]}>{d ? 'No likely match: create the pin, or open More to search.' : 'Loading…'}</Text>
-              )}
-
-              {cands.length > 1 && (
-                <View style={{ flexDirection: 'row', gap: 4 }}>
-                  {cands.slice(0, 4).map((x, i) => {
-                    const pic = x.imageUrl ?? d?.pinAndPop[x.pinhuntId]?.imageUrl ?? null;
-                    return (
-                      <Pressable key={x.pinhuntId} onPress={() => setChoice((m) => ({ ...m, [it.id]: i }))}
-                        accessibilityRole="button" accessibilityLabel={`Use candidate ${i + 1}: ${x.title}`}
-                        style={[styles.quickThumb, { borderColor: i === idx ? colors.homeCoral : colors.homeLine, backgroundColor: colors.homeAqua }]}>
-                        {pic ? <Image source={{ uri: pic }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : (
-                          <Text style={[styles.meta, { color: colors.homeMuted, textAlign: 'center' }]}>{i + 1}</Text>
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
-
-              {d && !c ? (
-                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                  <Btn kind="primary" icon="plus-circle" label="Create new pin" onPress={() => onCreatePin(it.id, d.listing)} disabled={working} />
-                  <Btn icon="skip-forward" label="Skip" onPress={() => run([it.id], 'skip')} disabled={working} />
-                  <Btn icon="maximize-2" label="More" onPress={() => onOpen(it.id)} disabled={working} />
-                </View>
-              ) : (
-                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                  <Btn kind="primary" icon="check" label="Confirm" onPress={() => run([it.id], 'confirm')} disabled={working || !c} />
-                  <Btn icon="skip-forward" label="Skip" onPress={() => run([it.id], 'skip')} disabled={working} />
-                  <Btn icon="maximize-2" label="More" onPress={() => onOpen(it.id)} disabled={working} />
-                </View>
-              )}
-              {errors[it.id] && <Text style={{ color: colors.destructive, fontSize: 12 }}>{errors[it.id]}</Text>}
-            </View>
-          );
-        })}
-      </View>
     </View>
   );
 }
@@ -1488,9 +1230,14 @@ interface DraftsData { drafts: DraftRow[]; canDraft: number; unmatched: number }
 /**
  * No-match photos: "Make drafts" turns each into a hidden pending-review pin
  * filled from its listing; then one at a time: edit and Approve (pin goes
- * live, photo confirmed to it), "It's this pin" for a duplicate, or Reject.
+ * live, photo confirmed to it), "Yes, this" for a duplicate (held for the
+ * Undo bar like every Yes), or Reject.
  */
-function DraftsPanel({ batchId, reload }: { batchId: string; reload: () => void }) {
+function DraftsPanel({ batchId, reload, undo, onDrafted }: {
+  batchId: string; reload: () => void; undo: UndoState;
+  /** The photos that have a draft, so the No match list doesn't offer them twice. */
+  onDrafted: (itemIds: string[]) => void;
+}) {
   const colors = useColors();
   const api = useApi();
   const [data, setData] = useState<DraftsData | null>(null);
@@ -1507,6 +1254,29 @@ function DraftsPanel({ batchId, reload }: { batchId: string; reload: () => void 
     }
   }, [api, batchId]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { onDrafted((data?.drafts ?? []).map((d) => d.itemId)); }, [data, onDrafted]);
+
+  /** "Yes, this": an existing pin instead of the draft. Leaves now, sent after the Undo bar. */
+  const yesExisting = (c: Candidate) => {
+    const row = data?.drafts[0];
+    if (!row) return;
+    setError(null);
+    setData((d) => d && { ...d, drafts: d.drafts.slice(1) });
+    undo.start({
+      ids: [row.itemId],
+      count: 1,
+      run: async (send) => {
+        try {
+          await api(`/admin/bulk-images/drafts/${encodeURIComponent(row.pin.pinhuntId)}/use-existing`, { method: 'POST', ...send, body: { pinhuntId: c.pinhuntId } });
+        } catch (e) {
+          setError(`Couldn't save the Yes (${e instanceof Error ? e.message : 'failed'}).`);
+          setData((d) => d && { ...d, drafts: [row, ...d.drafts] });
+        }
+        reload();
+      },
+      undo: () => setData((d) => d && { ...d, drafts: [row, ...d.drafts.filter((x) => x.itemId !== row.itemId)] }),
+    });
+  };
 
   const current = data?.drafts[0] ?? null;
   useEffect(() => {
@@ -1610,70 +1380,12 @@ function DraftsPanel({ batchId, reload }: { batchId: string; reload: () => void 
                 </View>
                 <Text style={[styles.meta, { color: colors.homeInk }]} numberOfLines={2}>{c.title}</Text>
                 <Text style={[styles.meta, { color: colors.homeMuted }]} numberOfLines={1}>{[pinFacts(c), c.collection].filter(Boolean).join(' · ')}</Text>
-                <Btn label="It's this pin" onPress={() => act('use-existing', { pinhuntId: c.pinhuntId })} disabled={busy} />
+                <Btn label="Yes, this" onPress={() => yesExisting(c)} disabled={busy} />
               </View>
             ))}
           </View>
         </View>
       )}
-    </View>
-  );
-}
-
-// ── Auto-confirm ─────────────────────────────────────────────────────────────
-
-interface AutoConfirmCounts { eligible: number; confirmed: number; suggested: number; reasons: Record<string, number> }
-
-/**
- * "Auto-confirm N": photos whose 99% match the seller's listing points to as
- * well (server: services/bulkImages/autoConfirm.ts). Counted when the list
- * changes; confirmed in one press, as you.
- */
-function AutoConfirmBar({ batchId, suggested, reload }: { batchId: string; suggested: number; reload: () => void }) {
-  const colors = useColors();
-  const api = useApi();
-  const [counts, setCounts] = useState<AutoConfirmCounts | null>(null);
-  const [working, setWorking] = useState(false);
-  const [done, setDone] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!suggested) { setCounts(null); return; }
-    let live = true;
-    api<AutoConfirmCounts>(`/admin/bulk-images/batches/${batchId}/auto-confirm`, { method: 'POST', body: {} })
-      .then((c) => { if (live) setCounts(c); })
-      .catch(() => { if (live) setCounts(null); });
-    return () => { live = false; };
-  }, [api, batchId, suggested]);
-
-  const run = async () => {
-    setWorking(true);
-    setError(null);
-    try {
-      const r = await api<AutoConfirmCounts>(`/admin/bulk-images/batches/${batchId}/auto-confirm`, { method: 'POST', body: { apply: true } });
-      setDone(r.confirmed);
-      setCounts((c) => c && { ...c, eligible: 0 });
-      reload();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Auto-confirm failed.');
-    } finally {
-      setWorking(false);
-    }
-  };
-
-  if (!counts?.eligible && done === null) return null;
-  return (
-    <View style={[styles.quickBar, { backgroundColor: colors.homeSurface, borderColor: colors.owned }]}>
-      <Feather name="zap" size={16} color={colors.owned} />
-      <Text style={[styles.meta, { color: colors.homeInk, flex: 1, minWidth: 200 }]}>
-        {counts?.eligible
-          ? `${counts.eligible} photo${counts.eligible === 1 ? '' : 's'} matched at 99% or more, and the seller's listing points to the same pin.`
-          : `Auto-confirmed ${done} photo${done === 1 ? '' : 's'}.`}
-      </Text>
-      {!!counts?.eligible && (
-        <Btn kind="primary" icon="check-circle" label={working ? 'Confirming…' : `Auto-confirm ${counts.eligible}`} onPress={run} disabled={working} />
-      )}
-      {error && <Text style={{ color: colors.destructive, fontSize: 12 }}>{error}</Text>}
     </View>
   );
 }
@@ -1714,31 +1426,17 @@ function ListingLine({ listing }: { listing: ListingInfo }) {
 }
 
 /**
- * Confirm the confident suggestions together: each photo beside its match,
- * all ticked; untick any that look wrong, then confirm. Unticked ones stay
+ * Yes to the confident suggestions together: each photo beside its match,
+ * all ticked; untick any that look wrong, then Yes. Unticked ones stay
  * in the one-by-one review. Photos of several pins are never confirmed here.
+ * The caller sends it (POST /batches/:id/confirm-confident) after the Undo bar.
  */
-function ConfidentGrid({ batchId, items, onClose, onDone }: {
-  batchId: string; items: ListItem[]; onClose: () => void; onDone: (confirmedIds: string[]) => void;
+function ConfidentGrid({ items, onClose, onYes }: {
+  items: ListItem[]; onClose: () => void; onYes: (ids: string[]) => void;
 }) {
   const colors = useColors();
-  const api = useApi();
   const [ticked, setTicked] = useState<Set<string>>(() => new Set(items.map((i) => i.id)));
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const go = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      const ids = [...ticked];
-      await api(`/admin/bulk-images/batches/${batchId}/confirm-confident`, { method: 'POST', body: { itemIds: ids } });
-      onDone(ids);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not confirm.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const go = () => onYes([...ticked]);
   return (
     <View style={[styles.card, { borderColor: colors.homeCoral, backgroundColor: colors.homeSurface }]}>
       <Text style={[styles.h3, { color: colors.homeInk }]}>Confident matches ({items.length})</Text>
@@ -1767,28 +1465,19 @@ function ConfidentGrid({ batchId, items, onClose, onDone }: {
         })}
       </View>
       <View style={styles.rowWrap}>
-        <Btn kind="primary" icon="check" label={`Confirm ${ticked.size}`} onPress={go} disabled={busy || ticked.size === 0} />
-        <Btn label="Cancel" onPress={onClose} disabled={busy} />
+        <Btn kind="primary" icon="check" label={`Yes to ${ticked.size}`} onPress={go} disabled={ticked.size === 0} />
+        <Btn label="Cancel" onPress={onClose} />
       </View>
-      {err && <Text style={{ color: colors.destructive, fontSize: 13 }}>{err}</Text>}
     </View>
   );
 }
 
 // ── Which pin is it? ─────────────────────────────────────────────────────────
 
-interface PickList { results: Candidate[]; pinAndPop: Record<string, PinAndPopRef>; total?: number; more?: boolean }
-interface Picks { sets: string[]; lookalikes: Candidate[]; pinAndPop: Record<string, PinAndPopRef>; pictureIndex: boolean }
-
-/** The picture to show for a pin: its catalogue photo, else the admin-only Pin & Pop reference. */
-export function pickPicture(c: Candidate, refs: Record<string, PinAndPopRef>): string | null {
-  return c.imageUrl ?? refs[c.pinhuntId]?.imageUrl ?? null;
-}
-
 /**
- * Correcting a match by picture: the pins that look most like the photo
- * (picture index) and the batch's sets to browse as picture grids. Tap a
- * picture to select it, then "Use this pin". Loaded on request (one picture
+ * Correcting a match by picture (One at a time): the pins that look most like
+ * the photo (picture index) and the batch's sets to browse as picture grids.
+ * Tap a picture to select it, then "Yes, …". Loaded on request (one picture
  * search ≈ $0.0001).
  */
 function WhichPin({ itemId, busy, onUse }: { itemId: string; busy: boolean; onUse: (c: Candidate) => void }) {
@@ -1869,7 +1558,7 @@ function WhichPin({ itemId, busy, onUse }: { itemId: string; busy: boolean; onUs
       <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Which pin is it?</Text>
       {chosen ? (
         <View style={styles.rowWrap}>
-          <Btn kind="primary" icon="check" label={`Use ${chosen.title}`} onPress={() => onUse(chosen)} disabled={busy} />
+          <Btn kind="primary" icon="check" label={`Yes, ${chosen.title}`} onPress={() => onUse(chosen)} disabled={busy} />
           <Text style={[styles.meta, { color: colors.homeMuted }]}>{chosen.pinhuntId} · {chosen.collection}</Text>
         </View>
       ) : (
@@ -2077,7 +1766,7 @@ function PublishPanel({ batchId, items, canPublish, services, publishing, patchI
                 <View style={[styles.pickImg, { backgroundColor: colors.homeAqua }]}>
                   <Image source={{ uri: replace[item.id] }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
                 </View>
-                <Btn label="Keep" onPress={() => setReplace((r) => { const { [item.id]: _, ...rest } = r; return rest; })} />
+                <Btn label="Don't replace" onPress={() => setReplace((r) => { const { [item.id]: _, ...rest } = r; return rest; })} />
                 <Btn kind="danger" label="Replace" onPress={() => publish(item, true)} disabled={busyId === item.id} />
               </View>
             ) : (
@@ -2092,7 +1781,7 @@ function PublishPanel({ batchId, items, canPublish, services, publishing, patchI
         ))}
       </View>
       {cropping && (
-        <CropModal item={cropping} onClose={() => setCropping(null)}
+        <CropModal keepLabel="Use the same match" item={cropping} onClose={() => setCropping(null)}
           onDone={() => { patchItem(cropping.id, { status: 'confirmed' }); setCropping(null); reload(); }} />
       )}
     </View>
@@ -2201,7 +1890,7 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
                   onPress={() => run(`/admin/bulk-images/items/${item.id}/retry`, { allowSmall: true })} />
               )}
               {item.status !== 'failed'
-                ? <Btn icon="rotate-ccw" label="Back to review" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${item.id}/reopen`)} />
+                ? <Btn icon="rotate-ccw" label="Back to Check" disabled={busy} onPress={() => run(`/admin/bulk-images/items/${encodeURIComponent(item.id)}/reopen`)} />
                 : isTooSmall(item)
                   // Retrying would only stop again: skip it, or "Use anyway" above.
                   ? <Btn icon="x" label="Skip" disabled={busy}
@@ -2211,14 +1900,128 @@ function ProblemsPanel({ batchId, items, reload }: { batchId: string; items: Lis
           ))}
         </View>
       ))}
-      {cropping && <CropModal item={cropping} onClose={() => setCropping(null)} onDone={() => { setCropping(null); reload(); }} />}
+      {cropping && <CropModal keepLabel="Use the same match" item={cropping} onClose={() => setCropping(null)} onDone={() => { setCropping(null); reload(); }} />}
+    </View>
+  );
+}
+
+/**
+ * Problems (#1055): photos with no match first (draft pins made from the
+ * seller's listing, then the rest, each with Find pin, Create new pin and
+ * Skip), then failed and skipped photos grouped by reason.
+ */
+function ProblemsView({ batchId, items, patchItem, reload, undo, onCreatePin }: {
+  batchId: string; items: ListItem[]; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void;
+  undo: UndoState; onCreatePin: (itemId: string, listing: ListingInfo | null | undefined) => void;
+}) {
+  const colors = useColors();
+  const [drafted, setDrafted] = useState<ReadonlySet<string>>(() => new Set());
+  const onDrafted = useCallback((ids: string[]) => setDrafted(new Set(ids)), []);
+  const unmatched = items.filter((i) => i.status === 'unmatched' && !undo.hidden.has(i.id));
+  const others = items.filter((i) => (i.status === 'failed' || i.status === 'skipped') && !undo.hidden.has(i.id));
+  return (
+    <View style={{ gap: 16 }}>
+      {unmatched.length > 0 && (
+        <View style={{ gap: 10 }}>
+          <Text style={[styles.h3, { color: colors.homeInk }]}>No match ({unmatched.length})</Text>
+          <DraftsPanel batchId={batchId} reload={reload} undo={undo} onDrafted={onDrafted} />
+          <NoMatchList items={unmatched.filter((i) => !drafted.has(i.id))} patchItem={patchItem} reload={reload} undo={undo} onCreatePin={onCreatePin} />
+        </View>
+      )}
+      {(others.length > 0 || unmatched.length === 0) && (
+        <View style={{ gap: 10 }}>
+          {unmatched.length > 0 && <Text style={[styles.h3, { color: colors.homeInk }]}>Failed and skipped ({others.length})</Text>}
+          <ProblemsPanel batchId={batchId} items={items} reload={reload} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Photos the matcher found nothing for (and no draft covers): find the pin, create it, or skip the photo. */
+function NoMatchList({ items, patchItem, reload, undo, onCreatePin }: {
+  items: ListItem[]; patchItem: (id: string, p: Partial<ListItem>) => void; reload: () => void;
+  undo: UndoState; onCreatePin: (itemId: string, listing: ListingInfo | null | undefined) => void;
+}) {
+  const colors = useColors();
+  const api = useApi();
+  const [find, setFind] = useState<FindPinTarget | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [cropping, setCropping] = useState<ListItem | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  if (!items.length) return null;
+
+  const detailOf = (it: ListItem) => api<ItemDetail>(`/admin/bulk-images/items/${encodeURIComponent(it.id)}`);
+  const openFind = async (it: ListItem) => {
+    setOpening(it.id);
+    const detail = await detailOf(it).catch(() => undefined);
+    setOpening(null);
+    setFind({ item: it, detail });
+  };
+  const fail = (id: string, e: unknown) => setErrors((x) => ({ ...x, [id]: e instanceof Error ? e.message : 'Something went wrong.' }));
+  const setState = async (id: string, path: 'skip' | 'flag') => {
+    setFind(null);
+    try {
+      await api(`/admin/bulk-images/items/${encodeURIComponent(id)}/${path}`, { method: 'POST', body: {} });
+      patchItem(id, { status: path === 'skip' ? 'skipped' : 'flagged' });
+      reload();
+    } catch (e) { fail(id, e); }
+  };
+  /** A pin found for a no-match photo: Yes straight away (there is no card to tick), with Undo. */
+  const yes = (it: ListItem, c: Candidate) => {
+    setFind(null);
+    undo.start({
+      ids: [it.id],
+      count: 1,
+      run: async (send) => {
+        try {
+          await api(`/admin/bulk-images/items/${encodeURIComponent(it.id)}/confirm`, { method: 'POST', ...send, body: { pinhuntId: c.pinhuntId, method: 'manual_search' } });
+          patchItem(it.id, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
+        } catch (e) { fail(it.id, e); }
+        reload();
+      },
+    });
+  };
+  const create = async (it: ListItem) => onCreatePin(it.id, (await detailOf(it).catch(() => undefined))?.listing);
+
+  return (
+    <View style={{ gap: 8 }}>
+      {items.map((it) => (
+        <View key={it.id} style={[styles.problem, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
+          <View style={[styles.altImg, { backgroundColor: colors.homeTeal }]}>
+            {it.originalUrl ? <Image source={{ uri: it.originalUrl }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}
+          </View>
+          <View style={styles.problemText}>
+            <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]} numberOfLines={2}>{it.original_filename ?? it.id}</Text>
+            {errors[it.id] ? <Text style={[styles.meta, { color: colors.destructive }]}>{errors[it.id]}</Text> : null}
+          </View>
+          <Btn kind="primary" icon="search" label={opening === it.id ? 'Opening…' : 'Find pin'} onPress={() => openFind(it)} disabled={!!opening} />
+          <Btn icon="plus-circle" label="Create new pin" onPress={() => create(it)} />
+          <Btn icon="skip-forward" label="Skip photo" onPress={() => setState(it.id, 'skip')} />
+        </View>
+      ))}
+      <BulkFindPinSheet
+        target={find}
+        onClose={() => setFind(null)}
+        onPick={(c) => find && yes(find.item, c)}
+        onCreate={() => { if (find) { const f = find; setFind(null); onCreatePin(f.item.id, f.detail?.listing); } }}
+        onCrop={() => { if (find) { const f = find; setFind(null); setTimeout(() => setCropping(f.item), Platform.OS === 'ios' ? 350 : 0); } }}
+        onSkip={() => find && setState(find.item.id, 'skip')}
+        onFlag={() => find && setState(find.item.id, 'flag')}
+      />
+      {cropping && (
+        <CropModal keepLabel="Use the same match" item={{ id: cropping.id, originalUrl: cropping.originalUrl, pixian_calls: cropping.pixian_calls }}
+          onClose={() => setCropping(null)}
+          onDone={(r) => { if (r?.status === 'uploaded') patchItem(cropping.id, { status: 'uploaded' }); setCropping(null); reload(); }} />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: 16, gap: 14, paddingBottom: 48, maxWidth: 1100, width: '100%', alignSelf: 'center' },
+  content: { padding: 16, gap: 14, paddingBottom: 96, maxWidth: 1100, width: '100%', alignSelf: 'center' },
+  undoFloat: { position: 'absolute', left: 16, right: 16, bottom: 16 },
   meta: { fontSize: 12, fontFamily: 'Inter_400Regular', lineHeight: 17 },
   h3: { fontSize: 16, fontFamily: 'Inter_600SemiBold' },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -2249,16 +2052,10 @@ const styles = StyleSheet.create({
   pickImg: { width: '100%', aspectRatio: 1, borderRadius: radius.sm, overflow: 'hidden' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   quickBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: radius.md, padding: 10 },
-  quickCard: { width: 220, maxWidth: '100%', borderWidth: 2, borderRadius: radius.lg, padding: 10, gap: 6 },
-  quickHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  quickImg: { flex: 1, aspectRatio: 1, borderWidth: 1, borderRadius: radius.md, overflow: 'hidden' },
-  quickThumb: { width: 40, height: 40, borderWidth: 2, borderRadius: radius.sm, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   gridCard: { width: 300, maxWidth: '100%' },
   // Wraps: on a phone the buttons go under the text instead of squeezing it to nothing.
   problem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: radius.md, padding: 10 },
   problemText: { flex: 1, minWidth: 180, gap: 2 },
-  stageTrack: { flexDirection: 'row', height: 8, borderRadius: 999, overflow: 'hidden' },
-  stageChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   stageDot: { width: 8, height: 8, borderRadius: 4 },
   thumb: { width: 104, borderWidth: 1, borderRadius: radius.md, padding: 5, gap: 2 },
   thumbImg: { width: '100%', height: 64, borderRadius: radius.sm, overflow: 'hidden' },

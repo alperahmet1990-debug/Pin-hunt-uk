@@ -60,7 +60,7 @@ import { cropFromSource, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFo
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
 import { createPipelineDeps } from "../services/bulkImages/deps";
-import { listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
+import { countPublishedPhotos, listPublishedPhotos, TakeDownError, takeDownPhoto } from "../services/bulkImages/publishedPhotos";
 import {
   confirmPhoto, confirmPin, loadPhotoQueue, loadPinQueue, pagePhotos, pagePins, photoCounts, pinCounts,
   removePhoto, removePin, REVIEW_STATES, ReviewError, undoDecision, type ReviewState,
@@ -1192,10 +1192,15 @@ router.get("/admin/bulk-images/published", guard, async (req, res) => {
     const db = getServiceClient();
     const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0);
     const flaggedOnly = req.query.filter !== "all";
-    const { photos, nextOffset } = await listPublishedPhotos(db, { flaggedOnly, offset });
+    // The first page also carries the total that went live (Live photos' "All" count).
+    const [{ photos, nextOffset }, total] = await Promise.all([
+      listPublishedPhotos(db, { flaggedOnly, offset }),
+      offset === 0 ? countPublishedPhotos(db) : Promise.resolve(undefined),
+    ]);
     const urls = await signed(db, photos.flatMap((p) => [p.item.original_path, p.state === "live" ? "" : p.item.cleaned_path ?? ""]));
     res.json({
       nextOffset,
+      ...(total !== undefined ? { total } : {}),
       photos: photos.map((p) => ({
         id: p.item.id,
         batchId: p.item.batch_id,

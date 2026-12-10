@@ -7,7 +7,7 @@ import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import { ASKED_KEY, askOnce, forgetDevice, LAST_USER_KEY, pushRoute, registerIfAllowed, TOKEN_KEY } from '@/lib/pushNotifications';
+import { ASKED_KEY, askOnce, forgetDevice, LAST_USER_KEY, PUSH_REQUEST_TIMEOUT_MS, pushRoute, registerIfAllowed, TOKEN_KEY } from '@/lib/pushNotifications';
 
 const mockPush = jest.fn();
 let mockNavKey: string | undefined = 'root';
@@ -305,5 +305,23 @@ describe('late sign-out and unsaved registration', () => {
     expect(await registerIfAllowed('access-1')).toBe(false);
     expect(fetchMock.mock.calls.map((c) => c[1].method)).toEqual(['POST', 'DELETE']);
     setItem.mockRestore();
+  });
+
+  it('a stalled registration is given up after the time limit, and undone', async () => {
+    perm().mockResolvedValue(granted) as never;
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementationOnce((_u: string, init: { signal: AbortSignal }) => new Promise((_r, reject) => {
+        init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+      }));
+      const registering = registerIfAllowed('access-1');
+      await jest.advanceTimersByTimeAsync(PUSH_REQUEST_TIMEOUT_MS + 10);
+      expect(await registering).toBe(false);
+      expect(fetchMock.mock.calls.map((c) => c[1].method)).toEqual(['POST', 'DELETE']);
+      expect(fetchMock.mock.calls[0][1].signal).toBeDefined();
+      expect(fetchMock.mock.calls[1][1].signal).toBeDefined();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

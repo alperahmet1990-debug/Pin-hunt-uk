@@ -99,13 +99,15 @@ export async function registerIfAllowed(accessToken: string | undefined): Promis
     await ensureAndroidChannel();
     const token = await deviceToken();
     if (!token) return false;
-    const res = await fetch(`${API_BASE}/push/tokens`, {
+    // Set before sending: a request cut off by the time limit may still have
+    // landed, so the catch below undoes it either way.
+    posted = token;
+    const res = await fetchWithin(`${API_BASE}/push/tokens`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ token, platform: Platform.OS }),
     });
     if (!res.ok) return false;
-    posted = token;
     if (signOuts !== started) {
       // Signed out while this was in flight: take the token off that account
       // again (its access token is still valid for a short while).
@@ -168,9 +170,22 @@ export async function askOnce(token?: string): Promise<boolean> {
   }
 }
 
+/** A push-token request is given up after this long, so none hangs on a stalled network. */
+export const PUSH_REQUEST_TIMEOUT_MS = 8000;
+
+async function fetchWithin(url: string, init: RequestInit): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PUSH_REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function removeOnServer(token: string, accessToken: string): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/push/tokens`, {
+    const res = await fetchWithin(`${API_BASE}/push/tokens`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),

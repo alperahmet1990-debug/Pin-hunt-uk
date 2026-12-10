@@ -101,6 +101,8 @@ export function queuePushes(admins: AdminProfile[], totals: { appCreator: number
 export async function checkBoardBatch(store: AdminAlertStore, scanId: string, now = Date.now()): Promise<AdminPush | null> {
   const board = await store.board(scanId);
   if (!board || board.mode !== "catalogue_capture") return null;
+  // Only someone who is an admin now: a demoted uploader gets no admin pushes.
+  if (!(await store.admins()).some((a) => a.id === board.createdBy)) return null;
   if ((await store.processingBoards(board.createdBy)) > 0) return null;
   const since = (await store.lastBatchPushAt(board.createdBy)) ?? new Date(now - FIRST_BATCH_WINDOW_MS).toISOString();
   const boards = await store.finishedBoardsSince(board.createdBy, since);

@@ -64,6 +64,15 @@ describe("board batch push", () => {
     });
   });
 
+  it("never to an uploader who is no longer an admin", async () => {
+    const store = new FakeStore();
+    store.boards.set("b1", { id: "b1", createdBy: ADMIN, mode: "catalogue_capture" });
+    store.finished = [board("b1")];
+    store.adminList = [{ id: CREATOR, isAppCreator: true }];
+    expect(await checkBoardBatch(store, "b1", NOW)).toBeNull();
+    expect(store.queued).toEqual([]);
+  });
+
   it("waits while any board of the batch is still processing", async () => {
     const store = new FakeStore();
     store.boards.set("b1", { id: "b1", createdBy: ADMIN, mode: "catalogue_capture" });

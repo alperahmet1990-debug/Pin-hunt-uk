@@ -103,8 +103,10 @@ const CHANGED = '#E0A100';
 /** What saving reported: the photo's status, and whether it can be matched again from the new crop. */
 export interface CropResult { status: string; canRematch?: boolean }
 
-export function CropModal({ item, onClose, onDone }: {
+export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current match' }: {
   item: CropItem; onClose: () => void; onDone: (result?: CropResult) => void;
+  /** The button that closes after saving without matching again (the batch screen says "Use the same match"). */
+  keepLabel?: string;
 }) {
   const colors = useColors();
   const api = useAdminFetch();
@@ -217,7 +219,7 @@ export function CropModal({ item, onClose, onDone }: {
               </Text>
               {error && <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text>}
               <View style={styles.rowWrap}>
-                <Btn label="Keep current match" onPress={() => onDone(saved)} disabled={busy} />
+                <Btn label={keepLabel} onPress={() => onDone(saved)} disabled={busy} />
                 <Btn primary icon="refresh-cw" label={busy ? 'Matching…' : 'Match from new crop'} onPress={matchAgain} disabled={busy} />
               </View>
             </>

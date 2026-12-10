@@ -21,7 +21,7 @@
  *   GET  /admin/bulk-images/batches/:id/drafts      draft pins for no-match photos (services/bulkImages/drafts.ts)
  *   POST /admin/bulk-images/batches/:id/drafts      make drafts for no-match photos with a listing
  *   POST /admin/bulk-images/drafts/:pinhuntId/approve | use-existing { pinhuntId } | reject
- *   POST /admin/bulk-images/batches/:id/auto-confirm { apply? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
+ *   POST /admin/bulk-images/batches/:id/auto-confirm { apply?, onlyIds? }  99% matches the seller's listing agrees with (services/bulkImages/autoConfirm.ts)
  * Seller photos (read only)
  *   GET  /admin/bulk-images/seller-photos/sellers   sellers with photo counts by status
  *   GET  /admin/bulk-images/seller-photos           ?seller=&status=&check=&main=1&q=&offset=  one page
@@ -74,7 +74,7 @@ import { lookalikePins } from "../services/pictureIndex/search";
 import { pictureIndexConfigured } from "../services/pictureIndex/vertex";
 import { batchSets, cleanSetList, learnBatchSet, readStats, rematchUndecided, SetInputError, updateBatchStats } from "../services/bulkImages/batchStats";
 import { cleanDraftEdits, draftFromListing, newPinhuntId, type DraftListing } from "../services/bulkImages/drafts";
-import { ambiguousTopN, autoConfirmTarget, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
+import { ambiguousTopN, autoConfirmTarget, MAX_ONLY_IDS, parseOnlyIds, pickAutoConfirm, autoConfirmVerdict, type AutoConfirmListing } from "../services/bulkImages/autoConfirm";
 import { AUTOMATION_PAUSED_CODE, AUTOMATION_PAUSED_MESSAGE, bulkAutomationPaused } from "../services/bulkImages/automation";
 import { ACCURACY_COOLDOWN_MS, ANSWERED_STATUSES, batchAccuracyRunning, MAX_CHECKED, startBatchAccuracyCheck } from "../services/bulkImages/accuracy";
 import { cleanQuery, listSellerPhotos, listSellers, parseCheck, parseStatus } from "../services/bulkImages/sellerPhotos";
@@ -770,6 +770,8 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
   try {
     // Counting what would be confirmed still works while paused; applying doesn't.
     const apply = (req.body ?? {}).apply === true;
+    const onlyIds = parseOnlyIds((req.body ?? {}).onlyIds);
+    if (onlyIds === "invalid") { res.status(400).json({ error: `onlyIds must be a list of up to ${MAX_ONLY_IDS} photo ids` }); return; }
     if (apply && refusePaused(res)) return;
     const db = getServiceClient();
     const batch = await loadBatch(String(req.params.id));
@@ -805,7 +807,8 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
     }
     let confirmed = 0;
     if (apply) {
-      for (const { row, pinhuntId, via } of ready) {
+      // onlyIds: the photos the admin was shown; ones matched since wait for the next check.
+      for (const { row, pinhuntId, via } of pickAutoConfirm(ready, onlyIds)) {
         const nextStatus = row.cleaned_path ? "cleaned" : "confirmed";
         const { data: done, error: upErr } = await db.from("bulk_image_items").update({
           status: nextStatus, failed_stage: null, error: null,
@@ -821,7 +824,7 @@ router.post("/admin/bulk-images/batches/:id/auto-confirm", guard, async (req: Ad
       }
       if (confirmed) void kick(batch.id, ["clean"]).catch(() => {});
     }
-    res.json({ eligible: ready.length, confirmed, reasons, suggested: rows.length, viaVagueTitle: ready.filter((r) => r.via === "ambiguous_top_n").length });
+    res.json({ eligible: ready.length, eligibleIds: ready.map((r) => r.row.id), confirmed, reasons, suggested: rows.length, viaVagueTitle: ready.filter((r) => r.via === "ambiguous_top_n").length });
   } catch (err) { fail(res, err); }
 });
 

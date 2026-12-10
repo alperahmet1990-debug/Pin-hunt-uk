@@ -296,6 +296,18 @@ describe('Yes and Undo', () => {
     expect(confirms()).toHaveLength(0);
     unmount();
     await waitFor(() => expect(confirms()).toHaveLength(1));
+    // Sent as the screen goes, so it asks the browser to finish it (keepalive).
+    expect(confirms()[0][1]).toMatchObject({ keepalive: true });
+  });
+
+  it('only a Yes sent as the screen goes uses keepalive; others and plain requests do not', async () => {
+    jest.useFakeTimers();
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await yesBar(1));
+    await passUndo();
+    expect(confirms()).toHaveLength(1);
+    expect(confirms()[0][1]).not.toHaveProperty('keepalive');
+    expect(fetchMock.mock.calls.every(([, i]) => !i?.keepalive)).toBe(true);
   });
 
   it('sure matches the listing agrees with: a green banner, "Yes to all N", sent after the Undo bar', async () => {

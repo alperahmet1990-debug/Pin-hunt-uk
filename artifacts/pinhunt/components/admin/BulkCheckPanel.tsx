@@ -127,11 +127,11 @@ export function BulkCheckPanel({
     undo.start({
       ids: picks.map((p) => p.id),
       count: picks.length,
-      run: async () => {
+      run: async (send) => {
         await eachLimited(picks, 4, async ({ id, c, manual }) => {
           try {
             await api(`/admin/bulk-images/items/${encodeURIComponent(id)}/confirm`, {
-              method: 'POST', body: { pinhuntId: c.pinhuntId, ...(manual ? { method: 'manual_search' } : {}) },
+              method: 'POST', ...send, body: { pinhuntId: c.pinhuntId, ...(manual ? { method: 'manual_search' } : {}) },
             });
             patchItem(id, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
           } catch (e) {

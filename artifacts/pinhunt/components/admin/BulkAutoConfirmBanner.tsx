@@ -52,11 +52,11 @@ export function AutoConfirmBanner({ batchId, suggested, reload, undo }: {
     undo.start({
       ids: shown ?? [],
       count: n,
-      run: async () => {
+      run: async (send) => {
         try {
           // onlyIds: exactly the photos the admin said yes to; ones matched since wait for the next count.
           await api(`/admin/bulk-images/batches/${encodeURIComponent(batchId)}/auto-confirm`, {
-            method: 'POST',
+            method: 'POST', ...send,
             body: shown ? { apply: true, onlyIds: shown } : { apply: true },
           });
           if (shown) setSent((s) => new Set([...s, ...shown]));

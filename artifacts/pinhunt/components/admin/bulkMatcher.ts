@@ -114,16 +114,16 @@ export function openLink(url: string) {
 export function useApi() {
   const { session } = useAuth();
   const token = session?.access_token;
-  return useCallback(async <T,>(path: string, init?: { method?: string; body?: unknown }): Promise<T> => {
+  return useCallback(async <T,>(path: string, init?: { method?: string; body?: unknown } & SendOptions): Promise<T> => {
     const body = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
     const method = init?.method ?? 'GET';
     const res = await fetch(`${API_BASE}${path}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       body,
-      // A Yes held for the Undo bar is sent when the web page closes: keepalive lets the
-      // browser finish it after the page is gone (bodies over 64 KB can't use it).
-      ...(method !== 'GET' && (body?.length ?? 0) < 60_000 ? { keepalive: true } : {}),
+      // Only a held Yes sent as the page or screen closes asks for keepalive (useUndoableAction),
+      // so the browser can finish it after the page is gone (bodies over 64 KB can't use it).
+      ...(init?.keepalive && method !== 'GET' && (body?.length ?? 0) < 60_000 ? { keepalive: true } : {}),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error ?? `Request failed (${res.status})`), { status: res.status, data });
@@ -230,13 +230,17 @@ export function listingReason(c: Candidate | undefined, listing: ListingInfo | n
 /** How long "N confirmed · Undo" stays before the answer is sent. */
 export const UNDO_MS = 6_000;
 
+/** How a held answer is sent: with keepalive only when it goes out as the page or screen closes. */
+export interface SendOptions { keepalive?: boolean }
+const ON_EXIT: SendOptions = { keepalive: true };
+
 export interface UndoableAction {
   /** Photos that leave the list at once (and come back on Undo). */
   ids: string[];
   /** "N confirmed". */
   count: number;
   /** Sends the answer: runs when the bar expires, on the next answer, or when the screen closes. */
-  run: () => Promise<void>;
+  run: (send: SendOptions) => Promise<void>;
   /** Puts back anything the caller changed locally (photos in `ids` come back by themselves). */
   undo?: () => void;
 }
@@ -261,20 +265,20 @@ export function useUndoableAction(delay = UNDO_MS) {
     });
   }, []);
 
-  const commit = useCallback(() => {
+  const commit = useCallback((send: SendOptions = {}) => {
     const cur = current.current;
     if (!cur) return;
     current.current = null;
     clearTimeout(cur.timer);
     setPending(null);
     // Photos stay hidden until their answer is saved (or fails and comes back).
-    void cur.action.run().catch(() => {}).finally(() => release(cur.action.ids));
+    void cur.action.run(send).catch(() => {}).finally(() => release(cur.action.ids));
   }, [release]);
 
   const start = useCallback((action: UndoableAction) => {
     commit();
     if (action.ids.length) setHidden((s) => new Set([...s, ...action.ids]));
-    current.current = { action, timer: setTimeout(commit, delay) };
+    current.current = { action, timer: setTimeout(() => commit(), delay) };
     setPending(action);
   }, [commit, delay]);
 
@@ -290,11 +294,12 @@ export function useUndoableAction(delay = UNDO_MS) {
 
   // Leaving the screen sends what's waiting; so does closing the web page.
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return () => commit();
-    window.addEventListener('beforeunload', commit);
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return () => commit(ON_EXIT);
+    const onUnload = () => commit(ON_EXIT);
+    window.addEventListener('beforeunload', onUnload);
     return () => {
-      window.removeEventListener('beforeunload', commit);
-      commit();
+      window.removeEventListener('beforeunload', onUnload);
+      commit(ON_EXIT);
     };
   }, [commit]);
 

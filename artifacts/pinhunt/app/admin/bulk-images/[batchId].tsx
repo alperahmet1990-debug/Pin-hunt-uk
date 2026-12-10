@@ -960,9 +960,9 @@ function OneAtATimePanel({ batchId, items, patchItem, reload, bulkPaused = false
     undo.start({
       ids: [id],
       count: 1,
-      run: async () => {
+      run: async (send) => {
         try {
-          await api(`/admin/bulk-images/items/${encodeURIComponent(id)}/confirm`, { method: 'POST', body: { pinhuntId: c.pinhuntId, method } });
+          await api(`/admin/bulk-images/items/${encodeURIComponent(id)}/confirm`, { method: 'POST', ...send, body: { pinhuntId: c.pinhuntId, method } });
           detailCache.current.delete(id);
           patchItem(id, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
         } catch (e) {
@@ -1074,9 +1074,9 @@ function OneAtATimePanel({ batchId, items, patchItem, reload, bulkPaused = false
             undo.start({
               ids,
               count: ids.length,
-              run: async () => {
+              run: async (send) => {
                 try {
-                  await api(`/admin/bulk-images/batches/${encodeURIComponent(batchId)}/confirm-confident`, { method: 'POST', body: { itemIds: ids } });
+                  await api(`/admin/bulk-images/batches/${encodeURIComponent(batchId)}/confirm-confident`, { method: 'POST', ...send, body: { itemIds: ids } });
                   ids.forEach((id) => patchItem(id, { status: 'confirmed' }));
                 } catch (e) {
                   setActionError(`Couldn't save the Yes (${e instanceof Error ? e.message : 'failed'}). They're back in Check.`);
@@ -1265,9 +1265,9 @@ function DraftsPanel({ batchId, reload, undo, onDrafted }: {
     undo.start({
       ids: [row.itemId],
       count: 1,
-      run: async () => {
+      run: async (send) => {
         try {
-          await api(`/admin/bulk-images/drafts/${encodeURIComponent(row.pin.pinhuntId)}/use-existing`, { method: 'POST', body: { pinhuntId: c.pinhuntId } });
+          await api(`/admin/bulk-images/drafts/${encodeURIComponent(row.pin.pinhuntId)}/use-existing`, { method: 'POST', ...send, body: { pinhuntId: c.pinhuntId } });
         } catch (e) {
           setError(`Couldn't save the Yes (${e instanceof Error ? e.message : 'failed'}).`);
           setData((d) => d && { ...d, drafts: [row, ...d.drafts] });
@@ -1973,9 +1973,9 @@ function NoMatchList({ items, patchItem, reload, undo, onCreatePin }: {
     undo.start({
       ids: [it.id],
       count: 1,
-      run: async () => {
+      run: async (send) => {
         try {
-          await api(`/admin/bulk-images/items/${encodeURIComponent(it.id)}/confirm`, { method: 'POST', body: { pinhuntId: c.pinhuntId, method: 'manual_search' } });
+          await api(`/admin/bulk-images/items/${encodeURIComponent(it.id)}/confirm`, { method: 'POST', ...send, body: { pinhuntId: c.pinhuntId, method: 'manual_search' } });
           patchItem(it.id, { status: 'confirmed', matched_pinhunt_id: c.pinhuntId, matchedTitle: c.title });
         } catch (e) { fail(it.id, e); }
         reload();

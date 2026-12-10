@@ -124,6 +124,7 @@ Record the result on #411 for UK and on a new note for US. Update `docs/market-d
 | `SOLDGRAPH_ENABLED` | `true` |
 | `MARKET_VALUATION_V2_ENABLED` | `true` |
 | `MARKET_VALUATION_PUBLISHED_MARKETS` | `UK` or `UK,US`: only markets that passed the pilot |
+| `MARKET_VALUATION_MIN_BAND` | Optional: `medium` hides low-confidence values, which in the 10 Dec census mostly rested on one sale (#914). Unset = no minimum |
 | `MARKET_PRICE_REQUEST_ENABLED` | `true` |
 | `MARKET_PRICE_REQUEST_USER_DAILY` | optional, default `5` |
 | `MARKET_PRICE_REQUEST_GLOBAL_DAILY` | optional, default `50` (about 100 credits a day at most) |

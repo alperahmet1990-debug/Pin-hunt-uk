@@ -207,6 +207,19 @@ describe("GET /api/pins/:pinId/market-valuations", () => {
     expect(us.body.primaryMarket).toBe("US");
   });
 
+  it("MARKET_VALUATION_MIN_BAND leaves out markets whose value is below it (#914)", async () => {
+    sb.valuations = {
+      data: [row({ confidence_band: "low", confidence_score: 30 }), row({ market: "US", currency: "USD", confidence_band: "medium", confidence_score: 60 })],
+      error: null,
+    };
+    vi.stubEnv("MARKET_VALUATION_MIN_BAND", "medium");
+    const res = await get();
+    expect(res.body.valuations.map((v: { market: string }) => v.market)).toEqual(["US"]);
+    expect(res.body.primaryMarket).toBe("US");
+    vi.stubEnv("MARKET_VALUATION_MIN_BAND", "high");
+    expect((await get()).body).toMatchObject({ primaryMarket: null, valuations: [] });
+  });
+
   it("never returns values built before region provenance (older method versions)", async () => {
     sb.valuations = {
       data: [row({ method_version: "v2.0" }), row({ market: "FR", currency: "EUR", method_version: "v2.1" }), row({ market: "US", currency: "USD", method_version: "" })],

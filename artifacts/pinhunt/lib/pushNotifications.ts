@@ -79,13 +79,13 @@ async function ensureAndroidChannel(): Promise<void> {
   }).catch(() => {});
 }
 
+/** Bumped by every sign-out, so a registration that was in flight can tell. */
+let signOuts = 0;
+
 /**
  * Registers this device for the signed-in account if permission is granted.
  * Never asks. Returns whether a token was saved.
  */
-/** Bumped by every sign-out, so a registration that was in flight can tell. */
-let signOuts = 0;
-
 export async function registerIfAllowed(accessToken: string | undefined): Promise<boolean> {
   if (!accessToken || !pushSupported()) return false;
   const started = signOuts;

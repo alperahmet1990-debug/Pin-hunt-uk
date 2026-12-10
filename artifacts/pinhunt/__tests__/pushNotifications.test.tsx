@@ -16,9 +16,10 @@ jest.mock('expo-router', () => ({
   useRootNavigationState: () => (mockNavKey ? { key: mockNavKey } : undefined),
 }));
 
+let mockLoading = false;
 let mockSession: { access_token: string; user: { id: string } } | null = null;
 jest.mock('@/context/AuthContext', () => ({
-  useAuth: () => ({ session: mockSession }),
+  useAuth: () => ({ session: mockSession, loading: mockLoading }),
 }));
 
 import { PushNotificationsHandler } from '@/components/PushNotificationsHandler';
@@ -36,6 +37,7 @@ beforeEach(async () => {
   fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ registered: true }) });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   mockSession = null;
+  mockLoading = false;
   mockNavKey = 'root';
   perm().mockReset().mockResolvedValue({ granted: false, canAskAgain: true, status: 'undetermined' });
 });
@@ -218,6 +220,20 @@ describe('PushNotificationsHandler', () => {
     mockSession = { access_token: 'access-2', user: { id: 'u2' } };
     await act(async () => { await rerender(<PushNotificationsHandler />); });
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('while the session is still being restored, nothing is released', async () => {
+    await AsyncStorage.setItem(TOKEN_KEY, TOKEN);
+    mockLoading = true;
+    const { rerender } = await render(<PushNotificationsHandler />);
+    await act(async () => { await Promise.resolve(); });
+    expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+    // The session comes back: the phone stays registered.
+    mockSession = { access_token: 'access-1', user: { id: 'u1' } };
+    mockLoading = false;
+    await act(async () => { await rerender(<PushNotificationsHandler />); });
+    expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem(TOKEN_KEY)).toBe(TOKEN);
   });
 
   it('a session that ended without signing out: the token left behind is released', async () => {

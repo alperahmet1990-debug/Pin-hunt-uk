@@ -19,12 +19,12 @@ jest.mock('@/context/AuthContext', () => ({ useAuth: () => ({ session: { access_
 jest.mock('@/utils/bulkImageUpload', () => ({ filesToUploads: () => [], pickPhotos: async () => [], uploadAll: async () => {} }));
 
 const photo = (id: string, extra: Record<string, unknown> = {}) => ({
-  itemId: id, batchId: 'B', seller: 'DisneyPinLocators23', pinhuntId: `PHUK-${id}`, pinTitle: `Pin ${id}`,
+  itemId: id, batchId: 'B', seller: 'SampleSellerA', pinhuntId: `PHUK-${id}`, pinTitle: `Pin ${id}`,
   pinImageUrl: `https://cdn/${id}.jpg`, live: true, hasEarlierPhoto: false, publishedAt: '2026-12-07T10:00:00Z',
   listingTitle: `Listing ${id}`, listingUrl: `https://www.ebay.com/itm/${id}`, state: 'to_review', note: null, reviewedAt: null, ...extra,
 });
 const SUMMARY = {
-  photos: { to_review: 2, confirmed: 1, removed: 0, waiting: 1, bySeller: { DisneyPinLocators23: 1, QualityPins4U: 1 } },
+  photos: { to_review: 2, confirmed: 1, removed: 0, waiting: 1, bySeller: { SampleSellerA: 1, SampleSellerB: 1 } },
   pins: { to_review: 1, confirmed: 0, removed: 0 },
   bulkAutomationPaused: true,
 };
@@ -43,9 +43,9 @@ beforeEach(() => {
       return Promise.resolve({ ok: false, status: f.status, json: () => Promise.resolve(f.body) });
     }
     const body = u.includes('/review/summary') ? SUMMARY
-      : u.includes('/review/photos?state=to_review') ? { total: 2, nextOffset: null, photos: [photo('a'), photo('b', { seller: 'QualityPins4U', hasEarlierPhoto: true })] }
+      : u.includes('/review/photos?state=to_review') ? { total: 2, nextOffset: null, photos: [photo('a'), photo('b', { seller: 'SampleSellerB', hasEarlierPhoto: true })] }
       : u.includes('/review/photos?state=confirmed') ? { total: 1, nextOffset: null, photos: [photo('c', { state: 'confirmed', note: null, reviewedAt: '2026-12-09T10:00:00Z' })] }
-      : u.includes('/review/waiting') ? { total: 1, photos: [{ itemId: 'w', batchId: 'B', seller: 'DisneyPinLocators23', status: 'cleaned', pinhuntId: 'PHUK-W', pinTitle: 'Pin w', pinHasPhoto: true, listingTitle: null, listingUrl: null, confirmedAt: null, originalUrl: 'https://signed/w.jpg', cleanedUrl: 'https://signed/w-clean.jpg' }] }
+      : u.includes('/review/waiting') ? { total: 1, photos: [{ itemId: 'w', batchId: 'B', seller: 'SampleSellerA', status: 'cleaned', pinhuntId: 'PHUK-W', pinTitle: 'Pin w', pinHasPhoto: true, listingTitle: null, listingUrl: null, confirmedAt: null, originalUrl: 'https://signed/w.jpg', cleanedUrl: 'https://signed/w-clean.jpg' }] }
       : u.includes('/review/pins?state=to_review') ? { total: 1, nextOffset: null, pins: [{ pinId: 'n1', pinhuntId: 'PHUK-N1', title: 'Witch Minnie', imageUrl: null, collection: 'Halloween', releaseYear: 2025, createdAt: '2026-12-05T10:00:00Z', listingUrl: 'https://www.ebay.com/itm/9', listingTitle: 'Witch Minnie LE 2000', hidden: false, state: 'to_review', note: null, reviewedAt: null }] }
       : u.includes('/review/pins?state=') ? { total: 0, nextOffset: null, pins: [] }
       : u.includes('/review/photos?state=') ? { total: 0, nextOffset: null, photos: [] }
@@ -74,8 +74,8 @@ describe('Live photos · eBay, to check', () => {
   it('filters by seller and by state', async () => {
     await render(<EbayReviewPanel />);
     await screen.findByText('Pin a');
-    await fireEvent.press(screen.getByText('QualityPins4U · 1'));
-    await waitFor(() => expect(calls('seller=QualityPins4U')).toHaveLength(1));
+    await fireEvent.press(screen.getByText('SampleSellerB · 1'));
+    await waitFor(() => expect(calls('seller=SampleSellerB')).toHaveLength(1));
     await fireEvent.press(screen.getByText('Kept · 1'));
     expect(await screen.findByText('Pin c')).toBeTruthy();
     expect(screen.getByText('Undo')).toBeTruthy();

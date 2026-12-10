@@ -23,7 +23,7 @@ import ReviewBatchScreen from '../app/admin/review-batch';
 
 const seller = (id: string, batchId = 'b-1'): ReviewItem => ({
   lane: 'seller_matches', id, createdAt: null, title: `Pin ${id}`, theirImageUrl: null,
-  pin: { pinhuntId: `PHUK-${id}`, title: `Pin ${id}`, imageUrl: null }, confidence: 0.96, source: 'Seller: Dream499', context: { batchId },
+  pin: { pinhuntId: `PHUK-${id}`, title: `Pin ${id}`, imageUrl: null }, confidence: 0.96, source: 'Seller: SampleSellerC', context: { batchId },
 });
 const board = (id: string): ReviewItem => ({
   lane: 'board_photos', id, createdAt: null, title: `Crop ${id}`, theirImageUrl: null,

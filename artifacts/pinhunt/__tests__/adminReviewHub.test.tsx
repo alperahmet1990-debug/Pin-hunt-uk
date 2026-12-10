@@ -34,7 +34,7 @@ const summary = {
 };
 const seller = (id: string, title: string) => ({
   lane: 'seller_matches', id, createdAt: null, title, theirImageUrl: 'https://x/their.jpg',
-  pin: { pinhuntId: `PHUK-${id}`, title, imageUrl: null }, confidence: 0.94, source: 'Seller: Dream499',
+  pin: { pinhuntId: `PHUK-${id}`, title, imageUrl: null }, confidence: 0.94, source: 'Seller: SampleSellerC',
   context: { batchId: 'b', suggestions: [{ pinhuntId: `PHUK-${id}`, title, imageUrl: null, confidence: 0.94 }, { pinhuntId: 'PHUK-5', title: 'Kuzco 2025', imageUrl: null, confidence: 0.61 }] },
 });
 const photo = { lane: 'contributed_photos', id: 'img-1', createdAt: null, title: 'Maleficent', theirImageUrl: 'https://x/m.jpg', pin: { pinhuntId: 'PHUK-2', title: 'Maleficent', imageUrl: null }, confidence: null, source: 'Collector @sam', context: {} };
@@ -88,7 +88,7 @@ describe('Review card', () => {
     await render(<ReviewRunScreen />);
     expect(await screen.findByText('Seller photo 1 of 2')).toBeTruthy();
     expect(screen.getByText('Stitch Hidden Disney 2026')).toBeTruthy();
-    expect(screen.getByText('Matched 94% · no photo yet · Seller: Dream499')).toBeTruthy();
+    expect(screen.getByText('Matched 94% · no photo yet · Seller: SampleSellerC')).toBeTruthy();
     expect(screen.getByText('Kuzco 2025 · 61%')).toBeTruthy();
     expect(screen.getByTestId('their-photo')).toBeTruthy();
     expect(screen.getByText('PHUK-1')).toBeTruthy();

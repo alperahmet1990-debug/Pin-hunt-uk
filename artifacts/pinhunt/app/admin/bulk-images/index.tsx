@@ -14,8 +14,9 @@
  *   Live photos   one card into app/admin/bulk-images/live.tsx, with Today,
  *                 To check and Published (matcher photos live on pin pages).
  *
- * Every number comes from existing endpoints (GET /batches, /published-today,
- * /review/summary); see utils/bulkMatcherHome.ts.
+ * The numbers come from GET /batches, /published-today, /review/summary and
+ * the `total` on the first page of GET /published?filter=all (left off the
+ * tile when the server doesn't send it); see utils/bulkMatcherHome.ts.
  * API: artifacts/api-server/src/routes/bulk-images.ts.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';

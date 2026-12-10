@@ -1,7 +1,9 @@
 /**
  * Bulk Image Matcher home (app/admin/bulk-images/index.tsx) and Live photos
  * (app/admin/bulk-images/live.tsx): the numbers they show, worked out from
- * what the existing endpoints already return. No new API fields.
+ * what the endpoints return. The Published / "All N" total is the `total` on
+ * the first page of GET /admin/bulk-images/published?filter=all
+ * (fetchPublishedTotal in components/admin/live/PublishedPhotosPanel.tsx).
  *
  * A batch summary comes from GET /admin/bulk-images/batches
  * (routes/bulk-images.ts `summarise`): grouped totals plus `counts` per

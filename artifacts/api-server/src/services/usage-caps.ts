@@ -72,6 +72,23 @@ async function isUncapped(db: SupabaseClient, userId: string): Promise<boolean> 
   return Boolean((data as { is_admin?: boolean } | null)?.is_admin);
 }
 
+/**
+ * True only when the server can confirm the user is an admin
+ * (profiles.is_admin, read with the service key). Fails CLOSED: no service
+ * key, or any database error, means false. For admin-only extras such as the
+ * scan's diagnostics (scanDiagnostics.ts).
+ */
+export async function isAdminUser(userId: string): Promise<boolean> {
+  const db = usageClient();
+  if (!db) return false;
+  try {
+    return await isUncapped(db, userId);
+  } catch (err) {
+    console.warn("[usage-caps] admin check failed, treating as not admin:", err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
 async function countSince(db: SupabaseClient, table: string, userCol: string, userId: string, extra?: [string, string]) {
   let q = db.from(table).select("id", { count: "exact", head: true })
     .eq(userCol, userId)

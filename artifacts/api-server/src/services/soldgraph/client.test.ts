@@ -307,10 +307,29 @@ describe("soldgraph client", () => {
       expect(defaultSoldgraphBudget({ SOLDGRAPH_MONTHLY_LIMIT: "-5" })).toEqual({ limitCredits: 100, hardStop: true });
     });
 
-    it("counting rule: searches cost 1, polls and cache hits cost 0", () => {
+    it("counting rule: searches and cache hits cost 1, polls cost 0 (Soldgraph docs, 11 Dec 2026)", () => {
       expect(soldgraphCreditsForCall("search")).toBe(1);
       expect(soldgraphCreditsForCall("poll")).toBe(0);
-      expect(soldgraphCreditsForCall("cache_hit")).toBe(0);
+      expect(soldgraphCreditsForCall("cache_hit")).toBe(1);
+    });
+
+    it("a search Soldgraph answers from its cache is still recorded as 1 credit", async () => {
+      const { client, store } = setup([res(200, { ...complete(), cached: true }, { "x-cache": "HIT" })]);
+      await client.search("ebay/sold", { q: "x" });
+      expect(store.records).toHaveLength(1);
+      expect(store.records[0]).toMatchObject({ status: "complete", credits: 1 });
+      expect((await store.getMonthUsage(MONTH)).credits).toBe(1);
+    });
+
+    it("uses a caller's Idempotency-Key for the first page only", async () => {
+      const { client, calls, store } = setup([
+        res(200, complete([{ id: "1" }], { next_page: "2" })),
+        res(200, complete([{ id: "2" }])),
+      ]);
+      await client.search("ebay/sold", { q: "x" }, { maxPages: 2, idempotencyKey: "ledger-key-1" });
+      expect(idem(calls[0].init)).toBe("ledger-key-1");
+      expect(idem(calls[1].init)).toBe("uuid-1");
+      expect(store.records.map((r) => r.idempotencyKey)).toEqual(["ledger-key-1", "uuid-1"]);
     });
 
     it("fails closed when the usage store errors", async () => {

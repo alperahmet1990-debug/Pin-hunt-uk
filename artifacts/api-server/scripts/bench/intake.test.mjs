@@ -115,4 +115,39 @@ describe("intake", () => {
       expect(fs.existsSync(path.join(dir, "_intake", "manifest.json"))).toBe(false);
     } finally { exit.mockRestore(); err.mockRestore(); fetchSpy.mockRestore(); }
   });
+  it("--catalogue refusal stops intake even when exit returns (no-op exit)", async () => {
+    fs.writeFileSync(path.join(dir, "PHUK-00000005.jpg"), await photo(7));
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      await expect(intake({ folder: dir, catalogue: "production", leakDistance: 6 }, { env: {}, log: () => {} })).rejects.toThrow();
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(fs.readdirSync(path.join(dir, "_intake", "photos"))).toEqual([]);
+      expect(fs.existsSync(path.join(dir, "_intake", "manifest.json"))).toBe(false);
+    } finally { exit.mockRestore(); err.mockRestore(); fetchSpy.mockRestore(); }
+  });
+
+  it("--catalogue with the guard passing but the database marker mismatched: no pins lookup, no photos, no manifest", async () => {
+    fs.writeFileSync(path.join(dir, "PHUK-00000005.jpg"), await photo(7));
+    const ref = "bbbbbbbbbbbbbbbbbbbb";
+    const env = { PINHUNT_ENV: "production", STAGING_PROJECT_REF: "aaaaaaaaaaaaaaaaaaaa", PRODUCTION_PROJECT_REF: ref, SUPABASE_URL: `https://${ref}.supabase.co`, SUPABASE_SERVICE_ROLE_KEY: "test-key" };
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    // The database says it is staging.
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => ({
+      ok: true, status: 200, headers: { get: () => null }, json: async () => "staging", text: async () => '"staging"',
+    }));
+    try {
+      await expect(intake({ folder: dir, catalogue: "production", leakDistance: 6 }, { env, log: () => {} })).rejects.toThrow(/says it is "staging"/);
+      expect(exit).toHaveBeenCalledWith(1);
+      const urls = fetchSpy.mock.calls.map(([u]) => String(u));
+      expect(urls.length).toBeGreaterThan(0);
+      expect(urls.every((u) => u.includes("/rpc/pinhunt_environment"))).toBe(true);
+      expect(fs.readdirSync(path.join(dir, "_intake", "photos"))).toEqual([]);
+      expect(fs.existsSync(path.join(dir, "_intake", "manifest.json"))).toBe(false);
+    } finally { exit.mockRestore(); err.mockRestore(); log.mockRestore(); fetchSpy.mockRestore(); }
+  });
 });

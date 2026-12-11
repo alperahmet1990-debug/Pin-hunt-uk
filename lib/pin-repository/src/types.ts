@@ -492,6 +492,41 @@ export interface WallPhotoDetail extends WallPhoto {
   ownerAvatarUrl?: string;
 }
 
+/** Likes and comments on one wall photo (migration 120). */
+export interface WallPhotoSocial {
+  likeCount: number;
+  /** Comments the viewer can see (blocked authors are left out). */
+  commentCount: number;
+  likedByMe: boolean;
+}
+
+/** A comment on a wall photo (migration 120). */
+export interface WallPhotoComment {
+  id: string;
+  authorId: string;
+  authorUsername?: string;
+  authorAvatarUrl?: string;
+  body: string;
+  createdAt: string;
+}
+
+/** Admin review: one reported wall photo, or one reported comment on it. */
+export interface ReportedWallContent {
+  photoId: string;
+  /** Set when the report is about a comment rather than the photo. */
+  commentId?: string;
+  imagePath: string;
+  commentBody?: string;
+  /** Who posted the reported photo or comment. */
+  authorId: string;
+  authorUsername?: string;
+  authorAvatarUrl?: string;
+  contentCreatedAt: string;
+  reportCount: number;
+  reasons: string[];
+  latestReportAt: string;
+}
+
 export interface AddWallPhotoInput {
   imagePath: string;
   caption?: string;

@@ -34,6 +34,7 @@ import {
   userReportLabel,
 } from '@/utils/blockedUsers';
 import { formatDate, type HomeMarket } from '@/utils/format';
+import { WallReportsSection } from '@/components/admin/WallReportsSection';
 import { useNow } from '@/hooks/useNow';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 
@@ -111,11 +112,14 @@ export default function CommunityModerationScreen() {
   const [suspensions, setSuspensions] = useState<UserSuspension[]>([]);
   const [suspendReason, setSuspendReason] = useState('');
   const [suspensionBusy, setSuspensionBusy] = useState<string | null>(null);
+  // Reported wall photos/comments (migration 120) reload with the rest.
+  const [wallReportsKey, setWallReportsKey] = useState(0);
 
   const botPad = Platform.OS === 'web' ? 24 : insets.bottom + 16;
 
   const load = useCallback(async (isRefresh = false) => {
     if (!repo) { setLoading(false); return; }
+    setWallReportsKey(k => k + 1);
     try {
       if (isRefresh) setRefreshing(true); else setLoading(true);
       setError(null);
@@ -477,6 +481,7 @@ export default function CommunityModerationScreen() {
             data={displayPosts}
             ListHeaderComponent={
               <View style={{ gap: 12 }}>
+                <WallReportsSection repo={repo} refreshKey={wallReportsKey} />
                 {suspensions.length > 0 && (
                   <View style={{ gap: 8 }} testID="admin-suspensions">
                     <Text style={[styles.sectionHeading, { color: colors.homeMuted }]}>

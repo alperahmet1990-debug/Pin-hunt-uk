@@ -39,6 +39,9 @@ import type {
   WallPhoto,
   WallPhotoDetail,
   AddWallPhotoInput,
+  WallPhotoSocial,
+  WallPhotoComment,
+  ReportedWallContent,
   GetAllSubmissionsInput,
   GetForTradeInventoryInput,
   GetNearbyCollectorsInput,
@@ -458,6 +461,28 @@ function rowToWallPhoto(r: WallRow): WallPhoto {
     id: r.id,
     imagePath: r.image_path,
     caption: r.caption ?? undefined,
+    createdAt: r.created_at,
+  };
+}
+
+type WallSocialRow = { like_count: number; comment_count: number; liked_by_me: boolean };
+
+function rowToWallSocial(r: WallSocialRow): WallPhotoSocial {
+  return { likeCount: Number(r.like_count), commentCount: Number(r.comment_count), likedByMe: r.liked_by_me === true };
+}
+
+type WallCommentRow = {
+  id: string; author_id: string; author_username: string | null; author_avatar_url: string | null;
+  body: string; created_at: string;
+};
+
+function rowToWallComment(r: WallCommentRow): WallPhotoComment {
+  return {
+    id: r.id,
+    authorId: r.author_id,
+    authorUsername: r.author_username ?? undefined,
+    authorAvatarUrl: r.author_avatar_url ?? undefined,
+    body: r.body,
     createdAt: r.created_at,
   };
 }
@@ -2182,6 +2207,98 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     if (error) throw new Error(error.message);
     const row = (data as { image_path: string }[] | null)?.[0];
     return row?.image_path ?? null;
+  }
+
+  // ── Wall likes, comments and reports (migration 120) ─────────────────────
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private wallRpc(name: string, args: Record<string, unknown>): Promise<{ data: any; error: { code?: string; message: string } | null }> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (this.client as any).rpc(name, args);
+  }
+
+  async getWallPhotoSocial(photoId: string): Promise<WallPhotoSocial | null> {
+    const { data, error } = await this.wallRpc('get_wall_photo_social', { p_photo: photoId });
+    if (error) {
+      if (isMissingFunctionError(error)) return null;
+      throw new Error(error.message);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as WallSocialRow | undefined;
+    return row ? rowToWallSocial(row) : null;
+  }
+
+  async setWallPhotoLike(photoId: string, liked: boolean): Promise<WallPhotoSocial> {
+    const { data, error } = await this.wallRpc('set_wall_photo_like', { p_photo: photoId, p_liked: liked });
+    if (error) throw new Error(error.message);
+    const row = (Array.isArray(data) ? data[0] : data) as WallSocialRow | undefined;
+    if (!row) throw new Error('Photo not available.');
+    return rowToWallSocial(row);
+  }
+
+  async getWallPhotoComments(photoId: string): Promise<WallPhotoComment[]> {
+    const { data, error } = await this.wallRpc('get_wall_photo_comments', { p_photo: photoId });
+    if (error) {
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    return ((data ?? []) as WallCommentRow[]).map(rowToWallComment);
+  }
+
+  async addWallPhotoComment(photoId: string, body: string): Promise<WallPhotoComment> {
+    const { data, error } = await this.wallRpc('add_wall_photo_comment', { p_photo: photoId, p_body: body });
+    if (error) throw new Error(error.message);
+    const row = (Array.isArray(data) ? data[0] : data) as WallCommentRow | undefined;
+    if (!row) throw new Error('Could not add the comment.');
+    return rowToWallComment(row);
+  }
+
+  async deleteWallPhotoComment(commentId: string): Promise<void> {
+    const { data, error } = await this.wallRpc('delete_wall_photo_comment', { p_comment: commentId });
+    if (error) throw new Error(error.message);
+    if (data === false) throw new Error('Could not delete the comment.');
+  }
+
+  async reportWallContent(input: { photoId: string; commentId?: string; reason?: string }): Promise<void> {
+    const { error } = await this.wallRpc('report_wall_content', {
+      p_photo: input.photoId,
+      p_comment: input.commentId ?? null,
+      p_reason: input.reason ?? null,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async getReportedWallContent(): Promise<ReportedWallContent[]> {
+    const { data, error } = await this.wallRpc('get_reported_wall_content', {});
+    if (error) {
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    type Row = {
+      photo_id: string; comment_id: string | null; image_path: string; comment_body: string | null;
+      author_id: string; author_username: string | null; author_avatar_url: string | null;
+      content_created_at: string; report_count: number; reasons: string[] | null; latest_report_at: string;
+    };
+    return ((data ?? []) as Row[]).map(r => ({
+      photoId: r.photo_id,
+      commentId: r.comment_id ?? undefined,
+      imagePath: r.image_path,
+      commentBody: r.comment_body ?? undefined,
+      authorId: r.author_id,
+      authorUsername: r.author_username ?? undefined,
+      authorAvatarUrl: r.author_avatar_url ?? undefined,
+      contentCreatedAt: r.content_created_at,
+      reportCount: Number(r.report_count),
+      reasons: r.reasons ?? [],
+      latestReportAt: r.latest_report_at,
+    }));
+  }
+
+  async dismissWallReports(input: { photoId: string; commentId?: string }): Promise<void> {
+    const { error } = await this.wallRpc('dismiss_wall_reports', {
+      p_photo: input.photoId,
+      p_comment: input.commentId ?? null,
+    });
+    if (error) throw new Error(error.message);
   }
 
   async getTraderRating(userId: string): Promise<{ positive: number; total: number }> {

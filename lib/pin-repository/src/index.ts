@@ -62,6 +62,9 @@ export type {
   WallPhoto,
   WallPhotoDetail,
   AddWallPhotoInput,
+  WallPhotoSocial,
+  WallPhotoComment,
+  ReportedWallContent,
   GetForTradeInventoryInput,
   // Community (migration 007_community)
   CommunityPost,

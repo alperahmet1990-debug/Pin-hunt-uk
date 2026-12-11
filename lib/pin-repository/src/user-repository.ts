@@ -24,6 +24,9 @@ import type {
   WallPhoto,
   WallPhotoDetail,
   AddWallPhotoInput,
+  WallPhotoSocial,
+  WallPhotoComment,
+  ReportedWallContent,
   GetForTradeInventoryInput,
   GetNearbyCollectorsInput,
   GetPotentialTradesInput,
@@ -555,6 +558,32 @@ export interface IUserPinRepository {
 
   /** Remove a wall photo (owner, or an admin). Returns the removed image path. */
   deleteWallPhoto(id: string): Promise<string | null>;
+
+  // ── Wall likes, comments and reports (migration 120) ───────────────────────
+
+  /** Like/comment counts and whether I liked it; null when not visible or 120 is missing. */
+  getWallPhotoSocial(photoId: string): Promise<WallPhotoSocial | null>;
+
+  /** Like or unlike a photo; returns the new counts. */
+  setWallPhotoLike(photoId: string, liked: boolean): Promise<WallPhotoSocial>;
+
+  /** Comments on a photo, oldest first. Authors with a block either way are left out. */
+  getWallPhotoComments(photoId: string): Promise<WallPhotoComment[]>;
+
+  /** Add a comment (trimmed, 1–500 characters). */
+  addWallPhotoComment(photoId: string, body: string): Promise<WallPhotoComment>;
+
+  /** Delete a comment: its author, the photo's owner, or an admin. */
+  deleteWallPhotoComment(commentId: string): Promise<void>;
+
+  /** Report a photo (no commentId) or one of its comments. Repeat reports are ignored. */
+  reportWallContent(input: { photoId: string; commentId?: string; reason?: string }): Promise<void>;
+
+  /** Admins: open wall reports, grouped per photo or comment, newest first. */
+  getReportedWallContent(): Promise<ReportedWallContent[]>;
+
+  /** Admins: clear the reports on a photo (no commentId) or one comment. */
+  dismissWallReports(input: { photoId: string; commentId?: string }): Promise<void>;
 
   // ── Community posts ────────────────────────────────────────────────────────
 

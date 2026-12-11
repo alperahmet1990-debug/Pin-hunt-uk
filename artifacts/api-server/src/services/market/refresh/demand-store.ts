@@ -71,7 +71,7 @@ const str = (v: unknown) => (typeof v === "string" ? v : null);
 /** Load candidates for the asking sources' markets. Read-only. */
 export async function loadDemandCandidates(
   db: SupabaseClient,
-  opts: { now: number; sources: readonly string[]; caps?: Partial<typeof DEMAND_LOAD_CAPS> },
+  opts: { now: number; sources: readonly string[]; caps?: Partial<Record<keyof typeof DEMAND_LOAD_CAPS, number>> },
 ): Promise<DemandLoad> {
   const caps = { ...DEMAND_LOAD_CAPS, ...opts.caps };
   const infos = opts.sources.map(id => askingSourceInfo(id)).filter((s): s is NonNullable<typeof s> => s !== undefined);

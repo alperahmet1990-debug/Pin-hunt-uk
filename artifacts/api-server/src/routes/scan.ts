@@ -29,6 +29,7 @@ import { alwaysCompare, referencePlan, richReferenceCount, shouldCompare, verify
 import { pinAndPopReferenceImages } from "../services/scanReferenceImages";
 import { cachedResult, imageHash, isAdminUser, recordUsage, withinDailyCap } from "../services/usage-caps";
 import { createScanTrace, diagnosticsRequested, scanLogFields } from "../services/scanDiagnostics";
+import { DEFAULT_SCAN_RANK_MAX_CANDIDATES, scanRankImageDetail, scanRankMaxCandidates } from "../services/scanConfig";
 import { isScanId, recordScanOutcome } from "../services/scan-outcomes";
 import { randomUUID } from "node:crypto";
 
@@ -116,8 +117,11 @@ export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | nul
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
-/** Catalogue candidates searched per scan (the board scanner's cap). */
-export const SCAN_MAX_CANDIDATES = 150;
+/**
+ * Catalogue candidates searched per scan (the board scanner's cap), by
+ * default. SCAN_RANK_MAX_CANDIDATES changes it (services/scanConfig.ts).
+ */
+export const SCAN_MAX_CANDIDATES = DEFAULT_SCAN_RANK_MAX_CANDIDATES;
 /** Pins the picture index adds to the candidates (closest first). */
 export const SCAN_LOOKALIKES = 30;
 /** Of those, the closest few always get a place in the picture check. */
@@ -377,14 +381,20 @@ router.post("/scan/identify", requireUser, async (req, res) => {
   // Per-stage timings (#349), logged once per scan however it ends.
   const timer = createStageTimer();
   const pictureSearch = scanPictureSearchOn();
+  // Benchmark switches (services/scanConfig.ts); unset = as before.
+  const maxCandidates = scanRankMaxCandidates();
+  const rankImageDetail = scanRankImageDetail();
   const trace = createScanTrace({
     describeModel: scanDescribeModel(),
     scanModel: SCAN_MODEL,
     reasoningEffort: scanReasoningEffort(),
+    describeEffort: scanReasoningEffort(process.env, "describe"),
+    rankEffort: scanReasoningEffort(process.env, "rank"),
+    verifyEffort: scanReasoningEffort(process.env, "verify"),
     alwaysCompare: alwaysCompare(),
     maxReferences: richReferenceCount(),
-    candidateCap: SCAN_MAX_CANDIDATES,
-    rankImageDetail: "high",
+    candidateCap: maxCandidates,
+    rankImageDetail,
     pictureSearch,
   });
   trace.pictureIndexOn(pictureSearch);
@@ -467,7 +477,7 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
           ],
         },
       ],
-    }, { timeout: budget.timeoutFor(DESCRIBE_MAX_MS, RANK_RESERVE_MS), maxRetries: 0 }))).catch((err: unknown) => {
+    }, { timeout: budget.timeoutFor(DESCRIBE_MAX_MS, RANK_RESERVE_MS), maxRetries: 0 })), "describe").catch((err: unknown) => {
       if (!isUpstreamTimeout(err)) throw err;
       skipped.push("describe");
       return null;
@@ -535,7 +545,7 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
     const photoCharacter = description.characters[0]?.trim();
     const [found, withPhotos] = await Promise.all([
       findBoardCandidates(
-        candidateRepository ?? repository, description, scanTextTerms(describedText, visionSignals, visionTerms), SCAN_MAX_CANDIDATES,
+        candidateRepository ?? repository, description, scanTextTerms(describedText, visionSignals, visionTerms), maxCandidates,
         [], lookalikes,
       ),
       photoCharacter && photoCharacter.length >= 2
@@ -552,10 +562,10 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
         : Promise.resolve([] as CataloguePin[]),
     ]);
     // The pins with photos take reserved places at the end, so the list the
-    // ranking reads never grows past SCAN_MAX_CANDIDATES.
+    // ranking reads never grows past the cap (maxCandidates).
     const foundIds = new Set(found.map((p) => p.id));
     const photoExtras = withPhotos.filter((p) => !foundIds.has(p.id)).slice(0, SCAN_PHOTO_PEERS_SEARCHED);
-    const catalogue = [...found.slice(0, SCAN_MAX_CANDIDATES - photoExtras.length), ...photoExtras];
+    const catalogue = [...found.slice(0, Math.max(0, maxCandidates - photoExtras.length)), ...photoExtras].slice(0, maxCandidates);
     timer.mark("candidates");
     const lookalikeIds = new Set(lookalikes.map((p) => p.id));
     trace.candidates(catalogue.map((p) => p.id), catalogue.filter((p) => lookalikeIds.has(p.id)).length, photoExtras.length);
@@ -620,7 +630,7 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
               type: "image_url",
               image_url: {
                 url: `data:${mimeType};base64,${imageBase64}`,
-                detail: "high",
+                detail: rankImageDetail,
               },
             },
             {
@@ -630,10 +640,10 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
           ],
         },
       ],
-    }, { timeout: rankTimeout, maxRetries: 0 })));
+    }, { timeout: rankTimeout, maxRetries: 0 })), "rank");
 
     timer.mark("rank");
-    trace.call("rank", SCAN_MODEL, rankEffort, ["high"], response);
+    trace.call("rank", SCAN_MODEL, rankEffort, [rankImageDetail], response);
     const raw = response.choices[0]?.message?.content ?? "[]";
 
     let matches: ScanMatch[] = [];
@@ -820,7 +830,7 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
               },
               { role: "user", content: refContent },
             ],
-          }, { timeout: verifyTimeout, maxRetries: 0 })));
+          }, { timeout: verifyTimeout, maxRetries: 0 })), "verify");
           trace.call("verify", SCAN_MODEL, verifyEffort, ["high", ...withImages.map((_, i) => (i < plan.highDetail ? "high" : "low"))], verifyResp);
 
           const vraw = verifyResp.choices[0]?.message?.content ?? "[]";

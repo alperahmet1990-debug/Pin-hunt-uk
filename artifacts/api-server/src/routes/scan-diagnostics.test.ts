@@ -150,3 +150,28 @@ describe("scan diagnostics gating", () => {
     expect(raw.length).toBeLessThan(800);
   });
 });
+
+describe("benchmark switches in the scan", () => {
+  it("unset: the ranking gets the photo at high detail, low effort everywhere, up to 150 candidates", async () => {
+    mockCalls();
+    await scan();
+    expect(create.mock.calls[1][0].messages[1].content[0].image_url.detail).toBe("high");
+    expect(create.mock.calls.map((c) => c[0].reasoning_effort)).toEqual(["low", "low", "low"]);
+    expect(timingsLine().cands).toBeLessThanOrEqual(150);
+  });
+
+  it("set: rank detail, candidate cap and per-stage effort follow the env", async () => {
+    vi.stubEnv("SCAN_RANK_IMAGE_DETAIL", "low");
+    vi.stubEnv("SCAN_RANK_MAX_CANDIDATES", "3");
+    vi.stubEnv("OPENAI_SCAN_RANK_REASONING_EFFORT", "minimal");
+    vi.stubEnv("OPENAI_SCAN_VERIFY_REASONING_EFFORT", "medium");
+    state.admin = true;
+    mockCalls();
+    const res = await scan({ header: true });
+    expect(create.mock.calls[1][0].messages[1].content[0].image_url.detail).toBe("low");
+    expect(create.mock.calls.map((c) => c[0].reasoning_effort)).toEqual(["low", "minimal", "medium"]);
+    expect(res.body.diagnostics.candidates.count).toBe(3);
+    expect(res.body.diagnostics.config).toMatchObject({ candidateCap: 3, rankImageDetail: "low", rankEffort: "minimal" });
+    expect(res.body.diagnostics.calls[1].imageDetail).toEqual(["low"]);
+  });
+});

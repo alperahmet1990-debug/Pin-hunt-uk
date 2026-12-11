@@ -36,8 +36,9 @@
 --      photo's owner, never for their own action, never across a block or
 --      from a suspended account:
 --        - a comment: "<name>" / 'commented on your photo: "<preview>"'
---        - a like: at most one push per photo per hour ("<name> liked your
---          photo."), so a popular photo doesn't buzz all day.
+--        - a like: at most one like push per owner per hour, however many
+--          photos or likers ("<name> liked your photo."), so likes can't be
+--          used to flood someone with notifications.
 --      Tapping opens the photo (data.wallPhotoId). A failure to queue never
 --      stops the like or comment.
 --
@@ -80,6 +81,14 @@ begin
   end if;
   if to_regclass('public.push_outbox') is null then
     raise exception 'Migration 114 is not applied (push_outbox missing). Nothing was changed.';
+  end if;
+  -- Section 4 rewrites the push kind list. Refuse if a migration after 116
+  -- (other than this one) added a kind, rather than silently dropping it.
+  if (select coalesce(array_agg(distinct m[1] order by m[1]), '{}')
+        from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') m
+       where c.conname = 'push_outbox_kind_check' and c.conrelid = 'public.push_outbox'::regclass)
+     not in ('{admin,message,trade}'::text[], '{admin,message,trade,wall}'::text[]) then
+    raise exception 'push_outbox_kind_check is not the 116 list (message, trade, admin). Add the new kinds to section 4, then re-run. Nothing was changed.';
   end if;
 end $$;
 
@@ -313,7 +322,8 @@ begin
     'New like',
     left(coalesce(v_name, 'A collector') || ' liked your photo.', 200),
     jsonb_build_object('wallPhotoId', new.photo_id),
-    'wall-like:' || new.photo_id || ':' || to_char(date_trunc('hour', now() at time zone 'utc'), 'YYYYMMDDHH24')
+    -- At most one like push per owner per UTC hour, however many photos or likers.
+    'wall-like:' || v_owner || ':' || to_char(date_trunc('hour', now() at time zone 'utc'), 'YYYYMMDDHH24')
   )
   on conflict (dedupe_key) do nothing;
   return new;

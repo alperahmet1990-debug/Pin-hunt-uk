@@ -92,6 +92,17 @@ begin
   if to_regprocedure('public.is_admin()') is null then
     raise exception 'is_admin() is missing (002). Nothing was changed.';
   end if;
+  -- Section 1b rewrites the account-deletion bucket list. Refuse if a later
+  -- migration added a bucket this copy doesn't know, rather than dropping it.
+  if exists (
+    select 1
+      from pg_proc p, regexp_matches(p.prosrc, '''([a-z0-9_-]+)''', 'g') m
+     where p.oid = 'public.list_account_storage_objects(uuid)'::regprocedure
+       and m[1] not in ('avatars', 'community-photos', 'pin-submissions', 'pin-contributed-images',
+                        'pin-contributed-raw', 'user-pin-images', 'scan-images', 'wall-photos')
+  ) then
+    raise exception 'list_account_storage_objects lists a bucket 123 does not know. Add it to section 1b, then re-run. Nothing was changed.';
+  end if;
 end $$;
 
 create schema if not exists pinhunt_private;

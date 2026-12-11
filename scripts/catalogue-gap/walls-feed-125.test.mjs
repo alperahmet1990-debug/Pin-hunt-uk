@@ -80,7 +80,7 @@ test("feed: newest first, public and unblocked only, own photos included", async
   assert.deepEqual(page.map(r => r.id), [photos.owner1], "keyset paging");
 });
 
-test("pushes: a comment to the owner, never their own; likes at most once an hour per photo", async () => {
+test("pushes: a comment to the owner, never their own; at most one like push per owner per hour", async () => {
   await comment(U.fan, photos.owner1, "Love   this\\nboard");
   await comment(U.owner, photos.owner1, "Thanks!");
   await like(U.fan, photos.owner1);
@@ -91,8 +91,9 @@ test("pushes: a comment to the owner, never their own; likes at most once an hou
   assert.deepEqual(rows.map(r => [r.recipient_id, r.actor_id, r.kind, r.title, r.body, r.data.wallPhotoId]), [
     [U.owner, U.fan, "wall", "Fiona", 'commented on your photo: "Love this\\nboard"', photos.owner1],
     [U.owner, U.fan, "wall", "New like", "Fiona liked your photo.", photos.owner1],
-    [U.owner, U.fan, "wall", "New like", "Fiona liked your photo.", photos.owner2],
   ]);
+  // The like on another of the owner's photos in the same hour adds no push.
+  assert.equal((await d.query(`select count(*)::int as n from public.wall_photo_likes where photo_id = $1`, [photos.owner2])).rows[0].n, 1);
 });
 
 test("pushes: none from suspended accounts", async () => {
@@ -153,4 +154,59 @@ test("re-running 123, 124 and 125 succeeds and keeps every photo, like, comment 
   await d.exec(read("supabase/migrations/124_wall_likes_comments.sql"));
   await d.exec(read("supabase/migrations/125_walls_feed_and_activity.sql"));
   assert.deepEqual(await counts(), before);
+});
+
+test("124: likes are capped at 300 an hour, and unliking then re-liking still counts", async () => {
+  const events = async () => (await d.query(`select count(*)::int as n from public.wall_like_events where user_id = $1`, [U.other])).rows[0].n;
+  await as(U.other, `select * from public.set_wall_photo_like($1, false)`, [photos.owner2]);
+  const start = await events();
+  await like(U.other, photos.owner2);
+  await as(U.other, `select * from public.set_wall_photo_like($1, false)`, [photos.owner2]);
+  await like(U.other, photos.owner2);
+  assert.equal(await events(), start + 2, "each new like is logged, even of the same photo");
+  await like(U.other, photos.owner2);
+  assert.equal(await events(), start + 2, "liking something already liked logs nothing");
+  await as(U.other, `select * from public.set_wall_photo_like($1, false)`, [photos.owner2]);
+
+  await d.query(`insert into public.wall_like_events (user_id) select $1 from generate_series(1, 300)`, [U.other]);
+  await assert.rejects(like(U.other, photos.owner2), /liked a lot of photos/);
+  // Older than an hour no longer counts.
+  await d.query(`update public.wall_like_events set created_at = now() - interval '2 hours' where user_id = $1`, [U.other]);
+  assert.equal((await like(U.other, photos.owner2))[0].liked_by_me, true);
+});
+
+test("124: the like log is closed to collectors", async () => {
+  await d.exec(`set test.uid = '${U.fan}'; set role authenticated`);
+  try {
+    await assert.rejects(d.query(`select * from public.wall_like_events`), /permission denied/);
+  } finally {
+    await d.exec(`reset role`);
+  }
+});
+
+test("125 refuses to run, changing nothing, if a later migration added a push kind", async () => {
+  await d.exec(`alter table public.push_outbox drop constraint push_outbox_kind_check;
+    alter table public.push_outbox add constraint push_outbox_kind_check check (kind in ('message', 'trade', 'admin', 'wall', 'digest'))`);
+  try {
+    await assert.rejects(d.exec(read("supabase/migrations/125_walls_feed_and_activity.sql")), /not the 116 list/);
+    await d.exec("rollback"); // the refused migration leaves its transaction open
+    const def = (await d.query(`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'push_outbox_kind_check'`)).rows[0].def;
+    assert.match(def, /digest/, "the newer kind is kept");
+  } finally {
+    await d.exec(`alter table public.push_outbox drop constraint push_outbox_kind_check;
+      alter table public.push_outbox add constraint push_outbox_kind_check check (kind in ('message', 'trade', 'admin', 'wall'))`);
+  }
+});
+
+test("123 refuses to run, changing nothing, if account deletion lists a bucket it doesn't know", async () => {
+  const original = (await d.query(`select pg_get_functiondef('public.list_account_storage_objects(uuid)'::regprocedure) as def`)).rows[0].def;
+  await d.exec(original.replace("'wall-photos'", "'wall-photos', 'trade-photos'"));
+  try {
+    await assert.rejects(d.exec(read("supabase/migrations/123_profile_wall.sql")), /a bucket 123 does not know/);
+    await d.exec("rollback"); // the refused migration leaves its transaction open
+    const now = (await d.query(`select prosrc from pg_proc where oid = 'public.list_account_storage_objects(uuid)'::regprocedure`)).rows[0].prosrc;
+    assert.match(now, /trade-photos/, "the newer bucket is kept");
+  } finally {
+    await d.exec(original);
+  }
 });

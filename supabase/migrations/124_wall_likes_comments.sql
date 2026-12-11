@@ -29,7 +29,10 @@
 --        get_wall_photo_social(photo)        like count, comment count, liked by me
 --        set_wall_photo_like(photo, liked)   like / unlike; returns the new counts;
 --                                            suspended and under-18-closed
---                                            accounts can't like
+--                                            accounts can't like; 300 new
+--                                            likes per hour (logged in
+--                                            wall_like_events, so unliking
+--                                            and re-liking still counts)
 --        get_wall_photo_comments(photo)      oldest first, at most 500; hides
 --                                            authors with a block either way,
 --                                            and suspended or under-18-closed
@@ -55,6 +58,7 @@
 --   drop function if exists public.set_wall_photo_like(uuid, boolean);
 --   drop function if exists public.get_wall_photo_social(uuid);
 --   drop function if exists pinhunt_private.wall_photo_visible(uuid, uuid);
+--   drop table if exists public.wall_like_events;
 --   drop table if exists public.wall_reports;
 --   drop table if exists public.wall_photo_comments;
 --   drop table if exists public.wall_photo_likes;
@@ -89,6 +93,17 @@ create table if not exists public.wall_photo_likes (
   primary key (photo_id, user_id)
 );
 create index if not exists wall_photo_likes_user_idx on public.wall_photo_likes (user_id);
+
+-- One row per new like, kept for a day: the like rate limit counts these, not
+-- wall_photo_likes, so liking and unliking the same photo can't get round it.
+-- No policies: only the security-definer like function reads or writes it.
+create table if not exists public.wall_like_events (
+  user_id     uuid        not null references public.profiles(id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+create index if not exists wall_like_events_user_idx on public.wall_like_events (user_id, created_at);
+alter table public.wall_like_events enable row level security;
+revoke all on table public.wall_like_events from public, anon, authenticated;
 
 create table if not exists public.wall_photo_comments (
   id          uuid        primary key default gen_random_uuid(),
@@ -199,7 +214,8 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_me uuid := auth.uid();
+  v_me    uuid := auth.uid();
+  v_added integer;
 begin
   if not pinhunt_private.wall_photo_visible(p_photo, v_me) then
     raise exception 'Photo not available.' using errcode = 'P0002';
@@ -209,8 +225,20 @@ begin
        or exists (select 1 from public.profiles pr where pr.id = v_me and pr.age_declined_at is not null) then
       raise exception 'This account cannot like photos.' using errcode = '42501';
     end if;
-    insert into public.wall_photo_likes (photo_id, user_id) values (p_photo, v_me)
-    on conflict do nothing;
+    if not exists (select 1 from public.wall_photo_likes l where l.photo_id = p_photo and l.user_id = v_me) then
+      perform pg_advisory_xact_lock(hashtextextended('wall_likes:' || v_me::text, 0));
+      if (select count(*) from public.wall_like_events e
+           where e.user_id = v_me and e.created_at > now() - interval '1 hour') >= 300 then
+        raise exception 'You''ve liked a lot of photos just now. Try again later.' using errcode = 'P0001';
+      end if;
+      insert into public.wall_photo_likes (photo_id, user_id) values (p_photo, v_me)
+      on conflict do nothing;
+      get diagnostics v_added = row_count;
+      if v_added > 0 then
+        delete from public.wall_like_events e where e.user_id = v_me and e.created_at < now() - interval '1 day';
+        insert into public.wall_like_events (user_id) values (v_me);
+      end if;
+    end if;
   else
     delete from public.wall_photo_likes l where l.photo_id = p_photo and l.user_id = v_me;
   end if;

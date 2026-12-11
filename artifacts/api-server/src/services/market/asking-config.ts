@@ -77,6 +77,19 @@ export function marketplaceOf(sourceId: string): string {
   return tail.split("_")[0] || tail;
 }
 
+const MARKETPLACE_NAMES: Readonly<Record<string, string>> = { ebay: "eBay", vinted: "Vinted", whatnot: "Whatnot" };
+
+/**
+ * The collector-facing source label: "Listed on eBay UK", "Listed on Vinted
+ * FR", or "Sold on eBay US" for sold evidence. One label per marketplace and
+ * market; never a provider name (Soldgraph and our own Browse rows for the
+ * same marketplace read the same).
+ */
+export function sourceLabel(marketplace: string, market: MarketCode, evidenceType: "asking" | "sold" | "active" = "asking"): string {
+  const name = MARKETPLACE_NAMES[marketplace] ?? (marketplace ? marketplace[0].toUpperCase() + marketplace.slice(1) : "Marketplace");
+  return `${evidenceType === "sold" ? "Sold on" : "Listed on"} ${name} ${market}`;
+}
+
 export const ASKING_SOURCES_ENV = "MARKET_ASKING_SOURCES";
 
 /** The configured allow-list, before stage controls (registry order). */

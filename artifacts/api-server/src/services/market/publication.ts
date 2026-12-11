@@ -88,6 +88,16 @@ export const MARKETPLACE_SITES: Readonly<Record<string, Partial<Record<MarketCod
   ebay: { UK: "ebay.co.uk", FR: "ebay.fr", US: "ebay.com" },
 };
 
+/**
+ * Sites for links to current (asking) listings: eBay as above, plus Vinted
+ * UK/FR. Comparable sales keep MARKETPLACE_SITES (Vinted has no sold source).
+ * Used only behind the raw-listing flag (MARKET_COMPS_PUBLIC_ENABLED).
+ */
+export const ASKING_LISTING_SITES: Readonly<Record<string, Partial<Record<MarketCode, string>>>> = {
+  ...MARKETPLACE_SITES,
+  vinted: { UK: "vinted.co.uk", FR: "vinted.fr" },
+};
+
 const SAFE_PATH_RE = /^\/[A-Za-z0-9\-._~/%]{0,300}$/;
 
 /**
@@ -95,9 +105,12 @@ const SAFE_PATH_RE = /^\/[A-Za-z0-9\-._~/%]{0,300}$/;
  * market, path only: no query string, fragment, credentials or port. Null
  * when the link is missing or anything about it is unexpected.
  */
-export function sanitiseListingLink(raw: unknown, marketplace: string, market: MarketCode): string | null {
+export function sanitiseListingLink(
+  raw: unknown, marketplace: string, market: MarketCode,
+  sites: Readonly<Record<string, Partial<Record<MarketCode, string>>>> = MARKETPLACE_SITES,
+): string | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 2000) return null;
-  const site = MARKETPLACE_SITES[marketplace]?.[market];
+  const site = sites[marketplace]?.[market];
   if (!site) return null;
   let url: URL;
   try {

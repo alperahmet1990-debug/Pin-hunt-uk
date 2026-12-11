@@ -32,13 +32,24 @@
  * exactly "true" (default off), and then only for sources enabled at the
  * 'display' stage (MARKET_SOURCES_DISABLED_DISPLAY, composed with the asking
  * allow-list above). Off changes what is shown, never what is stored.
+ *
+ * Source attribution (11 Dec 2026, RIGHTS.md §1a): every range and estimate
+ * names its sources per marketplace and market ("Listed on eBay UK",
+ * "Listed on Vinted FR") with counts. Those labels and counts are derived
+ * and are not gated by the raw-listing flag. The supporting listings
+ * themselves (price, last seen date, marketplace and a link to the original
+ * listing on the marketplace's own website) are individual listings, so they
+ * are returned only when MARKET_COMPS_PUBLIC_ENABLED (the existing public
+ * raw-listing flag, RIGHTS.md §2/§3) is exactly "true"; otherwise the
+ * `listings` field is absent and listing links are not even read.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MarketCode } from "@workspace/pin-repository";
-import { askingEstimateMarkets, askingPolicy, askingSources, type AskingPolicy, type AskingSourceInfo, type DiscountPolicy } from "./asking-config";
+import { askingEstimateMarkets, askingPolicy, askingSources, marketplaceOf, sourceLabel, type AskingPolicy, type AskingSourceInfo, type DiscountPolicy } from "./asking-config";
 import { estimateAsking, independentListings, normaliseTitleKey, type AskingBasis, type AskingListing, type EvidenceSource } from "./asking-estimate";
 import { formatEstimate } from "./rounding";
 import { isSourceEnabled } from "./source-controls";
+import { ASKING_LISTING_SITES, compsPublicEnabled, sanitiseListingLink } from "./publication";
 
 export const ASKING_RANGE_FLAG_ENV = "MARKET_ASKING_RANGE_ENABLED";
 
@@ -78,6 +89,36 @@ export function askingDisplaySources(env: NodeJS.ProcessEnv = process.env): Aski
 /** Same as askingDisplaySources (name used by the asking-safeguards work, #1142). */
 export const displayableAskingSources = askingDisplaySources;
 
+/** One source behind a range or estimate: derived (label + count), never gated by the raw-listing flag. */
+export interface LabelledSource {
+  sourceId: string;
+  marketplace: string;
+  /** "Listed on eBay UK", "Listed on Vinted FR", … */
+  label: string;
+  count: number;
+}
+
+export type LabelledEvidenceSource = EvidenceSource & { label: string };
+
+/**
+ * A listing behind a range or estimate. Individual listing data: only
+ * returned when the public raw-listing flag (MARKET_COMPS_PUBLIC_ENABLED) is on.
+ * No titles, images, sellers or item ids; the link is reduced to https on the
+ * marketplace's own website for that market (or null).
+ */
+export interface SupportingListing {
+  sourceId: string;
+  marketplace: string;
+  label: string;
+  price: number;
+  currency: string;
+  lastSeenDate: string | null;
+  link: string | null;
+}
+
+/** Most supporting listings returned per range or estimate (cheapest first). */
+export const MAX_SUPPORTING_LISTINGS = 50;
+
 export interface AskingEstimate {
   basis: AskingBasis;
   /** Offer-adjusted estimate (asking_estimate only), unrounded. */
@@ -89,8 +130,10 @@ export interface AskingEstimate {
   nSupporting: number;
   offerDiscount: number | null;
   discountPolicy: DiscountPolicy | null;
-  evidenceSources: EvidenceSource[];
+  evidenceSources: LabelledEvidenceSource[];
   evidenceRefreshedAt: string | null;
+  /** Only with MARKET_COMPS_PUBLIC_ENABLED=true: the listings behind the result. */
+  listings?: SupportingListing[];
 }
 
 export interface AskingRange {
@@ -100,12 +143,16 @@ export interface AskingRange {
   /** First source of the pooled listings (compatibility); see sourceIds. */
   sourceId: string;
   sourceIds: string[];
+  /** Per source: "Listed on eBay UK" and its count (same order as sourceIds). */
+  sources: LabelledSource[];
   low: number;
   median: number;
   high: number;
   count: number;
   /** Newest last_seen_at among the counted listings (YYYY-MM-DD). */
   latestSeenDate: string | null;
+  /** Only with MARKET_COMPS_PUBLIC_ENABLED=true: the listings counted. */
+  listings?: SupportingListing[];
 }
 
 export interface MarketAskingEstimate extends AskingEstimate {
@@ -128,6 +175,8 @@ export interface AskingRow {
   end_state?: string | null;
   ended_at?: string | null;
   buying_options?: unknown;
+  /** Read only when the raw-listing flag is on. */
+  listing_url?: string | null;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -157,6 +206,37 @@ export function isCurrentAsking(row: AskingRow, now: number, sources: readonly A
 
 interface Pooled extends AskingListing {
   seen: string | null;
+  link: string | null;
+}
+
+const labelOf = (sourceId: string, market: MarketCode) => sourceLabel(marketplaceOf(sourceId), market, "asking");
+
+/** Labelled per-source counts, in the given source order. */
+export function labelledSources(rows: ReadonlyArray<{ sourceId: string; market: MarketCode }>, order: readonly string[] = []): LabelledSource[] {
+  const by = new Map<string, LabelledSource>();
+  for (const r of rows) {
+    const cur = by.get(r.sourceId) ?? { sourceId: r.sourceId, marketplace: marketplaceOf(r.sourceId), label: labelOf(r.sourceId, r.market), count: 0 };
+    cur.count += 1;
+    by.set(r.sourceId, cur);
+  }
+  const rank = (id: string) => (order.indexOf(id) === -1 ? order.length : order.indexOf(id));
+  return [...by.values()].sort((a, b) => rank(a.sourceId) - rank(b.sourceId) || a.sourceId.localeCompare(b.sourceId));
+}
+
+/** The supporting listings, cheapest first, capped. Individual listing data: call only with the flag on. */
+export function supportingListings(rows: readonly Pooled[]): SupportingListing[] {
+  return [...rows]
+    .sort((a, b) => (a.price as number) - (b.price as number) || a.sourceId.localeCompare(b.sourceId))
+    .slice(0, MAX_SUPPORTING_LISTINGS)
+    .map(r => ({
+      sourceId: r.sourceId,
+      marketplace: marketplaceOf(r.sourceId),
+      label: labelOf(r.sourceId, r.market),
+      price: round2(r.price as number),
+      currency: r.currency,
+      lastSeenDate: r.seen && /^\d{4}-\d{2}-\d{2}/.test(r.seen) ? r.seen.slice(0, 10) : null,
+      link: r.link,
+    }));
 }
 
 function pooled(rows: readonly AskingRow[], now: number, sources: readonly AskingSourceInfo[]): Map<MarketCode, Pooled[]> {
@@ -175,13 +255,14 @@ function pooled(rows: readonly AskingRow[], now: number, sources: readonly Askin
       bestOfferEnabled: Array.isArray(r.buying_options) ? r.buying_options.includes("BEST_OFFER") : null,
       observedAt: r.last_seen_at,
       seen: r.last_seen_at,
+      link: sanitiseListingLink(r.listing_url, src.marketplace, src.market, ASKING_LISTING_SITES),
     });
     by.set(src.market, list);
   }
   return by;
 }
 
-function estimateFields(market: MarketCode, list: Pooled[], policy: AskingPolicy, currency: string): AskingEstimate {
+function estimateFields(market: MarketCode, list: Pooled[], policy: AskingPolicy, currency: string, rawListings: boolean): AskingEstimate {
   const e = estimateAsking(market, list, policy);
   return {
     basis: e.basis,
@@ -191,8 +272,9 @@ function estimateFields(market: MarketCode, list: Pooled[], policy: AskingPolicy
     nSupporting: e.nSupporting,
     offerDiscount: e.offerDiscount,
     discountPolicy: e.discountPolicy,
-    evidenceSources: e.evidenceSources,
+    evidenceSources: e.evidenceSources.map(s => ({ ...s, label: sourceLabel(s.marketplace, s.market, s.evidenceType) })),
     evidenceRefreshedAt: e.evidenceRefreshedAt,
+    ...(rawListings ? { listings: supportingListings(e.kept) } : {}),
   };
 }
 
@@ -203,10 +285,11 @@ export function summariseAsking(
   rows: readonly AskingRow[],
   now: number,
   env: NodeJS.ProcessEnv = process.env,
-  opts: { sources?: readonly AskingSourceInfo[]; policy?: AskingPolicy } = {},
+  opts: { sources?: readonly AskingSourceInfo[]; policy?: AskingPolicy; rawListings?: boolean } = {},
 ): AskingRange[] {
   const sources = opts.sources ?? askingDisplaySources(env);
   const policy = opts.policy ?? askingPolicy(env);
+  const rawListings = opts.rawListings ?? compsPublicEnabled(env);
   const out: AskingRange[] = [];
   for (const [market, all] of pooled(rows, now, sources)) {
     // The same item / seller-less near-duplicate counts once in the range too.
@@ -222,11 +305,13 @@ export function summariseAsking(
       currency,
       sourceId: ids[0],
       sourceIds: ids,
+      sources: labelledSources(list, ids),
       low: round2(prices[0]),
       median: round2(median(prices)),
       high: round2(prices[prices.length - 1]),
       count: prices.length,
       latestSeenDate: seen.length ? seen[seen.length - 1].slice(0, 10) : null,
+      ...(rawListings ? { listings: supportingListings(list) } : {}),
     });
   }
   return out.sort((a, b) => ORDER[a.market] - ORDER[b.market]);
@@ -237,14 +322,15 @@ export function summariseAskingEstimates(
   rows: readonly AskingRow[],
   now: number,
   env: NodeJS.ProcessEnv = process.env,
-  opts: { sources?: readonly AskingSourceInfo[]; policy?: AskingPolicy } = {},
+  opts: { sources?: readonly AskingSourceInfo[]; policy?: AskingPolicy; rawListings?: boolean } = {},
 ): MarketAskingEstimate[] {
   const sources = opts.sources ?? askingDisplaySources(env);
   const policy = opts.policy ?? askingPolicy(env);
+  const rawListings = opts.rawListings ?? compsPublicEnabled(env);
   const out: MarketAskingEstimate[] = [];
   for (const [market, list] of pooled(rows, now, sources)) {
     const currency = list[0].currency;
-    const fields = estimateFields(market, list, policy, currency);
+    const fields = estimateFields(market, list, policy, currency, rawListings);
     if (fields.basis === "none") continue;
     out.push({ kind: "asking_estimate", market, currency, count: fields.nSupporting, ...fields });
   }
@@ -255,12 +341,17 @@ export function summariseAskingEstimates(
 const READ_CAP = 500;
 
 /** Read one pin's current asking rows (service role). */
-export async function loadAskingRows(db: SupabaseClient, pinUuid: string, now = Date.now(), sources: readonly AskingSourceInfo[] = askingDisplaySources()): Promise<AskingRow[]> {
+export async function loadAskingRows(
+  db: SupabaseClient, pinUuid: string, now = Date.now(), sources: readonly AskingSourceInfo[] = askingDisplaySources(),
+  opts: { links?: boolean } = {},
+): Promise<AskingRow[]> {
   if (sources.length === 0) return [];
   const nowIso = new Date(now).toISOString();
+  // Listing links are read only when they may be shown (raw-listing flag on).
+  const columns = "source_id, external_id, title, price, currency, price_kind, accepted, expires_at, last_seen_at, end_state, ended_at, buying_options" + (opts.links ? ", listing_url" : "");
   const base = db
     .from("market_listings")
-    .select("source_id, external_id, title, price, currency, price_kind, accepted, expires_at, last_seen_at, end_state, ended_at, buying_options")
+    .select(columns)
     .eq("pin_id", pinUuid)
     .in("source_id", sources.map(s => s.sourceId))
     .eq("price_kind", "active")
@@ -274,7 +365,7 @@ export async function loadAskingRows(db: SupabaseClient, pinUuid: string, now = 
     .order("last_seen_at", { ascending: false })
     .limit(READ_CAP);
   if (error) throw new Error(error.message);
-  return (data ?? []) as AskingRow[];
+  return (data ?? []) as unknown as AskingRow[];
 }
 
 /** Read one pin's current asking rows and summarise them into ranges (no read when no source may be displayed). */
@@ -282,7 +373,8 @@ export async function askingRangesForPin(db: SupabaseClient, pinUuid: string, no
   if (!askingRangeEnabled(env)) return [];
   const sources = askingDisplaySources(env);
   if (sources.length === 0) return [];
-  return summariseAsking(await loadAskingRows(db, pinUuid, now, sources), now, env, { sources });
+  const rawListings = compsPublicEnabled(env);
+  return summariseAsking(await loadAskingRows(db, pinUuid, now, sources, { links: rawListings }), now, env, { sources, rawListings });
 }
 
 /**
@@ -294,5 +386,6 @@ export async function askingEstimatesForPin(db: SupabaseClient, pinUuid: string,
   const markets = askingEstimateMarkets(env);
   const sources = askingDisplaySources(env).filter(s => markets.has(s.market));
   if (sources.length === 0) return [];
-  return summariseAskingEstimates(await loadAskingRows(db, pinUuid, now, sources), now, env, { sources });
+  const rawListings = compsPublicEnabled(env);
+  return summariseAskingEstimates(await loadAskingRows(db, pinUuid, now, sources, { links: rawListings }), now, env, { sources, rawListings });
 }

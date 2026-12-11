@@ -23,6 +23,7 @@ describe("asking-price range", () => {
     ], NOW);
     expect(out).toEqual([{
       kind: "asking", market: "UK", currency: "GBP", sourceId: GB, sourceIds: [GB],
+      sources: [{ sourceId: GB, marketplace: "ebay", label: "Listed on eBay UK", count: 4 }],
       low: 8, median: 11.25, high: 14, count: 4, latestSeenDate: "2026-12-06",
     }]);
   });

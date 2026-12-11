@@ -51,11 +51,17 @@
  *   Signed-in users only. The current eBay asking-price range per market
  *   (UK in GBP, US in USD, never converted), only where there are 4 or more
  *   current listings: { pinId, asking: [{ kind: "asking", market, currency,
- *   low, median, high, count, latestSeenDate }] }. A separate route so asking
- *   figures can never be read as a sold value; not behind the v2 flag or the
- *   published-markets list, which stay rules for sold values. Reads stored
- *   rows with the service role (market_listings has no client grants) after
- *   the pin is resolved as the caller sees it; only derived figures leave.
+ *   sourceId, sourceIds, sources: [{ sourceId, marketplace, label ("Listed
+ *   on eBay UK"), count }], low, median, high, count, latestSeenDate }] }. A
+ *   separate route so asking figures can never be read as a sold value; not
+ *   behind the v2 flag or the published-markets list, which stay rules for
+ *   sold values. Reads stored rows with the service role (market_listings
+ *   has no client grants) after the pin is resolved as the caller sees it;
+ *   only derived figures and source labels leave, plus, only when
+ *   MARKET_COMPS_PUBLIC_ENABLED is exactly "true" (the public raw-listing
+ *   flag, RIGHTS.md §2/§3), `listings`: price, currency, last seen date,
+ *   source label and a link to the original listing on the marketplace's
+ *   own website.
  *   Pending licence clarification (RIGHTS.md §3a): off unless
  *   MARKET_ASKING_RANGE_ENABLED is exactly "true". Off answers 200
  *   { pinId, asking: [] } without reading anything, which the app treats as
@@ -74,7 +80,7 @@ import {
   type MarketValuationsClient,
   type MarketDiscountPolicy,
 } from "@workspace/pin-repository";
-import { askingEstimateMarkets } from "../services/market/asking-config";
+import { askingEstimateMarkets, sourceLabel } from "../services/market/asking-config";
 import { sourceAllowed } from "../services/market/active-sources";
 import { formatEstimate } from "../services/market/rounding";
 import { valuationV2Enabled } from "../services/market/valuation-v2-service";
@@ -157,7 +163,8 @@ export interface MarketValuationResponseItem {
   nSupporting: number | null;
   offerDiscount: number | null;
   discountPolicy: MarketDiscountPolicy | null;
-  evidenceSources: Array<{ sourceId: string; marketplace: string; market: MarketCode; evidenceType: "sold" | "asking"; count: number; newestObservedAt: string | null }>;
+  /** Per source, with its collector-facing label ("Listed on eBay UK", "Sold on eBay US"). Derived: not gated by the raw-listing flag. */
+  evidenceSources: Array<{ sourceId: string; marketplace: string; market: MarketCode; evidenceType: "sold" | "asking"; count: number; newestObservedAt: string | null; label: string }>;
   evidenceRefreshedAt: string | null;
   /** asking_estimate only: the rounded "~£20" form of fair (shared rounding policy). */
   fairDisplay: string | null;
@@ -245,7 +252,7 @@ export function toResponseItem(v: MarketValuation, now: number): MarketValuation
     discountPolicy: v.discountPolicy ?? null,
     evidenceSources: (v.evidenceSources ?? [])
       .filter(e => SOURCE_ID_RE.test(e.sourceId))
-      .map(e => ({ sourceId: e.sourceId, marketplace: e.marketplace, market: e.market, evidenceType: e.evidenceType, count: e.count, newestObservedAt: dateOrNull(e.newestObservedAt) })),
+      .map(e => ({ sourceId: e.sourceId, marketplace: e.marketplace, market: e.market, evidenceType: e.evidenceType, count: e.count, newestObservedAt: dateOrNull(e.newestObservedAt), label: sourceLabel(e.marketplace, e.market, e.evidenceType) })),
     evidenceRefreshedAt: v.evidenceRefreshedAt && !Number.isNaN(Date.parse(v.evidenceRefreshedAt)) ? new Date(Date.parse(v.evidenceRefreshedAt)).toISOString() : null,
     fairDisplay: basisOf(v) === "asking_estimate" && v.fair != null ? formatEstimate(v.fair, v.currency) : null,
     methodVersion: v.methodVersion,

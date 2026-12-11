@@ -80,7 +80,7 @@ describe('Price card v3 (#913)', () => {
     await render(<PriceCard pinId="p1" />);
     const uk = await screen.findByTestId('price-sold-UK');
     expect(within(uk).getByText('Sold on eBay UK')).toBeTruthy();
-    expect(within(uk).getByText('£25')).toBeTruthy();
+    expect(within(uk).getByText('~£25')).toBeTruthy(); // rounded estimate (11 Dec policy)
     expect(within(uk).getByText('7 recent sales · £20–£31')).toBeTruthy();
     expect(within(screen.getByTestId('price-sold-US')).getByText('Sold on eBay US')).toBeTruthy();
   });
@@ -194,5 +194,101 @@ describe('Price card v3 (#913)', () => {
     await render(<PriceCard pinId="p1" />);
     expect(await screen.findByText('Checking recent eBay sales…')).toBeTruthy();
     expect(screen.queryByTestId('price-card-empty')).toBeNull();
+  });
+});
+
+describe('Price card: valuation kinds kept apart (11 Dec 2026)', () => {
+  const estimate = (over: Record<string, unknown> = {}) => ({
+    kind: 'asking_estimate', market: 'UK', currency: 'GBP', basis: 'asking_estimate',
+    estimate: 21.25, estimateDisplay: '~£20', indicative: null, nSupporting: 5, count: 5,
+    offerDiscount: 0.15, discountPolicy: 'all',
+    evidenceSources: [
+      { sourceId: 'ebay_uk', marketplace: 'ebay', market: 'UK', evidenceType: 'asking', count: 3, newestObservedAt: '2026-12-10', label: 'Listed on eBay UK' },
+      { sourceId: 'sg_vinted_uk', marketplace: 'vinted', market: 'UK', evidenceType: 'asking', count: 2, newestObservedAt: '2026-12-09', label: 'Listed on Vinted UK' },
+    ],
+    evidenceRefreshedAt: '2026-12-10T08:00:00Z',
+    ...over,
+  });
+
+  it('new server: offer-adjusted asking estimate with source labels, count, discount note and confidence', async () => {
+    mockAsking.body = { asking: [], estimates: [estimate()] };
+    await render(<PriceCard pinId="p1" />);
+    const row = await screen.findByTestId('price-asking-UK');
+    expect(within(row).getByText('Listed on eBay UK · Listed on Vinted UK')).toBeTruthy();
+    expect(within(row).getByText('~£20')).toBeTruthy();
+    expect(within(row).getByText('5 listings · −15% offer-adjusted')).toBeTruthy();
+    expect(within(row).getByText('Estimate from listings')).toBeTruthy();
+    expect(within(screen.getByTestId('price-asking')).getByText('Current listings')).toBeTruthy();
+  });
+
+  it('new server: a single listing shows its exact asking price and no figure', async () => {
+    mockAsking.body = { asking: [], estimates: [estimate({ basis: 'asking_indicative', estimate: null, indicative: 12.5, nSupporting: 1, offerDiscount: null, evidenceSources: [{ sourceId: 'ebay_uk', marketplace: 'ebay', market: 'UK', evidenceType: 'asking', count: 1, label: 'Listed on eBay UK' }] })] };
+    await render(<PriceCard pinId="p1" />);
+    const row = await screen.findByTestId('price-asking-UK');
+    expect(within(row).getByText('1 listing at £12.50 (asking)')).toBeTruthy();
+    expect(within(row).getByText('Indicative only')).toBeTruthy();
+    expect(within(row).queryByText(/~/)).toBeNull();
+  });
+
+  it('new server: range labels per source when there is no estimate', async () => {
+    mockAsking.body = { asking: [{ ...asking('UK', 8, 14, 9), sources: [{ sourceId: 'ebay_uk', marketplace: 'ebay', label: 'Listed on eBay UK', count: 9 }] }] };
+    await render(<PriceCard pinId="p1" />);
+    const row = await screen.findByTestId('price-asking-UK');
+    expect(within(row).getByText('Listed on eBay UK')).toBeTruthy();
+    expect(within(row).getByText('£8–£14')).toBeTruthy();
+    expect(within(row).getByText('Asking range')).toBeTruthy();
+  });
+
+  it('a French estimate stays in euros, after the home markets', async () => {
+    mockAsking.body = { asking: [asking('UK', 8, 14, 9)], estimates: [estimate({ market: 'FR', currency: 'EUR', estimate: 30, evidenceSources: [{ marketplace: 'vinted', market: 'FR', evidenceType: 'asking', count: 4, label: 'Listed on Vinted FR' }] })] };
+    await render(<PriceCard pinId="p1" />);
+    const fr = await screen.findByTestId('price-asking-FR');
+    expect(within(fr).getByText('~€30')).toBeTruthy();
+    expect(rowOrder()).toEqual(['price-asking-UK', 'price-asking-FR']);
+  });
+
+  it('old server shapes (no new fields) still read: sold band from confidence, asking range as before', async () => {
+    mockSold = soldReady([{ ...soldValue('UK', 147), confidence: 'high' }]);
+    mockAsking.body = { asking: [asking('UK', 8, 14, 9)] };
+    await render(<PriceCard pinId="p1" />);
+    const sold = await screen.findByTestId('price-sold-UK');
+    expect(within(sold).getByText('~£150')).toBeTruthy();
+    expect(within(sold).getByText('High confidence')).toBeTruthy();
+    expect(within(sold).getByText('Sold on eBay UK')).toBeTruthy();
+    expect(within(screen.getByTestId('price-asking-UK')).getByText('Asking on eBay UK')).toBeTruthy();
+  });
+
+  it('sold and asking confidence never share wording', async () => {
+    mockSold = soldReady([{ ...soldValue('UK', 25), confidence: 'medium' }]);
+    mockAsking.body = { asking: [], estimates: [estimate()] };
+    await render(<PriceCard pinId="p1" />);
+    await screen.findByTestId('price-asking-UK');
+    expect(screen.getByTestId('confidence-price-sold-UK').props.children).toBe('Medium confidence');
+    expect(screen.getByTestId('confidence-price-asking-UK').props.children).toBe('Estimate from listings');
+  });
+
+  it('community shows its evidence step', async () => {
+    mockCommunity = { GBP: community('GBP', 23, 4) };
+    await render(<PriceCard pinId="p1" />);
+    const row = await screen.findByTestId('price-community-GBP');
+    expect(within(row).getByText('~£25')).toBeTruthy();
+    expect(within(row).getByText('Confident')).toBeTruthy();
+    expect(within(screen.getByTestId('price-community')).getByText("Members' prices")).toBeTruthy();
+  });
+
+  it('personal value: exact, only when passed in, never rounded', async () => {
+    await render(<PriceCard pinId="p1" personal={{ amount: 23.5, currency: 'GBP', source: 'purchase' }} />);
+    const row = await screen.findByTestId('price-personal-GBP');
+    expect(within(row).getByText('You paid')).toBeTruthy();
+    expect(within(row).getByText('£23.50')).toBeTruthy();
+    expect(within(row).getByText('Your own figure')).toBeTruthy();
+    expect(screen.queryByTestId('price-card-empty')).toBeNull();
+  });
+
+  it('no personal row without the prop', async () => {
+    mockCommunity = { GBP: community('GBP', 12, 1) };
+    await render(<PriceCard pinId="p1" />);
+    await screen.findByTestId('price-community-GBP');
+    expect(screen.queryByTestId('price-personal')).toBeNull();
   });
 });

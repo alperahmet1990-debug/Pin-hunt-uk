@@ -24,6 +24,10 @@ export interface SoldValuation {
   high: number | null;
   soldCount: number;
   calculatedAt: string;
+  /** Sold confidence band ('high' | 'medium' | 'low') or the newer confidenceLabel; null when absent. */
+  confidence?: string | null;
+  /** "Sold on eBay UK" (newer servers' evidenceSources); empty when absent. */
+  sourceLabels?: string[];
 }
 
 export type RequestState = 'none' | 'pending' | 'priced' | 'no_sales';
@@ -58,6 +62,20 @@ export const POLL_LIMIT_MS = 3 * 60_000;
 
 const CLOSED: RequestStatus = { state: 'none', checkedAt: null, nextRequestAt: null, requestsOpen: false, markets: [] };
 
+function confidenceOf(v: Record<string, unknown>): string | null {
+  if (typeof v.confidenceLabel === 'string') return v.confidenceLabel;
+  const band = (v.confidence as { band?: unknown } | null | undefined)?.band;
+  return typeof band === 'string' ? band : null;
+}
+
+function soldLabelsOf(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map(e => (e ?? {}) as Record<string, unknown>)
+    .filter(e => e.evidenceType === 'sold' && typeof e.label === 'string' && typeof e.count === 'number' && e.count > 0)
+    .map(e => e.label as string);
+}
+
 function toValuations(body: unknown): SoldValuation[] {
   const list = (body as { valuations?: unknown[] } | null)?.valuations;
   if (!Array.isArray(list)) return [];
@@ -67,6 +85,7 @@ function toValuations(body: unknown): SoldValuation[] {
     if ((v.market !== 'UK' && v.market !== 'US') || typeof v.fair !== 'number') continue;
     const soldCount = typeof v.soldCount === 'number' ? v.soldCount : 0;
     if (soldCount <= 0) continue; // asking-price-only values are not sold prices
+    if (v.basis === 'asking_estimate' || v.basis === 'asking_indicative' || v.basis === 'listings') continue; // nor are asking-based ones
     out.push({
       market: v.market,
       currency: typeof v.currency === 'string' ? v.currency : v.market === 'US' ? 'USD' : 'GBP',
@@ -75,6 +94,8 @@ function toValuations(body: unknown): SoldValuation[] {
       high: typeof v.high === 'number' ? v.high : null,
       soldCount,
       calculatedAt: typeof v.calculatedAt === 'string' ? v.calculatedAt : '',
+      confidence: confidenceOf(v),
+      sourceLabels: soldLabelsOf(v.evidenceSources),
     });
   }
   return out;

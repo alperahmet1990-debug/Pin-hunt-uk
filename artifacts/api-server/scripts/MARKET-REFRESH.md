@@ -45,6 +45,16 @@ values ('soldgraph', '2026-10', 100, true)
 on conflict (provider, month) do update set limit_credits = excluded.limit_credits, hard_stop = true, updated_at = now();
 ```
 
+### Search settings (optional, #1118)
+
+All off by default; unset means today's behaviour. Defined in `src/services/market/search-config.ts`.
+
+| Setting | Values | Effect |
+|---|---|---|
+| `SOLDGRAPH_SOLD_COUNT` | `40`, `60`, `120`, `200` | Rows per eBay sold search page. Unset or anything else: no `count` is sent (Soldgraph returns 40). Same 1 credit at any size. Part of the search key, so 40- and 200-row results never share a cache entry. |
+| `MARKET_NEAR_MISS_CAP` | whole number ≥ 0 | Most near-miss rows stored per pin and source in one refresh, highest score first. Unset: no cap with 40 rows, 20 when `SOLDGRAPH_SOLD_COUNT` is above 40. Accepted rows are never capped. |
+| `MARKET_QUERY_STRATEGY` | `title`, `enriched` | eBay sold (UK/US) query builder. `title` is today's short title query. |
+
 ### Switch on the sources you want to try
 
 All sources start disabled. In the staging SQL editor, for example for eBay UK and France sold listings:

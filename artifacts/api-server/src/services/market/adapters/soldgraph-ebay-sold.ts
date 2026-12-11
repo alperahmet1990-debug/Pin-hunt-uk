@@ -48,6 +48,7 @@ import {
   type SoldgraphCountry,
 } from "./soldgraph-common";
 import { DEFAULT_EBAY_SOLD_ITEM_LOCATION, parseItemCountry, type ItemLocation } from "../region";
+import { soldgraphSoldCount, type SoldgraphSoldCount } from "../search-config";
 
 /** Provisional route name; confirm against a recorded response (SG-08). */
 export const SOLDGRAPH_EBAY_SOLD_ROUTE = "ebay/sold";
@@ -135,7 +136,18 @@ export interface EbaySoldAdapterOptions {
    * null = send none (rows are then never regional evidence).
    */
   itemLocation?: ItemLocation | null;
+  /**
+   * Rows per page (`count`, #1118). Undefined = SOLDGRAPH_SOLD_COUNT from
+   * process.env; null = send none (Soldgraph's default, 40). It is part of
+   * the search key, so 40-row and 200-row results never share a cache entry.
+   */
+  soldCount?: SoldgraphSoldCount | null;
   clock?: () => number;
+}
+
+/** The `count` an adapter built with these options sends (null = none). */
+export function ebaySoldCount(opts: Pick<EbaySoldAdapterOptions, "soldCount">, env: NodeJS.ProcessEnv = process.env): SoldgraphSoldCount | null {
+  return opts.soldCount === undefined ? soldgraphSoldCount(env) : opts.soldCount;
 }
 
 /** The `item_location` an adapter built with these options sends (null = none). */
@@ -156,7 +168,9 @@ export function createSoldgraphEbaySoldAdapter(
     evidenceType: "sold",
     params: (() => {
       const itemLocation = ebaySoldItemLocation(opts);
-      return itemLocation ? { ...opts.params, item_location: itemLocation } : opts.params;
+      const count = ebaySoldCount(opts);
+      const withLocation = itemLocation ? { ...opts.params, item_location: itemLocation } : opts.params;
+      return count === null ? withLocation : { ...withLocation, count };
     })(),
     maxPages: opts.maxPages,
     clock: opts.clock,

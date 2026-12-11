@@ -37,6 +37,7 @@ import {
   mapWhatnotRow,
 } from "../adapters/soldgraph-whatnot-active";
 import { createAdapterRegistry } from "../registry";
+import type { MarketSearchConfig } from "../search-config";
 
 export interface RefreshSourceSpec {
   id: string;
@@ -47,7 +48,8 @@ export interface RefreshSourceSpec {
   mapRow: (row: RawRow, ctx: RowContext) => NormalisedListing | AdapterRejectionReason;
   /** `item_location` every search of this source sends (#450); null = none. */
   itemLocation: ItemLocation | null;
-  build(client: SoldgraphClient, maxQueries: number, clock?: () => number): MarketplaceAdapter;
+  /** `search` (#1118): rows per page and query strategy; undefined = read from process.env. */
+  build(client: SoldgraphClient, maxQueries: number, clock?: () => number, search?: MarketSearchConfig): MarketplaceAdapter;
 }
 
 /** Label for eBay Browse searches (they don't go through the Soldgraph client). */
@@ -67,24 +69,29 @@ export function allFreeSources(ids: readonly string[]): boolean {
   return ids.length > 0 && ids.every(id => refreshSource(id)?.provider === "ebay_browse");
 }
 
+/** eBay sold adapter options from a search config; none (read process.env) when undefined. */
+function ebaySoldSearch(search: MarketSearchConfig | undefined): { soldCount?: MarketSearchConfig["soldCount"] } {
+  return search ? { soldCount: search.soldCount } : {};
+}
+
 export const REFRESH_SOURCES: readonly RefreshSourceSpec[] = [
   {
     provider: "soldgraph",
     id: "soldgraph:ebay_gb_sold", route: SOLDGRAPH_EBAY_SOLD_ROUTE, country: "uk", mapRow: mapEbaySoldRow,
     itemLocation: EBAY_SOLD_ITEM_LOCATION.uk,
-    build: (c, maxQueries, clock) => createSoldgraphEbaySoldAdapter(c, { country: "uk", itemLocation: EBAY_SOLD_ITEM_LOCATION.uk, maxQueries, maxPages: 1, clock }),
+    build: (c, maxQueries, clock, search) => createSoldgraphEbaySoldAdapter(c, { country: "uk", itemLocation: EBAY_SOLD_ITEM_LOCATION.uk, maxQueries, maxPages: 1, clock, ...ebaySoldSearch(search) }),
   },
   {
     provider: "soldgraph",
     id: "soldgraph:ebay_fr_sold", route: SOLDGRAPH_EBAY_SOLD_ROUTE, country: "fr", mapRow: mapEbaySoldRow,
     itemLocation: EBAY_SOLD_ITEM_LOCATION.fr,
-    build: (c, maxQueries, clock) => createSoldgraphEbaySoldAdapter(c, { country: "fr", itemLocation: EBAY_SOLD_ITEM_LOCATION.fr, maxQueries, maxPages: 1, clock }),
+    build: (c, maxQueries, clock, search) => createSoldgraphEbaySoldAdapter(c, { country: "fr", itemLocation: EBAY_SOLD_ITEM_LOCATION.fr, maxQueries, maxPages: 1, clock, ...ebaySoldSearch(search) }),
   },
   {
     provider: "soldgraph",
     id: "soldgraph:ebay_us_sold", route: SOLDGRAPH_EBAY_SOLD_ROUTE, country: "us", mapRow: mapEbaySoldRow,
     itemLocation: EBAY_SOLD_ITEM_LOCATION.us,
-    build: (c, maxQueries, clock) => createSoldgraphEbaySoldAdapter(c, { country: "us", itemLocation: EBAY_SOLD_ITEM_LOCATION.us, maxQueries, maxPages: 1, clock }),
+    build: (c, maxQueries, clock, search) => createSoldgraphEbaySoldAdapter(c, { country: "us", itemLocation: EBAY_SOLD_ITEM_LOCATION.us, maxQueries, maxPages: 1, clock, ...ebaySoldSearch(search) }),
   },
   {
     provider: "soldgraph",
@@ -157,9 +164,10 @@ export function buildRefreshAdapters(
   sourceIds: readonly string[],
   maxQueries: number,
   clock?: () => number,
+  search?: MarketSearchConfig,
 ): MarketplaceAdapter[] {
   const wanted = new Set(sourceIds);
-  const adapters = REFRESH_SOURCES.filter(s => wanted.has(s.id)).map(s => s.build(client, maxQueries, clock));
+  const adapters = REFRESH_SOURCES.filter(s => wanted.has(s.id)).map(s => s.build(client, maxQueries, clock, search));
   return createAdapterRegistry(adapters).list();
 }
 

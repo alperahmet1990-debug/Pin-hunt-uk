@@ -62,6 +62,17 @@ interface CollectionContextValue {
    * nothing.
    */
   setIso: (pinId: string, on: boolean, note?: string | null) => boolean;
+  /**
+   * Sets how many of a held pin's copies are For Trade (0..copies); the rest
+   * are kept. Taking copies For Trade takes the pin off the ISO. While
+   * splits are off (PER_COPY_SPLITS) any count above 0 means all copies.
+   */
+  setForTrade: (pinId: string, forTrade: number) => void;
+  /**
+   * Removes one copy of a held pin: a kept copy or a For Trade copy. The last
+   * copy removes the pin, unless it is on the ISO, where it stays.
+   */
+  removeCopy: (pinId: string, kind: 'kept' | 'for_trade') => void;
   getEntry: (pinId: string) => CollectionEntry | undefined;
   /**
    * owned/forTrade/wanted count unique pins (Owned + ISO counts as owned and
@@ -547,6 +558,21 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     return true;
   }, [applyHoldings]);
 
+  const setForTrade = useCallback((pinId: string, forTrade: number) => {
+    const h = holdingOf(latestCollectionRef.current[pinId]);
+    if (!h || h.owned === 0) return;
+    const n = Math.max(0, Math.min(h.owned, Math.trunc(forTrade)));
+    if (n === h.forTrade) return;
+    applyHoldings([[pinId, { ...h, forTrade: n, iso: n > 0 ? false : h.iso, isoNote: n > 0 ? null : h.isoNote }]]);
+  }, [applyHoldings]);
+
+  const removeCopy = useCallback((pinId: string, kind: 'kept' | 'for_trade') => {
+    const h = holdingOf(latestCollectionRef.current[pinId]);
+    if (!h || h.owned === 0) return;
+    const fromTrade = kind === 'for_trade' ? h.forTrade > 0 : h.forTrade === h.owned;
+    applyHoldings([[pinId, { ...h, owned: h.owned - 1, forTrade: fromTrade ? h.forTrade - 1 : h.forTrade }]]);
+  }, [applyHoldings]);
+
   // Legacy status writes, mapped exactly as the server maps them (119).
   const statusHolding = (pinId: string, status: CollectionStatus) => {
     const existing = latestCollectionRef.current[pinId];
@@ -634,6 +660,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         setHolding,
         setHoldings,
         setIso,
+        setForTrade,
+        removeCopy,
         getEntry,
         counts,
         recentlyViewed,

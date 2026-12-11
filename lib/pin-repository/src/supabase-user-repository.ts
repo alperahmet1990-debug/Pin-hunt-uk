@@ -2044,6 +2044,17 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     };
   }
 
+  async hasRatedTrade(tradeId: string, raterId: string): Promise<boolean> {
+    const { data, error } = await this.client
+      .from('trade_ratings')
+      .select('id')
+      .eq('trade_id', tradeId)
+      .eq('rater_id', raterId)
+      .limit(1);
+    if (error) throw new PinRepositoryError('UPSTREAM_ERROR', error.message, error);
+    return ((data ?? []) as unknown[]).length > 0;
+  }
+
   // ── Nearby collectors (migration 007) ────────────────────────────────────────
 
   async getNearbyCollectors(input: GetNearbyCollectorsInput): Promise<NearbyCollector[]> {

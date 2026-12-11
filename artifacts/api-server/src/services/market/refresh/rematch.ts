@@ -157,8 +157,8 @@ export async function executeRematchCli(opts: RematchOptions, d: RematchDeps): P
     const ref = pins.get(uuid)!;
     const evidence = await loadStoredEvidence(db, uuid, now, d.env);
     const kept = evidence.filter(e => !rejectedKeys.has(`${uuid}|${e.sourceId}|${e.externalId}`));
-    const before = computePinValuations(evidence, { now });
-    const after = computePinValuations(kept, { now });
+    const before = computePinValuations(evidence, { now, env: d.env });
+    const after = computePinValuations(kept, { now, env: d.env });
     const n = changes.filter(c => c.pinUuid === uuid).length;
     print(`  ${ref.pinhuntId} ${ref.pin.title.slice(0, 50)}: -${n} listing(s) | before ${fairText(before)} | after ${fairText(after)}`);
   }

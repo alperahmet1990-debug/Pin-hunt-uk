@@ -134,3 +134,146 @@ The alternative, `--write --approved-by "<name>" --production <ref>`, writes the
 - A private `--out` folder, e.g. `~/PinHunt-Private/valx`.
 - The judgements, through `validation.html`.
 - Agreement to record the spend (`record-usage`).
+
+## 8. Active-listing experiment (eBay Browse, offer-adjusted asking estimate)
+
+Same 250-pin sample, searched on eBay's **live Buy It Now listings** with our own Browse key, to test an "offer-adjusted asking estimate" where sold data is missing. Design and rationale: `docs/launch-audit/19g-active-listing-valuation.md` (private). Code: `active.ts`, `active-run.ts`, `active-analyse.ts`, `rounding.ts` in `src/services/market/experiment/`.
+
+| Scenario | Query | Rows |
+|---|---|---|
+| L1 | v1 Browse query (`buildSearchQueries[0]`, what the refresh sends today) | 50 (today's `limit`) |
+| L2 | same | 200 |
+| L3 | title query (`buildEnglishQueries[0]`; French for FR) | 200 |
+| L4 | enriched query + title fallback when it finds nothing | 200 |
+
+Markets: the pin's sample market, **UK for every pin**, and **FR** (`EBAY_FR`) for Paris-related pins. Filter as production: `buyingOptions:{FIXED_PRICE},itemLocationCountry:<GB|US|FR>`. Auctions, variation listings, for-parts items, other currencies and other countries are excluded; the v2 matcher decides the rest; one listing per seller (cheapest).
+
+```
+node scripts/valuation-experiment/experiment.mjs active-plan --sample ~/PinHunt-Private/valx/sample.json      # offline call counts
+node --env-file=.env.production scripts/valuation-experiment/experiment.mjs active-run \
+     --sample ~/PinHunt-Private/valx/sample.json --out ~/PinHunt-Private/valx-active \
+     --execute --approved-by "<name>" --max-calls <N>
+node scripts/valuation-experiment/experiment.mjs active-analyse --sample … --out ~/PinHunt-Private/valx-active --sold ~/PinHunt-Private/valx
+node scripts/valuation-experiment/experiment.mjs active-purge --out ~/PinHunt-Private/valx-active [--yes]
+```
+
+- **Cost:** Browse is free. The limit is eBay's default **5,000 calls a day** for the whole application, shared with the live app's pin-page searches. `active-run` takes at most 3,000 a UTC day (`--daily-share` can lower it), one call at a time, ≤ 2 a second, and stops cleanly at the share, the cap, an auth error or HTTP 429; run it again to resume from the ledger.
+- **Gate:** `--execute`, `--approved-by`, `--max-calls` ≥ calls on the ledger + worst case still to send and ≤ 4,000, `EBAY_CLIENT_ID` / `EBAY_CLIENT_SECRET` set (production keyset, not sandbox), `--out` outside the repository. Needs **no database access**.
+- **Data:** each call is written to `active-ledger.jsonl` (fsync'd intent before the call, result after). Items are reduced to price, postage, buying options, condition, country, title, image, link and a **salted hash** of the seller (salt in `--out/.active-salt`); usernames and feedback are never written.
+- **Analysis:** sold truth comes from the Soldgraph experiment folder (`--sold`, read only): every accepted sold listing across A–D, minus those judged wrong, valued by v2. It reports coverage (≥1/≥2/≥3 independent listings), the estimator grid (proposal vs v2.2, discount 0–25%, spread rule, postage), error by category, incremental coverage, calls per estimate and the rounding impact. It draws `active-validation.csv` (150 accepted + 75 rejected, once) and `active-validation.html`; judgements from the Soldgraph sheet with the same pin and item number are reused.
+- **eBay licence:** Browse data may be kept only as temporary copies. Run `active-purge --yes` once the analysis is accepted; the report and `active-analysis.json` hold aggregates only.
+
+## 9. Active-listing experiment via Soldgraph (default `--provider soldgraph`)
+
+The same questions as §8, with Soldgraph as the provider (eBay active
+`/v1/ebay/listings` and Vinted `/v1/vinted/listings`). `--provider ebay_browse`
+keeps §8. Code: `src/services/market/experiment/sg-active.ts`.
+
+| Scenario | What | Markets |
+|---|---|---|
+| E1 | eBay active, title query, 200 rows (= Browse L3) | sample market + UK; FR for Paris pins |
+| E2 | eBay active, enriched query + title fallback, 200 rows (= L4) | same |
+| V1 | Vinted UK, title query, one page | every pin |
+| V2 | Vinted FR, French title query, one page | Paris pins |
+| U1 | optional (`--uk-sold`, off): eBay UK sold, title, 200 rows | US-market pins |
+
+1 credit per request; fallbacks counted as if all run. On the 250-pin sample
+(seed `pinhunt-1118`): E1 449, E2 943, V1 231, V2 34; total 1,623 (34 shared);
+with `--uk-sold` 1,807 (U1 184 unique queries).
+
+```
+node scripts/valuation-experiment/experiment.mjs active-plan --sample ~/PinHunt-Private/valx/sample.json [--uk-sold]
+node --env-file=.env.production scripts/valuation-experiment/experiment.mjs usage --out ~/PinHunt-Private/valx-sg-active --production <ref>
+node --env-file=.env.production scripts/valuation-experiment/experiment.mjs active-run --sample ~/PinHunt-Private/valx/sample.json \
+     --out ~/PinHunt-Private/valx-sg-active --execute --approved-by "<name>" --max-credits 1623 [--uk-sold → 1807]
+node scripts/valuation-experiment/experiment.mjs active-analyse --sample … --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx
+node scripts/valuation-experiment/experiment.mjs budget-proposal --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx
+```
+
+The run uses §4's gate and ledger: usage.json under 1 hour old with enough
+requests left, `--approved-by`, `--max-credits` ≥ ledger + worst case and ≤
+2,500 (this experiment's ceiling), idempotency keys, crash-safe resume.
+Seller usernames are kept only as a salted hash. `active-analyse` maps the
+rows onto §8's analysis, compares with #1131's sold truth and reuses its
+judgements by item id; the validation page is §8's.
+
+`budget-proposal` (prepare only) writes `budget-proposal.<target>.sql` with
+three separate, guarded, re-runnable sections: (a) #1131's credits, (b) this
+experiment's credits, (c) a PROPOSED `provider_budgets` limit for 2026-12 and
+2027-01 (used + requests left, from usage.json minus ledger spend since).
+Nothing is applied.
+
+**Expected credits** (every fallback weighted by the observed fallback rate):
+≈ 1,367 without `--uk-sold`, ≈ 1,551 with it. Worst case stays the approval
+figure (1,623 / 1,807).
+
+### 9a. Preflight (offline)
+
+```
+node scripts/valuation-experiment/experiment.mjs preflight --sample ~/PinHunt-Private/valx/sample.json \
+     --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx [--max-credits 1623] [--uk-sold]
+```
+
+One list of every readiness check, with OK / WARN / FAIL: the `--out` folder
+(outside the repo, mode 700), the sample (pin count, source, SHA-256), the
+plan and its worst case against the 2,500 ceiling, `plan-preview.json` /
+`plan.json` built from the same sample, seed and `--uk-sold` setting, the
+validation page template (rendered from fixture rows: pin and listing images,
+accepted and rejected), the ledger (spent, unconfirmed), `usage.json` age
+(< 60 min) and requests left, `SOLDGRAPH_API_KEY` presence (never its value),
+`--max-credits` and the sold folder. It then prints what `active-run`'s own
+gate would still refuse on, apart from `--execute` and `--approved-by`.
+Sends nothing and writes nothing; exit code 2 while any check fails.
+
+### 9b. Offer-discount calibration (offline)
+
+```
+node scripts/valuation-experiment/experiment.mjs active-calibrate --sample … --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx
+```
+
+For each pin + market with BOTH a validated sold value from #1131 (listings
+judged wrong in `validation-results.csv` removed, medium/high confidence) and
+an asking estimate from the active run, the ratio sold ÷ asking, where asking
+is the engine's figure before the discount (n = 2 mean, n ≥ 3 median, trimmed,
+one per seller). Reported per market × source (eBay, Vinted) and per market:
+n, median ratio, IQR, implied discount (1 − median) and a distribution-free
+95% CI. A change from 15% is suggested only when n ≥ 15 in that group and the
+CI excludes 15%; nothing changes the default (asking-config.ts). Also part of
+`active-analyse` (`active-calibration.md` / `.json`, aggregates only).
+
+### 9c. Retention and display
+
+Soldgraph sets no retention limit or deletion rule for active listings or
+asking-price history (confirmed 11 Dec 2026). Migration 121 seeds the eBay
+active sources with `retention_days` NULL and sets the Vinted active rows to
+NULL. That covers what Soldgraph allows. eBay's and Vinted's own terms are a
+separate question, and Soldgraph's answer does not settle them. Asking
+estimates and ranges always name their sources ("Listed on eBay UK",
+"Listed on Vinted FR") with counts. The individual listings behind them,
+with links to the original listing, are returned only when
+`MARKET_COMPS_PUBLIC_ENABLED` is `true` (default off).
+
+### 9d. One validation page for both experiments (offline)
+
+```
+node scripts/valuation-experiment/experiment.mjs validation-combine --sold ~/PinHunt-Private/valx \
+     --active ~/PinHunt-Private/valx-sg-vinted --out ~/PinHunt-Private/valx-validation
+node scripts/valuation-experiment/experiment.mjs validation-split --combined ~/Downloads/combined-validation-results.csv \
+     --sold ~/PinHunt-Private/valx --active ~/PinHunt-Private/valx-sg-vinted
+```
+
+`validation-combine` reads `validation.csv` (sold) and `active-validation.csv`
+(active) and writes `combined.csv` (ids prefixed `sold:` / `active:`, a
+`listing_kind` column) and `validation.html` to `--out` (outside the repo,
+folder 700, files 600). Judgements already in `validation-results.csv` /
+`active-validation-results.csv` are carried and show as answered. The same
+listing for the same pin (listing URL + PinHunt id) is shown once. Each item
+carries a source badge ("eBay sold", "Vinted UK listing", "Vinted FR
+listing") and its own labels (sold date vs seen date, sold vs asking price).
+It prints counts and how many items lack a pin or listing image.
+
+Export CSV saves `combined-validation-results.csv`. `validation-split` writes
+it back as `validation-results.csv` and `active-validation-results.csv` with
+the original ids, merging with what is there: a non-empty judgement or note
+is never replaced by an empty one. A de-duplicated listing's judgement goes
+to both ids. `analyse` and `active-analyse` then read them unchanged.

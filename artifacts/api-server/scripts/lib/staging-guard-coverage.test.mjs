@@ -18,6 +18,8 @@ const OWN_GUARD = new Set(["artifacts/api-server/scripts/staging-db.mjs"]);
 // (#409, #415; the leads set probe records provider usage through the Soldgraph client).
 const ALWAYS_GUARDED = new Set([
   "artifacts/api-server/scripts/market-refresh.mjs",
+  // Demand-led asking refresh: --apply runs market-refresh's runRefresh (same blockers).
+  "artifacts/api-server/scripts/market-demand-refresh.mjs",
   "artifacts/api-server/scripts/market-usage.mjs",
   "artifacts/api-server/scripts/marketplace-leads.mjs",
   "artifacts/api-server/scripts/market-price-batch.mjs",
@@ -35,6 +37,8 @@ const PRODUCTION_ALLOWED = new Set([
   "artifacts/api-server/scripts/market-price-batch.mjs",
   // eBay live listings and Soldgraph refresh (#856); --apply in production also needs a typed confirmation.
   "artifacts/api-server/scripts/market-refresh.mjs",
+  // Demand-led asking refresh (off by default): the same refresh, MARKET_DEMAND_REFRESH_ENABLED, and a typed confirmation for --apply in production.
+  "artifacts/api-server/scripts/market-demand-refresh.mjs",
   // Re-match stored listings after a matcher change (#851); --apply also needs a typed confirmation.
   "artifacts/api-server/scripts/market-rematch.mjs",
   // Collectible PinTrader photos exist only in production; publish/revert also need a typed confirmation.

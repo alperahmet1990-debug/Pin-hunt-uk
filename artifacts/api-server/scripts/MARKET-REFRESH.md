@@ -191,6 +191,18 @@ See `docs/market-data/RIGHTS.md` §3. Nothing here changes what the refresh stor
 
 There is no scheduled refresh. Nothing runs on a timer, and no workflow or cron job exists for this. After the pilot, if you want one, it would be a separate ticket that you approve, and would run this same script with a fixed pin list (never the whole catalogue), the same caps, and the cache, so a weekly run only pays for listings older than the TTL.
 
+## Demand-led asking refresh (off by default)
+
+`scripts/market-demand-refresh.mjs` picks which pins get an asking (active-listing) search from demand: ISO, For Trade and owned counts from `user_pins`, collector price requests (last 180 days), and how long ago each source was last refreshed. Pins with a medium/high sold value in that market are skipped (asking is a fallback). Scans, views and seller stock are not recorded yet and count as 0.
+
+```
+node --env-file=.env.staging scripts/market-demand-refresh.mjs --dry-run --sources soldgraph:ebay_gb_active,soldgraph:vinted_gb_active
+```
+
+The dry run only reads. It plans as if the flag and the active opt-in were on for the sources you name, then prices the plan through this refresh's own dry run (cache, dedupe, budget) and prints the searches and the total worst-case credits. It says which switches are still off.
+
+`--apply` refuses unless `MARKET_DEMAND_REFRESH_ENABLED=true` and every check of `refresh --apply` passes for the whole plan: `SOLDGRAPH_ENABLED`, the key, the month's budget, `--confirm-credits` equal to the total worst case, `market_sources` rows enabled, `MARKET_SOURCES_ENABLED_ACTIVE` and `MARKET_SOURCES_DISABLED_INGEST`. It then runs one refresh per source (at most 50 pins each), each capped at its own worst case, and stops at the first refusal or stop. `--max N` limits the searches (default 50).
+
 ## eBay live listings (#856)
 
 `ebay_browse:ebay_gb_active` and `ebay_browse:ebay_us_active` search eBay's

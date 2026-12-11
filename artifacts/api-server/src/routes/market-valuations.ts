@@ -22,7 +22,18 @@
  *   - values whose recorded sources include one disabled for 'valuation'
  *     (MARKET_SOURCES_DISABLED_VALUATION, RIGHTS.md §3a) are left out;
  *   - each value carries per-source summaries (count, latest date, median,
- *     asking range), one per source id. Derived figures only.
+ *     asking range), one per source id. Derived figures only;
+ *   - provenance (migration 121, backwards-compatible: absent fields are
+ *     derived or null): the stored `basis` (sold | listings | asking_estimate
+ *     | asking_indicative | none; older rows: from the counts), nSupporting,
+ *     offerDiscount, discountPolicy, evidenceSources, evidenceRefreshedAt,
+ *     and a confidenceLabel that keeps asking labels apart from sold bands;
+ *   - asking-based values (asking_estimate / asking_indicative) are returned
+ *     only for markets in MARKET_ASKING_ESTIMATE_MARKETS (default none) and
+ *     only when every source behind them may be displayed
+ *     (active-sources.ts `sourceAllowed(id, "display")`); the sold
+ *     minimum-band rule doesn't apply to them (their bands are a separate
+ *     scale). Sold values are unchanged.
  * Comparable listings are a separate endpoint behind its own flag
  * (market-comps.ts); nothing here returns listing rows or links.
  *
@@ -40,11 +51,17 @@
  *   Signed-in users only. The current eBay asking-price range per market
  *   (UK in GBP, US in USD, never converted), only where there are 4 or more
  *   current listings: { pinId, asking: [{ kind: "asking", market, currency,
- *   low, median, high, count, latestSeenDate }] }. A separate route so asking
- *   figures can never be read as a sold value; not behind the v2 flag or the
- *   published-markets list, which stay rules for sold values. Reads stored
- *   rows with the service role (market_listings has no client grants) after
- *   the pin is resolved as the caller sees it; only derived figures leave.
+ *   sourceId, sourceIds, sources: [{ sourceId, marketplace, label ("Listed
+ *   on eBay UK"), count }], low, median, high, count, latestSeenDate }] }. A
+ *   separate route so asking figures can never be read as a sold value; not
+ *   behind the v2 flag or the published-markets list, which stay rules for
+ *   sold values. Reads stored rows with the service role (market_listings
+ *   has no client grants) after the pin is resolved as the caller sees it;
+ *   only derived figures and source labels leave, plus, only when
+ *   MARKET_COMPS_PUBLIC_ENABLED is exactly "true" (the public raw-listing
+ *   flag, RIGHTS.md §2/§3), `listings`: price, currency, last seen date,
+ *   source label and a link to the original listing on the marketplace's
+ *   own website.
  *   Pending licence clarification (RIGHTS.md §3a): off unless
  *   MARKET_ASKING_RANGE_ENABLED is exactly "true". Off answers 200
  *   { pinId, asking: [] } without reading anything, which the app treats as
@@ -61,11 +78,15 @@ import {
   type MarketValuation,
   type MarketValuationSourceSummary,
   type MarketValuationsClient,
+  type MarketDiscountPolicy,
 } from "@workspace/pin-repository";
+import { askingEstimateMarkets, sourceLabel } from "../services/market/asking-config";
+import { sourceAllowed } from "../services/market/active-sources";
+import { formatEstimate } from "../services/market/rounding";
 import { valuationV2Enabled } from "../services/market/valuation-v2-service";
-import { basisForCounts, primaryMarket, providerOf, type ValuationBasis } from "../services/market/valuation-v2";
+import { VALUATION_BASES, basisForCounts, primaryMarket, providerOf, type ValuationBasis } from "../services/market/valuation-v2";
 import { builtFromValuationEnabledSources, isRegionVerifiedMethod, meetsMinBand, publishedMarkets } from "../services/market/publication";
-import { askingRangeEnabled, askingRangesForPin } from "../services/market/asking";
+import { askingEstimatesForPin, askingRangeEnabled, askingRangesForPin } from "../services/market/asking";
 import { createRateLimiter, type RateLimiter } from "../services/market/price-request/rate-limit";
 
 const router: IRouter = Router();
@@ -137,9 +158,49 @@ export interface MarketValuationResponseItem {
   confidence: { score: number; band: string };
   sources: Array<{ sourceId: string; count: number; latestDate: string | null }>;
   sourceSummaries: SourceSummaryResponse[];
+  /** "sold_high" | "sold_medium" | "sold_low" | "listings_low" | "asking_estimated" | "asking_indicative" | "insufficient". */
+  confidenceLabel: ConfidenceLabel;
+  nSupporting: number | null;
+  offerDiscount: number | null;
+  discountPolicy: MarketDiscountPolicy | null;
+  /** Per source, with its collector-facing label ("Listed on eBay UK", "Sold on eBay US"). Derived: not gated by the raw-listing flag. */
+  evidenceSources: Array<{ sourceId: string; marketplace: string; market: MarketCode; evidenceType: "sold" | "asking"; count: number; newestObservedAt: string | null; label: string }>;
+  evidenceRefreshedAt: string | null;
+  /** asking_estimate only: the rounded "~£20" form of fair (shared rounding policy). */
+  fairDisplay: string | null;
   methodVersion: string;
   calculatedAt: string;
   stale: boolean;
+}
+
+export type ConfidenceLabel =
+  | "sold_high" | "sold_medium" | "sold_low" | "listings_low" | "asking_estimated" | "asking_indicative" | "insufficient";
+
+/** A label per basis, so an asking estimate is never read as a sold confidence band. */
+export function confidenceLabel(basis: ValuationBasis, band: string): ConfidenceLabel {
+  if (basis === "asking_estimate") return "asking_estimated";
+  if (basis === "asking_indicative") return "asking_indicative";
+  if (basis === "none" || band === "insufficient") return "insufficient";
+  if (basis === "listings") return "listings_low";
+  return band === "high" ? "sold_high" : band === "medium" ? "sold_medium" : "sold_low";
+}
+
+/** The stored basis when it is a known value (121), else the one the counts imply (older rows). */
+export function basisOf(v: Pick<MarketValuation, "basis" | "soldCount" | "activeCount">): ValuationBasis {
+  return v.basis && (VALUATION_BASES as readonly string[]).includes(v.basis) ? v.basis : basisForCounts(v.soldCount, v.activeCount);
+}
+
+export const isAskingBasis = (b: ValuationBasis) => b === "asking_estimate" || b === "asking_indicative";
+
+/**
+ * Asking-based values: only for markets in MARKET_ASKING_ESTIMATE_MARKETS and
+ * only when every recorded source may be displayed. Others: true.
+ */
+export function askingValuePublishable(v: MarketValuation, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!isAskingBasis(basisOf(v))) return true;
+  if (!askingEstimateMarkets(env).has(v.market)) return false;
+  const ids = [...v.sources.map(s => s.sourceId), ...(v.evidenceSources ?? []).map(s => s.sourceId)];
+  return ids.length > 0 && ids.every(id => sourceAllowed(id, "display", env));
 }
 
 const dateOrNull = (d: string | undefined) => (d && DATE_RE.test(d) ? d.slice(0, 10) : null);
@@ -170,7 +231,7 @@ export function toResponseItem(v: MarketValuation, now: number): MarketValuation
   return {
     market: v.market,
     currency: v.currency,
-    basis: basisForCounts(v.soldCount, v.activeCount),
+    basis: basisOf(v),
     low: v.low ?? null,
     fair: v.fair ?? null,
     high: v.high ?? null,
@@ -185,6 +246,15 @@ export function toResponseItem(v: MarketValuation, now: number): MarketValuation
         latestDate: dateOrNull(s.latestDate),
       })),
     sourceSummaries: toSourceSummaries(v.sourceSummaries),
+    confidenceLabel: confidenceLabel(basisOf(v), v.confidenceBand),
+    nSupporting: v.nSupporting ?? null,
+    offerDiscount: v.offerDiscount ?? null,
+    discountPolicy: v.discountPolicy ?? null,
+    evidenceSources: (v.evidenceSources ?? [])
+      .filter(e => SOURCE_ID_RE.test(e.sourceId))
+      .map(e => ({ sourceId: e.sourceId, marketplace: e.marketplace, market: e.market, evidenceType: e.evidenceType, count: e.count, newestObservedAt: dateOrNull(e.newestObservedAt), label: sourceLabel(e.marketplace, e.market, e.evidenceType) })),
+    evidenceRefreshedAt: v.evidenceRefreshedAt && !Number.isNaN(Date.parse(v.evidenceRefreshedAt)) ? new Date(Date.parse(v.evidenceRefreshedAt)).toISOString() : null,
+    fairDisplay: basisOf(v) === "asking_estimate" && v.fair != null ? formatEstimate(v.fair, v.currency) : null,
     methodVersion: v.methodVersion,
     calculatedAt: v.calculatedAt,
     stale: Number.isNaN(expires) || expires < now,
@@ -213,11 +283,12 @@ router.get("/pins/:pinId/market-valuations", requireUser, async (req: AuthedRequ
       res.status(404).json({ error: "Pin not found" });
       return;
     }
-    const rows = await getMarketValuations(db as unknown as MarketValuationsClient, String(pin.id), { withSummaries: true });
+    const rows = await getMarketValuations(db as unknown as MarketValuationsClient, String(pin.id), { withSummaries: true, withProvenance: true });
     const now = Date.now();
     const published = new Set<string>(publishedMarkets());
     const valuations = rows
-      .filter(v => published.has(v.market) && isRegionVerifiedMethod(v.methodVersion) && meetsMinBand(v.confidenceBand)
+      .filter(v => published.has(v.market) && isRegionVerifiedMethod(v.methodVersion)
+        && (isAskingBasis(basisOf(v)) ? askingValuePublishable(v) : meetsMinBand(v.confidenceBand))
         && builtFromValuationEnabledSources(v))
       .map(v => toResponseItem(v, now));
     res.json({ pinId: pinhuntId, primaryMarket: primaryMarket(valuations), valuations });
@@ -332,7 +403,12 @@ router.get("/pins/:pinId/asking-prices", requireUser, async (req: AuthedRequest,
       res.status(404).json({ error: "Pin not found" });
       return;
     }
-    res.json({ pinId: pinhuntId, asking: await askingRangesForPin(service, String(pin.id)) });
+    // `estimates` (asking estimate per market, any number of listings) only
+    // for markets in MARKET_ASKING_ESTIMATE_MARKETS; absent (no read) by default.
+    const asking = await askingRangesForPin(service, String(pin.id));
+    const body: Record<string, unknown> = { pinId: pinhuntId, asking };
+    if (askingEstimateMarkets().size > 0) body.estimates = await askingEstimatesForPin(service, String(pin.id));
+    res.json(body);
   } catch (err) {
     req.log.error({ err: err instanceof Error ? err.message : "unknown" }, "asking-prices read failed");
     res.status(500).json({ error: "Failed to load asking prices" });

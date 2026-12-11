@@ -1,0 +1,24 @@
+{
+  "_comment": "SYNTHETIC Soldgraph-style GET /v1/vinted/listings response for country=uk, in the documented shape (11 Dec 2026; not recorded). No seller fields exist on Vinted search rows.",
+  "status": "complete",
+  "result": {
+    "next_page": 2,
+    "summary": { "priced_count": 3, "median": 8, "low": 5, "high": 12, "p25": 6, "p75": 10 },
+    "data": [
+      {
+        "id": 5550001, "title": "Disney pin Hatbox Ghost Haunted Mansion", "link": "https://www.vinted.co.uk/items/5550001-disney-pin-hatbox-ghost",
+        "promoted": true, "displayed_price": { "amount": "12.00", "currency": "GBP" }, "original_price": { "amount": "15.00", "currency": "GBP" },
+        "buyer_protection_fee": { "amount": "1.30", "currency": "GBP" }, "total_price": { "amount": "13.30", "currency": "GBP" },
+        "condition": "New without tags", "brand": "Disney", "size": null, "like_count": 4, "business_seller": false,
+        "image": "https://images1.vinted.net/t/abc/f800/123.jpeg?s=signed"
+      },
+      {
+        "id": "5550002", "title": "hatbox ghost pin", "link": "https://www.vinted.co.uk/items/5550002",
+        "displayed_price": { "amount": "10.00", "currency": "GBP" }, "original_price": null,
+        "buyer_protection_fee": { "amount": "1.20", "currency": "GBP" }, "total_price": { "amount": "11.20", "currency": "GBP" },
+        "condition": "Very good", "business_seller": true
+      },
+      { "id": "5550003", "title": "Disney pins bundle", "displayed_price": { "amount": "9.00", "currency": "EUR" } }
+    ]
+  }
+}

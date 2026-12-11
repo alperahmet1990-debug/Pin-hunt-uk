@@ -1,0 +1,29 @@
+{
+  "_comment": "SYNTHETIC Soldgraph-style GET /v1/ebay/listings response for country=uk (field names from the public docs, 11 Dec 2026; not recorded). Seller and image fields are present on purpose: the seller name must never reach the output.",
+  "status": "complete",
+  "result": {
+    "next_page": null,
+    "summary": { "priced_count": 7, "median": 14, "low": 6, "high": 40 },
+    "data": [
+      {
+        "id": "v1|286000000001|0", "title": "Disney Pin Hatbox Ghost Haunted Mansion 50th LE 2000", "link": "https://www.ebay.co.uk/itm/286000000001?_trkparms=abc",
+        "promoted": false, "format": "fixed_price", "displayed_price": { "amount": 24.5, "currency": "GBP" }, "displayed_shipping": { "amount": 1.95, "currency": "GBP" },
+        "shipping_text": "+£1.95 postage", "condition": "New", "bid_count": null, "ends_at": null, "best_offer": true,
+        "seller_text": "SELLER_SENTINEL (1,234) 99.8%", "seller_username": "SELLER_SENTINEL", "location_text": "from United Kingdom", "image": "https://i.ebayimg.com/images/g/abc/s-l500.jpg"
+      },
+      {
+        "id": "286000000002", "title": "Hatbox Ghost pin Disney", "link": "https://www.ebay.co.uk/itm/286000000002",
+        "promoted": true, "format": "fixed_price", "displayed_price": { "amount": 20, "currency": "GBP" }, "displayed_shipping": null,
+        "shipping_text": "Postage not specified", "condition": "Pre-owned", "best_offer": false,
+        "seller_username": "seller_sentinel", "location_text": "London, United Kingdom", "image": "https://i.ebayimg.com/images/g/def/s-l500.jpg"
+      },
+      { "id": "286000000003", "title": "Hatbox Ghost pin auction", "format": "auction", "displayed_price": { "amount": 5, "currency": "GBP" }, "bid_count": 3 },
+      { "id": "286000000004", "title": "Hatbox Ghost pin BIN with bids", "format": "fixed_price", "displayed_price": { "amount": 9, "currency": "GBP" }, "bid_count": 1 },
+      { "id": "286000000005", "title": "Disney pins choose your pin", "format": "fixed_price", "displayed_price": null, "displayed_price_range": { "low": { "amount": 3, "currency": "GBP" }, "high": { "amount": 30, "currency": "GBP" } } },
+      { "id": "286000000006", "title": "Hatbox Ghost pin broken clasp", "format": "fixed_price", "displayed_price": { "amount": 4, "currency": "GBP" }, "condition": "For parts or not working" },
+      { "id": "286000000007", "title": "Hatbox Ghost pin in dollars", "format": "fixed_price", "displayed_price": { "amount": 30, "currency": "USD" } },
+      { "id": "286000000008", "title": "Hatbox Ghost pin other seller", "format": "fixed_price", "displayed_price": "£18.00", "best_offer": true, "seller_username": "another_one", "location_text": "from Germany" },
+      { "id": "286000000002", "title": "Hatbox Ghost pin Disney (repeat on page)", "format": "fixed_price", "displayed_price": { "amount": 20, "currency": "GBP" } }
+    ]
+  }
+}

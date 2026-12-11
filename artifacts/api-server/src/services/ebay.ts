@@ -189,3 +189,34 @@ export async function searchListings(
     };
   });
 }
+
+/**
+ * Raw Browse item_summary/search for the active-listing experiment
+ * (scripts/valuation-experiment, `active-run`, gated). Same token and base
+ * URL as searchListings; the caller builds every query parameter (q, limit,
+ * filter) and maps the raw summaries itself, so nothing about production
+ * searches changes. Returns the raw `itemSummaries` (seller fields included:
+ * the caller must hash or drop them before anything is written) and eBay's
+ * `total` (an estimate). Throws on auth or HTTP failure, never logging the
+ * query or the token.
+ */
+export type BrowseMarketplace = EbayMarketplace | "EBAY_FR";
+
+export async function searchItemSummariesRaw(
+  marketplace: BrowseMarketplace,
+  params: Readonly<Record<string, string>>,
+): Promise<{ itemSummaries: unknown[]; total: number | null }> {
+  const token = await getAccessToken();
+  const { api } = getBaseUrls();
+  const resp = await fetch(`${api}/buy/browse/v1/item_summary/search?${new URLSearchParams(params as Record<string, string>).toString()}`, {
+    signal: AbortSignal.timeout(20_000),
+    headers: { Authorization: `Bearer ${token}`, "X-EBAY-C-MARKETPLACE-ID": marketplace, "Content-Type": "application/json" },
+  });
+  if (resp.status === 401 || resp.status === 403) {
+    cachedToken = null;
+    throw new Error(`eBay authorization error (HTTP ${resp.status}).`);
+  }
+  if (!resp.ok) throw new Error(`eBay search failed (HTTP ${resp.status}).`);
+  const data = (await resp.json()) as { itemSummaries?: unknown[]; total?: unknown };
+  return { itemSummaries: Array.isArray(data.itemSummaries) ? data.itemSummaries : [], total: typeof data.total === "number" ? data.total : null };
+}

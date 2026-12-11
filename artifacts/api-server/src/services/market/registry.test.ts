@@ -30,15 +30,21 @@ const ALL_049_SOURCES: MarketSourceSetting[] = [
   "ebay_browse:ebay_gb_active",
 ].map(id => ({ id, enabled: true }));
 
-const ON = { SOLDGRAPH_ENABLED: "true" } as NodeJS.ProcessEnv;
+/** Kill switch on and every Soldgraph active source opted in (MARKET_SOURCES_ENABLED_ACTIVE). */
+const ON = { SOLDGRAPH_ENABLED: "true", MARKET_SOURCES_ENABLED_ACTIVE: "soldgraph:*" } as NodeJS.ProcessEnv;
+/** Kill switch on, no active opt-in: the default. */
+const ON_NO_OPT_IN = { SOLDGRAPH_ENABLED: "true" } as NodeJS.ProcessEnv;
+/** Soldgraph eBay active sources (seeded disabled by 121). */
+const EBAY_ACTIVE_IDS = ["soldgraph:ebay_gb_active", "soldgraph:ebay_fr_active", "soldgraph:ebay_us_active"];
 const OFF = { SOLDGRAPH_ENABLED: "" } as NodeJS.ProcessEnv;
 
 describe("default adapters", () => {
-  it("use exactly the market_sources ids seeded by 049 (plus the unseeded US Browse id)", () => {
+  it("use exactly the market_sources ids seeded by 049, plus US Browse (098) and the eBay active ids (121)", () => {
     const ids = defaultAdapters({ soldgraph: noCallClient }).map(a => a.sourceId);
-    expect(ids.filter(id => id !== "ebay_browse:ebay_us_active").sort()).toEqual(
+    expect(ids.filter(id => id !== "ebay_browse:ebay_us_active" && !EBAY_ACTIVE_IDS.includes(id)).sort()).toEqual(
       ALL_049_SOURCES.map(s => s.id).sort(),
     );
+    for (const id of EBAY_ACTIVE_IDS) expect(ids).toContain(id);
     for (const id of ids) expect(id).toMatch(/^[a-z0-9_]+:[a-z0-9_]+$/);
   });
 
@@ -53,6 +59,22 @@ describe("default adapters", () => {
       "soldgraph:vinted_fr_active",
       "soldgraph:whatnot_us_active",
     ]);
+  });
+
+  it("keeps Soldgraph active sources off without MARKET_SOURCES_ENABLED_ACTIVE, even with enabled rows", () => {
+    const reg = createDefaultAdapterRegistry({ soldgraph: noCallClient });
+    const rows = [...ALL_049_SOURCES, ...EBAY_ACTIVE_IDS.map(id => ({ id, enabled: true }))];
+    expect(reg.enabled(rows, ON_NO_OPT_IN).map(a => a.sourceId)).toEqual([
+      "soldgraph:ebay_gb_sold",
+      "soldgraph:ebay_fr_sold",
+      "soldgraph:ebay_us_sold",
+      "ebay_browse:ebay_gb_active",
+    ]);
+    const one = { ...ON_NO_OPT_IN, MARKET_SOURCES_ENABLED_ACTIVE: "soldgraph:ebay_gb_active" };
+    expect(reg.enabled(rows, one).map(a => a.sourceId)).toContain("soldgraph:ebay_gb_active");
+    expect(reg.enabled(rows, one).map(a => a.sourceId)).not.toContain("soldgraph:vinted_gb_active");
+    // Source controls switch off ingestion for anything, sold included.
+    expect(reg.enabled(rows, { ...ON, MARKET_SOURCES_DISABLED_INGEST: "soldgraph:*" }).map(a => a.sourceId)).toEqual(["ebay_browse:ebay_gb_active"]);
   });
 
   it("keeps Soldgraph adapters off when the kill switch is off, whatever market_sources says", () => {

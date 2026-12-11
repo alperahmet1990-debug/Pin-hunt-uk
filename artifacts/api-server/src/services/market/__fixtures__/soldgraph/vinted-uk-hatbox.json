@@ -1,0 +1,19 @@
+{
+  "_comment": "SYNTHETIC Soldgraph-style GET /v1/vinted/listings response for country=uk, in the documented shape (11 Dec 2026; not recorded). Titles name the series so the matcher can accept them. No seller fields exist on Vinted search rows.",
+  "status": "complete",
+  "result": {
+    "next_page": null,
+    "data": [
+      {
+        "id": 5560001, "title": "Disney pin Hatbox Ghost Haunted Mansion 50th Anniversary LE 2000", "link": "https://www.vinted.co.uk/items/5560001-hatbox-ghost-pin",
+        "displayed_price": { "amount": "12.00", "currency": "GBP" }, "buyer_protection_fee": { "amount": "1.30", "currency": "GBP" },
+        "total_price": { "amount": "13.30", "currency": "GBP" }, "condition": "New without tags", "image": "https://images1.vinted.net/t/uk1/f800/1.jpeg?s=signed"
+      },
+      {
+        "id": "5560002", "title": "Hatbox Ghost Haunted Mansion 50th Anniversary limited edition pin", "link": "https://www.vinted.co.uk/items/5560002",
+        "displayed_price": { "amount": "10.00", "currency": "GBP" }, "condition": "Very good"
+      },
+      { "id": "5560003", "title": "Hatbox Ghost Haunted Mansion 50th Anniversary pin", "displayed_price": { "amount": "9.00", "currency": "EUR" } }
+    ]
+  }
+}

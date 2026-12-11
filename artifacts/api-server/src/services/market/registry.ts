@@ -1,7 +1,10 @@
 /**
  * Adapter registry (SG-03, #406). An adapter runs only when
  *   1. its `market_sources` row exists and has `enabled = true`, and
- *   2. its provider kill switch (`killSwitchEnv`, e.g. SOLDGRAPH_ENABLED) is "true".
+ *   2. its provider kill switch (`killSwitchEnv`, e.g. SOLDGRAPH_ENABLED) is "true", and
+ *   3. it may ingest (active-sources.ts `sourceAllowed(id, "ingest")`: the
+ *      source-controls lists, plus MARKET_SOURCES_ENABLED_ACTIVE for
+ *      Soldgraph active-listing sources, which is empty by default).
  * Missing rows mean disabled, so a new adapter stays off until its row is
  * added and enabled.
  *
@@ -10,6 +13,7 @@
  * order spends a limited credit budget on UK sold prices first.
  */
 import type { Market, MarketplaceAdapter } from "./adapter";
+import { sourceAllowed } from "./active-sources";
 
 /** The market_sources columns the registry needs. */
 export interface MarketSourceSetting {
@@ -50,7 +54,7 @@ export function createAdapterRegistry(adapters: readonly MarketplaceAdapter[]): 
     get: id => byId.get(id),
     enabled(sources, env = process.env) {
       const on = new Set(sources.filter(s => s.enabled === true).map(s => s.id));
-      return ordered.filter(a => on.has(a.sourceId) && killSwitchOn(a, env));
+      return ordered.filter(a => on.has(a.sourceId) && killSwitchOn(a, env) && sourceAllowed(a.sourceId, "ingest", env));
     },
   };
 }

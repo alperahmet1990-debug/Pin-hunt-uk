@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { VALIDATION_COLUMNS, readJudgements, toCsv } from "./analyse";
-import { recordsFromRows, validationHtml } from "./validation-page";
+import { recordsFromRows, sourceBadge, validationHtml } from "./validation-page";
 
 const row = (id: string, title: string) =>
   VALIDATION_COLUMNS.map(c => (c === "id" ? id : c === "listing_title" ? title : c === "decision" ? "rejected" : c === "listing_url" ? "https://www.ebay.com/itm/1" : ""));
@@ -40,5 +40,48 @@ describe("validation.html", () => {
   it("an exported sheet is what analyse reads", () => {
     const exported = toCsv([[...VALIDATION_COLUMNS], ...records.map(r => VALIDATION_COLUMNS.map(c => (c === "judgement" ? "correct" : r[c])))]);
     expect(readJudgements(exported).get("PHUK-1|a")).toBe("correct");
+  });
+});
+
+describe("validation.html, mixed (sold + active on one page)", () => {
+  const head = [...VALIDATION_COLUMNS, "listing_kind"];
+  const mrow = (id: string, kind: string, url: string, market = "UK") =>
+    head.map(c => (c === "id" ? id : c === "listing_kind" ? kind : c === "listing_url" ? url : c === "market" ? market : c === "decision" ? "accepted" : ""));
+  const records = recordsFromRows([
+    head,
+    mrow("sold:PHUK-1|1", "sold", "https://www.ebay.com/itm/1", "US"),
+    mrow("active:PHUK-1|2", "active", "https://www.vinted.co.uk/items/2"),
+    mrow("active:PHUK-2|3", "active", "https://www.vinted.fr/items/3", "FR"),
+  ]);
+  const html = validationHtml(records, { generatedAt: "2026-12-11T12:00:00.000Z", listingKind: "mixed" });
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1])[0];
+
+  it("keeps listing_kind on the records and badges each item by market and kind", () => {
+    expect(records.map(r => r.listing_kind)).toEqual(["sold", "active", "active"]);
+    expect(records.map(sourceBadge)).toEqual(["eBay sold", "Vinted UK listing", "Vinted FR listing"]);
+    const badges = html.match(/<script id="badges" type="application\/json">([\s\S]*?)<\/script>/)![1];
+    expect(JSON.parse(badges)).toEqual(["eBay sold", "Vinted UK listing", "Vinted FR listing"]);
+  });
+
+  it("switches heading and date label per item, with its own storage key and export", () => {
+    expect(() => new Function(script)).not.toThrow();
+    expect(script).toContain('"heading":"Live listing (asking price)"');
+    expect(script).toContain('"date":"Seen"');
+    expect(script).toContain('var MIXED = true');
+    expect(script).toMatch(/var KEY = "valx-mixed:[0-9a-f]+"/);
+    expect(script).toContain("combined-validation-results.csv");
+    expect(html).toContain(JSON.stringify(toCsv([head]).trim()));
+  });
+
+  it("leaves the sold and active pages as they were", () => {
+    const sold = validationHtml(records, { generatedAt: "2026-12-11T12:00:00.000Z" });
+    const active = validationHtml(records, { generatedAt: "2026-12-11T12:00:00.000Z", listingKind: "active" });
+    expect(sold).toMatch(/var KEY = "valx-1118:/);
+    expect(active).toMatch(/var KEY = "valx-active:/);
+    expect(sold).toContain('<h2 id="listh">Sold listing</h2><span class="badge" id="badge" hidden>');
+    expect(active).toContain('<h2 id="listh">Live listing (asking price)</h2>');
+    expect(sold).toContain('var MIXED = false');
+    expect(sold).toContain('download: "validation-results.csv"');
+    expect(sold).toContain(JSON.stringify(toCsv([[...VALIDATION_COLUMNS]]).trim()));
   });
 });

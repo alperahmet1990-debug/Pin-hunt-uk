@@ -24,7 +24,8 @@ vi.mock("@supabase/supabase-js", () => ({
       sb.reads.push(read);
       const write = () => { sb.writes++; return Promise.resolve({ error: null }); };
       const q: Record<string, unknown> = {
-        select: () => q,
+        select: (cols: string) => { read.filters.push(`select ${cols}`); return q; },
+        or: (f: string) => { read.filters.push(`or ${f.replace(/gt\.[^,)]+/, "gt.now")}`); return q; },
         eq: (c: string, v: unknown) => { read.filters.push(`${c}=${v}`); return q; },
         in: (c: string, v: unknown[]) => { read.filters.push(`${c} in ${v.join(",")}`); return q; },
         gt: (c: string) => { read.filters.push(`${c}>now`); return q; },
@@ -80,7 +81,7 @@ describe("GET /api/pins/:pinId/asking-prices", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       pinId: "PHUK-1",
-      asking: [{ kind: "asking", market: "UK", currency: "GBP", sourceId: "ebay_browse:ebay_gb_active", low: 8, median: 11, high: 14, count: 4, latestSeenDate: "2026-12-05" }],
+      asking: [{ kind: "asking", market: "UK", currency: "GBP", sourceId: "ebay_browse:ebay_gb_active", sourceIds: ["ebay_browse:ebay_gb_active"], sources: [{ sourceId: "ebay_browse:ebay_gb_active", marketplace: "ebay", label: "Listed on eBay UK", count: 4 }], low: 8, median: 11, high: 14, count: 4, latestSeenDate: "2026-12-05" }],
     });
     expect(JSON.stringify(res.body)).not.toMatch(/fair|sold|value/i);
   });
@@ -181,6 +182,67 @@ describe("asking range flag and display controls", () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(res.body.asking).toEqual([]);
+    expect(sb.reads.some((r) => r.table === "market_listings")).toBe(false);
+  });
+});
+
+// Source attribution (RIGHTS.md §1a) and the raw-listing flag (§2/§3):
+// labels and counts always; listings with original links only with
+// MARKET_COMPS_PUBLIC_ENABLED exactly "true".
+describe("asking sources: labels always, original listing links behind the raw-listing flag", () => {
+  const sg = (source: string, price: number, currency: string, url: string) => ({
+    source_id: source, external_id: `${source}-${price}`, title: "Hatbox Ghost pin", price, currency, price_kind: "active", accepted: true,
+    expires_at: null, last_seen_at: "2026-12-09T10:00:00Z", end_state: "active", ended_at: null, listing_url: url,
+  });
+  const rows = () => [
+    sg("soldgraph:ebay_gb_active", 10, "GBP", "https://www.ebay.co.uk/itm/111?var=1"),
+    sg("soldgraph:ebay_gb_active", 12, "GBP", "https://www.ebay.co.uk/itm/222"),
+    sg("soldgraph:vinted_gb_active", 11, "GBP", "https://www.vinted.co.uk/items/333-pin"),
+    sg("soldgraph:vinted_gb_active", 15, "GBP", "https://www.vinted.co.uk/items/444-pin"),
+  ];
+  beforeEach(() => {
+    vi.stubEnv("MARKET_SOURCES_ENABLED_ACTIVE", "soldgraph:ebay_gb_active,soldgraph:vinted_gb_active");
+    vi.stubEnv("MARKET_ASKING_SOURCES", "soldgraph:ebay_gb_active,soldgraph:vinted_gb_active");
+    vi.stubEnv("MARKET_ASKING_ESTIMATE_MARKETS", "UK");
+  });
+
+  it("flag off: ranges and estimates name each source with counts; no listings, no links, and links are not read", async () => {
+    vi.stubEnv("MARKET_COMPS_PUBLIC_ENABLED", "false");
+    sb.listings = rows();
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body.asking[0].sources.map((s: { label: string; count: number }) => [s.label, s.count])).toEqual([["Listed on eBay UK", 2], ["Listed on Vinted UK", 2]]);
+    expect(res.body.estimates[0]).toMatchObject({ market: "UK", basis: "asking_estimate", nSupporting: 4 });
+    expect(res.body.estimates[0].evidenceSources.map((s: { label: string }) => s.label)).toEqual(["Listed on eBay UK", "Listed on Vinted UK"]);
+    expect(res.body.asking[0]).not.toHaveProperty("listings");
+    expect(res.body.estimates[0]).not.toHaveProperty("listings");
+    expect(JSON.stringify(res.body)).not.toMatch(/https?:|Hatbox/);
+    for (const r of sb.reads.filter((x) => x.table === "market_listings")) expect(r.filters.join(" ")).not.toMatch(/listing_url/);
+  });
+
+  it("flag on: supporting listings with the source label and a link to the original listing (path only)", async () => {
+    vi.stubEnv("MARKET_COMPS_PUBLIC_ENABLED", "true");
+    sb.listings = rows();
+    const res = await get();
+    expect(res.status).toBe(200);
+    const links = (xs: Array<{ label: string; link: string | null }>) => xs.map((l) => [l.label, l.link]);
+    expect(links(res.body.asking[0].listings)).toEqual([
+      ["Listed on eBay UK", "https://www.ebay.co.uk/itm/111"],
+      ["Listed on Vinted UK", "https://www.vinted.co.uk/items/333-pin"],
+      ["Listed on eBay UK", "https://www.ebay.co.uk/itm/222"],
+      ["Listed on Vinted UK", "https://www.vinted.co.uk/items/444-pin"],
+    ]);
+    expect(links(res.body.estimates[0].listings)).toHaveLength(4);
+    expect(JSON.stringify(res.body)).not.toMatch(/Hatbox|seller|title/i);
+    for (const r of sb.reads.filter((x) => x.table === "market_listings")) expect(r.filters.join(" ")).toMatch(/listing_url/);
+  });
+
+  it("the raw-listing flag never turns the asking range on by itself", async () => {
+    vi.stubEnv("MARKET_COMPS_PUBLIC_ENABLED", "true");
+    vi.stubEnv("MARKET_ASKING_RANGE_ENABLED", "");
+    sb.listings = rows();
+    const res = await get();
+    expect(res.body).toEqual({ pinId: "PHUK-1", asking: [] });
     expect(sb.reads.some((r) => r.table === "market_listings")).toBe(false);
   });
 });

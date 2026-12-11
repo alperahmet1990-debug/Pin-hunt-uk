@@ -171,9 +171,16 @@ export function queryKey(country: string, q: string): string {
 
 export type PlanMode = "full" | "derived";
 
+/** Soldgraph `country` values the experiments send. */
+export type ExperimentCountry = "us" | "uk" | "fr";
+
 export interface PlannedCall {
   key: string;
-  country: "us" | "uk";
+  country: ExperimentCountry;
+  /** Soldgraph route; default the eBay sold route (#1118). */
+  route?: string;
+  /** Exact query params; default searchParams(call) for the eBay sold route. */
+  params?: Record<string, string | number>;
   q: string;
   count: 200 | null;
   /** 1 if any pin uses it as its first search, else 2 (fallback only). */
@@ -364,6 +371,8 @@ export interface GateInput {
   apiKeyPresent: boolean;
   /** True when --out resolves inside the repository. */
   outInsideRepo: boolean;
+  /** Hard ceiling for this experiment (default HARD_CREDIT_CEILING). */
+  ceiling?: number;
 }
 
 /** Every reason `run` must refuse, in order. Empty = allowed. */
@@ -374,6 +383,7 @@ export function runGateRefusals(g: GateInput): string[] {
     out.push("--approved-by <name> is required: the maintainer who approved this spend");
   }
   const max = g.maxCredits;
+  const ceiling = g.ceiling ?? HARD_CREDIT_CEILING;
   const spent = g.alreadySpent ?? 0;
   const toSend = g.remainingWorstCase ?? g.plannedWorstCase;
   if (max === null || max === undefined || !Number.isInteger(max) || max <= 0) {
@@ -386,9 +396,9 @@ export function runGateRefusals(g: GateInput): string[] {
           : `--max-credits ${max} is below the plan's worst case of ${g.plannedWorstCase}`,
       );
     }
-    if (max > HARD_CREDIT_CEILING) out.push(`--max-credits ${max} is above the hard ceiling of ${HARD_CREDIT_CEILING}`);
+    if (max > ceiling) out.push(`--max-credits ${max} is above the hard ceiling of ${ceiling}`);
   }
-  if (g.plannedWorstCase > HARD_CREDIT_CEILING) out.push(`the plan's worst case ${g.plannedWorstCase} is above the hard ceiling of ${HARD_CREDIT_CEILING}`);
+  if (g.plannedWorstCase > ceiling) out.push(`the plan's worst case ${g.plannedWorstCase} is above the hard ceiling of ${ceiling}`);
   if (!g.usage) {
     out.push("no usage.json: run the `usage` command first (it checks the Soldgraph allowance)");
   } else {
@@ -462,6 +472,9 @@ export function orderCalls(calls: readonly PlannedCall[]): PlannedCall[] {
   return [...calls].sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key));
 }
 
+/** Same route + (country, q): what Soldgraph's cache would share. */
+const spacingKey = (c: Pick<PlannedCall, "route" | "country" | "q">) => `${c.route ?? ""}|${queryKey(c.country, c.q)}`;
+
 export class CallScheduler {
   private queue: PlannedCall[];
   private sentAt = new Map<string, { count: number | null; at: number }[]>();
@@ -477,7 +490,7 @@ export class CallScheduler {
   /** Earliest time `c` may be sent. */
   readyAt(c: PlannedCall): number {
     let t = 0;
-    for (const s of this.sentAt.get(queryKey(c.country, c.q)) ?? []) {
+    for (const s of this.sentAt.get(spacingKey(c)) ?? []) {
       if (s.count !== c.count) t = Math.max(t, s.at + this.spacingMs);
     }
     return t;
@@ -512,7 +525,7 @@ export class CallScheduler {
   }
 
   markSent(c: PlannedCall, at: number): void {
-    const k = queryKey(c.country, c.q);
+    const k = spacingKey(c);
     this.sentAt.set(k, [...(this.sentAt.get(k) ?? []), { count: c.count, at }]);
   }
 }

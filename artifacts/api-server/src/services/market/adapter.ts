@@ -115,6 +115,27 @@ export interface NormalisedListing {
    * listing per seller (pricing design §2.2).
    */
   sellerKey?: string | null;
+  /**
+   * Soldgraph active rows (eBay active, Vinted): extra in-memory detail for
+   * de-duplication, the private experiment and later display decisions. No
+   * market_listings column holds them (toListingRow copies an explicit field
+   * list), so none of these is stored by the refresh.
+   *   imageUrl            the listing's own image link (eBay i.ebayimg.com,
+   *                       Vinted signed URL that expires)
+   *   locationText        the row's location text as shown (eBay only)
+   *   buyerProtectionFee  Vinted buyer-protection fee, in `currency`
+   *   totalWithFee        Vinted item price + fee (no shipping), in `currency`
+   *   originalPrice       Vinted price before a cut, in `currency`
+   *   priceCut            originalPrice > price
+   *   promoted            the provider marked the row as promoted
+   */
+  imageUrl?: string | null;
+  locationText?: string | null;
+  buyerProtectionFee?: number | null;
+  totalWithFee?: number | null;
+  originalPrice?: number | null;
+  priceCut?: boolean | null;
+  promoted?: boolean | null;
 }
 
 /**
@@ -132,6 +153,8 @@ export const ADAPTER_REJECTION_REASONS = [
   "duplicate",            // same external id twice in one search
   "same_seller",          // another accepted listing of the same seller for one pin and source (the cheapest is kept)
   "invalid_row",          // not an object
+  "variation",            // multi-variation listing with a price range, not one price
+  "for_parts",            // condition says for parts / not working
 ] as const;
 export type AdapterRejectionReason = (typeof ADAPTER_REJECTION_REASONS)[number];
 

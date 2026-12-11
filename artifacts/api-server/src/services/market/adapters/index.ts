@@ -10,6 +10,7 @@ import type { MarketplaceAdapter } from "../adapter";
 import { createAdapterRegistry, type AdapterRegistry } from "../registry";
 import { createEbayBrowseAdapter, type EbayBrowseSearch } from "./ebay-browse";
 import { createSoldgraphEbaySoldAdapter } from "./soldgraph-ebay-sold";
+import { createSoldgraphEbayActiveAdapter } from "./soldgraph-ebay-active";
 import { createSoldgraphVintedAdapter } from "./soldgraph-vinted-active";
 import { createSoldgraphWhatnotAdapter } from "./soldgraph-whatnot-active";
 
@@ -23,6 +24,11 @@ export function defaultAdapters(deps: DefaultAdapterDeps): MarketplaceAdapter[] 
     createSoldgraphEbaySoldAdapter(deps.soldgraph, { country: "uk" }),
     createSoldgraphEbaySoldAdapter(deps.soldgraph, { country: "fr" }),
     createSoldgraphEbaySoldAdapter(deps.soldgraph, { country: "us" }),
+    // Soldgraph eBay active (asking prices): rows seeded disabled (121) and
+    // gated by MARKET_SOURCES_ENABLED_ACTIVE (active-sources.ts).
+    createSoldgraphEbayActiveAdapter(deps.soldgraph, { country: "uk" }),
+    createSoldgraphEbayActiveAdapter(deps.soldgraph, { country: "fr" }),
+    createSoldgraphEbayActiveAdapter(deps.soldgraph, { country: "us" }),
     createSoldgraphVintedAdapter(deps.soldgraph, { country: "uk" }),
     createSoldgraphVintedAdapter(deps.soldgraph, { country: "fr" }),
     createSoldgraphWhatnotAdapter(deps.soldgraph),

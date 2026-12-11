@@ -138,7 +138,7 @@ export interface RecordRow {
 }
 
 /** One row per calendar month of the experiment's ledger (credits as spent: unconfirmed intents count 1). */
-export function recordUsageRows(entries: readonly LedgerEntry[]): RecordRow[] {
+export function recordUsageRows(entries: readonly LedgerEntry[], keyPrefix: string = EXPERIMENT_KEY_PREFIX): RecordRow[] {
   const intents = new Map<string, LedgerIntent>();
   const credits = new Map<string, number>();
   for (const e of entries) {
@@ -160,10 +160,52 @@ export function recordUsageRows(entries: readonly LedgerEntry[]): RecordRow[] {
   return [...byMonth.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .filter(([, v]) => v.credits > 0)
-    .map(([month, v]) => ({ month, ...v, idempotencyKey: `${EXPERIMENT_KEY_PREFIX}:${ledgerId}:${month}:${v.credits}` }));
+    .map(([month, v]) => ({ month, ...v, idempotencyKey: `${keyPrefix}:${ledgerId}:${month}:${v.credits}` }));
 }
 
-const sqlText = (s: string) => `'${s.replace(/'/g, "''")}'`;
+export const sqlText = (s: string) => `'${s.replace(/'/g, "''")}'`;
+
+/** The project guard of the SQL snippets (house style), for a target. */
+export function projectGuardSql(target: "production" | "staging"): string {
+  const marker =
+    target === "production"
+      ? `  if exists (select 1 from storage.buckets where id = 'pinhunt-staging-marker') then
+    raise exception 'This is the staging project (it has the pinhunt-staging-marker bucket). Nothing was changed.';
+  end if;`
+      : `  if not exists (select 1 from storage.buckets where id = 'pinhunt-staging-marker') then
+    raise exception 'This is not the staging project (no pinhunt-staging-marker bucket). Nothing was changed.';
+  end if;`;
+  return `do $$
+begin
+${marker}
+  if to_regprocedure('public.pinhunt_environment()') is null then
+    raise exception 'Project marker pinhunt_environment() is missing (073_RUNBOOK.md). Nothing was changed.';
+  end if;
+  if (select public.pinhunt_environment()) is distinct from '${target}' then
+    raise exception 'This project is not ${target} (pinhunt_environment()). Nothing was changed.';
+  end if;
+  if to_regclass('public.provider_usage') is null then
+    raise exception 'Migration 049 is not applied (provider_usage missing). Nothing was changed.';
+  end if;
+end $$;`;
+}
+
+/** Per month: insert only the part of the ledger total not yet recorded under this ledger's key prefix. */
+export function usageInsertsSql(rows: readonly RecordRow[], route: string): string {
+  return rows.map(r => {
+    const prefix = r.idempotencyKey.slice(0, r.idempotencyKey.lastIndexOf(":") + 1);
+    return `-- ${r.month}: ${r.credits} credits over ${r.attempts} requests (ledger total; only the part not yet recorded is inserted)
+insert into public.provider_usage (provider, route, idempotency_key, status, credits, usage_month, occurred_at, settled_at)
+select 'soldgraph', ${sqlText(route)}, ${sqlText(r.idempotencyKey)}, 'complete', d.delta, ${sqlText(r.month)}, ${sqlText(r.lastAt)}::timestamptz, now()
+from (
+  select ${r.credits} - coalesce(sum(u.credits), 0)::integer as delta
+  from public.provider_usage u
+  where u.provider = 'soldgraph' and u.idempotency_key like ${sqlText(prefix + "%")}
+) d
+where d.delta > 0
+on conflict (provider, idempotency_key) do nothing;`;
+  }).join("\n\n");
+}
 
 /**
  * SQL for the Supabase editor: a project guard (house style, as in

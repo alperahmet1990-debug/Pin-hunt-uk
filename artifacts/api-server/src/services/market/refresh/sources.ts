@@ -27,6 +27,13 @@ import {
   mapEbaySoldRow,
 } from "../adapters/soldgraph-ebay-sold";
 import {
+  EBAY_ACTIVE_PARAMS,
+  SOLDGRAPH_EBAY_ACTIVE_ROUTE,
+  createSoldgraphEbayActiveAdapter,
+  mapEbayActiveRow,
+  sellerHashSalt,
+} from "../adapters/soldgraph-ebay-active";
+import {
   SOLDGRAPH_VINTED_ROUTE,
   createSoldgraphVintedAdapter,
   mapVintedRow,
@@ -93,6 +100,19 @@ export const REFRESH_SOURCES: readonly RefreshSourceSpec[] = [
     itemLocation: EBAY_SOLD_ITEM_LOCATION.us,
     build: (c, maxQueries, clock, search) => createSoldgraphEbaySoldAdapter(c, { country: "us", itemLocation: EBAY_SOLD_ITEM_LOCATION.us, maxQueries, maxPages: 1, clock, ...ebaySoldSearch(search) }),
   },
+  // Soldgraph eBay active listings (asking prices). Off unless the source's
+  // market_sources row is enabled AND it is listed in
+  // MARKET_SOURCES_ENABLED_ACTIVE (applyBlockers refuses otherwise).
+  ...(["uk", "fr", "us"] as const).map((country): RefreshSourceSpec => ({
+    provider: "soldgraph",
+    id: `soldgraph:ebay_${country === "uk" ? "gb" : country}_active`,
+    route: SOLDGRAPH_EBAY_ACTIVE_ROUTE,
+    country,
+    mapRow: (row, ctx) => mapEbayActiveRow(row, { ...ctx, sellerSalt: sellerHashSalt() }),
+    itemLocation: EBAY_ACTIVE_PARAMS.item_location as ItemLocation,
+    build: (c, maxQueries, clock, search) =>
+      createSoldgraphEbayActiveAdapter(c, { country, maxQueries, maxPages: 1, clock, ...(search ? { queryStrategy: search.queryStrategy } : {}) }),
+  })),
   {
     provider: "soldgraph",
     id: "soldgraph:vinted_gb_active", route: SOLDGRAPH_VINTED_ROUTE, country: "uk", mapRow: mapVintedRow, itemLocation: null,

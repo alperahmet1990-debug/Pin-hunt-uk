@@ -51,8 +51,13 @@ export function ebayConfigured(): boolean {
 
 let cachedToken: { token: string; expiresAt: number } | null = null;
 
+/** eBay API base URL for the configured environment (production or sandbox). */
+export function ebayApiBaseUrl(): string {
+  return getBaseUrls().api;
+}
+
 /** Get an application access token, cached until ~1 minute before expiry. */
-async function getAccessToken(): Promise<string> {
+export async function getAccessToken(): Promise<string> {
   const clientId = process.env.EBAY_CLIENT_ID;
   const clientSecret = process.env.EBAY_CLIENT_SECRET;
   if (!clientId || !clientSecret) {

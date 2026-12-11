@@ -3,6 +3,7 @@ import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import sharedListRouter from "./routes/shared-list";
+import { captureEbayRawBody } from "./routes/ebay-deletion";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
@@ -27,7 +28,8 @@ app.use(
   }),
 );
 app.use(cors());
-app.use(express.json({ limit: '20mb' }));
+// captureEbayRawBody keeps the exact bytes for the eBay deletion endpoint only (signature check).
+app.use(express.json({ limit: '20mb', verify: captureEbayRawBody }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
 // Public ISO / For Trade list pages (#147) live outside /api: /u/<username>/<list>.

@@ -38,6 +38,7 @@ import { Avatar } from '@/components/Avatar';
 import { PinImage } from '@/components/ui/PinImage';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { TradeItemsCard } from '@/components/TradeItemsCard';
+import { TradeValueComparison } from '@/components/TradeValueComparison';
 import { tradeTimeline } from '@/utils/tradeTimeline';
 import { TradePinsSheet } from '@/components/TradePinsSheet';
 import { TradeCollectionUpdateSheet } from '@/components/TradeCollectionUpdateSheet';
@@ -45,7 +46,7 @@ import { useCollection } from '@/context/CollectionContext';
 import { useToast } from '@/components/ui/Toast';
 import { collectionUpdateAppliedKey, collectionUpdateOfferedKey, collectionUpdateRows, planCollectionUpdate } from '@/utils/tradeCollectionUpdate';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
-import { choiceKey, matchPinChoices, mergeChoices, toTradeItemInputs, tradeHasPins, tradeItemChoices } from '@/utils/tradeItems';
+import { choiceKey, matchPinChoices, mergeChoices, sideFor, toTradeItemInputs, tradeHasPins, tradeItemChoices } from '@/utils/tradeItems';
 import { formatDate } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 
@@ -538,6 +539,13 @@ export default function TradeScreen() {
   const items = trade?.items ?? [];
   const hasPins = tradeHasPins(items);
   const canEditPins = trade?.status === 'pending' && (isInitiator || isRecipient);
+  // Value totals per side (valuation UI): each pin with its agreed quantity.
+  const valueSides = useMemo(() => {
+    const side = (want: 'give' | 'get') => items
+      .filter(i => i.pinhuntId && sideFor(i.direction, isInitiator) === want)
+      .map(i => ({ pinhuntId: i.pinhuntId as string, qty: i.quantity }));
+    return { give: side('give'), get: side('get') };
+  }, [items, isInitiator]);
   const updateRows = useMemo(
     () => (trade?.status === 'completed' ? collectionUpdateRows(items, isInitiator, collection) : []),
     [trade?.status, items, isInitiator, collection],
@@ -684,6 +692,9 @@ export default function TradeScreen() {
                   onEdit={canEditPins ? () => setEditPinsOpen(true) : undefined}
                   agreed={trade.status !== 'pending'}
                 />
+              )}
+              {hasPins && (
+                <TradeValueComparison give={valueSides.give} get={valueSides.get} />
               )}
               {/* Timeline: what has happened so far */}
               {otherUsername && !(otherId && isBlocked(otherId)) ? (

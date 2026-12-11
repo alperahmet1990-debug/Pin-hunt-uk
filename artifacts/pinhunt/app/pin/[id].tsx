@@ -33,6 +33,8 @@ import { getPinLocationService } from '@/lib/pinLocationService';
 import { YourPriceRow, useHasMyPrice } from '@/components/YourPriceRow';
 import { ScreenContainer, Chip, MetaRow, PrimaryActionBar, SetProgressBar, CompactPinTile } from '@/components/ui';
 import { PriceCard } from '@/components/PriceCard';
+import { useMyPinPrice } from '@/hooks/useMyPinPrice';
+import { usePriceCurrency } from '@/hooks/usePriceCurrency';
 import { useSoldPrices } from '@/hooks/useSoldPrices';
 import { ScreenHeader, useHeaderTopInset } from '@/components/ui/ScreenHeader';
 import type { PrimaryActionBarAction } from '@/components/ui';
@@ -108,6 +110,9 @@ export default function PinDetailScreen() {
   const setCountReady = !!pinSet && setLoad.name === pinSet && setLoad.state === 'loaded';
   const entry = pin ? getEntry(pin.id) : undefined;
   const hasMyPrice = useHasMyPrice(pin?.id);
+  // The collector's own value for the price card's personal row (valuation UI).
+  const myPrices = useMyPinPrice(pin?.id);
+  const [shownCurrency] = usePriceCurrency();
   // One sold-price state for the sold card and the VALUE card's "Check price" (#706).
   const sold = useSoldPrices(pin?.id ?? null);
   const [manageSheetPin, setManageSheetPin] = useState<CataloguePin | null>(null);
@@ -197,6 +202,9 @@ export default function PinDetailScreen() {
   const currentStatus = entry?.status ?? 'none';
   // Pins in the collection or For Trade can be priced (#511).
   const canPrice = currentStatus === 'owned' || currentStatus === 'for_trade';
+  // Personal row: only for a pin the collector holds, in the currency shown, exact.
+  const myPrice = canPrice && myPrices.status === 'ready' ? myPrices.priceIn(shownCurrency) : null;
+  const personal = myPrice ? { amount: myPrice.amount, currency: myPrice.currency, source: 'own' as const } : null;
   const quantity = entry?.quantity ?? 1;
   // Owned and For Trade are mutually exclusive in the current data model (one
   // status + one quantity per pin); For Trade copies still count as owned.
@@ -443,8 +451,10 @@ export default function PinDetailScreen() {
             catalogueEstimateGBP={pin.estimatedValueGBP ?? null}
             canPrice={canPrice}
             onAddPrice={hasMyPrice ? undefined : () => setPriceSheetOpen(true)}
-            yourPrice={canPrice ? <YourPriceRow pinId={pin.id} onEdit={() => setPriceSheetOpen(true)} /> : null}
+            yourPrice={canPrice && !personal ? <YourPriceRow pinId={pin.id} onEdit={() => setPriceSheetOpen(true)} /> : null}
             sold={sold}
+            personal={personal}
+            onEditPersonal={personal ? () => setPriceSheetOpen(true) : undefined}
           />
 
           {/* ── 6. Trading content — can I find another collector for this pin? ── */}

@@ -76,6 +76,18 @@ async function fetchChunk(ids: string[], market: TileMarket, token: string) {
 
 /** Returns a lookup: the tile label for a pin id, or undefined. */
 export function useTileSoldValues(pinIds: readonly string[]): (pinId: string) => string | undefined {
+  const { market, lookup } = useSoldValueLookup(pinIds);
+  return useCallback((pinId: string) => {
+    const v = lookup(pinId);
+    return v ? soldTileLabel(market, v) : undefined;
+  }, [market, lookup]);
+}
+
+/**
+ * The same batched, cached sold values, unformatted (trade value totals,
+ * valuation UI). Home market only.
+ */
+export function useSoldValueLookup(pinIds: readonly string[]): { market: TileMarket; lookup: (pinId: string) => TileSoldValue | undefined } {
   const { session } = useAuth();
   const token = session?.access_token ?? null;
   const userId = session?.user?.id ?? null;
@@ -105,10 +117,9 @@ export function useTileSoldValues(pinIds: readonly string[]): (pinId: string) =>
     }
   }, [idsKey, market, token, userId]);
 
-  return useCallback((pinId: string) => {
-    const v = cache.get(keyOf(market, pinId));
-    return v ? soldTileLabel(market, v) : undefined;
+  const lookup = useCallback((pinId: string) => cache.get(keyOf(market, pinId)) ?? undefined,
     // A new function whenever results arrive, so memoised lists re-render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [market, version]);
+    [market, version]);
+  return { market, lookup };
 }

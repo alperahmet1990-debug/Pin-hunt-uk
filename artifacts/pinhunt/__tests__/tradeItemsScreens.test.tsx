@@ -81,6 +81,8 @@ describe('Propose Trade in chat sends the pins (#32)', () => {
     expect(screen.getByRole('header', { name: 'Propose a trade' })).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: "I'll give: Mickey Classic" }).props.accessibilityState.checked).toBe(true);
     expect(screen.getByRole('checkbox', { name: "I'd like: Dumbo Blue Sky" }).props.accessibilityState.checked).toBe(true);
+    // Value totals for the ticked pins; no values here, so no comparison claim.
+    expect(screen.getByTestId('trade-values-verdict').props.children).toBe('Not enough values to compare');
 
     const buttons = screen.getAllByRole('button', { name: 'Propose Trade' });
     await fireEvent.press(buttons[buttons.length - 1]);
@@ -120,6 +122,7 @@ describe('Trade screen shows the agreed pins (#32)', () => {
     expect(screen.getByLabelText('You get: Dumbo Blue Sky')).toBeTruthy();
     expect(screen.getByLabelText('You give: Mickey Classic')).toBeTruthy();
     expect(screen.queryByText('Potential match')).toBeNull();
+    expect(screen.getByTestId('trade-values-verdict').props.children).toBe('Not enough values to compare');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Accept' }));
     await settle();

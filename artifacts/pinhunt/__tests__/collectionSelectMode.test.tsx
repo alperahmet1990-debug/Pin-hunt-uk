@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import CollectionScreen from '../app/(tabs)/collection';
 jest.mock('@/hooks/useTileSoldValues', () => ({ useTileSoldValues: () => () => undefined }));
+jest.mock('@/components/CollectionValueCard', () => ({ CollectionValueCard: () => null })); // value totals: collectionValueCard.test.tsx
 
 const mockSetStatuses = jest.fn();
 const mockToast = jest.fn();

@@ -9,6 +9,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { CataloguePin } from '@workspace/pin-repository';
 import { Sheet } from '@/components/ui/Sheet';
+import { TradeValueComparison } from '@/components/TradeValueComparison';
 import { Button } from '@/components/ui/Button';
 import { PinImage } from '@/components/ui/PinImage';
 import { useColors } from '@/hooks/useColors';
@@ -46,6 +47,12 @@ export function TradePinsSheet({
   useEffect(() => { if (visible) setSelected(new Set(initialSelected)); }, [visible, initialSelected]);
 
   const problem = useMemo(() => selectionProblem(choices, selected), [choices, selected]);
+  // Value totals for the ticked pins (valuation UI): a guide while choosing.
+  const valueSides = useMemo(() => {
+    const ticked = choices.filter(c => selected.has(choiceKey(c)));
+    const side = (want: TradeSide) => ticked.filter(c => c.side === want).map(c => ({ pinhuntId: c.pinhuntId, qty: 1 }));
+    return { give: side('give'), get: side('get') };
+  }, [choices, selected]);
   const toggle = (key: string) => setSelected(current => {
     const next = new Set(current);
     if (next.has(key)) next.delete(key); else next.add(key);
@@ -112,6 +119,9 @@ export function TradePinsSheet({
           </View>
         );
       })}
+      {visible && (valueSides.give.length > 0 || valueSides.get.length > 0) ? (
+        <TradeValueComparison give={valueSides.give} get={valueSides.get} compact />
+      ) : null}
     </Sheet>
   );
 }

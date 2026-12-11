@@ -400,7 +400,7 @@ export default function CommunityModerationScreen() {
           <InlineConfirm
             message={confirmingThis.kind === 'remove'
               ? 'Permanently remove this post from the community feed?'
-              : 'Clear all reports on this post? It stays in the feed.'}
+              : 'Close all reports on this post? It stays in the feed. Closed reports are kept for 12 months.'}
             confirmLabel={confirmingThis.kind === 'remove' ? 'Remove' : 'Dismiss'}
             destructive={confirmingThis.kind === 'remove'}
             busy={removing || dismissing}
@@ -662,7 +662,7 @@ export default function CommunityModerationScreen() {
                             />
                           ) : confirming?.kind === 'dismissUserReport' && confirming.id === report.id ? (
                             <InlineConfirm
-                              message="Dismiss this report? Nothing else changes."
+                              message="Dismiss this report? Nothing else changes. Closed reports are kept for 12 months."
                               confirmLabel="Dismiss"
                               busy={dismissing}
                               error={actionError}

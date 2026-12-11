@@ -11,6 +11,7 @@ together.
 | Messages sent by a deleted account | 90 days after deletion, then "Message deleted" | Database purge (128) |
 | Minimal trade record kept for the other collector | 12 months after deletion | Database purge (128) |
 | Reports involving a deleted account | 12 months after deletion | Database purge (128) |
+| Closed reports (dismissed, or closed with removed content) | 12 months after closure | Database purge (130) |
 | Suspension and under-18 holds (hashed email only) | 12 months after deletion | Database purge (128) |
 | Scan and photo clean-up records (`contributor_ai_usage`) | 90 days | Database purge (129) |
 | Account deletion records (`account_deletions`) | 24 months | Database purge (129) |
@@ -25,7 +26,8 @@ of each kind per call, and returns counts only, for example:
 
 ```json
 {"messages_cleared": 0, "trades_removed": 0, "reports_removed": 0,
- "holds_removed": 0, "scan_records_removed": 120, "deletion_records_removed": 0}
+ "holds_removed": 0, "scan_records_removed": 120, "deletion_records_removed": 0,
+ "closed_reports_removed": 0}
 ```
 
 Only the service role can run it.
@@ -46,8 +48,8 @@ select public.run_retention_purge();
 Repeat until every count is 0. Record the date and counts in the release log.
 
 **Before the first run on a project,** preview what it would remove with the
-read-only queries in `supabase/verify/128_verify.sql` and
-`supabase/verify/129_verify.sql`.
+read-only queries in `supabase/verify/128_verify.sql`,
+`supabase/verify/129_verify.sql` and `supabase/verify/130_verify.sql`.
 
 ## 2. Server logs (30 days)
 

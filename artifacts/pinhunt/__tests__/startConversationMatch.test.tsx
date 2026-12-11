@@ -105,6 +105,33 @@ describe('Start conversation from a trade match', () => {
   });
 });
 
+describe('Start conversation into an existing chat', () => {
+  beforeEach(() => { jest.clearAllMocks(); mockAcceptsMessages = true; });
+
+  it('passes the post context label, so a reused chat shows what the message is about', async () => {
+    mockParams = { recipientId: 'them', recipientName: 'pinpal', contextPostId: 'post-1', contextPostTitle: 'Trading day' };
+    await render(<StartConversationScreen />);
+    await act(async () => {});
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(/.+/), 'Still trading?'); });
+    await act(async () => { fireEvent.press(screen.getByText('Send Message')); });
+    expect(mockStart).toHaveBeenCalledWith('me', {
+      recipientId: 'them', contextPostId: 'post-1', contextPinId: undefined,
+      openingMessage: 'Still trading?', contextLabel: 'Re: "Trading day"',
+    });
+    // Navigates to whichever conversation the repository returned.
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: '/community/chat/[id]', params: { id: 'conv-1' } });
+  });
+
+  it('sends no label without a context', async () => {
+    mockParams = { recipientId: 'them', recipientName: 'pinpal' };
+    await render(<StartConversationScreen />);
+    await act(async () => {});
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(/.+/), 'Hello'); });
+    await act(async () => { fireEvent.press(screen.getByText('Send Message')); });
+    expect(mockStart).toHaveBeenCalledWith('me', expect.objectContaining({ contextLabel: undefined }));
+  });
+});
+
 describe('Start conversation when the collector isn\'t taking new messages (#505)', () => {
   beforeEach(() => {
     jest.clearAllMocks();

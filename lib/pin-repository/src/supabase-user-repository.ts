@@ -131,6 +131,7 @@ function generateSubmissionId(): string {
 
 /** Postgres unique_violation: the row already exists. */
 const UNIQUE_VIOLATION = '23505';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ─── Row → domain mappers ─────────────────────────────────────────────────────
 
@@ -2867,6 +2868,18 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     }, currentUserId);
   }
 
+  /**
+   * Starting a conversation reuses the most recent existing one between the
+   * same two collectors (either participant order), so "Message" from a
+   * post, pin or profile doesn't open a new thread each time. The opening
+   * message is added to it, after a 'Re: …' line when it is about something
+   * other than what the thread started with; the thread's own context
+   * columns are left as they are. A thread with a block between the two is
+   * not reused, and a new one is inserted as before (which RLS refuses).
+   * There is no per-user hidden or archived state for conversations.
+   * Nothing stops two inserts racing; a unique pair index would need a
+   * migration.
+   */
   async startConversation(initiatorId: string, input: StartConversationInput): Promise<Conversation> {
     // Resolve pin pinhunt_id → UUID if provided
     let contextPinUuid: string | null = null;
@@ -2877,6 +2890,19 @@ class SupabaseUserPinRepository implements IUserPinRepository {
         .eq('pinhunt_id', input.contextPinId)
         .maybeSingle();
       if (pinRow) contextPinUuid = (pinRow as { id: string }).id;
+    }
+
+    const existing = await this.findReusableConversation(initiatorId, input.recipientId);
+    if (existing) {
+      const contextPostId = input.contextPostId ?? null;
+      const sameContext =
+        (contextPostId === null && contextPinUuid === null) ||
+        ((existing.context_post_id ?? null) === contextPostId &&
+          (existing.context_pin_id ?? null) === contextPinUuid);
+      const label = input.contextLabel?.trim();
+      const body = !sameContext && label ? `${label}\n${input.openingMessage}` : input.openingMessage;
+      await this.sendConversationMessage(existing.id as string, initiatorId, body);
+      return this.getConversation(existing.id as string, initiatorId) as Promise<Conversation>;
     }
 
     const { data, error } = await this.client
@@ -2898,6 +2924,42 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     await this.sendConversationMessage(conv.id as string, initiatorId, input.openingMessage);
 
     return this.getConversation(conv.id as string, initiatorId) as Promise<Conversation>;
+  }
+
+  /**
+   * The most recent conversation between the two collectors that can take a
+   * new message, or null. A failed lookup returns null so starting a chat
+   * still works.
+   */
+  private async findReusableConversation(
+    userId: string,
+    otherId: string,
+  ): Promise<Record<string, unknown> | null> {
+    // Both go into a PostgREST filter string: only plain UUIDs.
+    if (!UUID_PATTERN.test(userId) || !UUID_PATTERN.test(otherId) || userId === otherId) return null;
+    const { data, error } = await this.client
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .from('conversations')
+      .select('*')
+      .or(
+        `and(participant_a_id.eq.${userId},participant_b_id.eq.${otherId}),` +
+        `and(participant_a_id.eq.${otherId},participant_b_id.eq.${userId})`,
+      )
+      .order('last_message_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .limit(1);
+    if (error) return null;
+    const row = ((data ?? []) as Record<string, unknown>[])[0];
+    if (!row) return null;
+
+    const { data: blocked, error: blockError } = await this.client.rpc(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      'conversation_has_block' as any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      { p_conversation_id: row.id } as any,
+    );
+    if (!blockError && blocked === true) return null;
+    return row;
   }
 
   async getConversationMessages(conversationId: string): Promise<ConversationMessage[]> {

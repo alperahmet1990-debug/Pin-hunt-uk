@@ -1,6 +1,7 @@
 /**
- * Start Conversation screen — compose the opening message before
- * creating a new conversation with another collector.
+ * Start Conversation screen — compose the opening message to another
+ * collector. Sending goes into the latest existing conversation with them
+ * when there is one (repo.startConversation), otherwise creates a new one.
  *
  * Called from: post detail, collector profile, traders list.
  * Params: recipientId, recipientName, contextPostId?, contextPostTitle?, contextPinId?
@@ -129,6 +130,9 @@ export default function StartConversationScreen() {
         contextPostId: params.contextPostId ?? undefined,
         contextPinId: params.contextPinId ?? undefined,
         openingMessage: message.trim(),
+        // An existing chat with this collector is reused; this keeps what
+        // the message is about visible there.
+        contextLabel: hasContext ? contextLabel : undefined,
       });
       // The other collector's pins and the sender's go as separate shares, so
       // each lands on the right side of a proposal for both collectors.

@@ -474,6 +474,70 @@ describe("valuation source controls", () => {
   });
 });
 
+// Every market_valuations write goes through saveMarketValuations, so the
+// preservation above can't be skipped by a caller that saves directly.
+describe("single save chokepoint", () => {
+  const OFF_BROWSE = { ...ON, MARKET_SOURCES_DISABLED_VALUATION: "ebay_browse:*" } as NodeJS.ProcessEnv;
+  const browseValue = {
+    pin_id: PIN_UUID, market: "UK", currency: "GBP", low: "9.00", fair: "11.00", high: "15.00", sold_count: 0, active_count: 5,
+    confidence_score: 40, confidence_band: "low",
+    sources: [{ source_id: "ebay_browse:ebay_gb_active", count: 5, latest_date: "2026-12-04" }],
+    source_summaries: [], method_version: "v2.2", calculated_at: "2026-12-04T15:00:00+00:00",
+    expires_at: "2026-12-11T15:00:00+00:00", updated_at: "2026-12-04T15:00:00+00:00",
+  };
+  const newRow = () => toMarketValuationRow(PIN_UUID, computeMarketValuation("UK", [], { now: NOW }), NOW);
+
+  it("saveMarketValuations itself copies a missing history row before overwriting", async () => {
+    const { db, calls } = fakeDb({
+      market_valuations: { data: [browseValue], error: null },
+      market_valuation_history: { data: [], error: null },
+    });
+    await saveMarketValuations(db, [newRow()], OFF_BROWSE);
+    const writes = calls.filter(c => c.op === "insert" || c.op === "upsert").map(c => `${c.table}:${c.op}`);
+    expect(writes).toEqual(["market_valuation_history:insert", "market_valuation_history:insert", "market_valuations:upsert"]);
+    expect((calls.find(c => c.op === "insert")!.args[0] as Array<Record<string, unknown>>)[0]).toMatchObject({ fair: "11.00", calculated_at: browseValue.calculated_at });
+  });
+
+  it("saveMarketValuations: copy fails → no overwrite (and no new history row)", async () => {
+    const { db, calls } = fakeDb({
+      market_valuations: { data: [browseValue], error: null },
+      market_valuation_history: { data: [], error: null },
+      "market_valuation_history:insert": { data: null, error: { message: "secret" } },
+    });
+    await expect(saveMarketValuations(db, [newRow()], OFF_BROWSE)).rejects.toThrow(/^valuation v2: preserve previous valuation failed$/);
+    expect(calls.some(c => c.op === "upsert")).toBe(false);
+    expect(calls.filter(c => c.op === "insert")).toHaveLength(1);
+  });
+
+  it("flag unset: saveMarketValuations reads nothing extra", async () => {
+    const { db, calls } = fakeDb({ market_valuations: { data: [browseValue], error: null } });
+    await saveMarketValuations(db, [newRow()], ON);
+    expect(calls.map(c => `${c.table}:${c.op}`)).toEqual(["market_valuation_history:insert", "market_valuations:upsert"]);
+  });
+
+  it("no other api-server code writes market_valuations", async () => {
+    const { readdirSync, readFileSync, statSync } = await import("node:fs");
+    const { join, resolve } = await import("node:path");
+    const root = resolve(__dirname, "../../..");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        if (name === "node_modules" || name === "dist") continue;
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.(ts|mjs|js|cjs)$/.test(name) && !/\.test\./.test(name)) files.push(p);
+      }
+    };
+    for (const d of ["src", "scripts"]) walk(join(root, d));
+    expect(files.length).toBeGreaterThan(10);
+    const writers = files.filter(f => {
+      const text = readFileSync(f, "utf8");
+      return /from\(\s*["'`]market_valuations["'`]\s*\)[^;]{0,300}?\.(insert|upsert|update|delete)\(/.test(text);
+    });
+    expect(writers.map(f => f.slice(root.length + 1))).toEqual(["src/services/market/valuation-v2-service.ts"]);
+  });
+});
+
 describe("createSoldgraphClientFromEnv", () => {
   const supabaseStore = () => new SupabaseUsageStore({} as SupabaseClient);
 

@@ -423,13 +423,23 @@ export function isMissingColumnError(err: unknown): boolean {
 }
 
 /**
- * Save one recalculation: append one history row per market first, then
- * upsert the current rows. History first, so a current value always has its
+ * Save one recalculation: the ONLY place market_valuations is written (a
+ * source-scan test enforces this). First, for every pin in `rows`, a current
+ * value built from a valuation-disabled source is made sure to have its own
+ * history row (preserveDisabledSourceValuations; no reads when no source is
+ * disabled). Then one history row per market is appended, then the current
+ * rows are upserted. History first, so a current value always has its
  * history row; if the upsert then fails, history simply holds one more
- * calculation than market_valuations shows.
+ * calculation than market_valuations shows. Any failure before the upsert
+ * throws and nothing is overwritten.
  */
-export async function saveMarketValuations(db: SupabaseClient, rows: MarketValuationRow[]): Promise<void> {
+export async function saveMarketValuations(
+  db: SupabaseClient,
+  rows: MarketValuationRow[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
   if (rows.length === 0) return;
+  for (const pinUuid of new Set(rows.map(r => r.pin_id))) await preserveDisabledSourceValuations(db, pinUuid, env);
   // Provenance columns (121) are written when they exist; before 121 is
   // applied the same rows are saved without them (nothing else changes).
   let history = await db.from("market_valuation_history").insert(rows.map(toHistoryRow));
@@ -518,7 +528,6 @@ export async function revaluePinFromStoredEvidence(
   const env = opts.env ?? process.env;
   const evidence = await loadStoredEvidence(db, pinUuid, now, env);
   const valuations = computePinValuations(evidence, { now, env });
-  await preserveDisabledSourceValuations(db, pinUuid, env);
-  await saveMarketValuations(db, valuations.map(v => toMarketValuationRow(pinUuid, v, now)));
+  await saveMarketValuations(db, valuations.map(v => toMarketValuationRow(pinUuid, v, now)), env);
   return { status: "saved", valuations };
 }

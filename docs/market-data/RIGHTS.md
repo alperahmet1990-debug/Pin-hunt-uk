@@ -6,7 +6,7 @@ This is the single record of what PinHunt may do with marketplace price data, an
 
 Code paths, flags and tickets that rely on a statement here link back to it.
 
-Last updated: 21 Oct 2026 (maintainer).
+Last updated: 11 Dec 2026 (source controls and pending clarification, §3a and §8). Earlier: 21 Oct 2026 (maintainer).
 
 ## 1. Soldgraph: confirmed in writing
 
@@ -29,7 +29,7 @@ Soldgraph's confirmation does not cover the marketplaces' own rights in their li
 | Marketplace data | What is unresolved | Effect today |
 |---|---|---|
 | eBay sold listings obtained **through Soldgraph** (`soldgraph:ebay_*_sold`) | Whether eBay's terms restrict publicly displaying individual listings or links obtained through a third party | Individual listings are **not** shown publicly (flag below). Our own derived valuations and counts are not affected. |
-| eBay listings obtained through **our own eBay Browse API key** (`ebay_browse:*`, plus the v1 tables `pin_market_estimates` and `ebay_listing_snapshots`) | Governed by eBay's API License Agreement, which is separate from Soldgraph | Kept separate (section 4). Its retention and display stay as they are until that licence is reviewed for the intended use. |
+| eBay listings obtained through **our own eBay Browse API key** (`ebay_browse:*`, plus the v1 tables `pin_market_estimates` and `ebay_listing_snapshots`) | Governed by eBay's API License Agreement, which is separate from Soldgraph. Whether it allows using this content for price ranges or valuations is **pending written clarification** (section 8) | Asking ranges and the v1 estimate are hidden by default (section 3a). Feeding valuations and new fetches can be switched off by env. Stored rows are kept; nothing is purged while clarification is pending. |
 | Vinted and Whatnot current listings via Soldgraph (`soldgraph:vinted_*`, `soldgraph:whatnot_*`) | Whether those platforms restrict public display of individual listings | Not shown publicly. Used only as secondary "asking price" evidence. |
 
 Until a marketplace's position is resolved, **raw marketplace listings** stay behind a public-display flag that is off in production. Raw listings are individual rows with a price, date or link. This is not a dispute with Soldgraph; it is caution about rights Soldgraph cannot give.
@@ -47,6 +47,23 @@ Until a marketplace's position is resolved, **raw marketplace listings** stay be
 
 Turning on valuations never turns on comparable listings; they are separate switches. The flags in the last two rows are added by #446. Until it merges, they don't exist and nothing is exposed.
 
+## 3a. Source controls and the asking-range flag (11 Dec 2026)
+
+Server-side switches, read on each request (a Render env change applies on restart). None of them deletes or rewrites stored data; turning one back restores the previous behaviour.
+
+| Env (API server and refresh scripts) | Effect | Default |
+|---|---|---|
+| `MARKET_ASKING_RANGE_ENABLED` | Pin page asking range (`GET /api/pins/:pinId/asking-prices`) and the v1 eBay estimate (`GET /api/pins/:pinId/market-value`, `GET /api/pins/market-values`, the "UK asking" chip, "Check price"). Only the exact string `true` turns them on. Off: the asking route answers `200 { asking: [] }`; the v1 GETs answer with no estimates; "Check price" is a 404. The app treats all of these as "no price here", not as an error | **off** |
+| `MARKET_SOURCES_DISABLED_DISPLAY` | Sources whose figures are not shown: asking ranges, comparable sales and the v1 estimate (`ebay_browse:v1_estimate`) | none |
+| `MARKET_SOURCES_DISABLED_VALUATION` | Sources whose stored rows are not read as valuation evidence, and whose stored values are not published (pin valuations, sold-value tiles, v1 estimate). Before a recompute replaces a current value built from such a source, that value is confirmed in `market_valuation_history` (copied there if missing). If that can't be confirmed, nothing is overwritten | none |
+| `MARKET_SOURCES_DISABLED_INGEST` | Sources the refresh (`market-refresh.mjs --apply`, probe, leads probe), price requests and v1 "Check price" refuse to fetch | none |
+
+Each `MARKET_SOURCES_DISABLED_*` is a comma list of exact source ids (`ebay_browse:ebay_gb_active`) or provider prefixes (`ebay_browse:*`), case and whitespace tolerant. Invalid entries are ignored with a warning in the log. A bare `*` is invalid: it never disables everything. Code: `artifacts/api-server/src/services/market/source-controls.ts`.
+
+Direct eBay used for shopping and referral is not affected by any of these: marketplace links, seller photo lookups for authorised sellers, and admin catalogue validation.
+
+The read-only provenance report (`artifacts/api-server/scripts/market/provenance-report.mjs`) lists which sources each stored value and history row used. Its output is private and is written outside the repository.
+
 ## 4. Provenance: Soldgraph and eBay Browse kept apart
 
 - **One source id per provider × marketplace × market × sold/active.** Every stored listing row carries its `source_id` in `market_sources`, for example `soldgraph:ebay_gb_sold` versus `ebay_browse:ebay_gb_active`. Soldgraph-sourced eBay data and our own eBay Browse API data are never merged into one row or one source id.
@@ -62,7 +79,7 @@ Turning on valuations never turns on comparable listings; they are separate swit
 - provider usage records.
 
 Deletion still happens when another rule requires it:
-- **Marketplace or API licence terms.** eBay Browse API data stays on its configured retention until eBay's licence is reviewed (section 2).
+- **Marketplace or API licence terms.** eBay Browse API data stays on its configured retention until eBay's licence is reviewed (section 2). While clarification is pending (section 8), no Browse rows, values or history are purged.
 - **Data-protection law.** No seller names, images, location text or other personal data are stored in market tables (migrations 049 and 054). If any personal data ever enters them, UK GDPR storage limitation applies to that data.
 - **A pin being deleted.** Rows are tied to `pins.id` and cascade.
 - **A deliberate maintainer action**, for example `purge_market_listings('<source>', true)` if a plan ends.
@@ -81,3 +98,15 @@ Until the pilot is re-run and the results verified, **no regional valuation is p
 ## 7. Attribution
 
 Soldgraph attribution is optional. #410 may show a neutral "Based on N recent sales" line with or without naming Soldgraph. If a marketplace is named next to its own listings, follow that marketplace's brand rules once section 2 is resolved.
+
+## 8. Pending clarification (11 Dec 2026)
+
+The maintainer has asked eBay and Soldgraph for written clarification on whether eBay API content may be used to calculate or show price ranges and valuations. Until the answers arrive:
+
+- **Shown:** nothing derived from our own eBay Browse key. The asking range and the v1 eBay estimate are off by default (`MARKET_ASKING_RANGE_ENABLED`).
+- **Valuations:** the maintainer may set `MARKET_SOURCES_DISABLED_VALUATION=ebay_browse:*`. Stored values that used Browse rows then stay stored but are not published, and recomputes use the remaining sources.
+- **Fetching:** the maintainer may set `MARKET_SOURCES_DISABLED_INGEST=ebay_browse:*` to stop new Browse fetches for pricing.
+- **Kept:** stored Browse listing rows, values and history are kept with their provenance. Nothing is purged while clarification is pending. The existing 30-day `retention_days` on the Browse sources is unchanged, and `purge` still runs only when someone runs it by hand.
+- **Unchanged:** shopping and referral uses (section 3a).
+
+Rollout and rollback steps: `ASKING-SAFEGUARDS-RUNBOOK.md`. When written answers arrive, update sections 2, 3a and 5 and record the decision here.

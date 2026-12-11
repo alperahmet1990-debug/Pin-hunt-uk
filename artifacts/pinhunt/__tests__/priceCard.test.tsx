@@ -130,6 +130,22 @@ describe('Price card v3 (#913)', () => {
     expect(screen.queryByTestId('price-asking-UK')).toBeNull();
   });
 
+  it('server asking flag off (#1141): an empty answer shows no asking row, no error and no v1 fallback', async () => {
+    // MARKET_ASKING_RANGE_ENABLED unset: /asking-prices answers 200 { asking: [] }
+    // and the v1 read answers empty estimates with refreshEnabled false. Even
+    // if an old v1 estimate came back, the answered route must not fall back to it.
+    mockAsking = { status: 200, body: { pinId: 'p1', asking: [] } };
+    mockMarket = {
+      ebayConfigured: true, refreshEnabled: false,
+      estimates: [{ marketplace: 'EBAY_GB', currency: 'GBP', estimatedLow: 9, estimatedMid: 11, estimatedHigh: 13, comparableCount: 6, confidence: 'high', calculatedAt: '2026-12-05T00:00:00Z', expiresAt: '', stale: false }],
+      comparables: [],
+    };
+    await render(<PriceCard pinId="p1" />);
+    expect(await screen.findByText('No prices for this pin yet.')).toBeTruthy();
+    expect(screen.queryAllByTestId(/^price-asking-/)).toHaveLength(0);
+    expect(screen.queryByText(/error|unavailable|went wrong/i)).toBeNull();
+  });
+
   it('community only', async () => {
     mockCommunity = { GBP: community('GBP', 12, 1) };
     await render(<PriceCard pinId="p1" />);

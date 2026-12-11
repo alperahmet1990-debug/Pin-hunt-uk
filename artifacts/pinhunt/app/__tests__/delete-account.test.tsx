@@ -48,6 +48,14 @@ describe('DeleteAccountScreen', () => {
     expect(getByText(/Approved catalogue photos stay in the catalogue/)).toBeTruthy();
   });
 
+  it('states the retention periods (#1158–#1160)', async () => {
+    const { getByText } = await setup();
+    expect(getByText(/Trade proposals still waiting, and trade messages/)).toBeTruthy();
+    expect(getByText(/Messages you sent stay visible to the other collector for 90 days, without your name, then read “Message deleted”/)).toBeTruthy();
+    expect(getByText(/keep a record of finished trades \(the pins, dates and outcome, without your name\) for 12 months/)).toBeTruthy();
+    expect(getByText(/Reports and moderation records are kept for 12 months/)).toBeTruthy();
+  });
+
   it('disables confirm until DELETE is typed', async () => {
     const { getByRole } = await setup('delete');
     expect(getByRole('button', { name: 'Delete my account' }).props.accessibilityState.disabled).toBe(true);

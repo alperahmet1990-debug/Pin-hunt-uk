@@ -5,6 +5,8 @@
  * Supabase is not configured and demo mode is on).
  *
  *   /trade/demo-trade-rated         a completed trade the demo collector has rated
+ *   /trade/demo-trade-deleted       a completed trade whose other collector deleted
+ *                                   their account (the record kept, migration 125)
  *   /community/chat/demo-chat-match a chat opened from a match by an older build:
  *                                   one pin share holding both collectors' pins
  *
@@ -34,6 +36,14 @@ const TRADE: Trade = {
   messages: [],
   createdAt: T,
   updatedAt: T,
+};
+
+const TRADE_DELETED: Trade = {
+  ...TRADE,
+  id: 'demo-trade-deleted',
+  recipientId: '',
+  counterpartyDeleted: true,
+  items: TRADE.items.map(i => ({ ...i, id: `${i.id}-d`, tradeId: 'demo-trade-deleted' })),
 };
 
 const MATCH: PotentialTradePin[] = [
@@ -66,7 +76,7 @@ const MESSAGES: ConversationMessage[] = [
 ];
 
 const fixtures: Record<string, (...args: never[]) => Promise<unknown>> = {
-  getTrade: async (id: string) => (id === TRADE.id ? TRADE : null),
+  getTrade: async (id: string) => (id === TRADE.id ? TRADE : id === TRADE_DELETED.id ? TRADE_DELETED : null),
   hasRatedTrade: async () => true,
   getConversationIdForTrade: async () => null,
   getProfileUsername: async () => OTHER_NAME,

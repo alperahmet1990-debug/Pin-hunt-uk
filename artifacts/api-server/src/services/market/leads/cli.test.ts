@@ -221,6 +221,20 @@ describe("set probe", () => {
     expect(off.lines.join("\n")).toMatch(/not enabled for: soldgraph:ebay_fr_sold/);
   });
 
+  it("refuses --apply for a source disabled for ingest (MARKET_SOURCES_DISABLED_INGEST), by exact id or provider:*", async () => {
+    for (const disabled of ["soldgraph:ebay_gb_sold", "soldgraph:*"]) {
+      const { deps, createClient, lines, written } = setup({ env: { ...ON, MARKET_SOURCES_DISABLED_INGEST: disabled } });
+      expect(await executeLeadsCli(opts([...probeArgs, "--apply", "--out", "/tmp/l.json", "--confirm-credits", "1"]), deps)).toBe(1);
+      expect(createClient).not.toHaveBeenCalled();
+      expect(written).toHaveLength(0);
+      expect(lines.join("\n")).toMatch(/disabled for ingest by MARKET_SOURCES_DISABLED_INGEST: soldgraph:ebay_gb_sold/);
+    }
+    // Another source disabled: this one still runs.
+    const fake = fakeClient();
+    const other = setup({ env: { ...ON, MARKET_SOURCES_DISABLED_INGEST: "ebay_browse:*" }, createClient: () => fake.client });
+    expect(await executeLeadsCli(opts([...probeArgs, "--apply", "--out", "/tmp/l.json", "--confirm-credits", "1"]), other.deps)).toBe(0);
+  });
+
   it("with --apply spends at most the confirmed credits, and its listings become set-member leads", async () => {
     const fake = fakeClient();
     const { deps, written, lines } = setup({ createClient: () => fake.client });

@@ -23,6 +23,7 @@ import {
   runPurge,
   runRefresh,
   runUsageReport,
+  ingestDisabledSources,
 } from "./refresh";
 import { describeFilter, refreshSource } from "./sources";
 import { SupabaseRefreshStore } from "./store";
@@ -106,6 +107,8 @@ export function formatRefresh(r: RefreshResult, opts: Extract<CliOptions, { comm
   }
   if (p.missingSources.length) out.push(`  No market_sources row: ${p.missingSources.join(", ")}`);
   if (p.disabledSources.length) out.push(`  Not enabled in market_sources: ${p.disabledSources.join(", ")}`);
+  const ingestOff = ingestDisabledSources(opts.sources, env);
+  if (ingestOff.length) out.push(`  Disabled for ingest (MARKET_SOURCES_DISABLED_INGEST): ${ingestOff.join(", ")}; --apply will refuse`);
   out.push(`Pins: ${p.pins.length} found${p.missingPins.length ? `, ${p.missingPins.length} not found: ${p.missingPins.join(", ")}` : ""}`);
   if (!r.applied) {
     for (const pin of p.pins) {

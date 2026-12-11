@@ -54,6 +54,9 @@ beforeEach(() => {
   vi.stubEnv("SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-key");
   vi.stubEnv("MARKET_VALUATION_V2_ENABLED", "false");
+  // On for the behaviour tests; the flag's own tests are at the end.
+  vi.stubEnv("MARKET_ASKING_RANGE_ENABLED", "true");
+  vi.stubEnv("MARKET_SOURCES_DISABLED_DISPLAY", "");
   resetAskingClientForTests();
   sb.pin = { data: { id: "pin-uuid" }, error: null };
   sb.listings = [];
@@ -122,5 +125,62 @@ describe("GET /api/pins/:pinId/asking-prices", () => {
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
     resetAskingClientForTests();
     expect((await get()).status).toBe(503);
+  });
+});
+
+// Pending licence clarification (11 Dec 2026): MARKET_ASKING_RANGE_ENABLED,
+// default off, and the 'display' source control.
+describe("asking range flag and display controls", () => {
+  const four = () => [listing(8), listing(10), listing(12), listing(14)];
+
+  it("off by default: 200 with an empty list, and nothing is read", async () => {
+    delete process.env.MARKET_ASKING_RANGE_ENABLED;
+    sb.listings = four();
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ pinId: "PHUK-1", asking: [] });
+    expect(sb.reads).toEqual([]);
+  });
+
+  it("only the exact string \"true\" turns it on", async () => {
+    sb.listings = four();
+    for (const v of ["", "1", "TRUE", "yes", " true"]) {
+      vi.stubEnv("MARKET_ASKING_RANGE_ENABLED", v);
+      expect((await get()).body.asking).toEqual([]);
+    }
+    vi.stubEnv("MARKET_ASKING_RANGE_ENABLED", "true");
+    expect((await get()).body.asking).toHaveLength(1);
+  });
+
+  it("off still needs a signed-in user and a valid id", async () => {
+    vi.stubEnv("MARKET_ASKING_RANGE_ENABLED", "");
+    expect((await request(app).get("/api/pins/PHUK-1/asking-prices")).status).toBe(401);
+    expect((await get("bad id!")).status).toBe(404);
+  });
+
+  it("off answers without the service role too (no 503 the app would treat as an error)", async () => {
+    vi.stubEnv("MARKET_ASKING_RANGE_ENABLED", "");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    resetAskingClientForTests();
+    expect((await get()).status).toBe(200);
+  });
+
+  it("on: a display-disabled source is left out and not read", async () => {
+    vi.stubEnv("MARKET_SOURCES_DISABLED_DISPLAY", "ebay_browse:ebay_gb_active");
+    const us = (p: number) => listing(p, "ebay_browse:ebay_us_active", "USD");
+    sb.listings = [...four(), us(20), us(22), us(24), us(30)];
+    const res = await get();
+    expect(res.body.asking.map((r: { market: string }) => r.market)).toEqual(["US"]);
+    const listingRead = sb.reads.find((r) => r.table === "market_listings")!;
+    expect(listingRead.filters).toContain("source_id in ebay_browse:ebay_us_active");
+  });
+
+  it("on: a provider prefix hides every eBay Browse range, with no listing read", async () => {
+    vi.stubEnv("MARKET_SOURCES_DISABLED_DISPLAY", "ebay_browse:*");
+    sb.listings = four();
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body.asking).toEqual([]);
+    expect(sb.reads.some((r) => r.table === "market_listings")).toBe(false);
   });
 });

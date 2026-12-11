@@ -7,6 +7,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastProvider, ToastHost } from '@/components/ui/Toast';
 import { SetCompleteWatcher } from '@/components/SetCompleteWatcher';
 import { PushNotificationsHandler } from '@/components/PushNotificationsHandler';
+import { ClientRequirementsGate } from '@/components/ClientRequirementsGate';
 import { CollectionProvider } from '@/context/CollectionContext';
 import { BoardsProvider } from '@/context/BoardsContext';
 import { PinCatalogueProvider } from '@/context/PinCatalogueContext';
@@ -186,10 +187,13 @@ export default function RootLayout() {
                           <ToastProvider>
                             {/* Also innermost (B-P0-05b, #17): only needs the session. */}
                             <BlockedUsersProvider>
-                              <AuthGuard>
-                                <RootLayoutNav />
-                                <PushNotificationsHandler />
-                              </AuthGuard>
+                              {/* Outside AuthGuard so it also works signed out (#1099). */}
+                              <ClientRequirementsGate>
+                                <AuthGuard>
+                                  <RootLayoutNav />
+                                  <PushNotificationsHandler />
+                                </AuthGuard>
+                              </ClientRequirementsGate>
                               <ToastHost />
                               <SetCompleteWatcher />
                             </BlockedUsersProvider>

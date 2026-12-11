@@ -157,6 +157,13 @@ describe("GET /api/pins/:pinId/market-comps", () => {
     expect(JSON.stringify(res.body)).not.toMatch(/SENTINEL|ebayimg|London|item-1|hash=|#frag|title|seller/i);
   });
 
+  it("leaves out a source disabled for display (pending licence clarification)", async () => {
+    vi.stubEnv("MARKET_SOURCES_DISABLED_DISPLAY", "soldgraph:ebay_gb_sold");
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body.comps).toEqual([]);
+  });
+
   it("reads listings with explicit columns and the service role only after the caller is verified, and writes nothing", async () => {
     await get();
     const listingCalls = sb.calls.filter(c => c.table === "market_listings");

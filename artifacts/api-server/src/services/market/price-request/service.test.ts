@@ -222,6 +222,13 @@ describe("switches (flag off)", () => {
     expect(sg.search).not.toHaveBeenCalled();
   });
 
+  it("refuses when a source is disabled for ingest (pending licence clarification)", async () => {
+    const { deps, log, sg } = setup({ env: { ...ENV_ON, MARKET_SOURCES_DISABLED_INGEST: "soldgraph:ebay_us_sold" } });
+    expect(await ask(deps)).toEqual({ kind: "unavailable", reason: "sources_off" });
+    expect(log.claims).toHaveLength(0);
+    expect(sg.search).not.toHaveBeenCalled();
+  });
+
   it("is a 'not found' for a pin that does not exist, without claiming", async () => {
     const { deps, log } = setup();
     expect(await ask(deps, "PHUK-99999999")).toEqual({ kind: "not_found" });

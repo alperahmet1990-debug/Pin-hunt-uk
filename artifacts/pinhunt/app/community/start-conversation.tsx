@@ -1,6 +1,7 @@
 /**
- * Start Conversation screen — compose the opening message before
- * creating a new conversation with another collector.
+ * Start Conversation screen — compose the opening message to another
+ * collector. Sending goes into the latest existing conversation with them
+ * when there is one (repo.startConversation), otherwise creates a new one.
  *
  * Called from: post detail, collector profile, traders list.
  * Params: recipientId, recipientName, contextPostId?, contextPostTitle?, contextPinId?
@@ -8,7 +9,9 @@
  * From a trade match (matchTheyHave / matchIHave > 0) the screen loads the
  * matched pins, pre-fills an editable first line and attaches the pins as
  * removable chips. Nothing is sent until the collector taps Send; the pins
- * then follow the text as one existing `pin_share` message.
+ * then follow the text as up to two `pin_share` messages, one with the other
+ * collector's pins and one with the sender's, each with a body that says
+ * whose they are (utils/tradeItems chatPinChoices reads it).
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -33,6 +36,7 @@ import { Avatar } from '@/components/Avatar';
 import { radius, spacing } from '@/constants/theme';
 import { formatMatchSummary, matchOpeningMessage, MATCH_PINS_LIMIT } from '@/utils/tradeMatch';
 import { contactRefusalLine } from '@/utils/tradeActions';
+import { MATCH_OFFER_SHARE_BODY, MATCH_WANTED_SHARE_BODY } from '@/utils/tradeItems';
 import { useCollection } from '@/context/CollectionContext';
 import type { PotentialTradePin } from '@workspace/pin-repository';
 
@@ -93,9 +97,13 @@ export default function StartConversationScreen() {
     return () => { cancelled = true; };
   }, [fromMatch, repo, userId, params.recipientId]);
 
-  const attachedPinIds = [...matchPins.theyHave, ...matchPins.iHave]
+  const keptIds = (list: PotentialTradePin[]) => list
     .map(p => p.pinhuntId)
     .filter((id, i, all) => !removed.has(id) && all.indexOf(id) === i);
+  const theirPinIds = keptIds(matchPins.theyHave);
+  const myPinIds = keptIds(matchPins.iHave);
+  const attachedPinIds = [...theirPinIds, ...myPinIds]
+    .filter((id, i, all) => all.indexOf(id) === i);
   const removePin = (pinhuntId: string) => setRemoved(prev => new Set(prev).add(pinhuntId));
 
   const botPad = Platform.OS === 'web' ? 24 : insets.bottom + 16;
@@ -122,14 +130,28 @@ export default function StartConversationScreen() {
         contextPostId: params.contextPostId ?? undefined,
         contextPinId: params.contextPinId ?? undefined,
         openingMessage: message.trim(),
+        // An existing chat with this collector is reused; this keeps what
+        // the message is about visible there.
+        contextLabel: hasContext ? contextLabel : undefined,
       });
-      if (attachedPinIds.length > 0) {
+      // The other collector's pins and the sender's go as separate shares, so
+      // each lands on the right side of a proposal for both collectors.
+      const shares = [
+        { body: MATCH_WANTED_SHARE_BODY, pinIds: theirPinIds, forTradePinIds: [] as string[] },
+        {
+          body: MATCH_OFFER_SHARE_BODY,
+          pinIds: myPinIds,
+          // Same rule as sharing from chat: flag the sender's own For Trade pins.
+          forTradePinIds: myPinIds.filter(id => collection[id]?.status === 'for_trade'),
+        },
+      ];
+      for (const share of shares) {
+        if (share.pinIds.length === 0) continue;
         try {
-          await repo.sendConversationMessage(conv.id, userId, '', {
+          await repo.sendConversationMessage(conv.id, userId, share.body, {
             messageType: 'pin_share',
-            pinIds: attachedPinIds,
-            // Same rule as sharing from chat: flag the sender's own For Trade pins.
-            forTradePinIds: attachedPinIds.filter(id => collection[id]?.status === 'for_trade'),
+            pinIds: share.pinIds,
+            forTradePinIds: share.forTradePinIds,
           });
         } catch {
           // The conversation and text went through; the pins can be shared again from chat.

@@ -15,6 +15,9 @@ describe("catalogueObjectPath", () => {
     expect(catalogueObjectPath(`${PUBLIC}uuid/bulk-1.jpg`)).toBe("uuid/bulk-1.jpg");
     expect(catalogueObjectPath(`${PUBLIC}pins/PHUK-1/front.jpg?v=123`)).toBe("pins/PHUK-1/front.jpg");
   });
+  it("treats a malformed %-encoded URL as not ours instead of throwing", () => {
+    expect(catalogueObjectPath(`${PUBLIC}uuid/bad%E0%A4%A.jpg`)).toBeNull();
+  });
   it("ignores other hosts and buckets, small copies, and nothing", () => {
     expect(catalogueObjectPath("https://i.ebayimg.com/images/g/x/s-l1600.jpg")).toBeNull();
     expect(catalogueObjectPath("https://x.supabase.co/storage/v1/object/public/pin-submissions/a.jpg")).toBeNull();
@@ -45,6 +48,35 @@ describe("makeThumb / uploadThumbs", () => {
     const fake = createFakeDb();
     expect(await uploadThumbs(fake.db.storage, "uuid/x.jpg", Buffer.from("not an image"))).toEqual([]);
     expect(fake.files.size).toBe(0);
+  });
+
+  it("all or nothing: if one copy fails, neither stays, including an earlier photo's copies at the same path", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fake = createFakeDb();
+    const bucket = fake.db.storage.from("pin-catalogue");
+    // The replaced photo's copies.
+    await bucket.upload("thumbs/256/pins/PHUK-1/front.jpg", Buffer.from("old-256"));
+    await bucket.upload("thumbs/512/pins/PHUK-1/front.jpg", Buffer.from("old-512"));
+    // Storing the 512 copy fails this time.
+    const storage = {
+      from: (b: string) => {
+        const real = fake.db.storage.from(b);
+        return {
+          upload: async (path: string, body: Buffer, o: Record<string, unknown>) =>
+            (path.startsWith("thumbs/512/") ? { error: { message: "storage down" } } : real.upload(path, body, o)),
+          remove: (paths: string[]) => real.remove(paths),
+        };
+      },
+    };
+    expect(await uploadThumbs(storage as never, "pins/PHUK-1/front.jpg", await img(800, 800))).toEqual([]);
+    expect(fake.files.has("pin-catalogue/thumbs/256/pins/PHUK-1/front.jpg")).toBe(false);
+    expect(fake.files.has("pin-catalogue/thumbs/512/pins/PHUK-1/front.jpg")).toBe(false);
+  });
+
+  it("takes a shorter cache for a file name that gets reused", async () => {
+    const fake = createFakeDb();
+    await uploadThumbs(fake.db.storage, "uuid/bulk-1-crop.jpg", await img(600, 600), { cacheControl: "3600" });
+    expect(fake.uploadOpts.get("pin-catalogue/thumbs/256/uuid/bulk-1-crop.jpg")).toMatchObject({ cacheControl: "3600" });
   });
 
   it("removes both copies", async () => {
@@ -101,6 +133,20 @@ describe("backfill", () => {
     expect(await backfillOne(fake.db, "p1/bulk-a.jpg")).toBe("made");
     fake.files.delete("pin-catalogue/p1/bulk-a.jpg");
     expect(await backfillOne(fake.db, "p1/bulk-a.jpg")).toBe("skipped");
+  });
+
+  it("a failed catalogue read stops the run with a plain message, the detail only in the log", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = await setup();
+    const from = fake.db.from.bind(fake.db);
+    (fake.db as unknown as { from: unknown }).from = (t: string) => {
+      const q = from(t);
+      return t === "pins" ? { ...q, select: (c: string, o?: { head?: boolean }) => (o?.head ? q.select(c, o as never) : { like: () => ({ order: () => ({ limit: () => Promise.resolve({ data: null, error: { message: "relation pins: secret detail" } }) }) }) }) } : q;
+    };
+    const out = await runBackfill(fake.db);
+    expect(out.error).toBe("A catalogue read failed. Run it again to carry on.");
+    expect(out.error).not.toContain("secret detail");
+    expect(String(logged.mock.calls[0]?.[1])).toContain("secret detail");
   });
 
   it("runs one at a time", async () => {

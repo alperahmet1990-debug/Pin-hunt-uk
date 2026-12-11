@@ -1069,7 +1069,13 @@ class SupabasePinRepository implements PinRepository {
     try {
       const { error: storageError } = await this.client.storage
         .from('pin-catalogue')
-        .remove([`pins/${pinhuntId}/front.jpg`, `pins/${pinhuntId}/back.jpg`]);
+        .remove([
+          `pins/${pinhuntId}/front.jpg`,
+          `pins/${pinhuntId}/back.jpg`,
+          // The front photo's small copies (api-server services/catalogueThumbs.ts, #40).
+          `thumbs/256/pins/${pinhuntId}/front.jpg`,
+          `thumbs/512/pins/${pinhuntId}/front.jpg`,
+        ]);
       if (storageError) {
         console.warn(`[pin-repository] Failed to remove catalogue images for ${pinhuntId}: ${storageError.message}`);
       }

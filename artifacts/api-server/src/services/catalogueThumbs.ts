@@ -8,9 +8,12 @@
  * and falls back to the full photo if a copy is missing. Made here with sharp,
  * not Supabase image transformations, which are billed per image.
  *
- * Every pin-catalogue path is written once per content (bulk publishes name a
- * new file per clean, contributed photos are one file per photo, admin uploads
- * carry ?v=), so files get a year-long cache header (LONG_CACHE).
+ * Pin-catalogue paths are written once per content (bulk publishes name a new
+ * file per clean, contributed photos are one file per photo, admin uploads
+ * carry ?v=), so those files get a year-long cache header (LONG_CACHE). The
+ * re-crop CLI writes a fixed name, so it keeps the default short cache.
+ * Pin deletion (lib/pin-repository deletePin) removes the copies of
+ * pins/<id>/front.jpg with the photo.
  *
  * Photos published before this have no copies: services/catalogueThumbsBackfill.ts
  * makes them, when an admin runs it.
@@ -31,7 +34,12 @@ export function catalogueObjectPath(url: string | null | undefined): string | nu
   const marker = `/storage/v1/object/public/${BUCKET}/`;
   const at = url.indexOf(marker);
   if (at < 0) return null;
-  const path = decodeURIComponent(url.slice(at + marker.length).split(/[?#]/)[0] ?? "");
+  let path: string;
+  try {
+    path = decodeURIComponent(url.slice(at + marker.length).split(/[?#]/)[0] ?? "");
+  } catch {
+    return null; // malformed %-encoding: not a path we can use
+  }
   return path && !path.startsWith("thumbs/") ? path : null;
 }
 
@@ -52,26 +60,38 @@ interface StorageApi { from(bucket: string): BucketApi }
 /**
  * Upload the small copies of a photo just stored at `path`. Best effort: a
  * failure is logged and the app shows the full photo instead.
- * Returns the widths that were stored.
+ *
+ * All or nothing: if either copy fails, both are removed, so a copy of an
+ * earlier photo at the same path (a replaced admin photo) can never stay
+ * behind and show in lists in place of the new one.
+ * Returns the widths that were stored (both, or none).
  */
-export async function uploadThumbs(storage: StorageApi, path: string, image: Buffer): Promise<ThumbWidth[]> {
+export async function uploadThumbs(
+  storage: StorageApi, path: string, image: Buffer, opts: { cacheControl?: string } = {},
+): Promise<ThumbWidth[]> {
   const done: ThumbWidth[] = [];
   for (const width of THUMB_WIDTHS) {
     try {
       const body = await makeThumb(image, width);
       const { error } = await storage.from(BUCKET)
-        .upload(thumbPath(path, width), body, { contentType: "image/jpeg", upsert: true, cacheControl: LONG_CACHE });
+        .upload(thumbPath(path, width), body, { contentType: "image/jpeg", upsert: true, cacheControl: opts.cacheControl ?? LONG_CACHE });
       if (error) throw new Error(error.message);
       done.push(width);
     } catch (err) {
       console.warn(`[catalogue-thumbs] ${width}px copy of ${path} not stored:`, err instanceof Error ? err.message : err);
     }
   }
-  return done;
+  if (done.length === THUMB_WIDTHS.length) return done;
+  await removeThumbs(storage, path);
+  return [];
 }
 
-/** Remove a photo's small copies (after the photo itself is removed). Best effort. */
+/** Remove a photo's small copies (after the photo itself is removed). Best effort, never throws. */
 export async function removeThumbs(storage: StorageApi, path: string): Promise<void> {
-  const { error } = await storage.from(BUCKET).remove(THUMB_WIDTHS.map((w) => thumbPath(path, w)));
-  if (error) console.warn(`[catalogue-thumbs] small copies of ${path} not removed:`, error.message);
+  try {
+    const { error } = await storage.from(BUCKET).remove(THUMB_WIDTHS.map((w) => thumbPath(path, w)));
+    if (error) console.warn(`[catalogue-thumbs] small copies of ${path} not removed:`, error.message);
+  } catch (err) {
+    console.warn(`[catalogue-thumbs] small copies of ${path} not removed:`, err instanceof Error ? err.message : err);
+  }
 }

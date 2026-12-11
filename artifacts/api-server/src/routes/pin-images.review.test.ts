@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   updatedPins: [] as Array<{ id: string; imageUrl: string }>,
   reviewed: [] as string[],
   rawRemoved: [] as Array<{ bucket: string; paths: string[] }>,
+  /** Removals of small photo copies (#40), kept apart from the files above. */
+  thumbsRemoved: [] as string[][],
   rawCleared: [] as string[],
   rawRemoveError: null as { message: string } | null,
   // #916 races: another approval sets the pin's photo just before ours writes;
@@ -44,6 +46,7 @@ vi.mock("@supabase/supabase-js", () => ({
     storage: {
       from: (bucket: string) => ({
         remove: async (paths: string[]) => {
+          if (paths.every((p) => p.startsWith("thumbs/"))) { state.thumbsRemoved.push(paths); return { data: [], error: null }; }
           if (!state.rawRemoveError) state.rawRemoved.push({ bucket, paths });
           return { data: [], error: state.rawRemoveError };
         },
@@ -125,6 +128,7 @@ describe("admin photo review", () => {
     state.updatedPins = [];
     state.reviewed = [];
     state.rawRemoved = [];
+    state.thumbsRemoved = [];
     state.rawCleared = [];
     state.rawRemoveError = null;
     state.raceImageUrl = undefined;
@@ -301,11 +305,10 @@ describe("admin photo review", () => {
   describe("single approval (#916)", () => {
     const OURS = `${PUBLIC_BASE}pin-uuid/contributed-img-1.jpg`;
     const publicRemoved = () => state.rawRemoved.filter((r) => r.bucket === "pin-catalogue");
-    // The public copy, then its small copies (#40).
-    const REMOVED_WITH_COPIES = [
-      { bucket: "pin-catalogue", paths: ["pin-uuid/contributed-img-1.jpg"] },
-      { bucket: "pin-catalogue", paths: ["thumbs/256/pin-uuid/contributed-img-1.jpg", "thumbs/512/pin-uuid/contributed-img-1.jpg"] },
-    ];
+    const ONLY_PUBLIC_COPY = [{ bucket: "pin-catalogue", paths: ["pin-uuid/contributed-img-1.jpg"] }];
+    // Taking the public copy down also takes its small copies (#40).
+    const copiesRemoved = () => state.thumbsRemoved.at(-1);
+    const COPIES = ["thumbs/256/pin-uuid/contributed-img-1.jpg", "thumbs/512/pin-uuid/contributed-img-1.jpg"];
 
     it("refuses a second approval of the same photo and leaves the live photo as it is", async () => {
       // Two admins approve at once: the other one published and recorded it first.
@@ -326,7 +329,8 @@ describe("admin photo review", () => {
       expect(res.body.existingImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/contributed-img-2.jpg`);
       expect(state.pinImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/contributed-img-2.jpg`);
       expect(state.reviewed).toEqual([]);
-      expect(publicRemoved()).toEqual(REMOVED_WITH_COPIES);
+      expect(publicRemoved()).toEqual(ONLY_PUBLIC_COPY);
+      expect(copiesRemoved()).toEqual(COPIES);
     });
 
     it("takes the photo back off the pin when another admin rejected it meanwhile", async () => {
@@ -335,7 +339,8 @@ describe("admin photo review", () => {
       expect(res.status).toBe(409);
       expect(res.body.code).toBe("already_reviewed");
       expect(state.pinImageUrl).toBeUndefined();
-      expect(publicRemoved()).toEqual(REMOVED_WITH_COPIES);
+      expect(publicRemoved()).toEqual(ONLY_PUBLIC_COPY);
+      expect(copiesRemoved()).toEqual(COPIES);
     });
 
     it("puts the earlier photo back when a rejected replacement had been published", async () => {

@@ -72,7 +72,7 @@ export async function runBackfill(db: SupabaseClient): Promise<BackfillStatus> {
       if (error) throw new Error(`pins: ${error.message}`);
       const rows = (data ?? []) as { id: string; image_url: string | null }[];
       for (const row of rows) {
-        const path = catalogueObjectPath(row.image_url);
+        const path = catalogueObjectPath(row.image_url); // never throws
         const result = path ? await backfillOne(db, path).catch((err) => {
           console.warn(`[catalogue-thumbs] backfill: ${path}:`, err instanceof Error ? err.message : err);
           return "failed" as const;
@@ -84,7 +84,9 @@ export async function runBackfill(db: SupabaseClient): Promise<BackfillStatus> {
       after = rows[rows.length - 1]!.id;
     }
   } catch (err) {
-    status.error = err instanceof Error ? err.message : String(err);
+    // The detail goes to the server log, not to the screen.
+    console.error("[catalogue-thumbs] backfill stopped:", err instanceof Error ? err.message : err);
+    status.error = "A catalogue read failed. Run it again to carry on.";
   } finally {
     status.running = false;
     status.finishedAt = new Date().toISOString();

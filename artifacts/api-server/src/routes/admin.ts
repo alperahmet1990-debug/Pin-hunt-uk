@@ -13,8 +13,6 @@
  * Write operations require SUPABASE_SERVICE_ROLE_KEY because RLS blocks
  * anonymous writes. The anon key is used for read operations.
  */
-import { LONG_CACHE, uploadThumbs } from "../services/catalogueThumbs";
-import { backfillStatus, countCataloguePhotos, startBackfill } from "../services/catalogueThumbsBackfill";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -24,6 +22,8 @@ import {
   type PinRepository,
 } from "@workspace/pin-repository";
 import { watermarkPinPhoto } from "../services/watermark";
+import { LONG_CACHE, uploadThumbs } from "../services/catalogueThumbs";
+import { backfillStatus, countCataloguePhotos, startBackfill } from "../services/catalogueThumbsBackfill";
 
 const router: IRouter = Router();
 
@@ -231,7 +231,8 @@ router.get("/admin/catalogue-thumbs", requireAppCreator, async (_req, res) => {
     const photos = status.running ? status.total : await countCataloguePhotos(db);
     res.json({ photos, status });
   } catch (err) {
-    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    console.error("[catalogue-thumbs] status:", err instanceof Error ? err.message : err);
+    res.status(500).json({ error: "Couldn't count catalogue photos. Try again." });
   }
 });
 

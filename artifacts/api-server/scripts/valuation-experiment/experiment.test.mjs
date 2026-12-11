@@ -93,4 +93,43 @@ describe("experiment.mjs", () => {
     expect(r.stderr).toMatch(/outside the repository/);
     expect(fs.existsSync(path.join(REPO, "valx-out"))).toBe(false);
   }, 60_000);
+
+  it("active-plan defaults to Soldgraph; --provider ebay_browse keeps the Browse plan; no network", () => {
+    const sg = runCli(["active-plan", "--fixture"]);
+    expect(sg.status).toBe(0);
+    expect(sg.stdout).toMatch(/via Soldgraph/);
+    expect(sg.stdout).toMatch(/E1 .*E2 .*/s);
+    expect(sg.stdout).toMatch(/--uk-sold\): \d+ credits worst case/);
+    const browse = runCli(["active-plan", "--fixture", "--provider", "ebay_browse"]);
+    expect(browse.status).toBe(0);
+    expect(browse.stdout).toMatch(/eBay Browse calls/);
+    expect(runCli(["active-plan", "--fixture", "--provider", "nope"]).status).toBe(1);
+  }, 60_000);
+
+  it("active-run --provider soldgraph refuses without approval, usage and key, and sends nothing", () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "valx-sg-test-"));
+    const sample = path.join(out, "sample.json");
+    fs.writeFileSync(sample, JSON.stringify({ version: 1, seed: "t", createdAt: new Date().toISOString(), source: "staging", pins: [] }));
+    const r = runCli(["active-run", "--sample", sample, "--out", out]);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/active-run refused, nothing was sent/);
+    expect(r.stderr).toMatch(/--approved-by/);
+    expect(r.stderr).toMatch(/usage/);
+    expect(r.stderr).toMatch(/SOLDGRAPH_API_KEY/);
+    expect(fs.existsSync(path.join(out, "ledger.jsonl"))).toBe(false);
+    fs.rmSync(out, { recursive: true, force: true });
+  }, 60_000);
+
+  it("budget-proposal writes a prepared SQL file only, and refuses without usage", () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "valx-bp-test-"));
+    expect(runCli(["budget-proposal", "--out", out]).status).toBe(1);
+    fs.writeFileSync(path.join(out, "usage.json"), JSON.stringify({ checkedAt: new Date().toISOString(), remaining: 10, extra_requests: 90 }));
+    const r = runCli(["budget-proposal", "--out", out, "--target", "staging"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/PREPARED ONLY/);
+    const sql = fs.readFileSync(path.join(out, "budget-proposal.staging.sql"), "utf8");
+    expect(sql).toContain("('2026-12', 100)");
+    expect(sql).toMatch(/is distinct from 'staging'/);
+    fs.rmSync(out, { recursive: true, force: true });
+  }, 60_000);
 });

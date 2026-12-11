@@ -23,7 +23,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { Scenario } from "./core";
+import type { ExperimentCountry, Scenario } from "./core";
 import type { CallResult } from "./runner";
 
 export interface LedgerIntent {
@@ -32,7 +32,9 @@ export interface LedgerIntent {
   key: string;
   scenarios: Scenario[];
   pinhuntIds: string[];
-  country: "us" | "uk";
+  country: ExperimentCountry;
+  /** Soldgraph route when not the eBay sold route. */
+  route?: string;
   q: string;
   count: 200 | null;
   page: 1;

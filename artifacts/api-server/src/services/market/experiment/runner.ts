@@ -15,12 +15,12 @@
 import { BudgetExceededError, ProviderDisabledError, ProviderUnavailableError } from "../../soldgraph/errors";
 import type { SoldgraphClient } from "../../soldgraph/client";
 import { SOLDGRAPH_EBAY_SOLD_ROUTE, EBAY_SOLD_ITEM_LOCATION } from "../adapters/soldgraph-ebay-sold";
-import { CallScheduler, MAX_CONCURRENCY, callKey, type ExperimentPlan, type PlannedCall, type Scenario } from "./core";
+import { CallScheduler, MAX_CONCURRENCY, callKey, type ExperimentCountry, type ExperimentPlan, type PlannedCall, type Scenario } from "./core";
 import type { Ledger, LedgerState } from "./ledger";
 
 export interface CallResult {
   key: string;
-  country: "us" | "uk";
+  country: ExperimentCountry;
   q: string;
   count: 200 | null;
   rank: 1 | 2;
@@ -124,6 +124,8 @@ export interface RunDeps {
   /** Credits the client counted for a key (its usage store), if known. */
   creditsFor?(idempotencyKey: string): number | null;
   observed?(key: string): boolean | null;
+  /** Row sanitiser (default sanitiseRow: seller fields dropped). */
+  sanitise?(row: unknown): Record<string, unknown>;
   log?(line: string): void;
 }
 
@@ -218,15 +220,15 @@ export async function runExperiment(plan: ExperimentPlan, deps: RunDeps, opts: R
       // Durable before anything leaves this machine.
       ledger.intent({
         key: c.key, scenarios: c.scenarios, pinhuntIds: c.pinhuntIds, country: c.country, q: c.q, count: c.count,
-        page: 1, idempotencyKey,
+        page: 1, idempotencyKey, ...(c.route ? { route: c.route } : {}),
       }, started);
     }
     let r: CallResult;
     let error: unknown = null;
     try {
-      const res = await deps.client.search<unknown>(SOLDGRAPH_EBAY_SOLD_ROUTE, searchParams(c), { maxPages: 1, idempotencyKey });
+      const res = await deps.client.search<unknown>(c.route ?? SOLDGRAPH_EBAY_SOLD_ROUTE, c.params ?? searchParams(c), { maxPages: 1, idempotencyKey });
       r = {
-        ...base(c, started, deps.now()), ok: true, rows: res.rows.map(sanitiseRow), rowCount: res.rows.length,
+        ...base(c, started, deps.now()), ok: true, rows: res.rows.map(row => (deps.sanitise ?? sanitiseRow)(row)), rowCount: res.rows.length,
         truncated: res.truncated, requestIds: res.requestIds, cacheHit: deps.observed?.(c.key) ?? null,
       };
       summary.ok += 1;

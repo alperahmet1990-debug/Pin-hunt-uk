@@ -162,3 +162,43 @@ node scripts/valuation-experiment/experiment.mjs active-purge --out ~/PinHunt-Pr
 - **Data:** each call is written to `active-ledger.jsonl` (fsync'd intent before the call, result after). Items are reduced to price, postage, buying options, condition, country, title, image, link and a **salted hash** of the seller (salt in `--out/.active-salt`); usernames and feedback are never written.
 - **Analysis:** sold truth comes from the Soldgraph experiment folder (`--sold`, read only): every accepted sold listing across A–D, minus those judged wrong, valued by v2. It reports coverage (≥1/≥2/≥3 independent listings), the estimator grid (proposal vs v2.2, discount 0–25%, spread rule, postage), error by category, incremental coverage, calls per estimate and the rounding impact. It draws `active-validation.csv` (150 accepted + 75 rejected, once) and `active-validation.html`; judgements from the Soldgraph sheet with the same pin and item number are reused.
 - **eBay licence:** Browse data may be kept only as temporary copies. Run `active-purge --yes` once the analysis is accepted; the report and `active-analysis.json` hold aggregates only.
+
+## 9. Active-listing experiment via Soldgraph (default `--provider soldgraph`)
+
+The same questions as §8, with Soldgraph as the provider (eBay active
+`/v1/ebay/listings` and Vinted `/v1/vinted/listings`). `--provider ebay_browse`
+keeps §8. Code: `src/services/market/experiment/sg-active.ts`.
+
+| Scenario | What | Markets |
+|---|---|---|
+| E1 | eBay active, title query, 200 rows (= Browse L3) | sample market + UK; FR for Paris pins |
+| E2 | eBay active, enriched query + title fallback, 200 rows (= L4) | same |
+| V1 | Vinted UK, title query, one page | every pin |
+| V2 | Vinted FR, French title query, one page | Paris pins |
+| U1 | optional (`--uk-sold`, off): eBay UK sold, title, 200 rows | US-market pins |
+
+1 credit per request; fallbacks counted as if all run. On the 250-pin sample
+(seed `pinhunt-1118`): E1 449, E2 943, V1 231, V2 34; total 1,623 (34 shared);
+with `--uk-sold` 1,807 (U1 184 unique queries).
+
+```
+node scripts/valuation-experiment/experiment.mjs active-plan --sample ~/PinHunt-Private/valx/sample.json [--uk-sold]
+node --env-file=.env.production scripts/valuation-experiment/experiment.mjs usage --out ~/PinHunt-Private/valx-sg-active --production <ref>
+node --env-file=.env.production scripts/valuation-experiment/experiment.mjs active-run --sample ~/PinHunt-Private/valx/sample.json \
+     --out ~/PinHunt-Private/valx-sg-active --execute --approved-by "<name>" --max-credits 1623 [--uk-sold → 1807]
+node scripts/valuation-experiment/experiment.mjs active-analyse --sample … --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx
+node scripts/valuation-experiment/experiment.mjs budget-proposal --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx
+```
+
+The run uses §4's gate and ledger: usage.json under 1 hour old with enough
+requests left, `--approved-by`, `--max-credits` ≥ ledger + worst case and ≤
+2,500 (this experiment's ceiling), idempotency keys, crash-safe resume.
+Seller usernames are kept only as a salted hash. `active-analyse` maps the
+rows onto §8's analysis, compares with #1131's sold truth and reuses its
+judgements by item id; the validation page is §8's.
+
+`budget-proposal` (prepare only) writes `budget-proposal.<target>.sql` with
+three separate, guarded, re-runnable sections: (a) #1131's credits, (b) this
+experiment's credits, (c) a PROPOSED `provider_budgets` limit for 2026-12 and
+2027-01 (used + requests left, from usage.json minus ledger spend since).
+Nothing is applied.

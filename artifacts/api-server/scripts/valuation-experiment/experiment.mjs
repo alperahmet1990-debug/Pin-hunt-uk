@@ -10,8 +10,17 @@
  *   node scripts/valuation-experiment/experiment.mjs analyse --sample … --out …   (writes validation.html)
  *   node scripts/valuation-experiment/experiment.mjs record-usage --out …        (prints guarded SQL)
  *
- * Active-listing experiment (eBay Browse, free; see README §8):
- *   node scripts/valuation-experiment/experiment.mjs active-plan --sample ~/PinHunt-Private/valx/sample.json
+ * Active-listing experiment via Soldgraph (default --provider soldgraph; README §9):
+ *   node scripts/valuation-experiment/experiment.mjs active-plan --sample ~/PinHunt-Private/valx/sample.json [--uk-sold]
+ *   node --env-file=.env.production scripts/valuation-experiment/experiment.mjs usage --out ~/PinHunt-Private/valx-sg-active --production <ref>
+ *   node --env-file=.env.production scripts/valuation-experiment/experiment.mjs active-run --sample … --out ~/PinHunt-Private/valx-sg-active \
+ *        --execute --approved-by "<name>" --max-credits <N> [--uk-sold] [--retry-unconfirmed]
+ *   node scripts/valuation-experiment/experiment.mjs active-analyse --sample … --out … --sold ~/PinHunt-Private/valx
+ *   node scripts/valuation-experiment/experiment.mjs budget-proposal --out … --sold ~/PinHunt-Private/valx [--target production]
+ *        (writes budget-proposal.<target>.sql in --out; applies nothing)
+ *
+ * Active-listing experiment (eBay Browse, free; add --provider ebay_browse; see README §8):
+ *   node scripts/valuation-experiment/experiment.mjs active-plan --provider ebay_browse --sample ~/PinHunt-Private/valx/sample.json
  *   node --env-file=.env.production scripts/valuation-experiment/experiment.mjs active-run --sample … --out ~/PinHunt-Private/valx-active \
  *        --execute --approved-by "<name>" --max-calls <N>
  *   node scripts/valuation-experiment/experiment.mjs active-analyse --sample … --out … --sold ~/PinHunt-Private/valx
@@ -46,7 +55,7 @@ const fail = (msg, code = 1) => {
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   const o = { command, flags: new Set(), values: {} };
-  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency", "--usd-per-credit", "--target", "--max-calls", "--sold", "--primary", "--daily-share"]);
+  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency", "--usd-per-credit", "--target", "--max-calls", "--sold", "--primary", "--daily-share", "--provider", "--months"]);
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (valued.has(a)) {
@@ -109,6 +118,142 @@ async function connect(o, core) {
   }
   say(`[guard] verified ${production ? "PRODUCTION" : "staging"} project ${target.ref}`);
   return { raw, ro: core.readOnlyDb(raw), production: Boolean(production), ref: target.ref };
+}
+
+const provider = (o) => {
+  const p = o.values.provider ?? "soldgraph";
+  if (p !== "soldgraph" && p !== "ebay_browse") fail("--provider must be soldgraph or ebay_browse");
+  return p;
+};
+
+function saltFor(out) {
+  const f = path.join(out, SECRET_SALT);
+  if (!fs.existsSync(f)) fs.writeFileSync(f, randomUUID(), { mode: 0o600 });
+  return fs.readFileSync(f, "utf8").trim();
+}
+
+/** active-run --provider soldgraph: #1131's gate and credit ledger, Soldgraph active routes. */
+async function sgActiveRun(o, core, out, sample, seed) {
+  const retryUnconfirmed = o.flags.has("retry-unconfirmed");
+  const plan = core.planSoldgraphActive(sample.pins, { seed, ukSold: o.flags.has("uk-sold") });
+  const usageFile = path.join(out, "usage.json");
+  const usage = fs.existsSync(usageFile) ? readJson(usageFile) : null;
+  const maxCredits = o.values["max-credits"] !== undefined && /^\d+$/.test(o.values["max-credits"]) ? Number(o.values["max-credits"]) : null;
+  let ledger;
+  try {
+    ledger = new core.FileLedger(path.join(out, LEDGER));
+  } catch (err) {
+    fail(`active-run refused: ${err.message}`, 2);
+  }
+  const toSend = core.remainingCalls(plan, ledger.state, retryUnconfirmed);
+  const newSends = toSend.filter((c) => !(retryUnconfirmed && ledger.state.unconfirmed.has(c.key))).length;
+  const refusals = core.runGateRefusals({
+    execute: o.flags.has("execute"),
+    approvedBy: o.values["approved-by"] ?? null,
+    maxCredits,
+    plannedWorstCase: plan.totals.worstCase,
+    alreadySpent: ledger.state.spent,
+    remainingWorstCase: newSends,
+    usage,
+    now: Date.now(),
+    apiKeyPresent: Boolean(process.env.SOLDGRAPH_API_KEY),
+    outInsideRepo: insideRepo(out),
+    ceiling: core.SG_ACTIVE_CREDIT_CEILING,
+  });
+  say(`Soldgraph active plan: worst case ${plan.totals.worstCase} credits, expected ≈ ${plan.totals.expected}; ledger ${ledger.state.spent} credits spent, ${ledger.state.unconfirmed.size} unconfirmed; up to ${newSends} new requests`);
+  if (refusals.length) fail(`active-run refused, nothing was sent:\n  - ${refusals.join("\n  - ")}`, 2);
+  const planFile = path.join(out, "plan.json");
+  if (fs.existsSync(planFile) && JSON.stringify(readJson(planFile).calls.map((c) => c.key)) !== JSON.stringify(plan.calls.map((c) => c.key))) {
+    fail("plan.json in --out is from a different sample, seed or scenario set: use a new --out folder", 2);
+  }
+  writeJson(planFile, plan);
+  const salt = saltFor(out);
+  fs.appendFileSync(path.join(out, "approvals.jsonl"), JSON.stringify({ at: new Date().toISOString(), action: "active-run --provider soldgraph", approvedBy: o.values["approved-by"], maxCredits, worstCase: plan.totals.worstCase, spentBefore: ledger.state.spent, ukSold: plan.ukSold, retryUnconfirmed }) + "\n", { mode: 0o600 });
+  const store = new core.InMemoryUsageStore();
+  const now = Date.now();
+  const clientLimit = Math.max(0, maxCredits - ledger.state.spent) + (retryUnconfirmed ? ledger.state.unconfirmed.size : 0);
+  for (const m of [core.monthOf(now), core.monthOf(now + 32 * 86_400_000)]) store.setBudget(m, { limitCredits: clientLimit, hardStop: true });
+  const silent = { info() {}, warn() {}, error() {} };
+  const client = core.createSoldgraphClient({ usageStore: store, apiKey: process.env.SOLDGRAPH_API_KEY, enabled: true, fetch, ratePerMinute: core.MAX_CALLS_PER_MINUTE, logger: silent });
+  const concurrency = Math.min(core.MAX_CONCURRENCY, Number(o.values.concurrency ?? core.MAX_CONCURRENCY));
+  const summary = await core.runExperiment(plan, {
+    client,
+    ledger,
+    newKey: () => randomUUID(),
+    creditsFor: (key) => {
+      const r = store.records.filter((x) => x.idempotencyKey === key).pop();
+      return r ? r.credits : null;
+    },
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    sanitise: (row) => core.sanitiseSgActiveRow(row, salt),
+    log: say,
+  }, { maxCredits, concurrency, retryUnconfirmed });
+  writeJson(path.join(out, "run-summary.json"), { finishedAt: new Date().toISOString(), provider: "soldgraph", ...summary });
+  say(`active-run: sent ${summary.sent} (ok ${summary.ok}, failed ${summary.failed}, retried ${summary.retried}), already done ${summary.reused}; ledger total ${summary.creditsSpent} credits${summary.stoppedBy ? `, STOPPED: ${summary.stoppedBy}` : ""}`);
+  say("Next: active-analyse, then budget-proposal.");
+  if (summary.stoppedBy) process.exitCode = 3;
+}
+
+/** active-analyse --provider soldgraph: per channel through the Browse analysis, compared with #1131's sold truth. */
+async function sgActiveAnalyse(o, core, out, sample, seed) {
+  const planFile = path.join(out, "plan.json");
+  if (!fs.existsSync(planFile)) fail(`no plan.json in ${out}: nothing has been run`);
+  const plan = readJson(planFile);
+  const results = new core.FileLedger(path.join(out, LEDGER)).state.results;
+  const soldDir = o.values.sold ? expandHome(o.values.sold) : null;
+  const refFile = [path.join(out, "reference-images.json"), soldDir ? path.join(soldDir, "reference-images.json") : null].find((f) => f && fs.existsSync(f));
+  if (refFile) {
+    const refs = readJson(refFile);
+    for (const p of sample.pins) if (!p.referenceImageUrl && refs[p.pinhuntId]) p.referenceImageUrl = refs[p.pinhuntId];
+  }
+  let truth = new Map();
+  const soldJudgements = new Map();
+  if (soldDir && fs.existsSync(path.join(soldDir, "plan.json"))) {
+    const vf = [path.join(soldDir, "validation-results.csv"), path.join(soldDir, "validation.csv")].find((f) => fs.existsSync(f));
+    if (vf) for (const [k, v] of core.readJudgements(fs.readFileSync(vf, "utf8"))) soldJudgements.set(k, v);
+    const soldResults = new core.FileLedger(path.join(soldDir, LEDGER)).state.results;
+    const times = [...soldResults.values()].map((r) => Date.parse(r.startedAt)).filter(Number.isFinite);
+    truth = core.soldTruth(sample.pins, readJson(path.join(soldDir, "plan.json")), soldResults, { now: times.length ? Math.max(...times) : Date.now(), judgements: soldJudgements });
+  } else say("no --sold folder: estimates are not compared with sold values");
+  const vOut = path.join(out, "active-validation.csv");
+  const vRes = path.join(out, "active-validation-results.csv");
+  const judgements = new Map(soldJudgements);
+  for (const f of [vOut, vRes]) if (fs.existsSync(f)) for (const [k, v] of core.readJudgements(fs.readFileSync(f, "utf8"))) judgements.set(k, v);
+  const ch = core.sgChannelPlans(sample.pins, { seed, scenarios: plan.scenarios });
+  const runs = [["ebay", ch.ebay, "eBay active (E1 = L3 title, E2 = L4 enriched + fallback)", "L3"], ["vinted", ch.vintedUk, "Vinted UK (V1, shown as L3)", "L3"], ["vinted", ch.vintedFr, "Vinted FR (V2, shown as L3)", "L3"]];
+  const allOutcomes = [];
+  const reports = [];
+  for (const [channel, chPlan, title, primary] of runs) {
+    if (!chPlan) continue;
+    const mapped = core.sgResultsForChannel(chPlan, channel, results);
+    const a = core.analyseActive(sample.pins, chPlan, mapped, { truth, judgements, primaryScenario: primary });
+    reports.push(`# ${title}\n\n` + core.formatActiveReport(a, { plan: chPlan, sampleSource: sample.source, generatedAt: new Date().toISOString(), primary }));
+    allOutcomes.push(...a.outcomes);
+  }
+  // Optional U1: UK sold truth for the US-market pins, then UK asking compared with it.
+  if (plan.ukSold && ch.ebay) {
+    const usAsUk = sample.pins.filter((p) => p.market === "US").map((p) => ({ ...p, market: "UK" }));
+    const u1 = { ...plan, pinPlans: plan.pinPlans.filter((pp) => pp.scenario === "U1").map((pp) => ({ ...pp, scenario: "B" })) };
+    const ukTruth = core.soldTruth(usAsUk, u1, results, { now: Date.now(), judgements: soldJudgements });
+    const a = core.analyseActive(sample.pins, ch.ebay, core.sgResultsForChannel(ch.ebay, "ebay", results), { truth: ukTruth, judgements, primaryScenario: "L3" });
+    reports.push(`# eBay active UK vs UK sold truth for US-market pins (U1: ${ukTruth.size} pins with a UK sold value)\n\n` + core.formatActiveReport(a, { plan: ch.ebay, sampleSource: sample.source, generatedAt: new Date().toISOString(), primary: "L3" }));
+  }
+  const report = reports.join("\n\n---\n\n");
+  fs.writeFileSync(path.join(out, "active-report.md"), report, { mode: 0o600 });
+  if (!results.size) {
+    say(report);
+    say("no Soldgraph results on the ledger yet: validation sheet not drawn (it is drawn once, from real results)");
+    return;
+  }
+  if (!fs.existsSync(vOut)) {
+    const rows = core.activeValidationRows(allOutcomes, new Map(sample.pins.map((p) => [p.pinhuntId, p])), seed, { known: new Set(soldJudgements.keys()) });
+    fs.writeFileSync(vOut, core.toCsv(rows), { mode: 0o600 });
+  }
+  const html = core.validationHtml(core.recordsFromRows(core.parseCsv(fs.readFileSync(vOut, "utf8"))), { generatedAt: new Date().toISOString(), listingKind: "active" });
+  fs.writeFileSync(path.join(out, "active-validation.html"), html, { mode: 0o600 });
+  say(report);
+  say(`report → ${out}/active-report.md; validation: open ${out}/active-validation.html, Export CSV, save as ${vRes}`);
 }
 
 async function main() {
@@ -332,6 +477,17 @@ async function main() {
     }
     case "active-plan": {
       const sample = loadSample();
+      if (provider(o) === "soldgraph") {
+        const plan = core.planSoldgraphActive(sample.pins, { seed, ukSold: o.flags.has("uk-sold") });
+        const withUkSold = o.flags.has("uk-sold") ? null : core.planSoldgraphActive(sample.pins, { seed, ukSold: true });
+        for (const l of core.formatSgActivePlan(plan, sample.source, { withUkSold })) say(l);
+        if (o.values.out) {
+          const out = outDir(o);
+          writeJson(path.join(out, "plan-preview.json"), plan);
+          say(`plan written to ${out}/plan-preview.json (active-run writes plan.json)`);
+        }
+        return;
+      }
       const plan = core.planActive(sample.pins, { seed, ukForAll: !o.flags.has("no-uk-for-all"), fr: !o.flags.has("no-fr") });
       for (const l of core.formatActivePlan(plan, sample.source)) say(l);
       if (o.values.out) {
@@ -345,6 +501,7 @@ async function main() {
       const out = outDir(o);
       const sample = loadSample();
       if (sample.source === "fixture") fail("active-run needs a real sample (sample.json), not --fixture");
+      if (provider(o) === "soldgraph") return sgActiveRun(o, core, out, sample, seed);
       const plan = core.planActive(sample.pins, { seed, ukForAll: !o.flags.has("no-uk-for-all"), fr: !o.flags.has("no-fr") });
       const maxCalls = o.values["max-calls"] !== undefined && /^\d+$/.test(o.values["max-calls"]) ? Number(o.values["max-calls"]) : null;
       const ledger = new core.FileActiveLedger(path.join(out, ACTIVE_LEDGER));
@@ -388,6 +545,7 @@ async function main() {
     case "active-analyse": {
       const out = outDir(o, { create: false });
       const sample = loadSample();
+      if (provider(o) === "soldgraph") return sgActiveAnalyse(o, core, out, sample, seed);
       const plan = readJson(path.join(out, "active-plan.json"));
       const results = new core.FileActiveLedger(path.join(out, ACTIVE_LEDGER)).state.results;
       const refFile = [path.join(out, "reference-images.json"), o.values.sold ? path.join(expandHome(o.values.sold), "reference-images.json") : null].find((f) => f && fs.existsSync(f));
@@ -445,8 +603,42 @@ async function main() {
       say(`deleted ${files.length} file(s) holding listing data`);
       return;
     }
+    case "budget-proposal": {
+      // Prepare only: writes one SQL file in --out; nothing is applied.
+      const out = outDir(o, { create: false });
+      const target = o.values.target ?? "production";
+      if (target !== "production" && target !== "staging") fail("--target must be production or staging");
+      const soldDir = o.values.sold ? expandHome(o.values.sold) : null;
+      const rowsOf = (dir, prefix) => {
+        const f = dir && path.join(dir, LEDGER);
+        return f && fs.existsSync(f) ? core.recordUsageRows(core.parseLedger(fs.readFileSync(f, "utf8")), prefix) : [];
+      };
+      const usageFile = path.join(out, "usage.json");
+      const usage = fs.existsSync(usageFile) ? readJson(usageFile) : soldDir && fs.existsSync(path.join(soldDir, "usage.json")) ? readJson(path.join(soldDir, "usage.json")) : null;
+      if (!usage) fail("no usage.json in --out (or --sold): run `usage` first");
+      const ageMin = Math.round((Date.now() - Date.parse(usage.checkedAt)) / 60000);
+      if (!(ageMin <= 60)) say(`WARNING: usage.json is ${ageMin} min old; run \`usage\` again before relying on section (c)`);
+      const months = o.values.months ? o.values.months.split(",").map((m) => m.trim()) : undefined;
+      const entriesOf = (dir) => (dir && fs.existsSync(path.join(dir, LEDGER)) ? core.parseLedger(fs.readFileSync(path.join(dir, LEDGER), "utf8")) : []);
+      const spentSinceSnapshot = core.creditsSince(entriesOf(soldDir), usage.checkedAt) + core.creditsSince(entriesOf(out), usage.checkedAt);
+      let sql;
+      try {
+        sql = core.budgetProposalSql({
+          target, generatedAt: new Date().toISOString(), usage, months, spentSinceSnapshot,
+          soldExperiment: rowsOf(soldDir, core.EXPERIMENT_KEY_PREFIX),
+          activeExperiment: rowsOf(out, core.ACTIVE_EXPERIMENT_KEY_PREFIX),
+        });
+      } catch (err) {
+        fail(`budget-proposal refused: ${err.message}`, 2);
+      }
+      const file = path.join(out, `budget-proposal.${target}.sql`);
+      fs.writeFileSync(file, sql, { mode: 0o600 });
+      say(sql);
+      say(`PREPARED ONLY: nothing applied. SQL → ${file}`);
+      return;
+    }
     default:
-      fail("usage: experiment.mjs sample|plan|usage|run|analyse|record-usage|reference-images|active-plan|active-run|active-analyse|active-purge … (see scripts/valuation-experiment/README.md)");
+      fail("usage: experiment.mjs sample|plan|usage|run|analyse|record-usage|budget-proposal|reference-images|active-plan|active-run|active-analyse|active-purge … (see scripts/valuation-experiment/README.md)");
   }
 }
 

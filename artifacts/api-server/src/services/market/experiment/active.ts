@@ -29,6 +29,8 @@ import { roundEstimate } from "./rounding";
 
 export type ActiveMarket = Extract<MarketCode, "UK" | "US" | "FR">;
 export type BrowseMarketplaceId = "EBAY_GB" | "EBAY_US" | "EBAY_FR";
+/** Call label: a Browse marketplace, or a Vinted site for the Soldgraph experiment (sg-active.ts). */
+export type ActiveMarketplace = BrowseMarketplaceId | "VINTED_GB" | "VINTED_FR";
 
 export const ACTIVE_MARKETS: Readonly<Record<ActiveMarket, { marketplace: BrowseMarketplaceId; country: string; currency: string; lang: MatchLang | "auto" }>> = {
   UK: { marketplace: "EBAY_GB", country: "GB", currency: "GBP", lang: "en" },
@@ -81,12 +83,12 @@ export function marketsFor(p: SamplePin, opts: { ukForAll?: boolean; fr?: boolea
 
 // ─── Planner ─────────────────────────────────────────────────────────────────
 
-export const activeCallKey = (marketplace: BrowseMarketplaceId, limit: number, q: string) => `${marketplace}|${limit}|${normaliseQueryKey(q)}`;
+export const activeCallKey = (marketplace: ActiveMarketplace, limit: number, q: string) => `${marketplace}|${limit}|${normaliseQueryKey(q)}`;
 
 export interface ActivePlannedCall {
   key: string;
   market: ActiveMarket;
-  marketplace: BrowseMarketplaceId;
+  marketplace: ActiveMarketplace;
   q: string;
   limit: 50 | 200;
   rank: 1 | 2;
@@ -121,7 +123,20 @@ export interface ActivePlan {
   };
 }
 
-export function planActive(pins: readonly SamplePin[], opts: { seed: string; ukForAll?: boolean; fr?: boolean; scenarios?: readonly ActiveScenario[] }): ActivePlan {
+export interface PlanActiveOptions {
+  seed: string;
+  ukForAll?: boolean;
+  fr?: boolean;
+  scenarios?: readonly ActiveScenario[];
+  /** Markets per pin (default marketsFor). */
+  markets?: (p: SamplePin) => ActiveMarket[];
+  /** Rewrite a query before it is keyed and sent (e.g. Vinted strips minus words). */
+  query?: (q: string) => string;
+  /** Marketplace label per market (default the Browse marketplace). */
+  marketplace?: (m: ActiveMarket) => ActiveMarketplace;
+}
+
+export function planActive(pins: readonly SamplePin[], opts: PlanActiveOptions): ActivePlan {
   const scenarios = opts.scenarios ?? ACTIVE_SCENARIOS;
   const calls = new Map<string, ActivePlannedCall>();
   const pinPlans: ActivePinPlan[] = [];
@@ -132,7 +147,7 @@ export function planActive(pins: readonly SamplePin[], opts: { seed: string; ukF
   let uses = 0;
   const add = (market: ActiveMarket, q: string, limit: 50 | 200, rank: 1 | 2, s: ActiveScenario, id: string) => {
     uses += 1;
-    const marketplace = ACTIVE_MARKETS[market].marketplace;
+    const marketplace = opts.marketplace ? opts.marketplace(market) : ACTIVE_MARKETS[market].marketplace;
     const key = activeCallKey(marketplace, limit, q);
     const c = calls.get(key);
     if (!c) calls.set(key, { key, market, marketplace, q, limit, rank, conditional: rank === 2, scenarios: [s], pinhuntIds: [id] });
@@ -147,11 +162,14 @@ export function planActive(pins: readonly SamplePin[], opts: { seed: string; ukF
     return key;
   };
   for (const p of pins) {
-    for (const m of marketsFor(p, opts)) {
+    for (const m of opts.markets ? opts.markets(p) : marketsFor(p, opts)) {
       marketPins[m].add(p.pinhuntId);
       for (const s of scenarios) {
         const def = ACTIVE_SCENARIO_DEFS[s];
-        const search = activeSearch(p.pin, def.strategy, m);
+        const raw = activeSearch(p.pin, def.strategy, m);
+        const q1 = raw.q1 && opts.query ? opts.query(raw.q1) || null : raw.q1;
+        const fb = raw.fallback && opts.query ? opts.query(raw.fallback) || null : raw.fallback;
+        const search = { q1, fallback: q1 && fb && normaliseQueryKey(fb) !== normaliseQueryKey(q1) ? fb : null };
         const n = (search.q1 ? 1 : 0) + (search.fallback ? 1 : 0);
         standalone[s] += n;
         standaloneByMarket[m][s] += n;

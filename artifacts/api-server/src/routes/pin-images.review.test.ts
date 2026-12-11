@@ -301,6 +301,11 @@ describe("admin photo review", () => {
   describe("single approval (#916)", () => {
     const OURS = `${PUBLIC_BASE}pin-uuid/contributed-img-1.jpg`;
     const publicRemoved = () => state.rawRemoved.filter((r) => r.bucket === "pin-catalogue");
+    // The public copy, then its small copies (#40).
+    const REMOVED_WITH_COPIES = [
+      { bucket: "pin-catalogue", paths: ["pin-uuid/contributed-img-1.jpg"] },
+      { bucket: "pin-catalogue", paths: ["thumbs/256/pin-uuid/contributed-img-1.jpg", "thumbs/512/pin-uuid/contributed-img-1.jpg"] },
+    ];
 
     it("refuses a second approval of the same photo and leaves the live photo as it is", async () => {
       // Two admins approve at once: the other one published and recorded it first.
@@ -321,7 +326,7 @@ describe("admin photo review", () => {
       expect(res.body.existingImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/contributed-img-2.jpg`);
       expect(state.pinImageUrl).toBe(`${PUBLIC_BASE}pin-uuid/contributed-img-2.jpg`);
       expect(state.reviewed).toEqual([]);
-      expect(publicRemoved()).toEqual([{ bucket: "pin-catalogue", paths: ["pin-uuid/contributed-img-1.jpg"] }]);
+      expect(publicRemoved()).toEqual(REMOVED_WITH_COPIES);
     });
 
     it("takes the photo back off the pin when another admin rejected it meanwhile", async () => {
@@ -330,7 +335,7 @@ describe("admin photo review", () => {
       expect(res.status).toBe(409);
       expect(res.body.code).toBe("already_reviewed");
       expect(state.pinImageUrl).toBeUndefined();
-      expect(publicRemoved()).toEqual([{ bucket: "pin-catalogue", paths: ["pin-uuid/contributed-img-1.jpg"] }]);
+      expect(publicRemoved()).toEqual(REMOVED_WITH_COPIES);
     });
 
     it("puts the earlier photo back when a rejected replacement had been published", async () => {

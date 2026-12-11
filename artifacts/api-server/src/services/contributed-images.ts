@@ -38,6 +38,7 @@
  * Needs a service-role client: cross-bucket storage moves can't be done in
  * SQL, and RLS blocks these writes otherwise.
  */
+import { LONG_CACHE, removeThumbs, uploadThumbs } from "./catalogueThumbs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   PinRepositoryError,
@@ -150,10 +151,11 @@ export async function publishContributedImage(
 
   const { error: uploadError } = await storage
     .from("pin-catalogue")
-    .upload(publicPath, watermarked, { contentType: "image/jpeg", upsert: true });
+    .upload(publicPath, watermarked, { contentType: "image/jpeg", upsert: true, cacheControl: LONG_CACHE });
   if (uploadError) {
     throw new Error(`Could not publish image: ${uploadError.message}`);
   }
+  await uploadThumbs(storage, publicPath, watermarked);
 
   const { data: publicUrlData } = storage.from("pin-catalogue").getPublicUrl(publicPath);
 
@@ -162,6 +164,7 @@ export async function publishContributedImage(
   const removePublicCopy = async () => {
     const { error } = await storage.from("pin-catalogue").remove([publicPath]);
     if (error) console.error(`[contributed-images] public copy not removed (image ${image.id}):`, error.message);
+    else await removeThumbs(storage, publicPath);
   };
 
   const setImage = deps.pinRepo.setPinImageIfCurrent?.bind(deps.pinRepo);
@@ -239,5 +242,6 @@ export async function unpublishContributedImage(
   if (deleteError) throw new Error(`Could not delete the photo record: ${deleteError.message}`);
   const { error: removeError } = await deps.serviceClient.storage.from("pin-catalogue").remove([publicPath]);
   if (removeError) console.error(`[contributed-images] public copy not removed (image ${image.id}):`, removeError.message);
+  else await removeThumbs(deps.serviceClient.storage, publicPath);
   return { clearedPinPhoto };
 }

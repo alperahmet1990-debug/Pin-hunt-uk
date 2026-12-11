@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { act, render, screen } from '@testing-library/react-native';
 import { PinImage } from '../PinImage';
 import { PLACEHOLDER_IMAGE } from '@/utils/pinImage';
 
@@ -36,5 +36,44 @@ describe('PinImage', () => {
     expect(screen.getByLabelText('Dumbo Blue Sky. No photo yet')).toBeTruthy();
     await render(<PinImage source={PLACEHOLDER_IMAGE} accessible={false} />);
     expect(screen.queryByLabelText('No photo yet')).toBeNull();
+  });
+
+  // #40: small on screen → the 256/512 px copy, with the full photo as fallback.
+  describe('small copies', () => {
+    const FULL = 'https://project.example/storage/v1/object/public/pin-catalogue/uuid-1/bulk-a.jpg?v=3';
+    const SMALL = 'https://project.example/storage/v1/object/public/pin-catalogue/thumbs/256/uuid-1/bulk-a.jpg?v=3';
+    const uriShown = () => (mockProps.source as { uri: string }).uri;
+
+    it('loads the small copy for a small image, still keyed by the photo', async () => {
+      await render(<PinImage source={{ uri: FULL }} style={[{ width: 48 }, { height: 48 }]} />);
+      expect(uriShown()).toBe(SMALL);
+      expect(mockProps.recyclingKey).toBe(FULL);
+    });
+
+    it('loads the 512 copy for a mid-size tile, and the photo when large or unsized', async () => {
+      await render(<PinImage source={{ uri: FULL }} style={{ width: 160, height: 160 }} />);
+      expect(uriShown()).toContain('/thumbs/512/');
+      await render(<PinImage source={{ uri: FULL }} style={{ width: 320, height: 320 }} />);
+      expect(uriShown()).toBe(FULL);
+      await render(<PinImage source={{ uri: FULL }} style={{ width: '100%', aspectRatio: 1 }} />);
+      expect(uriShown()).toBe(FULL);
+    });
+
+    it('falls back to the full photo when the copy is missing, without reporting an error', async () => {
+      const onError = jest.fn();
+      await render(<PinImage source={{ uri: FULL }} style={{ width: 48, height: 48 }} onError={onError} />);
+      expect(uriShown()).toBe(SMALL);
+      await act(async () => { (mockProps.onError as (e: unknown) => void)({ error: '404' }); });
+      expect(uriShown()).toBe(FULL);
+      expect(onError).not.toHaveBeenCalled();
+      // The full photo failing too is a real error.
+      await act(async () => { (mockProps.onError as (e: unknown) => void)({ error: '404' }); });
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves other hosts alone', async () => {
+      await render(<PinImage source={{ uri: 'https://example.test/p1.jpg' }} style={{ width: 44, height: 44 }} />);
+      expect(uriShown()).toBe('https://example.test/p1.jpg');
+    });
   });
 });

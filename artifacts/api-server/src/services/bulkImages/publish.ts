@@ -25,6 +25,7 @@
  * Re-running after a partial failure is safe: storage uses upsert, and an
  * existing pin_images row for this item is reused.
  */
+import { LONG_CACHE, uploadThumbs } from "../catalogueThumbs";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PinRepository } from "@workspace/pin-repository";
@@ -166,9 +167,10 @@ export async function publishItem(
   const publicPath = publicPathFor(pinRow.id, item);
   await withRetry(async () => {
     const { error: upErr } = await storage.from("pin-catalogue")
-      .upload(publicPath, watermarked, { contentType: "image/jpeg", upsert: true });
+      .upload(publicPath, watermarked, { contentType: "image/jpeg", upsert: true, cacheControl: LONG_CACHE });
     if (upErr) throw new Error(`Could not publish image: ${upErr.message}`);
   }, retry);
+  await uploadThumbs(storage, publicPath, watermarked);
   const publicUrl = storage.from("pin-catalogue").getPublicUrl(publicPath).data.publicUrl;
 
   // Provenance row (reused on a retry).

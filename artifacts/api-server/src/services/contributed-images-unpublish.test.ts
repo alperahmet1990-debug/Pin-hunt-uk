@@ -34,7 +34,11 @@ describe("unpublishContributedImage", () => {
     expect(await unpublishContributedImage(image, d.deps)).toEqual({ clearedPinPhoto: true });
     expect(d.setPinImageIfCurrent).toHaveBeenCalledWith("PHUK-1", null, OURS);
     expect(d.deleted).toEqual([["pin_images", "img-1"]]);
-    expect(d.removed).toEqual([["pin-catalogue", "pin-uuid-1/contributed-img-1.jpg"]]);
+    expect(d.removed).toEqual([
+      ["pin-catalogue", "pin-uuid-1/contributed-img-1.jpg"],
+      // and its small copies (#40)
+      ["pin-catalogue", "thumbs/256/pin-uuid-1/contributed-img-1.jpg", "thumbs/512/pin-uuid-1/contributed-img-1.jpg"],
+    ]);
   });
 
   it("leaves a pin alone whose photo changed since", async () => {

@@ -105,6 +105,7 @@ export default function AdminLayout() {
       <Stack.Screen name="review-hub"   options={{ title: 'Review' }} />
       <Stack.Screen name="review-run"   options={{ title: 'Review' }} />
       <Stack.Screen name="review-batch" options={{ title: 'Approve as a batch' }} />
+      <Stack.Screen name="photo-copies" options={{ title: 'Small Photo Copies' }} />
     </Stack>
   );
 }

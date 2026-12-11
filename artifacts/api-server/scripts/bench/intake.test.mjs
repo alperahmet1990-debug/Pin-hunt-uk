@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanPhoto, intake, parseArgs } from "./intake.mjs";
 
 let dir;
@@ -100,5 +100,19 @@ describe("intake", () => {
     expect(m.catalogue).toEqual({ source: "none" });
     expect(m.cases[0]).toMatchObject({ catalogue: null, exclude: false, segments: ["common"], leakage: { checked: false } });
     expect(fs.existsSync(path.join(dir, "_intake", "contact-sheet.html"))).toBe(true);
+  });
+  it("--catalogue with a refused guard stops intake before any network call or photo is written", async () => {
+    fs.writeFileSync(path.join(dir, "PHUK-00000005.jpg"), await photo(7));
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exit called"); });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      // No PINHUNT_ENV or project refs: the target guard refuses.
+      await expect(intake({ folder: dir, catalogue: "production", leakDistance: 6 }, { env: {}, log: () => {} })).rejects.toThrow();
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(fs.readdirSync(path.join(dir, "_intake", "photos"))).toEqual([]);
+      expect(fs.existsSync(path.join(dir, "_intake", "manifest.json"))).toBe(false);
+    } finally { exit.mockRestore(); err.mockRestore(); fetchSpy.mockRestore(); }
   });
 });

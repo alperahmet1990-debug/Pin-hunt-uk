@@ -18,11 +18,26 @@ import { VALIDATION_COLUMNS, toCsv } from "./analyse";
 import { hashString } from "./core";
 
 export type ValidationRecord = Record<(typeof VALIDATION_COLUMNS)[number], string>;
+/** Mixed sheets (one page for both experiments) add `listing_kind`: "sold" | "active". */
+export type PageRecord = ValidationRecord & { listing_kind?: string };
 
-/** validation.csv rows (header first) → records keyed by column. */
-export function recordsFromRows(rows: readonly (readonly string[])[]): ValidationRecord[] {
+/** validation.csv rows (header first) → records keyed by column; `listing_kind` is kept when the sheet has it. */
+export function recordsFromRows(rows: readonly (readonly string[])[]): PageRecord[] {
   const head = rows[0] ?? [];
-  return rows.slice(1).map(r => Object.fromEntries(VALIDATION_COLUMNS.map(c => [c, r[head.indexOf(c)] ?? ""])) as ValidationRecord);
+  const cols: string[] = head.includes("listing_kind") ? [...VALIDATION_COLUMNS, "listing_kind"] : [...VALIDATION_COLUMNS];
+  return rows.slice(1).map(r => Object.fromEntries(cols.map(c => [c, r[head.indexOf(c)] ?? ""])) as PageRecord);
+}
+
+const HOST_COUNTRY: [RegExp, string][] = [[/\.co\.uk$/, "UK"], [/\.fr$/, "FR"], [/\.de$/, "DE"], [/\.it$/, "IT"], [/\.es$/, "ES"], [/\.nl$/, "NL"], [/\.be$/, "BE"], [/\.ie$/, "IE"], [/\.com\.au$/, "AU"]];
+
+/** Source badge for a mixed-page item: "eBay sold", "Vinted UK listing", "Vinted FR listing"… */
+export function sourceBadge(r: PageRecord): string {
+  let host = "";
+  try { host = new URL(r.listing_url).hostname.toLowerCase(); } catch { host = ""; }
+  const source = /(^|\.)ebay\./.test(host) ? "eBay" : /(^|\.)vinted\./.test(host) ? "Vinted" : "Marketplace";
+  if (r.listing_kind !== "active") return `${source} sold`;
+  const country = HOST_COUNTRY.find(([re]) => re.test(host))?.[1] ?? r.market ?? "";
+  return `${source} ${country ? country + " " : ""}listing`;
 }
 
 /** JSON safe inside a <script> element. */
@@ -30,11 +45,20 @@ function scriptJson(v: unknown): string {
   return JSON.stringify(v).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
-export function validationHtml(records: readonly ValidationRecord[], meta: { generatedAt: string; listingKind?: "sold" | "active" }): string {
-  // "active" (live eBay listings, active-listing experiment): labels say asking price, not sold.
+export function validationHtml(records: readonly PageRecord[], meta: { generatedAt: string; listingKind?: "sold" | "active" | "mixed" }): string {
+  // "active" (live listings, active-listing experiment): labels say asking price, not sold.
+  // "mixed" (both experiments on one page): labels and a source badge follow each item's listing_kind.
+  const mixed = meta.listingKind === "mixed";
   const active = meta.listingKind === "active";
-  const storageKey = `${active ? "valx-active" : "valx-1118"}:${hashString(records.map(r => r.id).join("\n")).toString(16)}`;
-  const header = toCsv([[...VALIDATION_COLUMNS]]).trim();
+  const storageKey = `${mixed ? "valx-mixed" : active ? "valx-active" : "valx-1118"}:${hashString(records.map(r => r.id).join("\n")).toString(16)}`;
+  const cols: string[] = mixed ? [...VALIDATION_COLUMNS, "listing_kind"] : [...VALIDATION_COLUMNS];
+  const header = toCsv([cols]).trim();
+  const exportName = mixed ? "combined-validation-results.csv" : "validation-results.csv";
+  const badges = mixed ? records.map(sourceBadge) : [];
+  const kinds = {
+    sold: { heading: "Sold listing", date: "Sold" },
+    active: { heading: "Live listing (asking price)", date: "Seen" },
+  };
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -73,6 +97,8 @@ export function validationHtml(records: readonly ValidationRecord[], meta: { gen
   textarea { width: 100%; min-height: 3.2em; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--fg); }
   .nav { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .hint { color: var(--muted); font-size: .9rem; }
+  .badge { display: inline-block; margin: 0 0 8px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--focus); color: var(--focus); font-weight: 600; font-size: .9rem; }
+  .badge[hidden] { display: none; }
   a { color: var(--focus); }
 </style>
 </head>
@@ -90,7 +116,7 @@ export function validationHtml(records: readonly ValidationRecord[], meta: { gen
   <div class="decision" id="decision"></div>
   <div class="cols">
     <section class="card" aria-labelledby="pinh"><h2 id="pinh">Catalogue pin</h2><div id="pin"></div></section>
-    <section class="card" aria-labelledby="listh"><h2 id="listh">${active ? "Live listing (asking price)" : "Sold listing"}</h2><div id="listing"></div></section>
+    <section class="card" aria-labelledby="listh"><h2 id="listh">${active ? kinds.active.heading : kinds.sold.heading}</h2><span class="badge" id="badge"${mixed ? "" : " hidden"}></span><div id="listing"></div></section>
   </div>
   <div class="buttons" role="group" aria-label="Judgement">
     <button type="button" class="big correct" data-j="correct" aria-keyshortcuts="1">1 · Correct match</button>
@@ -100,17 +126,30 @@ export function validationHtml(records: readonly ValidationRecord[], meta: { gen
   <label for="note">Note (optional)</label>
   <textarea id="note" placeholder="e.g. different year, a lot of several pins, a fake"></textarea>
 </main>
-<footer class="hint">Private review only. Export CSV saves validation-results.csv; put it in the experiment's --out folder and run <code>analyse</code>.</footer>
+<footer class="hint">${mixed
+    ? "Private review only. Export CSV saves combined-validation-results.csv; run <code>validation-split</code> with it to update both experiments' results files."
+    : "Private review only. Export CSV saves validation-results.csv; put it in the experiment's --out folder and run <code>analyse</code>."}</footer>
 <script id="data" type="application/json">${scriptJson(records)}</script>
+<script id="badges" type="application/json">${scriptJson(badges)}</script>
 <script>
 (function () {
   "use strict";
   var items = JSON.parse(document.getElementById("data").textContent);
   var KEY = ${JSON.stringify(storageKey)};
-  var COLS = ${JSON.stringify([...VALIDATION_COLUMNS])};
+  var COLS = ${JSON.stringify(cols)};
+  var MIXED = ${JSON.stringify(mixed)};
+  var BADGES = JSON.parse(document.getElementById("badges").textContent);
+  var KINDS = ${JSON.stringify(kinds)};
+  var PAGE_KIND = ${JSON.stringify(active ? "active" : "sold")};
   var HEADER = ${JSON.stringify(header)};
   var state = {};
   try { state = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { state = {}; }
+  if (MIXED) items.forEach(function (it) {
+    // Judgements carried from either experiment's earlier results show as answered.
+    var v = String(it.judgement || "").trim().toLowerCase();
+    var j = /^(correct|c|y|yes|1|right|ok)$/.test(v) ? "correct" : /^(wrong|w|n|no|0|incorrect)$/.test(v) ? "wrong" : v ? "unsure" : "";
+    if ((j || it.notes) && !(state[it.id] && state[it.id].j)) state[it.id] = { j: j, n: (state[it.id] && state[it.id].n) || it.notes || "" };
+  });
   var i = 0;
   for (var k = 0; k < items.length; k++) { if (!state[items[k].id] || !state[items[k].id].j) { i = k; break; } }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
@@ -141,10 +180,13 @@ export function validationHtml(records: readonly ValidationRecord[], meta: { gen
     pin.appendChild(img(it.pin_image_url, "Catalogue image of " + it.pin_title));
     pin.appendChild(el("div", { class: "title" }, it.pin_title));
     pin.appendChild(list([["PinHunt id", it.pinhunt_id], ["Set", it.pin_set], ["Origin", it.pin_origin], ["Edition", it.pin_edition + (it.pin_le_size ? " " + it.pin_le_size : "")], ["Year", it.pin_year], ["Market", it.market]]));
+    var kind = KINDS[MIXED ? (it.listing_kind === "active" ? "active" : "sold") : PAGE_KIND];
+    document.getElementById("listh").textContent = kind.heading;
+    if (MIXED) document.getElementById("badge").textContent = BADGES[i] || "";
     var li = document.getElementById("listing"); li.replaceChildren();
     li.appendChild(img(it.listing_image_url, "Listing image"));
     li.appendChild(el("div", { class: "title" }, it.listing_title));
-    li.appendChild(list([["Price", it.listing_price ? it.listing_price + " " + it.currency : ""], [${JSON.stringify(active ? "Seen" : "Sold")}, (it.sold_date || "").slice(0, 10)], ["Country", it.listing_country], ["Condition", it.condition], ["Found by", "scenario " + it.scenarios]]));
+    li.appendChild(list([["Price", it.listing_price ? it.listing_price + " " + it.currency : ""], [kind.date, (it.sold_date || "").slice(0, 10)], ["Country", it.listing_country], ["Condition", it.condition], ["Found by", "scenario " + it.scenarios]]));
     if (it.listing_url && /^https:\\/\\//i.test(it.listing_url)) { var p = el("p"); p.appendChild(el("a", { href: it.listing_url, target: "_blank", rel: "noopener noreferrer" }, "Open the listing")); li.appendChild(p); }
     var d = document.getElementById("decision");
     d.textContent = "Matcher: " + (it.decision === "accepted" ? "ACCEPTED" : "REJECTED (" + (it.reason || "unknown") + ")") + " · score " + it.score;
@@ -187,7 +229,7 @@ export function validationHtml(records: readonly ValidationRecord[], meta: { gen
       lines.push(COLS.map(function (c) { return cell(c === "judgement" ? (s.j || "") : c === "notes" ? (s.n || "") : it[c]); }).join(","));
     });
     var blob = new Blob([lines.join("\\n") + "\\n"], { type: "text/csv" });
-    var a = el("a", { href: URL.createObjectURL(blob), download: "validation-results.csv" });
+    var a = el("a", { href: URL.createObjectURL(blob), download: ${JSON.stringify(exportName)} });
     document.body.appendChild(a); a.click(); a.remove();
   });
   render();

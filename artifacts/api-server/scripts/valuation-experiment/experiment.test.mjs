@@ -172,3 +172,43 @@ describe("--scenarios", () => {
     expect(sgScenarioOpts(parseArgs(["active-plan", "--scenarios", "E1,U1"]), core)).toEqual({ scenarios: ["E1", "U1"], ukSold: true });
   });
 });
+
+describe("validation-combine / validation-split", () => {
+  const COLS = "id,decision,reason,score,scenarios,pinhunt_id,market,pin_title,pin_set,pin_origin,pin_edition,pin_le_size,pin_year,pin_image_url,listing_title,listing_price,currency,sold_date,listing_country,condition,listing_image_url,listing_url,judgement,notes";
+  const line = (id, decision, pin, url) => `${id},${decision},,,A,${pin},UK,T,,,,,,https://i/p.jpg,L,1,GBP,,,,https://i/l.jpg,${url},,`;
+
+  it("combines into a private folder, refuses --out inside the repo, and splits back", () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "valx-combine-"));
+    const soldDir = path.join(base, "sold");
+    const activeDir = path.join(base, "active");
+    fs.mkdirSync(soldDir);
+    fs.mkdirSync(activeDir);
+    fs.writeFileSync(path.join(soldDir, "validation.csv"), [COLS, line("PHUK-1|1", "accepted", "PHUK-1", "https://www.ebay.com/itm/1")].join("\n") + "\n");
+    fs.writeFileSync(path.join(activeDir, "active-validation.csv"), [COLS, line("PHUK-1|2", "rejected", "PHUK-1", "https://www.vinted.co.uk/items/2")].join("\n") + "\n");
+    fs.writeFileSync(path.join(activeDir, "active-validation-results.csv"), [COLS, line("PHUK-1|2", "rejected", "PHUK-1", "https://www.vinted.co.uk/items/2").replace(/,,$/, ",wrong,")].join("\n") + "\n");
+    const out = path.join(base, "combined");
+
+    const refused = runCli(["validation-combine", "--sold", soldDir, "--active", activeDir, "--out", path.join(REPO, "tmp-valx")]);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toMatch(/outside the repository/);
+
+    const r = runCli(["validation-combine", "--sold", soldDir, "--active", activeDir, "--out", out]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/combined: 2 items/);
+    expect(r.stdout).toMatch(/carried judgements: 1/);
+    expect(fs.statSync(out).mode & 0o777).toBe(0o700);
+    expect(fs.statSync(path.join(out, "combined.csv")).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(path.join(out, "validation.html")).mode & 0o777).toBe(0o600);
+    const combined = fs.readFileSync(path.join(out, "combined.csv"), "utf8");
+    expect(combined).toContain("sold:PHUK-1|1");
+    expect(combined).toContain("active:PHUK-1|2");
+
+    const exported = path.join(out, "export.csv");
+    fs.writeFileSync(exported, combined.replace(/(sold:PHUK-1\|1,.*),,,sold\n/, "$1,correct,,sold\n"));
+    const s = runCli(["validation-split", "--combined", exported, "--sold", soldDir, "--active", activeDir]);
+    expect(s.status).toBe(0);
+    expect(fs.readFileSync(path.join(soldDir, "validation-results.csv"), "utf8")).toMatch(/^PHUK-1\|1,.*,correct,$/m);
+    expect(fs.readFileSync(path.join(activeDir, "active-validation-results.csv"), "utf8")).toMatch(/^PHUK-1\|2,.*,wrong,$/m);
+    fs.rmSync(base, { recursive: true, force: true });
+  }, 60_000);
+});

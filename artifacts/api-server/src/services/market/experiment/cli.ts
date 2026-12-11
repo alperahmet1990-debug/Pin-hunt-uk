@@ -13,6 +13,7 @@ export * from "./analyse";
 export * from "./ledger";
 export * from "./server-usage";
 export * from "./validation-page";
+export * from "./validation-combine";
 export * from "./active";
 export * from "./active-run";
 export * from "./active-analyse";

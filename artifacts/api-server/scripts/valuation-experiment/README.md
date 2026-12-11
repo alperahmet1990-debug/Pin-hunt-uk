@@ -252,3 +252,28 @@ estimates and ranges always name their sources ("Listed on eBay UK",
 "Listed on Vinted FR") with counts. The individual listings behind them,
 with links to the original listing, are returned only when
 `MARKET_COMPS_PUBLIC_ENABLED` is `true` (default off).
+
+### 9d. One validation page for both experiments (offline)
+
+```
+node scripts/valuation-experiment/experiment.mjs validation-combine --sold ~/PinHunt-Private/valx \
+     --active ~/PinHunt-Private/valx-sg-vinted --out ~/PinHunt-Private/valx-validation
+node scripts/valuation-experiment/experiment.mjs validation-split --combined ~/Downloads/combined-validation-results.csv \
+     --sold ~/PinHunt-Private/valx --active ~/PinHunt-Private/valx-sg-vinted
+```
+
+`validation-combine` reads `validation.csv` (sold) and `active-validation.csv`
+(active) and writes `combined.csv` (ids prefixed `sold:` / `active:`, a
+`listing_kind` column) and `validation.html` to `--out` (outside the repo,
+folder 700, files 600). Judgements already in `validation-results.csv` /
+`active-validation-results.csv` are carried and show as answered. The same
+listing for the same pin (listing URL + PinHunt id) is shown once. Each item
+carries a source badge ("eBay sold", "Vinted UK listing", "Vinted FR
+listing") and its own labels (sold date vs seen date, sold vs asking price).
+It prints counts and how many items lack a pin or listing image.
+
+Export CSV saves `combined-validation-results.csv`. `validation-split` writes
+it back as `validation-results.csv` and `active-validation-results.csv` with
+the original ids, merging with what is there: a non-empty judgement or note
+is never replaced by an empty one. A de-duplicated listing's judgement goes
+to both ids. `analyse` and `active-analyse` then read them unchanged.

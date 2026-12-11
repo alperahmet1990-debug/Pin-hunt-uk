@@ -19,6 +19,10 @@
  *   node scripts/valuation-experiment/experiment.mjs active-calibrate --sample … --out … --sold ~/PinHunt-Private/valx
  *        (sold ÷ asking per market and source; reports only, the 15% default is not changed)
  *   node scripts/valuation-experiment/experiment.mjs preflight --sample … --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx [--max-credits N] [--uk-sold]
+ *   node scripts/valuation-experiment/experiment.mjs validation-combine --sold ~/PinHunt-Private/valx --active ~/PinHunt-Private/valx-sg-vinted --out ~/PinHunt-Private/valx-validation
+ *        (one page for both sheets: combined.csv + validation.html; earlier judgements carried, duplicates shown once)
+ *   node scripts/valuation-experiment/experiment.mjs validation-split --combined <exported csv> --sold … --active …
+ *        (writes validation-results.csv and active-validation-results.csv back with the original ids)
  *        (offline readiness list: plan file, sample hash, validation template, ledger, usage.json age, key presence, max-credits)
  *   node scripts/valuation-experiment/experiment.mjs budget-proposal --out … --sold ~/PinHunt-Private/valx [--target production]
  *        (writes budget-proposal.<target>.sql in --out; applies nothing)
@@ -59,7 +63,7 @@ const fail = (msg, code = 1) => {
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   const o = { command, flags: new Set(), values: {} };
-  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency", "--usd-per-credit", "--target", "--max-calls", "--sold", "--primary", "--daily-share", "--provider", "--months", "--scenarios"]);
+  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency", "--usd-per-credit", "--target", "--max-calls", "--sold", "--primary", "--daily-share", "--provider", "--months", "--scenarios", "--active", "--combined"]);
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (valued.has(a)) {
@@ -97,6 +101,21 @@ function outDir(o, { create = true } = {}) {
 }
 
 const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+
+/** The two experiment folders for validation-combine / validation-split (read; split writes results files there). */
+function validationDirs(o) {
+  const dirs = {};
+  for (const k of ["sold", "active"]) {
+    const d = expandHome(o.values[k]);
+    if (!d) fail(`--${k} <experiment folder> is required`);
+    if (insideRepo(d)) fail(`--${k} must be outside the repository.`);
+    dirs[k] = d;
+  }
+  const files = { sold: path.join(dirs.sold, "validation.csv"), active: path.join(dirs.active, "active-validation.csv") };
+  for (const f of Object.values(files)) if (!fs.existsSync(f)) fail(`missing ${f}: run analyse / active-analyse first`);
+  const results = { sold: path.join(dirs.sold, "validation-results.csv"), active: path.join(dirs.active, "active-validation-results.csv") };
+  return { dirs, files, results };
+}
 const writeJson = (f, v) => fs.writeFileSync(f, JSON.stringify(v, null, 2) + "\n", { mode: 0o600 });
 
 const LEDGER = "ledger.jsonl";
@@ -672,6 +691,37 @@ async function main() {
       if (r.checks.some((c) => c.status === "fail")) process.exitCode = 2;
       return;
     }
+    case "validation-combine": {
+      const { files, results } = validationDirs(o);
+      const out = outDir(o);
+      fs.chmodSync(out, 0o700);
+      const rows = (f) => (fs.existsSync(f) ? core.parseCsv(fs.readFileSync(f, "utf8")) : undefined);
+      const { records, stats } = core.combineValidation({ sold: rows(files.sold), active: rows(files.active), soldResults: rows(results.sold), activeResults: rows(results.active) });
+      const csvFile = path.join(out, "combined.csv");
+      const htmlFile = path.join(out, "validation.html");
+      fs.writeFileSync(csvFile, core.toCsv([[...core.MIXED_COLUMNS], ...records.map((r) => core.MIXED_COLUMNS.map((c) => r[c]))]), { mode: 0o600 });
+      fs.writeFileSync(htmlFile, core.validationHtml(records, { generatedAt: new Date().toISOString(), listingKind: "mixed" }), { mode: 0o600 });
+      for (const f of [csvFile, htmlFile]) fs.chmodSync(f, 0o600);
+      say(`combined: ${records.length} items (sold ${stats.sold}: ${stats.accepted.sold} accepted, ${stats.rejected.sold} rejected; active ${stats.active}: ${stats.accepted.active} accepted, ${stats.rejected.active} rejected)`);
+      say(`carried judgements: ${stats.carried}; duplicates shown once: ${stats.deduplicated}`);
+      say(`missing images: pin ${stats.missingPinImage}, listing ${stats.missingListingImage}, either ${stats.missingEither}`);
+      say(`open ${htmlFile}, Export CSV (combined-validation-results.csv), then run validation-split --combined <that file> --sold … --active …`);
+      return;
+    }
+    case "validation-split": {
+      const { files, results } = validationDirs(o);
+      const combinedFile = expandHome(o.values.combined);
+      if (!combinedFile || !fs.existsSync(combinedFile)) fail("--combined <exported combined-validation-results.csv> is required");
+      const rows = (f) => (fs.existsSync(f) ? core.parseCsv(fs.readFileSync(f, "utf8")) : undefined);
+      const r = core.splitValidation({ combined: rows(combinedFile), sold: rows(files.sold), active: rows(files.active), soldResults: rows(results.sold), activeResults: rows(results.active) });
+      fs.writeFileSync(results.sold, core.toCsv(r.soldResults), { mode: 0o600 });
+      fs.writeFileSync(results.active, core.toCsv(r.activeResults), { mode: 0o600 });
+      for (const f of [results.sold, results.active]) fs.chmodSync(f, 0o600);
+      say(`sold: ${r.judged.sold} judged → ${results.sold}`);
+      say(`active: ${r.judged.active} judged → ${results.active}`);
+      say("next: analyse (--out the sold folder) and active-analyse (--out the active folder) read these unchanged");
+      return;
+    }
     case "active-purge": {
       // eBay's licence allows only temporary copies of listing data: delete it once the analysis is done.
       const out = outDir(o, { create: false });
@@ -720,7 +770,7 @@ async function main() {
       return;
     }
     default:
-      fail("usage: experiment.mjs sample|plan|usage|run|analyse|record-usage|budget-proposal|reference-images|active-plan|active-run|active-analyse|active-calibrate|active-purge|preflight … (see scripts/valuation-experiment/README.md)");
+      fail("usage: experiment.mjs sample|plan|usage|run|analyse|record-usage|budget-proposal|reference-images|active-plan|active-run|active-analyse|active-calibrate|active-purge|preflight|validation-combine|validation-split … (see scripts/valuation-experiment/README.md)");
   }
 }
 

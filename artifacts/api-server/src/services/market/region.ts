@@ -40,6 +40,11 @@ export const REGION_CHECKED_SOURCE_IDS: ReadonlySet<string> = new Set([
   "soldgraph:ebay_gb_sold",
   "soldgraph:ebay_fr_sold",
   "soldgraph:ebay_us_sold",
+  // Soldgraph eBay active listings (soldgraph-ebay-active.ts) are fetched with
+  // item_location=domestic too, so the same region rules apply.
+  "soldgraph:ebay_gb_active",
+  "soldgraph:ebay_fr_active",
+  "soldgraph:ebay_us_active",
 ]);
 
 /**

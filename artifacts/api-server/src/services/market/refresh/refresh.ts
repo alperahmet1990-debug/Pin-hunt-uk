@@ -50,6 +50,7 @@ import {
 } from "./sources";
 import { SOLDGRAPH_EBAY_SOLD_ROUTE } from "../adapters/soldgraph-ebay-sold";
 import { marketSearchConfig } from "../search-config";
+import { ACTIVE_OPT_IN_ENV, ingestBlockedSources } from "../active-sources";
 import type {
   BudgetStatus,
   ListingKey,
@@ -544,6 +545,10 @@ export function applyBlockers(
   const out: string[] = [];
   if ((opts.sources ?? []).some(id => refreshSource(id)?.provider === "ebay_browse") && !(env.EBAY_CLIENT_ID && env.EBAY_CLIENT_SECRET)) {
     out.push("EBAY_CLIENT_ID and EBAY_CLIENT_SECRET are needed for the eBay live sources");
+  }
+  const blocked = ingestBlockedSources(opts.sources ?? [], env);
+  if (blocked.length) {
+    out.push(`not allowed to ingest (source controls / ${ACTIVE_OPT_IN_ENV}): ${blocked.join(", ")}`);
   }
   if (plan.missingSources.length) out.push(`no market_sources row for: ${plan.missingSources.join(", ")}`);
   if (plan.disabledSources.length) out.push(`market_sources not enabled for: ${plan.disabledSources.join(", ")}`);

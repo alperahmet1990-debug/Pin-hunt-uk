@@ -1,0 +1,12 @@
+{
+  "_comment": "SYNTHETIC Soldgraph-style GET /v1/ebay/listings response for country=us (not recorded). One row has no seller username (US usernames are often withheld).",
+  "status": "complete",
+  "result": {
+    "next_page": null,
+    "data": [
+      { "id": "395000000001", "title": "Disney Hatbox Ghost pin LE 2000", "link": "https://www.ebay.com/itm/395000000001", "format": "fixed_price",
+        "displayed_price": { "amount": 32, "currency": "USD" }, "displayed_shipping": { "amount": 5.25, "currency": "USD" }, "condition": "New", "best_offer": false, "location_text": "Orlando, Florida" },
+      { "id": "395000000002", "title": "Disney Hatbox Ghost pin LE", "format": "fixed_price", "displayed_price": { "amount": 40, "currency": "CAD" }, "location_text": "Canada" }
+    ]
+  }
+}

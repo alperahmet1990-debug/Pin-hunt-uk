@@ -1,0 +1,13 @@
+{
+  "_comment": "SYNTHETIC Soldgraph-style GET /v1/ebay/listings response for country=fr (not recorded). French condition text and decimals.",
+  "status": "complete",
+  "result": {
+    "next_page": null,
+    "data": [
+      { "id": "175000000001", "title": "Pin's Disneyland Paris Mickey Steamboat 30 ans LE 800", "link": "https://www.ebay.fr/itm/175000000001", "format": "fixed_price",
+        "displayed_price": "12,50 EUR", "displayed_shipping": "3,00 EUR", "condition": "Neuf", "best_offer": true, "seller_username": "vendeur_fr", "location_text": "France" },
+      { "id": "175000000002", "title": "Pin's Mickey cassé", "format": "fixed_price", "displayed_price": "2,00 EUR", "condition": "Pour pièces détachées" },
+      { "id": "175000000003", "title": "Pin's Mickey", "format": "fixed_price", "displayed_price": "8,00 EUR", "condition": "Ne fonctionne pas" }
+    ]
+  }
+}

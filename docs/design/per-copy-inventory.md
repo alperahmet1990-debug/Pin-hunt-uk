@@ -14,8 +14,9 @@ the assessment). Source: launch plan section 7. Nothing is applied yet.
 - The app writes only through `set_user_pin_status(es)` (036, 044) and reads
   `status`/`quantity`. Keeping those keeps old builds working. RLS also allows
   direct owner writes (002), so the design must survive them.
-- Policy `user_pins_for_trade_read` (006) exposes whole For Trade rows, also
-  over realtime (013). Migration 117 (parallel) moves public reads to RPCs.
+- Public For Trade reads are being tightened in parallel (#1092): migration 117
+  moves them to column-limited RPCs; a deferred step then removes the older
+  direct read path (006, and realtime 013) once a minimum app version is enforced.
 
 ## Decision
 
@@ -158,7 +159,7 @@ upsert. The trigger does the adapting. `E` is the existing row
 | `trade_write_items` (070) | `total_owned_qty > 0`. Order by `for_trade_qty > 0` |
 | `get_shared_list` (103/104) | ISO list uses `iso`. Trade list uses `for_trade_qty > 0`. Optional `for_trade_qty` output |
 | 117 public RPCs | Built on the split columns from the start |
-| Policy 006 and realtime (013) | Removed or limited by 117. Hard dependency, see Rollout |
+| Direct read path (006) and realtime (013) | 117 adds RPCs; the deferred step removes the direct path. Hard dependency, see Rollout |
 | `scripts/catalogue-gap` remap | Merge duplicates: t and f = greatest; i = either, unless f > 0 |
 
 Unchanged: catalogue visibility (027, 076, 084), account deletion (051,
@@ -229,10 +230,11 @@ Public outputs show only For Trade pins and `for_trade_qty`. They never show
 location. The ISO page lists pins only. Nearby and matching counts are unique
 pins.
 
-Policy 006 would leak `total_owned_qty` and `quantity`, so **no split row
-(f < t) may exist before 006 is gone.** After the backfill every row has f = 0
-or f = t, so expand is safe before 117. The app release that writes splits
-must wait for 117.
+While the older direct read path (006) exists, a split row would make owned
+totals visible beyond the RPCs, so **no split row (f < t) may exist until the
+deferred step from #1092 has removed it.** After the backfill every row has
+f = 0 or f = t, so expand is safe before that. The app release that writes
+splits must wait for it (and therefore for the minimum version, #1099).
 
 ## Minimum app version
 
@@ -264,7 +266,7 @@ sync errors, and keep changes in their pending queue.
 
 | Step | What | Production approval |
 |---|---|---|
-| 0 | 117 applied: public reads on RPCs, policy 006 removed, realtime limited | Yes (WS4) |
+| 0 | 117 applied (public reads on RPCs), then the deferred step removing the direct read path, after #1099 | Yes (WS4) |
 | 1 Expand + backfill | Columns, backfill, CHECKs, indexes, sync trigger, 067 rewrite, new RPCs, `client_requirements`, `legacy_rpc_calls` (proposed 118) | Yes. Staging first, then the verify SQL |
 | 2 Switch readers | 007/020/032/065/070/104 rewrites (proposed 119). Parity checks before and after | Yes |
 | 3 Dual write | App level 2: reads the new columns, writes the new RPCs, has the gate. Old builds use the adapter | App release (maintainer). Needs step 0 |
@@ -353,5 +355,5 @@ same pin blocked by CHECK. Relaxing it later needs no data change.
    Keep the cap?
 4. Should a −1 from an old build on a split row remove a kept copy (as
    proposed) or a For Trade copy?
-5. Does 117 drop policy 006 outright, or keep it for old builds' direct For
-   Trade reads? Step 3 depends on the answer.
+5. Answered: 117 keeps the direct read path for old builds; a deferred step
+   removes it after the minimum version (#1099). Split-writing waits for it.

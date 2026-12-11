@@ -44,6 +44,8 @@ jest.mock('@/context/CollectionContext', () => ({
   useCollection: () => ({ collection: mockCollection, restoreEntries: mockRestore, ready: mockReady }),
 }));
 jest.mock('@/context/PinCatalogueContext', () => ({ usePinCatalogue: () => ({ pins: [], ensurePins: () => Promise.resolve() }) }));
+// Value totals have their own tests (tradeValueComparison.test.tsx); this screen test has no AuthProvider.
+jest.mock('@/components/TradeValueComparison', () => ({ TradeValueComparison: () => null }));
 jest.mock('@/components/ui/Toast', () => ({ useToast: () => ({ show: mockToast, hide: jest.fn() }) }));
 
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setTimeout(r, 0)); };

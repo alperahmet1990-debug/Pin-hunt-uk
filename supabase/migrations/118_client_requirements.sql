@@ -113,6 +113,8 @@ revoke all on function public.get_client_requirements(text) from public;
 grant execute on function public.get_client_requirements(text) to anon, authenticated;
 
 -- ── 3. The caller's API level (server-side use only) ─────────────────────────
+-- The header is client-supplied: this is a compatibility hint only. Use it
+-- to refuse an old app contract, never to grant access to data or actions.
 
 create or replace function pinhunt_private.client_api_level()
 returns integer

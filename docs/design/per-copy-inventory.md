@@ -20,9 +20,10 @@ the assessment). Source: launch plan section 7. Nothing is applied yet.
 
 ## Decision
 
-Split the quantities on the existing row (option A) for V1. Optional copy
-detail records (`user_pin_copies`: photo, condition, price) come after launch
-and never change the counts (option D).
+Option D. For V1, split the quantities on the existing `user_pins` row.
+Optional copy detail records (`user_pin_copies`: photo, condition, price)
+come after launch and never change the counts. Both parts together are
+option D; the other options are not used.
 
 - `total_owned_qty`: every copy you have, For Trade copies included.
 - `for_trade_qty`: how many of those you'd trade (≤ total).
@@ -104,6 +105,13 @@ goes from above 0 to 0. An Owned + ISO pin keeps its location.
 It runs in the expand migration, before the trigger is created, with
 `user_pins_updated_at` disabled inside the transaction.
 
+**Order matters.** The new columns default to 0 and false, so
+`user_pins_holds_something_check` would fail on every existing row if it
+were added first. In the migration: add the columns, run this backfill, then
+add the CHECKs. Alternatively add them `NOT VALID` and run `VALIDATE
+CONSTRAINT` after the backfill. The schema block above lists them together
+for reading only.
+
 ```sql
 update public.user_pins set
   total_owned_qty = case when status in ('owned','for_trade') then quantity else 0 end,
@@ -136,7 +144,7 @@ upsert. The trigger does the adapting. `E` is the existing row
 | Old call | Existing row | Result |
 |---|---|---|
 | `none` | any | Delete the row (drops ISO too) |
-| `wanted` | any | t=0, f=0, i=true (old builds confirm "no longer own" first) |
+| `wanted` | any | t=0, f=0, i=true (old builds confirm "no longer own" first). `iso_note` is kept; the trigger clears it only when `iso` becomes false |
 | `owned`, q | none | t=q, f=0, i=false |
 | `owned`, q | t>0 | t=q, f=0, i kept |
 | `owned`, q | ISO only | t=q, f=0, i=false (got it) |

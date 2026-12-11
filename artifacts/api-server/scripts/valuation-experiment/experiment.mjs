@@ -10,6 +10,13 @@
  *   node scripts/valuation-experiment/experiment.mjs analyse --sample … --out …   (writes validation.html)
  *   node scripts/valuation-experiment/experiment.mjs record-usage --out …        (prints guarded SQL)
  *
+ * Active-listing experiment (eBay Browse, free; see README §8):
+ *   node scripts/valuation-experiment/experiment.mjs active-plan --sample ~/PinHunt-Private/valx/sample.json
+ *   node --env-file=.env.production scripts/valuation-experiment/experiment.mjs active-run --sample … --out ~/PinHunt-Private/valx-active \
+ *        --execute --approved-by "<name>" --max-calls <N>
+ *   node scripts/valuation-experiment/experiment.mjs active-analyse --sample … --out … --sold ~/PinHunt-Private/valx
+ *   node scripts/valuation-experiment/experiment.mjs active-purge --out …        (deletes the stored listing data)
+ *
  * Writes nothing to any database except `record-usage --write --approved-by
  * … --production <ref>` (one guarded provider_usage row through the server's
  * usage store; the SQL path is preferred). `sample`, `usage` and
@@ -28,7 +35,7 @@ import { assertProductionTarget, assertNotStagingMarker } from "../lib/productio
 import { soldgraphBalance } from "../lib/provider-balance.mjs";
 
 const ENTRY = fileURLToPath(new URL("../../src/services/market/experiment/cli.ts", import.meta.url));
-const SECRETS = [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.SOLDGRAPH_API_KEY].filter(Boolean);
+const SECRETS = [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.SOLDGRAPH_API_KEY, process.env.EBAY_CLIENT_ID, process.env.EBAY_CLIENT_SECRET].filter(Boolean);
 const redact = (t) => SECRETS.reduce((s, k) => s.split(k).join("[redacted]"), String(t));
 const say = (l = "") => console.log(redact(l));
 const fail = (msg, code = 1) => {
@@ -39,7 +46,7 @@ const fail = (msg, code = 1) => {
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   const o = { command, flags: new Set(), values: {} };
-  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency", "--usd-per-credit", "--target"]);
+  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency", "--usd-per-credit", "--target", "--max-calls", "--sold", "--primary", "--daily-share"]);
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (valued.has(a)) {
@@ -80,6 +87,8 @@ const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 const writeJson = (f, v) => fs.writeFileSync(f, JSON.stringify(v, null, 2) + "\n", { mode: 0o600 });
 
 const LEDGER = "ledger.jsonl";
+const ACTIVE_LEDGER = "active-ledger.jsonl";
+const SECRET_SALT = ".active-salt";
 
 /** Guarded, read-only Supabase client: --production <ref> (refuses staging) or the staging guard. */
 async function connect(o, core) {
@@ -321,8 +330,123 @@ async function main() {
       say(written ? `recorded ${written.credits} credits for ${rows[0].month} in production provider_usage (key ${written.idempotencyKey})` : `nothing to add: ${recorded} already recorded`);
       return;
     }
+    case "active-plan": {
+      const sample = loadSample();
+      const plan = core.planActive(sample.pins, { seed, ukForAll: !o.flags.has("no-uk-for-all"), fr: !o.flags.has("no-fr") });
+      for (const l of core.formatActivePlan(plan, sample.source)) say(l);
+      if (o.values.out) {
+        const out = outDir(o);
+        writeJson(path.join(out, "active-plan.json"), plan);
+        say(`plan written to ${out}/active-plan.json`);
+      }
+      return;
+    }
+    case "active-run": {
+      const out = outDir(o);
+      const sample = loadSample();
+      if (sample.source === "fixture") fail("active-run needs a real sample (sample.json), not --fixture");
+      const plan = core.planActive(sample.pins, { seed, ukForAll: !o.flags.has("no-uk-for-all"), fr: !o.flags.has("no-fr") });
+      const maxCalls = o.values["max-calls"] !== undefined && /^\d+$/.test(o.values["max-calls"]) ? Number(o.values["max-calls"]) : null;
+      const ledger = new core.FileActiveLedger(path.join(out, ACTIVE_LEDGER));
+      const toSend = core.remainingActiveCalls(plan, ledger.state).length;
+      const refusals = core.activeGateRefusals({
+        execute: o.flags.has("execute"),
+        approvedBy: o.values["approved-by"] ?? null,
+        maxCalls,
+        plannedWorstCase: plan.totals.worstCase,
+        alreadyCalled: ledger.state.calls,
+        remainingWorstCase: toSend,
+        credentialsPresent: core.ebayConfigured(),
+        sandbox: process.env.EBAY_ENVIRONMENT === "sandbox",
+        outInsideRepo: insideRepo(out),
+      });
+      say(`active plan: worst case ${plan.totals.worstCase} Browse calls; ledger ${ledger.state.calls} calls so far; up to ${toSend} still to send`);
+      if (refusals.length) fail(`active-run refused, nothing was sent:\n  - ${refusals.join("\n  - ")}`, 2);
+      const planFile = path.join(out, "active-plan.json");
+      if (fs.existsSync(planFile) && JSON.stringify(readJson(planFile).calls.map((c) => c.key)) !== JSON.stringify(plan.calls.map((c) => c.key))) {
+        fail("active-plan.json in --out is from a different sample, seed or market set: use a new --out folder", 2);
+      }
+      writeJson(planFile, plan);
+      const saltFile = path.join(out, SECRET_SALT);
+      if (!fs.existsSync(saltFile)) fs.writeFileSync(saltFile, randomUUID(), { mode: 0o600 });
+      const salt = fs.readFileSync(saltFile, "utf8").trim();
+      fs.appendFileSync(path.join(out, "approvals.jsonl"), JSON.stringify({ at: new Date().toISOString(), action: "active-run", approvedBy: o.values["approved-by"], maxCalls, worstCase: plan.totals.worstCase, callsBefore: ledger.state.calls }) + "\n", { mode: 0o600 });
+      const dailyShare = o.values["daily-share"] ? Math.min(Number(o.values["daily-share"]), core.ACTIVE_DAILY_SHARE) : core.ACTIVE_DAILY_SHARE;
+      const summary = await core.runActive(plan, {
+        search: (mp, params) => core.searchItemSummariesRaw(mp, params),
+        ledger,
+        salt,
+        now: () => Date.now(),
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        log: say,
+      }, { maxCalls, dailyShare });
+      writeJson(path.join(out, "active-run-summary.json"), { finishedAt: new Date().toISOString(), ...summary });
+      say(`active-run: sent ${summary.sent} (ok ${summary.ok}, failed ${summary.failed}), already done ${summary.reused}; ledger total ${summary.calls} calls${summary.stoppedBy ? `, STOPPED: ${summary.stoppedBy} (run again later to resume)` : ""}`);
+      if (summary.stoppedBy) process.exitCode = 3;
+      return;
+    }
+    case "active-analyse": {
+      const out = outDir(o, { create: false });
+      const sample = loadSample();
+      const plan = readJson(path.join(out, "active-plan.json"));
+      const results = new core.FileActiveLedger(path.join(out, ACTIVE_LEDGER)).state.results;
+      const refFile = [path.join(out, "reference-images.json"), o.values.sold ? path.join(expandHome(o.values.sold), "reference-images.json") : null].find((f) => f && fs.existsSync(f));
+      if (refFile) {
+        const refs = readJson(refFile);
+        for (const p of sample.pins) if (!p.referenceImageUrl && refs[p.pinhuntId]) p.referenceImageUrl = refs[p.pinhuntId];
+      }
+      // Sold truth: the Soldgraph experiment folder (read only), minus listings judged wrong there.
+      let truth = new Map();
+      const soldJudgements = new Map();
+      const soldDir = o.values.sold ? expandHome(o.values.sold) : null;
+      if (soldDir && fs.existsSync(path.join(soldDir, "plan.json"))) {
+        const vf = [path.join(soldDir, "validation-results.csv"), path.join(soldDir, "validation.csv")].find((f) => fs.existsSync(f));
+        if (vf) for (const [k, v] of core.readJudgements(fs.readFileSync(vf, "utf8"))) soldJudgements.set(k, v);
+        const soldResults = new core.FileLedger(path.join(soldDir, LEDGER)).state.results;
+        const times = [...soldResults.values()].map((r) => Date.parse(r.startedAt)).filter(Number.isFinite);
+        truth = core.soldTruth(sample.pins, readJson(path.join(soldDir, "plan.json")), soldResults, { now: times.length ? Math.max(...times) : Date.now(), judgements: soldJudgements });
+      } else say("no --sold folder: estimates are not compared with sold values");
+      const vOut = path.join(out, "active-validation.csv");
+      const vRes = path.join(out, "active-validation-results.csv");
+      const judgements = new Map(soldJudgements);
+      for (const f of [vOut, vRes]) if (fs.existsSync(f)) for (const [k, v] of core.readJudgements(fs.readFileSync(f, "utf8"))) judgements.set(k, v);
+      const primary = o.values.primary ?? "L2";
+      if (!core.ACTIVE_SCENARIOS.includes(primary)) fail("--primary must be L1, L2, L3 or L4");
+      const a = core.analyseActive(sample.pins, plan, results, { truth, judgements, primaryScenario: primary });
+      const report = core.formatActiveReport(a, { plan, sampleSource: sample.source, generatedAt: new Date().toISOString(), primary });
+      fs.writeFileSync(path.join(out, "active-report.md"), report, { mode: 0o600 });
+      const { outcomes, ...rest } = a;
+      writeJson(path.join(out, "active-analysis.json"), rest);
+      if (!results.size) {
+        say(report);
+        say("no Browse results on the ledger yet: validation sheet not drawn (it is drawn once, from real results)");
+        return;
+      }
+      if (!fs.existsSync(vOut)) {
+        const rows = core.activeValidationRows(outcomes, new Map(sample.pins.map((p) => [p.pinhuntId, p])), seed, { known: new Set(soldJudgements.keys()) });
+        fs.writeFileSync(vOut, core.toCsv(rows), { mode: 0o600 });
+      }
+      const html = core.validationHtml(core.recordsFromRows(core.parseCsv(fs.readFileSync(vOut, "utf8"))), { generatedAt: new Date().toISOString(), listingKind: "active" });
+      fs.writeFileSync(path.join(out, "active-validation.html"), html, { mode: 0o600 });
+      say(report);
+      say(`report → ${out}/active-report.md; validation: open ${out}/active-validation.html, Export CSV, save as ${vRes}`);
+      return;
+    }
+    case "active-purge": {
+      // eBay's licence allows only temporary copies of listing data: delete it once the analysis is done.
+      const out = outDir(o, { create: false });
+      const files = [ACTIVE_LEDGER, "active-validation.csv", "active-validation.html", "active-validation-results.csv"].map((f) => path.join(out, f)).filter((f) => fs.existsSync(f));
+      if (!o.flags.has("yes")) {
+        for (const f of files) say(`would delete ${f}`);
+        say("DRY RUN: add --yes to delete. active-report.md and active-analysis.json (aggregates only) are kept.");
+        return;
+      }
+      for (const f of files) fs.rmSync(f);
+      say(`deleted ${files.length} file(s) holding listing data`);
+      return;
+    }
     default:
-      fail("usage: experiment.mjs sample|plan|usage|run|analyse|record-usage|reference-images … (see scripts/valuation-experiment/README.md)");
+      fail("usage: experiment.mjs sample|plan|usage|run|analyse|record-usage|reference-images|active-plan|active-run|active-analyse|active-purge … (see scripts/valuation-experiment/README.md)");
   }
 }
 

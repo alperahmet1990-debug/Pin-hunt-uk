@@ -30,8 +30,10 @@ function scriptJson(v: unknown): string {
   return JSON.stringify(v).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
-export function validationHtml(records: readonly ValidationRecord[], meta: { generatedAt: string }): string {
-  const storageKey = `valx-1118:${hashString(records.map(r => r.id).join("\n")).toString(16)}`;
+export function validationHtml(records: readonly ValidationRecord[], meta: { generatedAt: string; listingKind?: "sold" | "active" }): string {
+  // "active" (live eBay listings, active-listing experiment): labels say asking price, not sold.
+  const active = meta.listingKind === "active";
+  const storageKey = `${active ? "valx-active" : "valx-1118"}:${hashString(records.map(r => r.id).join("\n")).toString(16)}`;
   const header = toCsv([[...VALIDATION_COLUMNS]]).trim();
   return `<!DOCTYPE html>
 <html lang="en">
@@ -88,7 +90,7 @@ export function validationHtml(records: readonly ValidationRecord[], meta: { gen
   <div class="decision" id="decision"></div>
   <div class="cols">
     <section class="card" aria-labelledby="pinh"><h2 id="pinh">Catalogue pin</h2><div id="pin"></div></section>
-    <section class="card" aria-labelledby="listh"><h2 id="listh">Sold listing</h2><div id="listing"></div></section>
+    <section class="card" aria-labelledby="listh"><h2 id="listh">${active ? "Live listing (asking price)" : "Sold listing"}</h2><div id="listing"></div></section>
   </div>
   <div class="buttons" role="group" aria-label="Judgement">
     <button type="button" class="big correct" data-j="correct" aria-keyshortcuts="1">1 · Correct match</button>
@@ -142,7 +144,7 @@ export function validationHtml(records: readonly ValidationRecord[], meta: { gen
     var li = document.getElementById("listing"); li.replaceChildren();
     li.appendChild(img(it.listing_image_url, "Listing image"));
     li.appendChild(el("div", { class: "title" }, it.listing_title));
-    li.appendChild(list([["Price", it.listing_price ? it.listing_price + " " + it.currency : ""], ["Sold", (it.sold_date || "").slice(0, 10)], ["Country", it.listing_country], ["Condition", it.condition], ["Found by", "scenario " + it.scenarios]]));
+    li.appendChild(list([["Price", it.listing_price ? it.listing_price + " " + it.currency : ""], [${JSON.stringify(active ? "Seen" : "Sold")}, (it.sold_date || "").slice(0, 10)], ["Country", it.listing_country], ["Condition", it.condition], ["Found by", "scenario " + it.scenarios]]));
     if (it.listing_url && /^https:\\/\\//i.test(it.listing_url)) { var p = el("p"); p.appendChild(el("a", { href: it.listing_url, target: "_blank", rel: "noopener noreferrer" }, "Open the listing")); li.appendChild(p); }
     var d = document.getElementById("decision");
     d.textContent = "Matcher: " + (it.decision === "accepted" ? "ACCEPTED" : "REJECTED (" + (it.reason || "unknown") + ")") + " · score " + it.score;

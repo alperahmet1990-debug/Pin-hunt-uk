@@ -19,7 +19,8 @@
  * Pending licence clarification (11 Dec 2026, docs/market-data/RIGHTS.md §3a):
  * these estimates are eBay asking prices from our own eBay Browse key, so
  * they are shown only when MARKET_ASKING_RANGE_ENABLED is exactly "true" and
- * the v1 source (ebay_browse:v1_estimate) is enabled for display. Off, the
+ * the v1 source (ebay_browse:v1_estimate) is enabled for display and for
+ * valuation. Off, the
  * GETs answer "no value" (empty estimates / values, which the app shows as
  * nothing, not as an error) without reading the tables, and the refresh
  * route is a 404 as if its own flag were off. It is also a 404 when the v1

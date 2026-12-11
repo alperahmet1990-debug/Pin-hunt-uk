@@ -17,8 +17,13 @@
  *
  * Values are published only when built by a method version that uses
  * region-verified evidence only (REGION_VERIFIED_METHOD_VERSIONS).
+ *
+ * Pending licence clarification (RIGHTS.md §3a): a stored value whose
+ * recorded sources include a source disabled for 'valuation'
+ * (MARKET_SOURCES_DISABLED_VALUATION) is not published. It stays stored.
  */
 import type { MarketCode, MarketConfidenceBand } from "@workspace/pin-repository";
+import { isSourceEnabled } from "./source-controls";
 import { MARKET_PRIORITY, REGION_VERIFIED_METHOD_VERSIONS } from "./valuation-v2";
 
 export const PUBLISHED_MARKETS_ENV = "MARKET_VALUATION_PUBLISHED_MARKETS";
@@ -59,6 +64,18 @@ export function isMarketPublished(market: string, env: NodeJS.ProcessEnv = proce
 
 export function compsPublicEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env[COMPS_PUBLIC_FLAG_ENV] === "true";
+}
+
+/**
+ * True unless the value's recorded sources (sources or per-source summaries)
+ * include one disabled for 'valuation'. A value records every source it used.
+ */
+export function builtFromValuationEnabledSources(
+  v: { sources?: ReadonlyArray<{ sourceId: string }>; sourceSummaries?: ReadonlyArray<{ sourceId: string }> },
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const ids = [...(v.sources ?? []), ...(v.sourceSummaries ?? [])].map(s => s.sourceId);
+  return ids.every(id => isSourceEnabled(id, "valuation", env));
 }
 
 /** True when a stored value was built from region-verified evidence only (054, #450). */

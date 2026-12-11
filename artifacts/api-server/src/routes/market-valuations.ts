@@ -19,6 +19,8 @@
  *     (default: none);
  *   - only values built from region-verified evidence (054, #450) are
  *     returned: rows from an older method version are left out;
+ *   - values whose recorded sources include one disabled for 'valuation'
+ *     (MARKET_SOURCES_DISABLED_VALUATION, RIGHTS.md §3a) are left out;
  *   - each value carries per-source summaries (count, latest date, median,
  *     asking range), one per source id. Derived figures only.
  * Comparable listings are a separate endpoint behind its own flag
@@ -62,7 +64,7 @@ import {
 } from "@workspace/pin-repository";
 import { valuationV2Enabled } from "../services/market/valuation-v2-service";
 import { basisForCounts, primaryMarket, providerOf, type ValuationBasis } from "../services/market/valuation-v2";
-import { isRegionVerifiedMethod, meetsMinBand, publishedMarkets } from "../services/market/publication";
+import { builtFromValuationEnabledSources, isRegionVerifiedMethod, meetsMinBand, publishedMarkets } from "../services/market/publication";
 import { askingRangeEnabled, askingRangesForPin } from "../services/market/asking";
 import { createRateLimiter, type RateLimiter } from "../services/market/price-request/rate-limit";
 
@@ -215,7 +217,8 @@ router.get("/pins/:pinId/market-valuations", requireUser, async (req: AuthedRequ
     const now = Date.now();
     const published = new Set<string>(publishedMarkets());
     const valuations = rows
-      .filter(v => published.has(v.market) && isRegionVerifiedMethod(v.methodVersion) && meetsMinBand(v.confidenceBand))
+      .filter(v => published.has(v.market) && isRegionVerifiedMethod(v.methodVersion) && meetsMinBand(v.confidenceBand)
+        && builtFromValuationEnabledSources(v))
       .map(v => toResponseItem(v, now));
     res.json({ pinId: pinhuntId, primaryMarket: primaryMarket(valuations), valuations });
   } catch (err) {
@@ -282,6 +285,7 @@ router.post("/pins/sold-values", requireUser, async (req: AuthedRequest, res) =>
         const v = mapMarketValuationRow(row);
         const id = v && publicId.get(v.pinId);
         if (!v || !id || v.market !== market || !isRegionVerifiedMethod(v.methodVersion) || !meetsMinBand(v.confidenceBand)) continue;
+        if (!builtFromValuationEnabledSources(v)) continue;
         if (v.soldCount <= 0 || v.fair == null || !(v.fair > 0)) continue;
         values[id] = { currency: v.currency, fair: v.fair, soldCount: v.soldCount };
       }

@@ -99,6 +99,7 @@ describe("v1 eBay estimate behind the asking flag", () => {
     ["flag unset", {}],
     ["flag not exactly true", { MARKET_ASKING_RANGE_ENABLED: "1" }],
     ["v1 source display-disabled", { MARKET_ASKING_RANGE_ENABLED: "true", MARKET_SOURCES_DISABLED_DISPLAY: "ebay_browse:*" }],
+    ["v1 source valuation-disabled", { MARKET_ASKING_RANGE_ENABLED: "true", MARKET_SOURCES_DISABLED_VALUATION: "ebay_browse:v1_estimate" }],
   ];
 
   it.each(offStates)("%s: GETs answer 'no value' without reading, refresh is a 404", async (_label, env) => {

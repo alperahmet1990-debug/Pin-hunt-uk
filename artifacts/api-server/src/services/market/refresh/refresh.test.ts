@@ -12,6 +12,7 @@ import { fixturePin } from "../__fixtures__/load";
 import {
   MAX_PINS,
   applyBlockers,
+  ingestDisabledSources,
   RefreshUsageError,
   describeFields,
   isFresh,
@@ -242,6 +243,19 @@ describe("parseCliArgs", () => {
       expect(applyBlockers(plan, opts, {})).toEqual(["EBAY_CLIENT_ID and EBAY_CLIENT_SECRET are needed for the eBay live sources"]);
       expect(applyBlockers(plan, opts, { EBAY_CLIENT_ID: "x", EBAY_CLIENT_SECRET: "y" })).toEqual([]);
     });
+  });
+
+  it("--apply refuses a source disabled for ingest (MARKET_SOURCES_DISABLED_INGEST); unset changes nothing", () => {
+    const plan = { missingSources: [], disabledSources: [], worstCaseCredits: 0, overBudget: false, remainingCredits: 100 };
+    const opts = { confirmCredits: 0, sources: ["ebay_browse:ebay_gb_active", "ebay_browse:ebay_us_active"] };
+    const keys = { EBAY_CLIENT_ID: "x", EBAY_CLIENT_SECRET: "y" };
+    expect(applyBlockers(plan, opts, keys)).toEqual([]);
+    expect(applyBlockers(plan, opts, { ...keys, MARKET_SOURCES_DISABLED_INGEST: "ebay_browse:*" })).toEqual([
+      "disabled for ingest by MARKET_SOURCES_DISABLED_INGEST: ebay_browse:ebay_gb_active, ebay_browse:ebay_us_active",
+    ]);
+    expect(applyBlockers(plan, opts, { ...keys, MARKET_SOURCES_DISABLED_INGEST: "soldgraph:*" })).toEqual([]);
+    expect(ingestDisabledSources(["soldgraph:ebay_gb_sold", "ebay_browse:ebay_gb_active"], { MARKET_SOURCES_DISABLED_INGEST: " EBAY_BROWSE:* " }))
+      .toEqual(["ebay_browse:ebay_gb_active"]);
   });
 
   it("only takes --confirm-credits with --apply, and checks numbers", () => {

@@ -37,10 +37,12 @@ export const V1_EBAY_ESTIMATE_SOURCE_ID = "ebay_browse:v1_estimate";
 /**
  * Whether the v1 eBay asking estimate ("Typical UK price", "UK asking ~£x")
  * may be shown: the same flag as the asking range, and the v1 source enabled
- * for display.
+ * for display and for valuation (the estimate is a calculated value).
  */
 export function v1EstimateDisplayEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return askingRangeEnabled(env) && isSourceEnabled(V1_EBAY_ESTIMATE_SOURCE_ID, "display", env);
+  return askingRangeEnabled(env)
+    && isSourceEnabled(V1_EBAY_ESTIMATE_SOURCE_ID, "display", env)
+    && isSourceEnabled(V1_EBAY_ESTIMATE_SOURCE_ID, "valuation", env);
 }
 
 /** Asking ranges are shown only when the flag is exactly "true". Default off. */

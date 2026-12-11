@@ -15,6 +15,8 @@ import {
   collectPinEvidence,
   freshnessFilter,
   loadStoredEvidence,
+  preserveDisabledSourceValuations,
+  recordedSourceIds,
   revaluePinFromStoredEvidence,
   saveMarketValuations,
   toHistoryRow,
@@ -352,6 +354,113 @@ describe("stored evidence and market_valuations writes", () => {
     await expect(saveMarketValuations(db, [row])).rejects.toThrow("valuation v2: save valuations failed");
     const failing = fakeDb({ market_sources: { data: null, error: { message: "secret detail" } } });
     await expect(loadStoredEvidence(failing.db, PIN_UUID, NOW)).rejects.toThrow(/^valuation v2: load sources failed$/);
+  });
+});
+
+// Pending licence clarification (11 Dec 2026): MARKET_SOURCES_DISABLED_VALUATION.
+describe("valuation source controls", () => {
+  const OFF_BROWSE = { ...ON, MARKET_SOURCES_DISABLED_VALUATION: "ebay_browse:*" } as NodeJS.ProcessEnv;
+  const BROWSE_SOURCE = { id: "ebay_browse:ebay_gb_active", market: "UK", currency: "GBP", evidence_type: "active", enabled: true };
+  const browseRow = (i: number, p: number) => ({
+    source_id: "ebay_browse:ebay_gb_active", external_id: `b-${i}`, price: String(p), currency: "GBP", sold_date: null,
+    price_kind: "active", best_offer_accepted: null, match_score: "90", last_seen_at: iso(1),
+    location_filter: null, item_country: "GB", price_is_converted: null, buying_options: ["FIXED_PRICE"],
+  });
+  const CALC_AT = "2026-12-04T15:00:00.000Z";
+  const currentBrowseValue = {
+    pin_id: PIN_UUID, market: "UK", currency: "GBP", low: "9.00", fair: "11.00", high: "15.00", sold_count: 0, active_count: 5,
+    confidence_score: 40, confidence_band: "low",
+    sources: [{ source_id: "ebay_browse:ebay_gb_active", count: 5, latest_date: "2026-12-04" }],
+    source_summaries: [], method_version: "v2.2", calculated_at: "2026-12-04T15:00:00+00:00",
+    expires_at: "2026-12-11T15:00:00+00:00", updated_at: "2026-12-04T15:00:00+00:00",
+  };
+  const soldOnlyValue = { ...currentBrowseValue, market: "US", sources: [{ source_id: "soldgraph:ebay_us_sold", count: 3, latest_date: "2026-12-01" }] };
+
+  it("unset: eBay Browse rows are read as evidence, as today", async () => {
+    const { db } = fakeDb({
+      market_sources: { data: [...SOURCES_ROWS, BROWSE_SOURCE], error: null },
+      market_listings: { data: [...LISTING_ROWS, browseRow(1, 10)], error: null },
+    });
+    const ev = await loadStoredEvidence(db, PIN_UUID, NOW, ON);
+    expect(ev.map(e => e.sourceId)).toContain("ebay_browse:ebay_gb_active");
+  });
+
+  it("valuation-disabled source: its rows are not read as evidence (and stay stored)", async () => {
+    const { db, calls } = fakeDb({
+      market_sources: { data: [...SOURCES_ROWS, BROWSE_SOURCE], error: null },
+      market_listings: { data: [...LISTING_ROWS, browseRow(1, 10), browseRow(2, 11)], error: null },
+    });
+    const ev = await loadStoredEvidence(db, PIN_UUID, NOW, OFF_BROWSE);
+    expect(ev).toHaveLength(3);
+    expect(ev.every(e => e.sourceId === "soldgraph:ebay_gb_sold")).toBe(true);
+    expect(calls.some(c => ["insert", "upsert", "update", "delete"].includes(c.op))).toBe(false);
+  });
+
+  it("recordedSourceIds reads sources and source_summaries", () => {
+    expect(recordedSourceIds({ sources: [{ source_id: "a:b" }], source_summaries: [{ source_id: "c:d" }, { source_id: "a:b" }] })).toEqual(["a:b", "c:d"]);
+    expect(recordedSourceIds({})).toEqual([]);
+  });
+
+  it("no source disabled: preserving reads nothing (default behaviour unchanged)", async () => {
+    const { db, calls } = fakeDb({});
+    expect(await preserveDisabledSourceValuations(db, PIN_UUID, ON)).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  it("a replaced Browse-derived value that already has its history row: nothing copied", async () => {
+    const { db, calls } = fakeDb({
+      market_valuations: { data: [currentBrowseValue, soldOnlyValue], error: null },
+      market_valuation_history: { data: [{ market: "UK", calculated_at: CALC_AT }], error: null },
+    });
+    expect(await preserveDisabledSourceValuations(db, PIN_UUID, OFF_BROWSE)).toBe(0);
+    expect(calls.some(c => c.op === "insert")).toBe(false);
+  });
+
+  it("a Browse-derived value with no history row is copied to history before the recompute overwrites it", async () => {
+    const { db, calls } = fakeDb({
+      market_sources: { data: [...SOURCES_ROWS, BROWSE_SOURCE], error: null },
+      market_listings: { data: [...LISTING_ROWS, browseRow(1, 10)], error: null },
+      market_valuations: { data: [currentBrowseValue, soldOnlyValue], error: null },
+      market_valuation_history: { data: [{ market: "UK", calculated_at: "2026-11-01T00:00:00Z" }], error: null },
+    });
+    const res = await revaluePinFromStoredEvidence(db, PIN_UUID, { now: NOW, env: OFF_BROWSE });
+    expect(res.status).toBe("saved");
+    const inserts = calls.filter(c => c.op === "insert");
+    expect(inserts.map(c => c.table)).toEqual(["market_valuation_history", "market_valuation_history"]);
+    const copied = inserts[0].args[0] as Array<Record<string, unknown>>;
+    // Only the Browse-derived row, exactly as stored, with its provenance.
+    expect(copied).toHaveLength(1);
+    expect(copied[0]).toMatchObject({ market: "UK", fair: "11.00", active_count: 5, method_version: "v2.2", calculated_at: currentBrowseValue.calculated_at });
+    expect(copied[0].sources).toEqual(currentBrowseValue.sources);
+    expect(copied[0]).not.toHaveProperty("expires_at");
+    // The copy comes before the new history row and before the overwrite.
+    const firstInsert = calls.findIndex(c => c.op === "insert");
+    expect(firstInsert).toBeLessThan(calls.findIndex(c => c.op === "upsert"));
+    // The new value no longer uses the disabled source.
+    const upserted = calls.find(c => c.op === "upsert")!.args[0] as Array<Record<string, unknown>>;
+    const uk = upserted.find(r => r.market === "UK")!;
+    expect(JSON.stringify(uk.sources)).not.toContain("ebay_browse");
+    expect(uk).toMatchObject({ fair: 12, active_count: 0 });
+    // Never an update or delete.
+    expect(calls.some(c => c.op === "update" || c.op === "delete")).toBe(false);
+  });
+
+  it("if history can't be read or copied, the recompute stops and overwrites nothing", async () => {
+    const failures: Array<Record<string, Result>> = [
+      { market_valuation_history: { data: null, error: { message: "secret" } } },
+      { market_valuation_history: { data: [], error: null }, "market_valuation_history:insert": { data: null, error: { message: "secret" } } },
+      { market_valuations: { data: null, error: { message: "secret" } } },
+    ];
+    for (const fail of failures) {
+      const { db, calls } = fakeDb({
+        market_sources: { data: SOURCES_ROWS, error: null },
+        market_listings: { data: LISTING_ROWS, error: null },
+        market_valuations: { data: [currentBrowseValue], error: null },
+        ...fail,
+      });
+      await expect(revaluePinFromStoredEvidence(db, PIN_UUID, { now: NOW, env: OFF_BROWSE })).rejects.toThrow(/^valuation v2: /);
+      expect(calls.some(c => c.op === "upsert")).toBe(false);
+    }
   });
 });
 

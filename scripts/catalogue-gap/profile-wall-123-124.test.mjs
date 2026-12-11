@@ -7,11 +7,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+import { STORAGE_STUBS } from "./wall-test-stubs.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(root + p, "utf8");
-const M119 = read("supabase/migrations/123_profile_wall.sql");
-const M120 = read("supabase/migrations/124_wall_likes_comments.sql");
+const M123 = read("supabase/migrations/123_profile_wall.sql");
+const M124 = read("supabase/migrations/124_wall_likes_comments.sql");
 
 // Users: owner (public), fan, blocker (blocked by owner), priv (private
 // profile), admin, sus (suspended).
@@ -44,8 +45,7 @@ before(async () => {
     create schema auth; create schema storage;
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
-    create table storage.buckets (id text);
-    insert into storage.buckets values ('pinhunt-staging-marker'), ('community-photos');
+    ${STORAGE_STUBS}
     create table public.profiles (
       id uuid primary key, username text, avatar_url text,
       profile_visibility text not null default 'public',
@@ -66,8 +66,8 @@ before(async () => {
   }
   await d.query(`insert into public.user_blocks values ($1, $2)`, [U.owner, U.blocked]);
   await d.query(`insert into public.user_suspensions values ($1)`, [U.sus]);
-  await d.exec(M119);
-  await d.exec(M120);
+  await d.exec(M123);
+  await d.exec(M124);
 
   photo = (await as(U.owner,
     `insert into public.wall_photos (user_id, image_path, caption) values ($1, $2, 'Board') returning id`,
@@ -194,4 +194,96 @@ test("124: likes and comments go away with the photo", async () => {
   for (const t of ["wall_photo_likes", "wall_photo_comments", "wall_reports"]) {
     assert.equal((await d.query(`select count(*)::int as n from public.${t}`)).rows[0].n, 0, t);
   }
+});
+
+// ── 123: private wall-photos bucket ──────────────────────────────────────────
+
+async function asRole(user, fn) {
+  await d.exec(`set test.uid = '${user ?? ""}'; set role authenticated`);
+  try { return await fn(); } finally { await d.exec(`reset role`); }
+}
+const seesFile = (user, name) => asRole(user, async () =>
+  (await d.query(`select 1 from storage.objects where bucket_id = 'wall-photos' and name = $1`, [name])).rows.length > 0);
+
+test("123: wall photos live in a private bucket", async () => {
+  const [b] = (await d.query(`select public, file_size_limit from storage.buckets where id = 'wall-photos'`)).rows;
+  assert.equal(b.public, false);
+  assert.equal(Number(b.file_size_limit), 5242880);
+});
+
+test("123: uploads only into your own wall folder", async () => {
+  await asRole(U.fan, () => d.query(
+    `insert into storage.objects (bucket_id, name) values ('wall-photos', $1)`, [`${U.fan}/wall/up.jpg`]));
+  await asRole(U.fan, () => assert.rejects(d.query(
+    `insert into storage.objects (bucket_id, name) values ('wall-photos', $1)`, [`${U.owner}/wall/x.jpg`]), /row-level security/));
+  await asRole(U.fan, () => assert.rejects(d.query(
+    `insert into storage.objects (bucket_id, name) values ('wall-photos', $1)`, [`${U.fan}/other/x.jpg`]), /row-level security/));
+});
+
+test("123: an image file is readable exactly when its photo is", async () => {
+  const ownerFile = `${U.owner}/wall/seen.jpg`, privFile = `${U.priv}/wall/1.jpg`;
+  await as(U.owner, `insert into public.wall_photos (user_id, image_path) values ($1, $2)`, [U.owner, ownerFile]);
+  await d.query(`insert into storage.objects (bucket_id, name) values ('wall-photos', $1), ('wall-photos', $2), ('wall-photos', $3)`,
+    [ownerFile, privFile, `${U.fan}/wall/up.jpg`]);
+  assert.equal(await seesFile(U.fan, ownerFile), true, "public, unblocked photo");
+  assert.equal(await seesFile(U.fan, privFile), false, "private profile");
+  assert.equal(await seesFile(U.blocked, ownerFile), false, "blocked by the owner");
+  assert.equal(await seesFile(U.priv, privFile), true, "your own file");
+  assert.equal(await seesFile(U.admin, privFile), true, "admins");
+  assert.equal(await seesFile(U.fan, `${U.fan}/wall/up.jpg`), true, "your own file before its photo row exists");
+  assert.equal(await seesFile(U.owner, `${U.fan}/wall/up.jpg`), false, "someone else's file with no photo");
+});
+
+test("123: removing a photo hides its file, and admins can delete the file", async () => {
+  const [{ id }] = await as(U.owner,
+    `insert into public.wall_photos (user_id, image_path) values ($1, $2) returning id`, [U.owner, `${U.owner}/wall/gone.jpg`]);
+  await d.query(`insert into storage.objects (bucket_id, name) values ('wall-photos', $1)`, [`${U.owner}/wall/gone.jpg`]);
+  assert.equal(await seesFile(U.fan, `${U.owner}/wall/gone.jpg`), true);
+  await d.query(`delete from public.wall_photos where id = $1`, [id]);
+  assert.equal(await seesFile(U.fan, `${U.owner}/wall/gone.jpg`), false);
+
+  const del = (user) => asRole(user, async () =>
+    (await d.query(`delete from storage.objects where bucket_id = 'wall-photos' and name = $1 returning name`, [`${U.owner}/wall/gone.jpg`])).rows.length);
+  assert.equal(await del(U.fan), 0, "not someone else's file");
+  assert.equal(await del(U.admin), 1, "moderation removes the file too");
+});
+
+test("123: account deletion lists wall files", async () => {
+  await d.query(`insert into storage.objects (bucket_id, name) values ('wall-photos', $1)`, [`${U.owner}/wall/acct.jpg`]);
+  const rows = (await d.query(`select * from public.list_account_storage_objects($1)`, [U.owner])).rows;
+  assert.ok(rows.some(r => r.bucket_id === "wall-photos" && r.name === `${U.owner}/wall/acct.jpg`));
+});
+
+// ── Under-18-closed and suspended accounts ───────────────────────────────────
+
+test("123/124: accounts closed as under 18 can't post, like or comment", async () => {
+  const kid = "00000000-0000-4000-8000-000000000008";
+  await d.query(`insert into public.profiles (id, username, age_declined_at) values ($1, 'kid', now())`, [kid]);
+  await fails(kid, `insert into public.wall_photos (user_id, image_path) values ($1, $2)`, [kid, `${kid}/wall/1.jpg`], /cannot post/);
+  const [{ id: p }] = await as(U.owner,
+    `insert into public.wall_photos (user_id, image_path) values ($1, $2) returning id`, [U.owner, `${U.owner}/wall/kid.jpg`]);
+  await fails(kid, `select * from public.set_wall_photo_like($1, true)`, [p], /cannot like/);
+  await fails(kid, `select * from public.add_wall_photo_comment($1, 'hi')`, [p], /cannot comment/);
+});
+
+test("124: comments by suspended or under-18-closed authors are hidden (and not counted), except from admins", async () => {
+  const late = "00000000-0000-4000-8000-000000000009";
+  await d.query(`insert into public.profiles (id, username) values ($1, 'late')`, [late]);
+  const [{ id: photo }] = await as(U.owner,
+    `insert into public.wall_photos (user_id, image_path) values ($1, $2) returning id`, [U.owner, `${U.owner}/wall/late.jpg`]);
+  await as(late, `select * from public.add_wall_photo_comment($1, 'from late')`, [photo]);
+  const visible = async (user) => (await as(user, `select body from public.get_wall_photo_comments($1)`, [photo])).map(r => r.body);
+  const count = async (user) => (await as(user, `select comment_count from public.get_wall_photo_social($1)`, [photo]))[0].comment_count;
+  assert.ok((await visible(U.fan)).includes("from late"));
+  const before = await count(U.fan);
+
+  await d.query(`insert into public.user_suspensions values ($1)`, [late]);
+  assert.ok(!(await visible(U.fan)).includes("from late"), "suspended after posting");
+  assert.equal(await count(U.fan), before - 1);
+  assert.ok((await visible(U.admin)).includes("from late"), "admins still see it");
+
+  await d.query(`delete from public.user_suspensions where user_id = $1`, [late]);
+  await d.query(`update public.profiles set age_declined_at = now() where id = $1`, [late]);
+  assert.ok(!(await visible(U.fan)).includes("from late"), "closed as under 18");
+  await d.query(`update public.profiles set age_declined_at = null where id = $1`, [late]);
 });

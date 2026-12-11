@@ -9,12 +9,11 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensio
 import { Feather } from '@expo/vector-icons';
 import type { WallPhoto } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
-import { PinImage } from '@/components/ui/PinImage';
 import { SkeletonGrid } from '@/components/ui/Skeleton';
 import { Button } from '@/components/ui/Button';
 import { pinGridColumns } from '@/components/ui/PinGrid';
 import { radius, spacing } from '@/constants/theme';
-import { wallPhotoUrl } from '@/utils/communityPhoto';
+import { WallPhotoImage } from '@/components/WallPhotoImage';
 
 /** Instagram-tight gaps between photos. */
 export const WALL_GUTTER = 3;
@@ -108,9 +107,8 @@ export function ProfileWallGrid({
                 testID="wall-photo-tile"
                 style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
               >
-                <PinImage
-                  source={{ uri: wallPhotoUrl(photo.imagePath) }}
-                  recyclingKey={photo.id}
+                <WallPhotoImage
+                  path={photo.imagePath}
                   style={{ width: size, height: size, backgroundColor: colors.homeLine }}
                   contentFit="cover"
                   accessible={false}

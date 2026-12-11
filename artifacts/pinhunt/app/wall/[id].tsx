@@ -22,7 +22,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import type { WallPhotoComment, WallPhotoDetail, WallPhotoSocial } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
@@ -37,7 +36,8 @@ import { useToast } from '@/components/ui/Toast';
 import { UserSafetySheet } from '@/components/UserSafetySheet';
 import { ReportContentSheet } from '@/components/ReportContentSheet';
 import { toUserError, type UserError } from '@/utils/userError';
-import { removeWallPhotoFile, wallPhotoUrl } from '@/utils/communityPhoto';
+import { removeWallPhotoFile } from '@/utils/communityPhoto';
+import { WallPhotoImage } from '@/components/WallPhotoImage';
 import { spacing } from '@/constants/theme';
 import { formatDate, type HomeMarket } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
@@ -177,9 +177,9 @@ export default function WallPhotoScreen() {
     try {
       if (pendingDelete.kind === 'photo') {
         const path = await repo.deleteWallPhoto(photo.id);
-        // Only the owner can remove the file (storage policy); an admin
-        // removal leaves it until the account is deleted.
-        if (path && isOwner) void removeWallPhotoFile(path);
+        // The owner and admins may delete the file too (123), so a
+        // removed photo's image is gone, not just hidden.
+        if (path) void removeWallPhotoFile(path);
         setPendingDelete(null);
         toast.show({ message: 'Photo removed' });
         router.back();
@@ -277,8 +277,8 @@ export default function WallPhotoScreen() {
                 testID="wall-photo-press"
                 style={{ alignSelf: 'center' }}
               >
-                <Image
-                  source={{ uri: wallPhotoUrl(photo.imagePath) }}
+                <WallPhotoImage
+                  path={photo.imagePath}
                   style={{ width: photoWidth, height: photoWidth / aspect, backgroundColor: colors.homeLine }}
                   contentFit="cover"
                   onLoad={e => {

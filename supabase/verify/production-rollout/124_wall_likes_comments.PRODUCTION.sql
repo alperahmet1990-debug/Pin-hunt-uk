@@ -32,11 +32,16 @@
 --      block either way with the viewer.
 --   3. Functions (SECURITY DEFINER, search_path '', authenticated only):
 --        get_wall_photo_social(photo)        like count, comment count, liked by me
---        set_wall_photo_like(photo, liked)   like / unlike; returns the new counts
+--        set_wall_photo_like(photo, liked)   like / unlike; returns the new counts;
+--                                            suspended and under-18-closed
+--                                            accounts can't like
 --        get_wall_photo_comments(photo)      oldest first, at most 500; hides
---                                            authors with a block either way
---                                            (admins see everything)
---        add_wall_photo_comment(photo, body) suspended accounts refused;
+--                                            authors with a block either way,
+--                                            and suspended or under-18-closed
+--                                            authors (admins see everything);
+--                                            the comment count matches
+--        add_wall_photo_comment(photo, body) suspended and under-18-closed
+--                                            accounts refused;
 --                                            60 comments per 24 hours
 --        delete_wall_photo_comment(comment)  author, photo owner, or admin
 --        report_wall_content(photo, comment, reason)
@@ -184,11 +189,16 @@ as $$
     (select count(*)::int
        from public.wall_photo_comments c
       where c.photo_id = p_photo
-        and (public.is_admin() or not exists (
-          select 1 from public.user_blocks b
-           where (b.blocker_id = (select auth.uid()) and b.blocked_id = c.author_id)
-              or (b.blocker_id = c.author_id and b.blocked_id = (select auth.uid()))
-        ))),
+        -- Hidden from everyone but admins: comments across a block, and
+        -- comments by suspended or under-18-closed authors.
+        and (public.is_admin() or (
+          not exists (select 1 from public.user_suspensions s where s.user_id = c.author_id)
+          and not exists (select 1 from public.profiles ap where ap.id = c.author_id and ap.age_declined_at is not null)
+          and not exists (
+            select 1 from public.user_blocks b
+             where (b.blocker_id = (select auth.uid()) and b.blocked_id = c.author_id)
+                or (b.blocker_id = c.author_id and b.blocked_id = (select auth.uid()))
+          )))),
     exists (select 1 from public.wall_photo_likes l
              where l.photo_id = p_photo and l.user_id = (select auth.uid()))
   where pinhunt_private.wall_photo_visible(p_photo, (select auth.uid()));
@@ -207,7 +217,8 @@ begin
     raise exception 'Photo not available.' using errcode = 'P0002';
   end if;
   if p_liked then
-    if exists (select 1 from public.user_suspensions s where s.user_id = v_me) then
+    if exists (select 1 from public.user_suspensions s where s.user_id = v_me)
+       or exists (select 1 from public.profiles pr where pr.id = v_me and pr.age_declined_at is not null) then
       raise exception 'This account cannot like photos.' using errcode = '42501';
     end if;
     insert into public.wall_photo_likes (photo_id, user_id) values (p_photo, v_me)
@@ -240,11 +251,15 @@ as $$
   join public.profiles pr on pr.id = c.author_id
   where pinhunt_private.wall_photo_visible(p_photo, (select auth.uid()))
     and c.photo_id = p_photo
-    and (public.is_admin() or not exists (
-      select 1 from public.user_blocks b
-       where (b.blocker_id = (select auth.uid()) and b.blocked_id = c.author_id)
-          or (b.blocker_id = c.author_id and b.blocked_id = (select auth.uid()))
-    ))
+    -- Same rule as the count in get_wall_photo_social.
+    and (public.is_admin() or (
+      not exists (select 1 from public.user_suspensions s where s.user_id = c.author_id)
+      and not exists (select 1 from public.profiles ap where ap.id = c.author_id and ap.age_declined_at is not null)
+      and not exists (
+        select 1 from public.user_blocks b
+         where (b.blocker_id = (select auth.uid()) and b.blocked_id = c.author_id)
+            or (b.blocker_id = c.author_id and b.blocked_id = (select auth.uid()))
+      )))
   order by c.created_at, c.id
   limit 500;
 $$;
@@ -270,7 +285,8 @@ begin
   if not pinhunt_private.wall_photo_visible(p_photo, v_me) then
     raise exception 'Photo not available.' using errcode = 'P0002';
   end if;
-  if exists (select 1 from public.user_suspensions s where s.user_id = v_me) then
+  if exists (select 1 from public.user_suspensions s where s.user_id = v_me)
+     or exists (select 1 from public.profiles pr where pr.id = v_me and pr.age_declined_at is not null) then
     raise exception 'This account cannot comment.' using errcode = '42501';
   end if;
   if char_length(v_body) < 1 or char_length(v_body) > 500 then

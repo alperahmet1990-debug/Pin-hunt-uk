@@ -18,7 +18,6 @@ import {
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import type { WallFeedItem } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
@@ -26,7 +25,7 @@ import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { useNow } from '@/hooks/useNow';
 import { useToast } from '@/components/ui/Toast';
 import { Avatar } from '@/components/Avatar';
-import { wallPhotoUrl } from '@/utils/communityPhoto';
+import { WallPhotoImage } from '@/components/WallPhotoImage';
 import { formatDate, type HomeMarket } from '@/utils/format';
 import { spacing } from '@/constants/theme';
 
@@ -94,8 +93,8 @@ function WallCard({ item, width, onLike, signedIn }: {
       </View>
 
       <Pressable onPress={onPhotoPress} onLongPress={open} accessible={false} testID="walls-feed-photo">
-        <Image
-          source={{ uri: wallPhotoUrl(item.imagePath) }}
+        <WallPhotoImage
+          path={item.imagePath}
           style={{ width: width - 2, height: width - 2, backgroundColor: colors.homeLine }}
           contentFit="cover"
           accessibilityLabel={item.caption ? `Photo: ${item.caption}` : `Photo by @${item.ownerUsername ?? 'a collector'}`}

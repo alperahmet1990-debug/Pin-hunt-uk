@@ -74,6 +74,7 @@ describe("groupUserStoragePaths", () => {
         { bucket_id: "avatars", name: `${USER}/avatar.jpg` },
         { bucket_id: "pin-submissions", name: `${USER}/sub-1/front.jpg` },
         { bucket_id: "pin-submissions", name: `${USER}/drafts/x.jpg` },
+        { bucket_id: "wall-photos", name: `${USER}/wall/1.jpg` },
         { bucket_id: "community-photos", name: `${OTHER}/1.jpg` },
         { bucket_id: "pin-catalogue", name: `${USER}/catalogue.jpg` },
         { bucket_id: "avatars", name: `${USER}x/avatar.jpg` },
@@ -85,6 +86,7 @@ describe("groupUserStoragePaths", () => {
     expect(Object.fromEntries(grouped)).toEqual({
       avatars: [`${USER}/avatar.jpg`],
       "pin-submissions": [`${USER}/sub-1/front.jpg`, `${USER}/drafts/x.jpg`],
+      "wall-photos": [`${USER}/wall/1.jpg`],
     });
   });
 

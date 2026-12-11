@@ -17,7 +17,6 @@ import {
 } from 'react-native';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import type { WallActivityItem } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { useMarketplace } from '@/hooks/useMarketplace';
@@ -25,7 +24,7 @@ import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { useNow } from '@/hooks/useNow';
 import { Avatar } from '@/components/Avatar';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { wallPhotoUrl } from '@/utils/communityPhoto';
+import { WallPhotoImage } from '@/components/WallPhotoImage';
 import { formatDate, type HomeMarket } from '@/utils/format';
 import { spacing } from '@/constants/theme';
 
@@ -97,8 +96,8 @@ export default function WallActivityScreen() {
         <Text style={[styles.text, { color: colors.homeInk }]} numberOfLines={3}>{wallActivityText(item)}</Text>
         <Text style={[styles.time, { color: colors.homeMuted }]}>{timeAgo(item.createdAt, market, now)}</Text>
       </View>
-      <Image
-        source={{ uri: wallPhotoUrl(item.imagePath) }}
+      <WallPhotoImage
+        path={item.imagePath}
         style={[styles.thumb, { backgroundColor: colors.homeLine }]}
         contentFit="cover"
         accessible={false}

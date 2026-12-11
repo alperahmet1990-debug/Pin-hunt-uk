@@ -123,6 +123,10 @@ as $$
          (select count(*)::int
             from public.wall_photo_comments c
            where c.photo_id = w.id
+             -- Same rule as get_wall_photo_social (124): no blocked,
+             -- suspended or under-18-closed authors.
+             and not exists (select 1 from public.user_suspensions s where s.user_id = c.author_id)
+             and not exists (select 1 from public.profiles ap where ap.id = c.author_id and ap.age_declined_at is not null)
              and not exists (
                select 1 from public.user_blocks b
                 where (b.blocker_id = me.id and b.blocked_id = c.author_id)
@@ -307,6 +311,7 @@ begin
   select w.user_id into v_owner from public.wall_photos w where w.id = new.photo_id;
   if v_owner is null or v_owner = new.user_id
      or exists (select 1 from public.user_suspensions s where s.user_id = new.user_id)
+     or exists (select 1 from public.profiles pr where pr.id = new.user_id and pr.age_declined_at is not null)
      or exists (select 1 from public.user_blocks b
                  where (b.blocker_id = v_owner and b.blocked_id = new.user_id)
                     or (b.blocker_id = new.user_id and b.blocked_id = v_owner)) then
@@ -345,6 +350,7 @@ begin
   select w.user_id into v_owner from public.wall_photos w where w.id = new.photo_id;
   if v_owner is null or v_owner = new.author_id
      or exists (select 1 from public.user_suspensions s where s.user_id = new.author_id)
+     or exists (select 1 from public.profiles pr where pr.id = new.author_id and pr.age_declined_at is not null)
      or exists (select 1 from public.user_blocks b
                  where (b.blocker_id = v_owner and b.blocked_id = new.author_id)
                     or (b.blocker_id = new.author_id and b.blocked_id = v_owner)) then

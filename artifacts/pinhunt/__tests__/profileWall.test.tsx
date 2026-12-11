@@ -54,7 +54,7 @@ jest.mock('@/components/ui/Toast', () => ({ useToast: () => ({ show: mockToast, 
 jest.mock('@/utils/communityPhoto', () => ({
   uploadWallPhoto: (...args: unknown[]) => mockUpload(...args),
   removeWallPhotoFile: (...args: unknown[]) => mockRemoveFile(...args),
-  wallPhotoUrl: (p: string) => `https://cdn.test/${p}`,
+  useWallPhotoUrl: (p: string) => `https://cdn.test/${p}`,
 }));
 
 beforeEach(() => {
@@ -125,7 +125,7 @@ describe('Wall photo', () => {
     expect(mockBack).toHaveBeenCalled();
   });
 
-  it("lets an admin remove someone else's photo (file left for account clean-up)", async () => {
+  it("lets an admin remove someone else's photo, file included", async () => {
     mockIsAdmin = true;
     mockParams = { id: 'w1' };
     mockRepo.getWallPhoto.mockResolvedValue(photo);
@@ -134,7 +134,7 @@ describe('Wall photo', () => {
     await fireEvent.press(screen.getByTestId('wall-photo-delete'));
     await fireEvent.press(screen.getByText('Remove'));
     expect(mockRepo.deleteWallPhoto).toHaveBeenCalledWith('w1');
-    expect(mockRemoveFile).not.toHaveBeenCalled();
+    expect(mockRemoveFile).toHaveBeenCalledWith('me/wall/1.jpg');
   });
 
   it('says when a photo is gone or private', async () => {
@@ -300,6 +300,16 @@ describe('Admin: reported wall content (124)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
     expect(mockRepo.dismissWallReports).toHaveBeenCalledWith({ photoId: 'w1', commentId: undefined });
     expect(screen.queryByTestId('admin-wall-reports')).toBeNull();
+  });
+
+  it('removing a reported photo deletes its file too', async () => {
+    mockRepo.getReportedWallContent.mockResolvedValue([{ ...base, reportCount: 1, reasons: [] }]);
+    mockRepo.deleteWallPhoto.mockResolvedValueOnce('u2/wall/1.jpg');
+    await render(<WallReportsSection repo={mockRepo as never} refreshKey={0} />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Remove photo by @pat' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove' }));
+    expect(mockRepo.deleteWallPhoto).toHaveBeenCalledWith('w1');
+    expect(mockRemoveFile).toHaveBeenCalledWith('u2/wall/1.jpg');
   });
 
   it('shows nothing when there are no reports', async () => {

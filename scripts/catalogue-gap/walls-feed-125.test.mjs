@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+import { STORAGE_STUBS } from "./wall-test-stubs.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(root + p, "utf8");
@@ -38,8 +39,7 @@ before(async () => {
     create schema auth; create schema storage;
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
-    create table storage.buckets (id text);
-    insert into storage.buckets values ('pinhunt-staging-marker'), ('community-photos');
+    ${STORAGE_STUBS}
     create table public.profiles (
       id uuid primary key, username text, display_name text, avatar_url text,
       profile_visibility text not null default 'public',

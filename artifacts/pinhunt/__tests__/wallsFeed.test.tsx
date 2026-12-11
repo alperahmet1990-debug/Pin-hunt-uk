@@ -41,7 +41,7 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('@/hooks/useMarketplace', () => ({ useMarketplace: () => ({ repo: mockRepo, userId: 'me', isConfigured: true }) }));
 jest.mock('@/components/Avatar', () => ({ Avatar: () => null }));
 jest.mock('@/components/ui/Toast', () => ({ useToast: () => ({ show: mockToast, hide: jest.fn() }) }));
-jest.mock('@/utils/communityPhoto', () => ({ wallPhotoUrl: (p: string) => `https://cdn.test/${p}` }));
+jest.mock('@/utils/communityPhoto', () => ({ useWallPhotoUrl: (p: string) => `https://cdn.test/${p}` }));
 
 beforeEach(() => {
   jest.clearAllMocks();

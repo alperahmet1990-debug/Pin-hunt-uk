@@ -12,9 +12,9 @@ import { Feather } from '@expo/vector-icons';
 import type { IUserPinRepository, ReportedWallContent } from '@workspace/pin-repository';
 import { useColors } from '@/hooks/useColors';
 import { Avatar } from '@/components/Avatar';
-import { PinImage } from '@/components/ui/PinImage';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { wallPhotoUrl } from '@/utils/communityPhoto';
+import { WallPhotoImage } from '@/components/WallPhotoImage';
+import { removeWallPhotoFile } from '@/utils/communityPhoto';
 
 const keyOf = (r: ReportedWallContent) => r.commentId ?? `photo:${r.photoId}`;
 
@@ -53,7 +53,9 @@ export function WallReportsSection({ repo, refreshKey }: { repo: IUserPinReposit
         setItems(prev => prev.filter(r => keyOf(r) !== keyOf(item)));
       } else {
         // Removing a photo also removes its comments and their reports.
-        await repo.deleteWallPhoto(item.photoId);
+        const path = await repo.deleteWallPhoto(item.photoId);
+        // Admins may delete the file too (123), so a removed photo is gone for good.
+        if (path) void removeWallPhotoFile(path);
         setItems(prev => prev.filter(r => r.photoId !== item.photoId));
       }
     } catch (e) {
@@ -92,9 +94,8 @@ export function WallReportsSection({ repo, refreshKey }: { repo: IUserPinReposit
               </Text>
             </View>
             <View style={styles.row}>
-              <PinImage
-                source={{ uri: wallPhotoUrl(item.imagePath) }}
-                recyclingKey={item.photoId}
+              <WallPhotoImage
+                path={item.imagePath}
                 style={[styles.thumb, { backgroundColor: colors.homeLine }]}
                 contentFit="cover"
                 accessible={false}

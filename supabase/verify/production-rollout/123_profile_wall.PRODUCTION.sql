@@ -17,16 +17,24 @@
 -- a wall photo is just an image and an optional caption.
 --
 -- What (additive; older app builds never read it):
---   1. public.wall_photos: one row per photo. The file lives in the existing
---      community-photos bucket (010) under <user id>/wall/<file>.jpg, so the
---      bucket's own-folder upload/delete policies, its 5 MB limit and
---      account-deletion clean-up (051/080, first folder = user id) already
---      cover it. A check keeps image_path inside the owner's wall folder, so
---      a row can never point at someone else's file or an outside URL.
+--   1. public.wall_photos: one row per photo. The file lives in the new
+--      PRIVATE wall-photos bucket under <user id>/wall/<file>.jpg. A check
+--      keeps image_path inside the owner's wall folder, so a row can never
+--      point at someone else's file or an outside URL; image_path is unique.
 --      RLS: the owner (and admins) read rows directly; the owner inserts and
 --      deletes their own; admins can delete any (moderation). No updates.
+--   1b. Storage: bucket wall-photos, private (no public URLs), 5 MB, images
+--      only. Upload: own <uid>/wall/ folder only. Delete: owner or admin (so
+--      a photo removed in moderation loses its file too). Read (the app asks
+--      for short-lived signed URLs, which storage refuses without this): the
+--      owner, admins, or anyone who may see the photo under the rule in 3,
+--      through can_view_wall_image(path). So private profiles, blocks,
+--      suspensions and removed photos also hide the image file itself.
+--      list_account_storage_objects (051/080) now includes wall-photos, so
+--      deleting an account removes its wall files.
 --   2. Posting limits, as a trigger: at most 500 photos per collector and
---      30 in any 24 hours. Suspended accounts (050) cannot post.
+--      30 in any 24 hours. Suspended accounts (050) and accounts closed as
+--      under 18 (073) cannot post.
 --   3. Read functions for everyone else, with the same visibility rule as
 --      get_collector_for_trade_pins (117): a username, a public profile, not
 --      closed as under 18 (073), not suspended (050), and no block either
@@ -37,18 +45,26 @@
 --        get_wall_photo(id)
 --            one photo with its owner's username and avatar; the owner and
 --            admins always see their own / any photo.
+--        can_view_wall_image(path)
+--            true when get_wall_photo would return the photo stored at that
+--            path; used by the wall-photos storage read policy.
 --
--- Needs 010 (community-photos bucket), 050, 073 and is_admin() (002); the
--- guard checks them. Safe to re-run.
+-- Needs 050, 051/080 (list_account_storage_objects), 073 and is_admin()
+-- (002); the guard checks them. Safe to re-run.
 --
 -- ROLLBACK (run by hand if needed; the app hides the wall when these are missing):
+--   drop policy if exists "wall_photos_storage_select" on storage.objects;
+--   drop policy if exists "wall_photos_storage_insert_own" on storage.objects;
+--   drop policy if exists "wall_photos_storage_delete_own_or_admin" on storage.objects;
+--   drop function if exists public.can_view_wall_image(text);
+--   (then re-create list_account_storage_objects from 080 without 'wall-photos')
 --   drop function if exists public.get_wall_photo(uuid);
 --   drop function if exists public.get_collector_wall(text, timestamptz, integer);
 --   drop table if exists public.wall_photos;   -- also drops its trigger
 --   drop function if exists pinhunt_private.wall_photos_insert_guard();
 --   notify pgrst, 'reload schema';
---   (Files stay in community-photos/<user id>/wall/; remove them with the
---   Storage API if wanted — storage.objects cannot be deleted with SQL.)
+--   (Files stay in wall-photos/<user id>/wall/; empty and delete the bucket
+--   with the Storage API if wanted — storage.objects cannot be deleted with SQL.)
 --
 -- VERIFY (after applying; expected results in the comments):
 --   select has_function_privilege('anon', 'public.get_collector_wall(text, timestamptz, integer)', 'execute');          -- false
@@ -57,6 +73,8 @@
 --   select has_function_privilege('authenticated', 'public.get_wall_photo(uuid)', 'execute');                          -- true
 --   select relrowsecurity from pg_class where oid = 'public.wall_photos'::regclass;                                    -- true
 --   select tgname from pg_trigger where tgname = 'wall_photos_insert_guard';                                           -- 1 row
+--   select public from storage.buckets where id = 'wall-photos';                                                       -- false
+--   select count(*) from pg_policies where schemaname = 'storage' and policyname like 'wall_photos_storage_%';         -- 3
 -- ============================================================
 
 begin;
@@ -73,8 +91,8 @@ begin
   if (select public.pinhunt_environment()) is distinct from 'production' then
     raise exception 'This project is not production (pinhunt_environment()). Nothing was changed.';
   end if;
-  if not exists (select 1 from storage.buckets where id = 'community-photos') then
-    raise exception 'Migration 010 is not applied (community-photos bucket missing). Nothing was changed.';
+  if to_regprocedure('public.list_account_storage_objects(uuid)') is null then
+    raise exception 'Migration 051 is not applied (list_account_storage_objects missing). Nothing was changed.';
   end if;
   if to_regclass('public.user_blocks') is null or to_regclass('public.user_suspensions') is null then
     raise exception 'Migration 050 is not applied (user_blocks / user_suspensions missing). Nothing was changed.';
@@ -111,6 +129,10 @@ create table if not exists public.wall_photos (
 create index if not exists wall_photos_user_created_idx
   on public.wall_photos (user_id, created_at desc, id desc);
 
+-- One row per file; also the lookup the storage read policy uses.
+create unique index if not exists wall_photos_image_path_key
+  on public.wall_photos (image_path);
+
 alter table public.wall_photos enable row level security;
 
 drop policy if exists "wall_photos_select_own_or_admin" on public.wall_photos;
@@ -140,7 +162,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if exists (select 1 from public.user_suspensions s where s.user_id = new.user_id) then
+  if exists (select 1 from public.user_suspensions s where s.user_id = new.user_id)
+     or exists (select 1 from public.profiles pr where pr.id = new.user_id and pr.age_declined_at is not null) then
     raise exception 'This account cannot post photos.' using errcode = '42501';
   end if;
   -- Serialise one collector's inserts so the counts below can't be raced.
@@ -256,6 +279,100 @@ revoke all on function public.get_collector_wall(text, timestamptz, integer) fro
 revoke all on function public.get_wall_photo(uuid) from public, anon;
 grant execute on function public.get_collector_wall(text, timestamptz, integer) to authenticated;
 grant execute on function public.get_wall_photo(uuid) to authenticated;
+
+-- ── 1b. Storage: private wall-photos bucket ──────────────────────────────────
+
+-- True when the caller may see the wall photo stored at this path: exactly
+-- when get_wall_photo would return it (owner, admin, or the rule above).
+create or replace function public.can_view_wall_image(p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.wall_photos w
+    where p_name is not null
+      and w.image_path = p_name
+      and exists (select 1 from public.get_wall_photo(w.id))
+  );
+$$;
+
+comment on function public.can_view_wall_image(text) is
+  'Storage read rule for the private wall-photos bucket (123): may the caller see the photo at this path?';
+
+revoke all on function public.can_view_wall_image(text) from public, anon;
+grant execute on function public.can_view_wall_image(text) to authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'wall-photos',
+  'wall-photos',
+  false,
+  5242880,
+  array['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic']
+)
+on conflict (id) do update
+  set public = false,
+      file_size_limit = 5242880,
+      allowed_mime_types = array['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic'];
+
+drop policy if exists "wall_photos_storage_insert_own" on storage.objects;
+create policy "wall_photos_storage_insert_own"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'wall-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and (storage.foldername(name))[2] = 'wall'
+  );
+
+drop policy if exists "wall_photos_storage_select" on storage.objects;
+create policy "wall_photos_storage_select"
+  on storage.objects for select
+  to authenticated
+  using (
+    bucket_id = 'wall-photos'
+    and (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      or public.is_admin()
+      or public.can_view_wall_image(name)
+    )
+  );
+
+drop policy if exists "wall_photos_storage_delete_own_or_admin" on storage.objects;
+create policy "wall_photos_storage_delete_own_or_admin"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'wall-photos'
+    and ((storage.foldername(name))[1] = (select auth.uid())::text or public.is_admin())
+  );
+
+-- Account deletion (051): same body as 080 with 'wall-photos' added.
+create or replace function public.list_account_storage_objects(p_user uuid)
+returns table (bucket_id text, name text)
+language sql
+stable
+security definer
+set search_path = public, storage, pg_temp
+as $$
+  select o.bucket_id::text, o.name::text
+  from storage.objects o
+  where p_user is not null
+    and o.bucket_id in (
+      'avatars', 'community-photos', 'pin-submissions',
+      'pin-contributed-images', 'pin-contributed-raw', 'user-pin-images', 'scan-images',
+      'wall-photos')
+    and split_part(o.name, '/', 1) = p_user::text
+  order by o.bucket_id, o.name
+  limit 10000;
+$$;
+
+revoke all on function public.list_account_storage_objects(uuid) from public, anon, authenticated;
+grant execute on function public.list_account_storage_objects(uuid) to service_role;
 
 commit;
 

@@ -1,0 +1,20 @@
+{
+  "_comment": "SYNTHETIC Soldgraph-style GET /v1/vinted/listings response for country=fr, in the documented shape (11 Dec 2026; not recorded). French decimal prices. No seller fields exist on Vinted search rows.",
+  "status": "complete",
+  "result": {
+    "next_page": null,
+    "data": [
+      {
+        "id": 6660001, "title": "Pin's Disney Steamboat Willie Mickey Disneyland Paris 30th Anniversary LE 800", "link": "https://www.vinted.fr/items/6660001-pin-steamboat-willie?referrer=catalog",
+        "displayed_price": { "amount": "24,00", "currency": "EUR" }, "buyer_protection_fee": { "amount": "1,90", "currency": "EUR" },
+        "total_price": { "amount": "25,90", "currency": "EUR" }, "condition": "Neuf avec étiquette", "image": "https://images1.vinted.net/t/fr1/f800/1.jpeg?s=signed"
+      },
+      {
+        "id": "6660002", "title": "Steamboat Willie Mickey pin Disneyland Paris 30th Anniversary édition limitée 800", "link": "https://www.vinted.fr/items/6660002",
+        "displayed_price": { "amount": "30,00", "currency": "EUR" }, "condition": "Très bon état"
+      },
+      { "id": "6660003", "title": "Pin Steamboat Willie Mickey Disneyland Paris", "displayed_price": { "amount": "20,00", "currency": "GBP" } },
+      { "id": "6660004", "title": "Pin Steamboat Willie Mickey Disneyland Paris 30th", "displayed_price": { "amount": "18,00", "currency": "EUR" }, "status": "sold" }
+    ]
+  }
+}

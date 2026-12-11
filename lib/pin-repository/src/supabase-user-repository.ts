@@ -2969,7 +2969,10 @@ class SupabaseUserPinRepository implements IUserPinRepository {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       { p_conversation_id: row.id } as any,
     );
-    if (!blockError && blocked === true) return null;
+    // Fail closed: reuse only when the check answered "no block". An error or
+    // any other answer means a new conversation is inserted instead, which RLS
+    // refuses when there is a block.
+    if (blockError || blocked !== false) return null;
     return row;
   }
 

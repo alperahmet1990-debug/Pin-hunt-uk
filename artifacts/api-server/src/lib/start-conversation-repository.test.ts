@@ -133,6 +133,26 @@ describe("startConversation", () => {
     expect(calls.some(c => c.table === "conversation_messages")).toBe(false);
   });
 
+  it("does not reuse a conversation when the block check errors (fails closed)", async () => {
+    const { repo, calls } = fakeClient([
+      ok([convRow(CONV)]), { data: null, error: { message: "timeout" } },
+      ok({ id: NEW_CONV }), ok(msgRow(NEW_CONV, "Hi")), ok(convRow(NEW_CONV)), ok(null),
+    ]);
+    const conv = await repo.startConversation(ME, { recipientId: THEM, openingMessage: "Hi" });
+    expect(conv.id).toBe(NEW_CONV);
+    expect(calls[2].ops[0][0]).toBe("insert");
+    expect(calls.some(c => c.table === "conversation_messages" && c.ops.some(o => (o[1] as { conversation_id?: string })?.conversation_id === CONV))).toBe(false);
+  });
+
+  it("does not reuse a conversation when the block check returns no answer", async () => {
+    const { repo, calls } = fakeClient([
+      ok([convRow(CONV)]), ok(null),
+      ok({ id: NEW_CONV }), ok(msgRow(NEW_CONV, "Hi")), ok(convRow(NEW_CONV)), ok(null),
+    ]);
+    await repo.startConversation(ME, { recipientId: THEM, openingMessage: "Hi" });
+    expect(calls[2].ops[0][0]).toBe("insert");
+  });
+
   it("falls back to a new conversation when the lookup fails", async () => {
     const { repo, calls } = fakeClient([
       { data: null, error: { message: "timeout" } }, ok({ id: NEW_CONV }), ok(msgRow(NEW_CONV, "Hi")), ok(convRow(NEW_CONV)), ok(null),

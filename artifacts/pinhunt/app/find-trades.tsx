@@ -50,6 +50,7 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import type { PinOpportunity, DiscoveryItem } from '@/utils/findTradesEngine';
 import { UkAskingChip } from '@/components/UkAskingChip';
 import { PinImage } from '@/components/ui/PinImage';
+import { isOnIso } from '@/utils/holding';
 
 function pinImageSource(imageUrl?: string) {
   return imageUrl ? { uri: imageUrl } : PLACEHOLDER_IMAGE;
@@ -70,7 +71,7 @@ export default function FindTradesScreen() {
     refresh,
   } = useFindTrades();
   const { collection } = useCollection();
-  const isoCount = Object.values(collection).filter(e => e.status === 'wanted').length;
+  const isoCount = Object.values(collection).filter(isOnIso).length;
   // "Add a few pins" is wrong advice for someone who already has some: then
   // nothing for trade matches their pins yet.
   const hasPins = Object.values(collection).some(e => e.status === 'owned' || e.status === 'for_trade' || e.status === 'wanted');

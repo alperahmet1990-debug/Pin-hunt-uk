@@ -15,6 +15,8 @@
  * utils/__tests__/holding.test.ts and supabase/verify/119_verify.mjs.
  */
 import type { CollectionStatus } from '@/types/pin';
+import type { CollectionEntry } from '@/types/collection';
+import { PER_COPY_SPLITS } from '@/constants/clientApi';
 
 export interface Holding {
   owned: number;
@@ -130,4 +132,44 @@ export function holdingSummary(h: Holding | null | undefined): string[] {
   if (h!.forTrade > 0) parts.push(h!.forTrade === h!.owned && h!.owned === 1 ? 'for trade' : `${h!.forTrade} for trade`);
   if (h!.iso) parts.push(h!.owned > 0 ? 'on your ISO' : 'On your ISO');
   return parts;
+}
+
+/**
+ * While the server refuses split rows (PER_COPY_SPLITS off: the temporary
+ * no-split CHECK from migration 119), a pin is either all For Trade or none:
+ * a partial For Trade count becomes all copies.
+ */
+export function withoutSplit(h: Holding, splits = PER_COPY_SPLITS): Holding {
+  if (splits || h.forTrade === 0 || h.forTrade === h.owned) return h;
+  return { ...h, forTrade: h.owned, iso: false, isoNote: null };
+}
+
+/** On the ISO, including Owned + ISO pins (their status reads 'owned'). */
+export function isOnIso(entry: { iso?: boolean; status?: string } | null | undefined): boolean {
+  if (!entry) return false;
+  return entry.iso ?? entry.status === 'wanted';
+}
+
+/** Copies held (0 for an ISO-only pin). */
+export function copiesOf(entry: (Partial<Holding> & { status?: string; quantity?: number }) | null | undefined): number {
+  return holdingOf(entry)?.owned ?? 0;
+}
+
+/** Builds an entry from a holding; status/quantity are derived from it. */
+export function entryFromHolding(
+  pinId: string,
+  h: Holding,
+  base?: Partial<CollectionEntry>,
+): CollectionEntry {
+  return {
+    pinId,
+    notes: base?.notes ?? '',
+    dateAdded: base?.dateAdded ?? new Date().toISOString(),
+    owned: h.owned,
+    forTrade: h.forTrade,
+    iso: h.iso,
+    isoNote: h.isoNote ?? null,
+    status: legacyStatusOf(h),
+    quantity: legacyQuantityOf(h),
+  };
 }

@@ -23,6 +23,7 @@ import type { PublicProfile } from '@workspace/pin-repository';
 import { toUserError, type UserError } from '@/utils/userError';
 import { useBlockedUsers } from '@/context/BlockedUsersContext';
 import { withoutBlockedTraders } from '@/utils/blockedUsers';
+import { isOnIso } from '@/utils/holding';
 
 export interface SetOpportunity {
   setName: string;
@@ -87,7 +88,7 @@ export function useFindTrades(): FindTradesData {
       setError(null);
       try {
         const entries = Object.entries(collection);
-        const wantedIds = entries.filter(([, e]) => e.status === 'wanted').map(([id]) => id);
+        const wantedIds = entries.filter(([, e]) => isOnIso(e)).map(([id]) => id);
         const ownedOrTradeIds = entries.filter(([, e]) => e.status === 'owned' || e.status === 'for_trade').map(([id]) => id);
         const allHandledIds = new Set(entries.map(([id]) => id));
 

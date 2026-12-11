@@ -55,6 +55,7 @@ import { getPinLocationService } from '@/lib/pinLocationService';
 import { DraggablePin, PinDragProvider } from '@/components/PinDrag';
 import { hasSidePanel, SIDE_PANEL_WIDTH } from '@/utils/deviceLayout';
 import { BOARD_NAME_MAX, BOARD_SORT_LABELS, COLLECTION_VIEW_KEY, boardNameProblem, buildBoardItems, type BoardSort, type CollectionView } from '@/utils/collectionBoards';
+import { copiesOf, isOnIso } from '@/utils/holding';
 
 // Boards is the default (UX-067, #340): boards first, with "All pins" as its
 // first card. 'all' is the All pins view opened from that card, not a tab.
@@ -270,8 +271,9 @@ export default function CollectionScreen() {
   const botPad = Platform.OS === 'web' ? 120 : insets.bottom + 120;
 
   const ownedIds = useMemo(() => new Set(Object.values(collection).filter(e => e.status === 'owned' || e.status === 'for_trade').map(e => e.pinId)), [collection]);
+  const copyCount = useMemo(() => Object.values(collection).reduce((sum, e) => sum + copiesOf(e), 0), [collection]);
   const forTradeIds = useMemo(() => new Set(Object.values(collection).filter(e => e.status === 'for_trade').map(e => e.pinId)), [collection]);
-  const wantedIds = useMemo(() => new Set(Object.values(collection).filter(e => e.status === 'wanted').map(e => e.pinId)), [collection]);
+  const wantedIds = useMemo(() => new Set(Object.values(collection).filter(isOnIso).map(e => e.pinId)), [collection]);
   // Where pins live (#547): shown only when there's a place to read them from.
   const placesOn = getPinLocationService() !== null;
   const ownedIdList = useMemo(() => [...ownedIds], [ownedIds]);
@@ -526,7 +528,7 @@ export default function CollectionScreen() {
           <CollectionSummary
             style={s.summary}
             stats={[
-              { value: ownedIds.size, label: 'Total pins', icon: 'map-pin' },
+              { value: ownedIds.size, label: 'Total pins', icon: 'map-pin', detail: copyCount > ownedIds.size ? `${copyCount.toLocaleString()} copies` : undefined },
               { value: customBoards.length, label: 'Boards', icon: 'grid' },
               { value: forTradeIds.size, label: 'For Trade', icon: 'repeat', tone: 'trade' },
             ]}

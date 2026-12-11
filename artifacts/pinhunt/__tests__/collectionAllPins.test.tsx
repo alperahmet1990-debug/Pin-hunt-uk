@@ -70,7 +70,7 @@ const openAllPins = async () => {
 describe('My Collection: Boards first, All pins one tap away (UX-067, B-P1-04)', () => {
   it('opens on Boards with the summary, "All pins" first and each board as a card', async () => {
     await render(<CollectionScreen />);
-    expect(screen.getByLabelText('2 Total pins, 1 Boards, 1 For Trade')).toBeTruthy();
+    expect(screen.getByLabelText('2 Total pins (4 copies), 1 Boards, 1 For Trade')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'All pins, 2 pins, 1 for trade' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Favourites, 2 pins, 1 for trade' })).toBeTruthy();
     // No values on My Collection (maintainer, 16 Oct).

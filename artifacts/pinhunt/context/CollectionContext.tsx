@@ -20,6 +20,7 @@ import {
 } from '@/context/collection-push-queue';
 import {
   EMPTY_HOLDING,
+  entryFromHolding,
   fromLegacy,
   holdingOf,
   holdsSomething,
@@ -27,6 +28,9 @@ import {
   legacyQuantityOf,
   legacyStatusOf,
   normaliseHolding,
+  withoutSplit,
+  copiesOf,
+  isOnIso,
   type Holding,
 } from '@/utils/holding';
 
@@ -51,8 +55,19 @@ interface CollectionContextValue {
   setHolding: (pinId: string, holding: Holding | null) => void;
   /** setHolding for many pins at once — one state update, batched sync. */
   setHoldings: (items: Array<[pinId: string, holding: Holding | null]>) => void;
+  /**
+   * Puts a pin on or takes it off the ISO and keeps its copies, so an owned
+   * pin can stay on the ISO while hunting an upgrade (Owned + ISO). A pin
+   * with For Trade copies can't go on the ISO: returns false and changes
+   * nothing.
+   */
+  setIso: (pinId: string, on: boolean, note?: string | null) => boolean;
   getEntry: (pinId: string) => CollectionEntry | undefined;
-  counts: { owned: number; wanted: number; forTrade: number };
+  /**
+   * owned/forTrade/wanted count unique pins (Owned + ISO counts as owned and
+   * ISO). `copies` is the sum of copies held (#1098: "312 pins · 340 copies").
+   */
+  counts: { owned: number; wanted: number; forTrade: number; copies: number };
   recentlyViewed: string[];
   markViewed: (pinId: string) => void;
   estimatedValue: number;
@@ -68,6 +83,14 @@ interface CollectionContextValue {
    * For prompts that must not act on a half-synced collection.
    */
   ready: boolean;
+  /**
+   * Whether the server stores per-copy holdings (migration 119), so Owned +
+   * ISO and split counts survive a sync. False until the first pull shows the
+   * new columns, and after any fallback to the legacy path. Always true
+   * without Supabase or when signed out (local only). Screens offer Owned +
+   * ISO only when this is true.
+   */
+  perCopy: boolean;
   /** Changes not yet confirmed by the server (queued or in flight). */
   pendingCount: number;
   /**
@@ -77,24 +100,7 @@ interface CollectionContextValue {
   flushPending: () => Promise<number>;
 }
 
-/** Builds an entry from a holding; status/quantity are derived from it. */
-export function entryFromHolding(
-  pinId: string,
-  h: Holding,
-  base?: Partial<CollectionEntry>,
-): CollectionEntry {
-  return {
-    pinId,
-    notes: base?.notes ?? '',
-    dateAdded: base?.dateAdded ?? new Date().toISOString(),
-    owned: h.owned,
-    forTrade: h.forTrade,
-    iso: h.iso,
-    isoNote: h.isoNote ?? null,
-    status: legacyStatusOf(h),
-    quantity: legacyQuantityOf(h),
-  };
-}
+export { entryFromHolding } from '@/utils/holding';
 
 /** The queued sync value for a holding (`null` = remove the pin). */
 function changeFor(h: Holding | null | undefined): PendingPush {
@@ -235,6 +241,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   const userId = user?.id;
   const pendingOwnerRef = useRef<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
+  // null = not known yet (no pull this session).
+  const [serverPerCopy, setServerPerCopy] = useState<boolean | null>(null);
 
   // ── Push helpers ────────────────────────────────────────────────────────────
   // Failed pushes are queued (per pin, last-write-wins) and retried after the
@@ -264,6 +272,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
           } as never);
           if (!isMissingFunction(res.error)) return res;
           holdingRpcMissingRef.current = true;
+          setServerPerCopy(false);
         }
         return sendLegacy(pinId, change);
       },
@@ -285,6 +294,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
             return { error, failedKeys: failed.map(f => f.pinhunt_id) };
           }
           holdingRpcMissingRef.current = true;
+          setServerPerCopy(false);
         }
         const { data, error } = await supabase.rpc('set_user_pin_statuses' as never, {
           p_items: items.map(([pinId, change]) => ({
@@ -406,11 +416,13 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
       const pull = (columns: string) =>
         supabase.from('user_pins').select(columns).eq('user_id', user.id) as unknown as PromiseLike<PullResult>;
       let { data, error } = await pull(PULL_COLUMNS);
-      if (isMissingColumn(error)) {
+      const legacyServer = isMissingColumn(error);
+      if (legacyServer) {
         // Before migration 119: legacy columns only.
         ({ data, error } = await pull(PULL_COLUMNS_LEGACY));
       }
       if (cancelled) return;
+      if (!error && data) setServerPerCopy(!legacyServer && !holdingRpcMissingRef.current);
       if (error || !data) {
         console.warn('[collection] sync pull failed:', error?.message ?? 'no data');
         if (triesLeft > 0) retryTimer = setTimeout(() => attempt(triesLeft - 1), 5000);
@@ -497,7 +509,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     const newlyHeld: string[] = [];
     for (const [pinId, raw, base] of items) {
       const existing = prev[pinId];
-      const h = raw && holdsSomething(raw) ? normaliseHolding(raw) : null;
+      // No split rows until the server allows them (PER_COPY_SPLITS).
+      const h = raw && holdsSomething(raw) ? withoutSplit(normaliseHolding(raw)) : null;
       if (reportAdded && h && holdingIsHeld(h) && !holdingIsHeld(holdingOf(existing))) newlyHeld.push(pinId);
       changes.push([pinId, changeFor(h)]);
       if (!h) delete next[pinId];
@@ -525,6 +538,13 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   const setHoldings = useCallback((items: Array<[string, Holding | null]>) => {
     const seen = new Map(items);
     applyHoldings([...seen.entries()]);
+  }, [applyHoldings]);
+
+  const setIso = useCallback((pinId: string, on: boolean, note?: string | null) => {
+    const h = holdingOf(latestCollectionRef.current[pinId]) ?? EMPTY_HOLDING;
+    if (on && h.forTrade > 0) return false;
+    applyHoldings([[pinId, { ...h, iso: on, isoNote: on ? (note ?? h.isoNote ?? null) : null }]]);
+    return true;
   }, [applyHoldings]);
 
   // Legacy status writes, mapped exactly as the server maps them (119).
@@ -590,9 +610,10 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   const entries = Object.values(visibleCollection);
   const counts = {
     owned: entries.filter(e => e.status === 'owned').length,
-    // Owned + ISO pins count on the ISO from part 2a (#1152), with the UI.
-    wanted: entries.filter(e => e.status === 'wanted').length,
+    // ISO includes Owned + ISO pins (their status reads 'owned').
+    wanted: entries.filter(isOnIso).length,
     forTrade: entries.filter(e => e.status === 'for_trade').length,
+    copies: entries.reduce((sum, e) => sum + copiesOf(e), 0),
   };
 
   // Estimated value is computed by the calling screen from PINS + collection
@@ -612,6 +633,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         setNotes,
         setHolding,
         setHoldings,
+        setIso,
         getEntry,
         counts,
         recentlyViewed,
@@ -619,6 +641,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         estimatedValue,
         onPinsAdded,
         ready: !isSupabaseConfigured || !user || pulledUserId === user.id,
+        perCopy: !isSupabaseConfigured || !user || serverPerCopy === true,
         pendingCount,
         flushPending: flushPendingAndCount,
       }}

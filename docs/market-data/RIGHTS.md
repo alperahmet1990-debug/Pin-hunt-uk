@@ -6,7 +6,7 @@ This is the single record of what PinHunt may do with marketplace price data, an
 
 Code paths, flags and tickets that rely on a statement here link back to it.
 
-Last updated: 11 Dec 2026 (source controls and pending clarification, §3a and §8). Earlier: 21 Oct 2026 (maintainer).
+Last updated: 11 Dec 2026, evening (Soldgraph's written answer on active listings, §1a; sections 2, 5 and 8 updated). Earlier on 11 Dec: source controls and pending clarification (§3a, §8). Before that: 21 Oct 2026 (maintainer).
 
 ## 1. Soldgraph: confirmed in writing
 
@@ -22,15 +22,34 @@ On 21 Oct 2026 the maintainer received **written confirmation directly from Sold
 
 This replaces the earlier status, "pending written redistribution confirmation" (#403, #411 build notes of 18 Oct 2026). The maintainer's earlier review of the public Terms of Service and commercial API documentation still stands as background.
 
+## 1a. Soldgraph: active listings and asking-price estimates, confirmed in writing (11 Dec 2026)
+
+On 11 Dec 2026 the maintainer received a written answer from Kyle at Soldgraph. The correspondence is held by the maintainer and is not stored in this repository. **It covers Soldgraph's own Terms and service only.**
+
+| Question | Soldgraph's answer (scope) |
+|---|---|
+| Derived valuations from **active** listings | **Yes.** Like our sold-based estimates, they are our own work and may be shown commercially. Labelling them as asking-price estimates is, in Soldgraph's words, "the right call". |
+| Retention | **Yes.** Soldgraph's Terms set no time limit and no deletion rule for active listings or asking-price history, the same as for sold data (§1). |
+| Combining marketplaces | **Yes.** Source labels such as "Listed on eBay UK" or "Listed on Vinted" are good practice. |
+| Counts, ranges, links | Soldgraph sets **no limits** on any of these. Linking to the original listing is encouraged. |
+| Marketplace permissions | **Unchanged from 21 Oct.** Soldgraph collects publicly visible listing data, and no marketplace licenses or endorses it, so it **cannot grant rights on a marketplace's behalf**. Under Soldgraph's Terms, PinHunt is responsible for complying with the laws and third-party terms that apply to it. |
+
+**What this does not mean.**
+- This is **not permission from eBay, Vinted or any other marketplace**.
+- It settles what Soldgraph's own Terms allow. It does not settle whether a marketplace's terms restrict the same use. Section 2 tracks that separately.
+- Do not cite §1 or §1a as marketplace permission anywhere in code, tickets or copy.
+
+**Direction (maintainer, 11 Dec 2026):** Soldgraph is to be PinHunt's primary marketplace data provider for both sold and active listing evidence. Direct eBay API use is limited to shopping and referral, under the safeguards in §3a.
+
 ## 2. Marketplace terms: not resolved
 
 Soldgraph's confirmation does not cover the marketplaces' own rights in their listing content. For each marketplace:
 
 | Marketplace data | What is unresolved | Effect today |
 |---|---|---|
-| eBay sold listings obtained **through Soldgraph** (`soldgraph:ebay_*_sold`) | Whether eBay's terms restrict publicly displaying individual listings or links obtained through a third party | Individual listings are **not** shown publicly (flag below). Our own derived valuations and counts are not affected. |
+| eBay sold and active listings obtained **through Soldgraph** (`soldgraph:ebay_*_sold`, `soldgraph:ebay_*_active`) | Two separate points:<br>1. Whether eBay's terms restrict publicly displaying individual listings or links obtained through a third party.<br>2. **(New, 11 Dec)** Whether PinHunt's own eBay developer agreement reaches eBay data PinHunt obtained from a third party rather than through the API, including for price estimates. The agreement's wording does not settle this either way. Soldgraph's §1a answer does not resolve it, and the question has been put to eBay. The assessment is held off-repo. | Individual listings are **not** shown publicly (flag below). Active sources are off by default (`MARKET_SOURCES_ENABLED_ACTIVE` is empty, and the `market_sources` rows are disabled). **Publishing eBay-derived estimates to collectors waits for eBay's answer or a written maintainer decision**, under the existing publication gates. |
 | eBay listings obtained through **our own eBay Browse API key** (`ebay_browse:*`, plus the v1 tables `pin_market_estimates` and `ebay_listing_snapshots`) | Governed by eBay's API License Agreement, which is separate from Soldgraph. Whether it allows using this content for price ranges or valuations is **pending written clarification** (section 8) | Asking ranges and the v1 estimate are hidden by default (section 3a). Feeding valuations and new fetches can be switched off by env. Stored rows are kept; nothing is purged while clarification is pending. |
-| Vinted and Whatnot current listings via Soldgraph (`soldgraph:vinted_*`, `soldgraph:whatnot_*`) | Whether those platforms restrict public display of individual listings | Not shown publicly. Used only as secondary "asking price" evidence. |
+| Vinted and Whatnot current listings via Soldgraph (`soldgraph:vinted_*`, `soldgraph:whatnot_*`) | Whether those platforms' own terms restrict display of individual listings, or derived estimates. Soldgraph permits both under its Terms (§1a), but cannot grant Vinted's or Whatnot's rights. | Individual listings are not shown publicly. Vinted is to be used as domestic asking-price evidence (UK, FR), off by default until enabled. PinHunt has no eBay-style API agreement with Vinted. |
 
 Until a marketplace's position is resolved, **raw marketplace listings** stay behind a public-display flag that is off in production. Raw listings are individual rows with a price, date or link. This is not a dispute with Soldgraph; it is caution about rights Soldgraph cannot give.
 
@@ -73,7 +92,7 @@ The read-only provenance report (`artifacts/api-server/scripts/market/provenance
 
 ## 5. Retention
 
-**Policy (maintainer, 21 Oct 2026):** historical pricing data, source details and catalogue-matching results are **not deleted automatically just because of their age** (for example, after 90 days). Soldgraph imposes no retention limit (section 1). This covers:
+**Policy (maintainer, 21 Oct 2026; extended to active listings and asking-price history 11 Dec 2026, per §1a):** historical pricing data, source details and catalogue-matching results are **not deleted automatically just because of their age** (for example, after 90 days). Soldgraph imposes no retention limit for sold data (section 1), or for active listings and asking-price history (section 1a). This covers:
 - stored listing rows, accepted and near-miss, with their match score and rejection reason;
 - valuations and their history;
 - provider usage records.
@@ -101,7 +120,11 @@ Soldgraph attribution is optional. #410 may show a neutral "Based on N recent sa
 
 ## 8. Pending clarification (11 Dec 2026)
 
-The maintainer has asked eBay and Soldgraph for written clarification on whether eBay API content may be used to calculate or show price ranges and valuations. Until the answers arrive:
+**Soldgraph has answered (§1a).** eBay has not. Two eBay questions are open:
+1. Whether content from **our own eBay Browse API key** may be used to calculate or show price ranges and valuations. This was the original question.
+2. Whether the developer agreement reaches eBay data **bought from a third party** (Soldgraph) rather than obtained through the API (section 2).
+
+Until eBay answers:
 
 - **Shown:** nothing derived from our own eBay Browse key. The asking range and the v1 eBay estimate are off by default (`MARKET_ASKING_RANGE_ENABLED`).
 - **Valuations:** the maintainer may set `MARKET_SOURCES_DISABLED_VALUATION=ebay_browse:*`. Stored values that used Browse rows then stay stored but are not published, and recomputes use the remaining sources.
@@ -109,4 +132,6 @@ The maintainer has asked eBay and Soldgraph for written clarification on whether
 - **Kept:** stored Browse listing rows, values and history are kept with their provenance. Nothing is purged while clarification is pending. The existing 30-day `retention_days` on the Browse sources is unchanged, and `purge` still runs only when someone runs it by hand.
 - **Unchanged:** shopping and referral uses (section 3a).
 
-Rollout and rollback steps: `ASKING-SAFEGUARDS-RUNBOOK.md`. When written answers arrive, update sections 2, 3a and 5 and record the decision here.
+- **Soldgraph eBay and Vinted active sources:** implementation and offline testing continue. They stay off by default, and turning any on is a separate maintainer approval. The paid 250-pin experiment needs its own approval. Its eBay scenarios touch question 2; its Vinted scenarios don't.
+
+Rollout and rollback steps: `ASKING-SAFEGUARDS-RUNBOOK.md`. When eBay's written answer arrives, update sections 2, 3a and 5 and record the decision here.

@@ -1,8 +1,45 @@
 # Pin pricing (market value): design
 
-Status: **design only, 30 Nov 2026.** No code, no migrations, nothing applied. Every migration below is a proposal with a number reserved, not a file.
+Status: **design, 30 Nov 2026; partly superseded 11 Dec 2026 (see the update below).** No code, no migrations, nothing applied. Every migration below is a proposal with a number reserved, not a file.
 
 Read with: [RIGHTS.md](RIGHTS.md) (what we may store and show), `docs/release/LAUNCH-BLOCKERS.md` (L1, L2), `.agents/memory/ebay-integration.md`, `.agents/memory/sold-price-requests.md`, `artifacts/api-server/scripts/SELLER-IMAGES.md`.
+
+## Update, 11 Dec 2026: what replaces parts of this design
+
+The maintainer's 11 Dec decisions change the tiers and the discount rule below. Where this update and the original sections disagree, **this update wins**. The code is valuation method **v2.3** (#1146): `services/market/asking-estimate.ts` and `asking-config.ts`, reusing the v2 engine. There is no new engine.
+
+**Provider.** Soldgraph is the primary marketplace data provider for both sold and active evidence. Its permissions and their limits are in [RIGHTS.md](RIGHTS.md) §1, §1a and §2. Our own eBay Browse key is for shopping and referral only. Its pricing use is switched off by the #1142 safeguards (RIGHTS §3a).
+
+**Hierarchy, per pin and per market (UK, US, FR kept separate; no currency conversion):**
+
+| Order | Evidence | Rule | Basis label |
+|---|---|---|---|
+| 1 | Sold (Soldgraph eBay sold, region-verified) | v2 as before (tiers A and B) | `sold` |
+| 2 | Active listings: Soldgraph eBay active, plus Vinted for UK and FR | Used only when there are no usable sales. Needs **≥2 independently matched listings**: one per item, one per seller, and seller-less near-duplicates collapsed. Outliers are trimmed on raw asking prices. **n=2:** mean −15%. **n≥3:** median −15%. Two listings more than 2× apart give an indicative figure only. | `listings_offer_adjusted` |
+| 3 | One listing | Indicative asking price only, with no discount and no value | `single_listing` |
+| 4 | Community (members' price) | Shown beside the others and never blended in. The headline only when there's no marketplace evidence | `members` |
+| — | Nothing | "Not enough evidence" | `none` |
+
+**Changes from the original sections:**
+- **§3.1 discount.** The default is now **15% off every listing** (`MARKET_ASKING_DISCOUNT_POLICY=all`), not Best Offer listings only. **§3.1 averaging:** **the median for n≥3** replaces the mean; n=2 still uses the mean. `best_offer_only` (#820) is still available as a setting.
+- **§3.1 Vinted.** Vinted asking prices are now active-listing evidence in their own market (UK, FR), labelled "Listed on Vinted". The same 15% applies until calibration (below) says otherwise per source.
+- **§3.2 calibration.** It now runs on the paid 250-pin active-listing experiment. For pins with both a validated sold value and an active-listing median in the same market, it reports `sold / asking` per market and per source (eBay or Vinted), with n and spread. The 15% default changes only by maintainer decision, and only where the sample supports it.
+- **Labels.**
+  - Every value carries an evidence type (`sold`, `listings_offer_adjusted`, `single_listing`, `members`) and a confidence label kept separate from sold confidence bands.
+  - Values also carry source labels ("Listed on eBay UK", "Listed on Vinted UK"), `nSupporting`, the discount used and policy, and the evidence refresh date (migration 121).
+- **Rounding.** This is the agreed presentation-only policy and is unchanged:
+  - Under 20: nearest 1. Under 100: nearest 5. Under 500: nearest 10. Otherwise: nearest 25.
+  - Shown with a "~" prefix. A positive value never rounds to 0. Totals are rounded from unrounded values.
+  - Never applied to listing, transaction, retail, purchase or personal prices.
+- **Retention.** Active listings and asking-price history are kept with no age-based deletion (RIGHTS §5). Each recompute keeps the previous value in `market_valuation_history`.
+- **Refresh.** Refreshes are demand-led: pins collectors look at, want or trade are refreshed first, within the hard monthly budget.
+- **Links.** Original listing links are recorded with the evidence. Showing individual listings and links publicly stays behind the existing public raw-listing flag (RIGHTS §3) until the marketplace position (RIGHTS §2) allows it.
+
+**Still gated:**
+- Turning on any active source.
+- Applying migration 121.
+- The paid experiment.
+- Publishing any marketplace-derived value. Publishing eBay-derived values also waits for eBay's answer on third-party data (RIGHTS §2 and §8).
 
 ## 0. Summary
 

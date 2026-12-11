@@ -27,6 +27,7 @@ import {
 import { fixtureSample } from "./fixture";
 import { analyse, mcnemarExactP, pairedComparison, parseCsv, readJudgements, toCsv, validationSample, formatReport } from "./analyse";
 import { cacheFlag, neededFallbacks, runExperiment, sanitiseRow, searchParams, type CallResult } from "./runner";
+import { MemoryLedger, type Ledger } from "./ledger";
 import { ReadOnlyViolation, drawSample, readOnlyDb, strataTags, type DemandSignals, type LightPin } from "./sample";
 
 const NOW = Date.UTC(2026, 11, 11, 12);
@@ -173,22 +174,27 @@ describe("scheduler", () => {
 
 function fakeClient(rowsFor: (params: Record<string, unknown>) => unknown[] | Error) {
   const calls: Array<Record<string, unknown>> = [];
-  const search = vi.fn(async (_route: string, params?: unknown): Promise<SoldgraphSearchResult<unknown>> => {
+  const keys: string[] = [];
+  const search = vi.fn(async (_route: string, params?: unknown, opts?: { idempotencyKey?: string }): Promise<SoldgraphSearchResult<unknown>> => {
     const p = params as Record<string, unknown>;
     calls.push(p);
+    keys.push(opts?.idempotencyKey ?? "");
     const r = rowsFor(p);
     if (r instanceof Error) throw r;
     return { rows: r, pages: 1, truncated: false, requestIds: ["req"] };
   });
-  return { client: { search } as unknown as SoldgraphClient, calls };
+  return { client: { search } as unknown as SoldgraphClient, calls, keys };
 }
 
-function runDeps(client: SoldgraphClient) {
-  const recorded: CallResult[] = [];
+function runDeps(client: SoldgraphClient, ledger: Ledger = new MemoryLedger()) {
   let t = NOW;
+  let k = 0;
   return {
-    recorded,
-    deps: { client, now: () => (t += 1000), sleep: async (ms: number) => void (t += ms), record: async (r: CallResult) => void recorded.push(r) },
+    ledger,
+    get recorded(): CallResult[] {
+      return [...ledger.state.results.values()];
+    },
+    deps: { client, ledger, newKey: () => `key-${++k}-${Math.random().toString(36).slice(2, 8)}`, now: () => (t += 1000), sleep: async (ms: number) => void (t += ms) },
   };
 }
 
@@ -197,8 +203,9 @@ describe("runner", () => {
     const plan = planExperiment([BELLE, DLP], { mode: "full", seed: "t" });
     // Every enriched q1 for Belle finds nothing; everything else finds one row.
     const { client, calls } = fakeClient(p => (String(p.q).startsWith("Belle Hidden") ? [] : [{ item_id: "1", title: "x", seller: "SELLER_SENTINEL", image_url: "IMG" }]));
-    const { deps, recorded } = runDeps(client);
-    const summary = await runExperiment(plan, deps, { maxCredits: 100 });
+    const run = runDeps(client);
+    const summary = await runExperiment(plan, run.deps, { maxCredits: 100 });
+    const recorded = run.recorded;
     const keys = calls.map(p => callKey(String(p.country), (p.count as 200 | undefined) ?? null, String(p.q)));
     expect(new Set(keys).size).toBe(keys.length);
     expect(summary.fallbacksNeeded).toBe(2); // Belle's fallback at 40 and 200 rows
@@ -208,7 +215,8 @@ describe("runner", () => {
     // 200-row first searches go before 40-row ones.
     const firstForty = calls.findIndex(p => p.count === undefined);
     expect(calls.slice(firstForty).some(p => p.count === 200 && !String(p.q).includes("-lot -jumbo") )).toBe(false);
-    expect(JSON.stringify(recorded)).not.toMatch(/SENTINEL|IMG/);
+    expect(JSON.stringify(recorded)).not.toMatch(/SENTINEL/);
+    expect(JSON.stringify(recorded)).toMatch(/IMG/); // listing images kept for private review
   });
 
   it("stops at once on a quota error", async () => {
@@ -229,23 +237,24 @@ describe("runner", () => {
     expect(s.stoppedBy).toBe("cap");
   });
 
-  it("a resumed run skips results already on file", async () => {
+  it("a resumed run skips results already on the ledger", async () => {
     const plan = planExperiment([DLP], { mode: "full", seed: "t" });
     const { client } = fakeClient(() => [{ item_id: "1", title: "x" }]);
     const first = runDeps(client);
     await runExperiment(plan, first.deps, { maxCredits: 100 });
     const { client: c2, calls } = fakeClient(() => [{ item_id: "1", title: "x" }]);
-    const again = runDeps(c2);
-    await runExperiment(plan, again.deps, { maxCredits: 100, previous: new Map(first.recorded.map(r => [r.key, r])) });
+    const again = runDeps(c2, first.ledger);
+    const s = await runExperiment(plan, again.deps, { maxCredits: 100 });
     expect(calls).toHaveLength(0);
+    expect(s.creditsSpent).toBe(plan.totals.unconditional);
   });
 
-  it("reads cache flags and drops image/seller fields", () => {
+  it("reads cache flags and drops seller fields", () => {
     expect(cacheFlag({ status: "complete", cached: true }, null)).toBe(true);
     expect(cacheFlag({ result: { cache_hit: false } }, null)).toBe(false);
     expect(cacheFlag({}, "HIT")).toBe(true);
     expect(cacheFlag({}, null)).toBeNull();
-    expect(sanitiseRow({ item_id: "1", image_url: "x", seller_name: "y", title: "t" })).toEqual({ item_id: "1", title: "t" });
+    expect(sanitiseRow({ item_id: "1", image_url: "x", seller_name: "y", title: "t" })).toEqual({ item_id: "1", image_url: "x", title: "t" });
   });
 });
 
@@ -321,18 +330,47 @@ describe("analysis", () => {
     const plan = planExperiment([hat], { mode: "full", seed: "t" });
     const results = resultsFor(plan, c => (c.count === 200 ? [good(1), good(2), good(3)] : [good(1)]));
     const a = analyse([hat], plan, results, { now: NOW, seed: "t" });
-    const rows = validationSample(a.outcomes, new Map([[hat.pinhuntId, hat]]), "t", 150);
+    const rows = validationSample(a.outcomes, new Map([[hat.pinhuntId, hat]]), "t");
+    const col = (name: string) => rows[0].indexOf(name);
     expect(rows[0]).toContain("judgement");
     expect(rows).toHaveLength(1 + 3);
     const g1 = rows.find(r => r[0] === "PHUK-H|g1")!;
-    expect(g1[1]).toBe("A B C D");
+    expect(g1[col("scenarios")]).toBe("A B C D");
+    expect(g1[col("decision")]).toBe("accepted");
     // Fill in: g1 correct, g2 wrong, g3 left blank.
-    const filled = rows.map((r, i) => (i === 0 ? r : [...r.slice(0, 16), r[0].endsWith("g1") ? "correct" : r[0].endsWith("g2") ? "wrong" : "", ""]));
+    const filled = rows.map((r, i) => (i === 0 ? r : r.map((v, c) => (c === col("judgement") ? (r[0].endsWith("g1") ? "correct" : r[0].endsWith("g2") ? "wrong" : "") : v))));
     const judgements = readJudgements(toCsv(filled));
     expect(judgements.size).toBe(2);
     const b = analyse([hat], plan, results, { now: NOW, seed: "t", judgements });
     expect(b.stats.A.accuracy).toEqual({ judged: 1, correct: 1, precision: 1 });
     expect(b.stats.B.accuracy).toEqual({ judged: 2, correct: 1, precision: 0.5 });
+    expect(b.stats.B.falsePositive).toEqual({ judged: 2, errors: 1, rate: 0.5 });
+  });
+
+  it("validation includes rejected listings by reason; false negatives and cost per accurate pin", () => {
+    const plan = planExperiment([hat], { mode: "full", seed: "t" });
+    const wrongPin = (i: number) => ({ ...sale(`r${i}`, `Disney Haunted Mansion Madame Leota Mystery pin #${i}`, 12), image: "https://i.ebayimg.com/x.jpg" });
+    const results = resultsFor(plan, c => (c.count === 200 ? [good(1), wrongPin(1), wrongPin(2)] : [wrongPin(1)]));
+    const a = analyse([hat], plan, results, { now: NOW, seed: "t" });
+    const rows = validationSample(a.outcomes, new Map([[hat.pinhuntId, hat]]), "t");
+    const col = (name: string) => rows[0].indexOf(name);
+    const rej = rows.filter(r => r[col("decision")] === "rejected");
+    expect(rej).toHaveLength(2);
+    expect(rej[0][col("reason")]).not.toBe("");
+    expect(rej.find(r => r[0] === "PHUK-H|r1")![col("listing_image_url")]).toBe("https://i.ebayimg.com/x.jpg");
+    expect(new Set(rows.slice(1).map(r => r[0])).size).toBe(rows.length - 1); // deduped across scenarios
+    // r1 is really the pin (a false negative), r2 is not; g1 correct.
+    const judgements = new Map([["PHUK-H|r1", "correct"], ["PHUK-H|r2", "wrong"], ["PHUK-H|g1", "correct"]] as const);
+    const b = analyse([hat], plan, results, { now: NOW, seed: "t", judgements });
+    expect(b.stats.A.falseNegative).toMatchObject({ judged: 1, errors: 1, rate: 1 });
+    expect(b.stats.B.falseNegative).toMatchObject({ judged: 2, errors: 1, rate: 0.5 });
+    // A found no accepted sale; its one rejected listing was judged correct.
+    expect(b.stats.A.fnCoverage).toMatchObject({ pinsWithoutSale: 1, observedGain: 1 });
+    expect(b.stats.B.accurate?.anyValidated).toBe(b.stats.B.bands.insufficient === 1 ? 0 : 1);
+    const report = formatReport(b, { plan, sampleSource: "test", generatedAt: "now", rates: [{ label: "$3 / 1,000 (PAYG)", usdPerCredit: 0.003 }] });
+    expect(report).toMatch(/Cost per accurately valued pin/);
+    expect(report).toMatch(/\$3 \/ 1,000/);
+    expect(report).toMatch(/False negatives by rejection reason/);
   });
 
   it("CSV round trip and statistics", () => {

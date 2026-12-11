@@ -48,6 +48,35 @@ export const USAGE_MAX_AGE_MS = 60 * 60_000;
 export const MAX_CONCURRENCY = 2;
 export const MAX_CALLS_PER_MINUTE = 50;
 
+/**
+ * Soldgraph pricing (docs read 11 Dec 2026). Plans are monthly; the allowance
+ * is a rolling 30 days. PAYG top-ups never expire: $3 per 1,000 on any paid
+ * plan (minimum 5,000), $10 per 1,000 without a plan. A cache hit costs 1.
+ */
+export const SOLDGRAPH_PLANS: Readonly<Record<string, { requests: number; usd: number }>> = {
+  lite: { requests: 2_000, usd: 9 },
+  starter: { requests: 5_000, usd: 19 },
+  pro: { requests: 20_000, usd: 49 },
+  business: { requests: 100_000, usd: 149 },
+  scale: { requests: 350_000, usd: 499 },
+};
+export const PAYG_USD_PER_CREDIT_WITH_PLAN = 3 / 1000;
+export const PAYG_USD_PER_CREDIT_NO_PLAN = 10 / 1000;
+
+/** The two cost lines for the report: PAYG on a paid plan, and the plan's own effective rate. */
+export function costRates(planName: string | null | undefined, overrideUsdPerCredit?: number | null): Array<{ label: string; usdPerCredit: number }> {
+  const out = [{ label: "$3 / 1,000 (PAYG on a paid plan)", usdPerCredit: PAYG_USD_PER_CREDIT_WITH_PLAN }];
+  if (overrideUsdPerCredit && overrideUsdPerCredit > 0) {
+    out.push({ label: `$${overrideUsdPerCredit} per credit (given)`, usdPerCredit: overrideUsdPerCredit });
+    return out;
+  }
+  const key = String(planName ?? "lite").toLowerCase().replace(/[^a-z]/g, "");
+  const plan = SOLDGRAPH_PLANS[key] ?? SOLDGRAPH_PLANS.lite;
+  const name = SOLDGRAPH_PLANS[key] ? key : "lite";
+  out.push({ label: `${name[0].toUpperCase()}${name.slice(1)} plan $${plan.usd} / ${plan.requests.toLocaleString("en-GB")}`, usdPerCredit: plan.usd / plan.requests });
+  return out;
+}
+
 export type SampleMarket = "US" | "UK";
 
 export interface SamplePin {
@@ -62,6 +91,8 @@ export interface SamplePin {
   /** Searched on Soldgraph before (market_price_requests or stored Soldgraph rows). */
   searchedBefore: boolean;
   pin: CataloguePin;
+  /** Pin & Pop reference image (pin_images, source pin_and_pop), for the private validation page only. Absent in samples made before 11 Dec. */
+  referenceImageUrl?: string;
 }
 
 export interface SampleFile {
@@ -280,17 +311,20 @@ export function formatPlanSummary(full: ExperimentPlan, derived: ExperimentPlan,
     `Valuation search experiment: plan (${full.pins} pins, sample: ${sampleSource}, seed "${full.seed}")`,
     `  US pins ${us}, UK pins ${full.pins - us}`,
     "",
-    "Credits (1 per Soldgraph request at any count; every fallback assumed to run):",
+    "FULL MODE (the default): all four scenarios searched independently.",
+    "Credits (1 Soldgraph request per search at any count, cache hits included; every fallback assumed to run):",
     row(full),
-    row(derived),
-    `  derived mode runs B and D for every pin, and A and C for real on ${derived.verifyPinIds.length} verification pins.`,
-    "",
     `Per scenario on its own (worst case, no sharing): A ${s.A}  B ${s.B}  C ${s.C}  D ${s.D}`,
     "",
+    "Alternative, only with --derive-40-from-200 (A and C cut from B and D's first 40 rows):",
+    row(derived),
+    `  runs B and D for every pin, and A and C for real on ${derived.verifyPinIds.length} verification pins.`,
+    "",
     "Approval gate (run refuses unless all hold):",
-    `  --execute, --approved-by <name>, --max-credits N with N ≥ the plan's worst case and ≤ ${HARD_CREDIT_CEILING},`,
-    `  a usage.json from the \`usage\` command less than 1 hour old showing enough allowance, SOLDGRAPH_API_KEY set,`,
-    "  and --out outside the repository. Nothing is written to any database.",
+    `  --execute, --approved-by <name>, --max-credits N with N ≥ ledger spend + worst case still to send, and ≤ ${HARD_CREDIT_CEILING},`,
+    `  a usage.json from the \`usage\` command less than 1 hour old with Soldgraph remaining + extra ≥ the worst case still to send,`,
+    "  SOLDGRAPH_API_KEY set, and --out outside the repository. Nothing is written to any database.",
+    "  Spend is counted on a crash-safe ledger in --out; it does not appear in the server's provider_usage until record-usage.",
   ];
 }
 
@@ -321,6 +355,10 @@ export interface GateInput {
   approvedBy?: string | null;
   maxCredits?: number | null;
   plannedWorstCase: number;
+  /** Credits already on the --out ledger (cumulative, unconfirmed intents included). Default 0. */
+  alreadySpent?: number;
+  /** Requests still to send if every fallback runs (calls with no ok result and not left unconfirmed). Default plannedWorstCase. */
+  remainingWorstCase?: number;
   usage: UsageSnapshot | null;
   now: number;
   apiKeyPresent: boolean;
@@ -336,10 +374,18 @@ export function runGateRefusals(g: GateInput): string[] {
     out.push("--approved-by <name> is required: the maintainer who approved this spend");
   }
   const max = g.maxCredits;
+  const spent = g.alreadySpent ?? 0;
+  const toSend = g.remainingWorstCase ?? g.plannedWorstCase;
   if (max === null || max === undefined || !Number.isInteger(max) || max <= 0) {
     out.push("--max-credits <N> is required (a whole number)");
   } else {
-    if (max < g.plannedWorstCase) out.push(`--max-credits ${max} is below the plan's worst case of ${g.plannedWorstCase}`);
+    if (max < spent + toSend) {
+      out.push(
+        spent > 0
+          ? `--max-credits ${max} is below ${spent} already spent (ledger) + ${toSend} still to send, worst case`
+          : `--max-credits ${max} is below the plan's worst case of ${g.plannedWorstCase}`,
+      );
+    }
     if (max > HARD_CREDIT_CEILING) out.push(`--max-credits ${max} is above the hard ceiling of ${HARD_CREDIT_CEILING}`);
   }
   if (g.plannedWorstCase > HARD_CREDIT_CEILING) out.push(`the plan's worst case ${g.plannedWorstCase} is above the hard ceiling of ${HARD_CREDIT_CEILING}`);
@@ -352,7 +398,7 @@ export function runGateRefusals(g: GateInput): string[] {
     else if (g.now - at > USAGE_MAX_AGE_MS) out.push("usage.json is more than 1 hour old: run `usage` again");
     const avail = availableRequests(g.usage);
     if (avail === null) out.push("usage.json doesn't show the remaining allowance");
-    else if (avail < g.plannedWorstCase) out.push(`only ${avail} Soldgraph requests left, the plan needs up to ${g.plannedWorstCase}`);
+    else if (avail < toSend) out.push(`only ${avail} Soldgraph requests left (rolling 30 days + extra), the plan still needs up to ${toSend}`);
   }
   if (!g.apiKeyPresent) out.push("SOLDGRAPH_API_KEY is not set");
   if (g.outInsideRepo) out.push("--out must be a private folder outside the repository");

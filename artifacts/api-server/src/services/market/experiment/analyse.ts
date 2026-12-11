@@ -112,6 +112,19 @@ export function truncationChecks(plan: ExperimentPlan, results: ReadonlyMap<stri
 export interface Judged {
   listing: NormalisedListing;
   match: MatchResult;
+  /** The listing's image URL, if Soldgraph returned one (private review only). */
+  imageUrl: string | null;
+}
+
+/** An https image URL from a raw Soldgraph row, if it has one. */
+export function rowImageUrl(raw: Record<string, unknown>): string | null {
+  for (const k of ["image", "image_url", "imageUrl", "thumbnail", "thumbnail_url", "img", "picture"]) {
+    let v: unknown = raw[k];
+    if (Array.isArray(v)) v = v[0];
+    if (v && typeof v === "object") v = (v as Record<string, unknown>).url ?? (v as Record<string, unknown>).imageUrl;
+    if (typeof v === "string" && /^https:\/\/[^\s"'<>]+$/i.test(v)) return v;
+  }
+  return null;
 }
 
 export interface PinOutcome {
@@ -121,6 +134,8 @@ export interface PinOutcome {
   rawRows: number;
   uniqueListings: number;
   accepted: Judged[];
+  /** Listings the matcher rejected (adapter rejections have no listing and are not here). */
+  rejectedListings: Judged[];
   validSales: number;
   rejected: Record<string, number>;
   nearMisses: number;
@@ -145,6 +160,7 @@ export function evaluatePin(pin: SamplePin, s: Scenario, rows: ScenarioRows, now
   const bump = (r: string) => (rejected[r] = (rejected[r] ?? 0) + 1);
   const seen = new Set<string>();
   const accepted: Judged[] = [];
+  const rejectedListings: Judged[] = [];
   let nearMisses = 0;
   for (const raw of rows.rows) {
     if (!isRawRow(raw)) {
@@ -162,8 +178,10 @@ export function evaluatePin(pin: SamplePin, s: Scenario, rows: ScenarioRows, now
     }
     seen.add(out.externalId);
     const match = matchListing(pin.pin, out.title, { mode: "v2", lang: "en" });
-    if (match.accepted) accepted.push({ listing: out, match });
+    const imageUrl = rowImageUrl(raw);
+    if (match.accepted) accepted.push({ listing: out, match, imageUrl });
     else {
+      rejectedListings.push({ listing: out, match, imageUrl });
       bump(match.rejectionReason ?? "unknown");
       if (match.rejectionReason && NEAR_MISS_REASONS.has(match.rejectionReason)) nearMisses += 1;
     }
@@ -178,6 +196,7 @@ export function evaluatePin(pin: SamplePin, s: Scenario, rows: ScenarioRows, now
     rawRows: rows.rows.length,
     uniqueListings: seen.size,
     accepted,
+    rejectedListings,
     validSales: accepted.filter(a => a.listing.price !== null).length,
     rejected,
     nearMisses,
@@ -264,9 +283,14 @@ export function pairedComparison(xs: readonly number[], ys: readonly number[], s
 // ─── Validation (manual accuracy) ────────────────────────────────────────────
 
 export const VALIDATION_COLUMNS = [
-  "id", "scenarios", "pinhunt_id", "market", "pin_title", "pin_set", "pin_origin", "pin_edition", "pin_le_size", "pin_year",
-  "pin_image_url", "listing_title", "listing_price", "currency", "sold_date", "listing_url", "judgement", "notes",
+  "id", "decision", "reason", "score", "scenarios", "pinhunt_id", "market", "pin_title", "pin_set", "pin_origin", "pin_edition",
+  "pin_le_size", "pin_year", "pin_image_url", "listing_title", "listing_price", "currency", "sold_date", "listing_country",
+  "condition", "listing_image_url", "listing_url", "judgement", "notes",
 ] as const;
+
+/** Default validation sample: accepted listings (false positives) and rejected ones (false negatives). */
+export const VALIDATION_ACCEPTED = 150;
+export const VALIDATION_REJECTED = 100;
 
 export function toCsv(rows: ReadonlyArray<ReadonlyArray<string | number | null | undefined>>): string {
   const cell = (v: string | number | null | undefined) => {
@@ -310,26 +334,16 @@ export function parseCsv(text: string): string[][] {
 
 export const validationId = (pinhuntId: string, externalId: string) => `${pinhuntId}|${externalId}`;
 
-/**
- * A seeded sample of accepted listings, round-robin across scenarios, one
- * row per (pin, listing) whichever scenarios found it, so one judgement
- * covers every scenario containing it.
- */
-export function validationSample(outcomes: readonly PinOutcome[], pins: ReadonlyMap<string, SamplePin>, seed: string, total = 150): string[][] {
-  const byId = new Map<string, { o: PinOutcome; a: Judged; scenarios: Set<Scenario> }>();
-  const perScenario = new Map<Scenario, string[]>();
-  for (const o of outcomes) {
-    for (const a of o.accepted) {
-      const id = validationId(o.pinhuntId, a.listing.externalId);
-      const cur = byId.get(id);
-      if (cur) cur.scenarios.add(o.scenario);
-      else byId.set(id, { o, a, scenarios: new Set([o.scenario]) });
-      perScenario.set(o.scenario, [...(perScenario.get(o.scenario) ?? []), id]);
-    }
-  }
-  const queues = SCENARIOS.map(s => seededShuffle([...new Set(perScenario.get(s) ?? [])].sort(), `${seed}|validation|${s}`));
+interface Candidate {
+  o: PinOutcome;
+  a: Judged;
+  decision: "accepted" | "rejected";
+  scenarios: Set<Scenario>;
+}
+
+/** Round-robin over seeded queues until `total` distinct ids are taken (ids already in `taken` are skipped). */
+function roundRobin(queues: string[][], total: number, taken: Set<string>): string[] {
   const chosen: string[] = [];
-  const taken = new Set<string>();
   for (let progressed = true; progressed && chosen.length < total;) {
     progressed = false;
     for (const q of queues) {
@@ -342,18 +356,82 @@ export function validationSample(outcomes: readonly PinOutcome[], pins: Readonly
       if (chosen.length >= total) break;
     }
   }
+  return chosen;
+}
+
+/** Every matched listing, once per (pin, listing), with the scenarios that found it. */
+function validationCandidates(outcomes: readonly PinOutcome[]): Map<string, Candidate> {
+  const byId = new Map<string, Candidate>();
+  for (const o of outcomes) {
+    for (const [decision, list] of [["accepted", o.accepted], ["rejected", o.rejectedListings]] as const) {
+      for (const a of list) {
+        const id = validationId(o.pinhuntId, a.listing.externalId);
+        const cur = byId.get(id);
+        if (cur) cur.scenarios.add(o.scenario);
+        else byId.set(id, { o, a, decision, scenarios: new Set([o.scenario]) });
+      }
+    }
+  }
+  return byId;
+}
+
+/**
+ * A seeded validation sample, one row per (pin, listing) whichever scenarios
+ * found it, so one judgement covers every scenario containing it:
+ *   - accepted listings, round-robin across scenarios (false positives);
+ *   - rejected listings, round-robin across (rejection reason, scenario)
+ *     strata (false negatives).
+ * The matcher's decision depends only on the pin and the title, so it is the
+ * same in every scenario that found the listing.
+ */
+export function validationItems(
+  outcomes: readonly PinOutcome[], seed: string,
+  opts: { accepted?: number; rejected?: number } = {},
+): Candidate[] {
+  const byId = validationCandidates(outcomes);
+  const strata = new Map<string, Set<string>>();
+  for (const o of outcomes) {
+    for (const a of o.accepted) {
+      const k = `accepted|${o.scenario}`;
+      strata.set(k, (strata.get(k) ?? new Set()).add(validationId(o.pinhuntId, a.listing.externalId)));
+    }
+    for (const a of o.rejectedListings) {
+      const k = `rejected|${a.match.rejectionReason ?? "unknown"}|${o.scenario}`;
+      strata.set(k, (strata.get(k) ?? new Set()).add(validationId(o.pinhuntId, a.listing.externalId)));
+    }
+  }
+  const queuesFor = (prefix: string) =>
+    [...strata.keys()].filter(k => k.startsWith(prefix)).sort().map(k => seededShuffle([...strata.get(k)!].sort(), `${seed}|validation|${k}`));
+  const taken = new Set<string>();
+  const acc = roundRobin(queuesFor("accepted|"), opts.accepted ?? VALIDATION_ACCEPTED, taken);
+  const rej = roundRobin(queuesFor("rejected|"), opts.rejected ?? VALIDATION_REJECTED, taken);
+  return [...acc, ...rej].map(id => byId.get(id)!);
+}
+
+/** validation.csv rows (header first) for the items. */
+export function validationRows(items: readonly Candidate[], pins: ReadonlyMap<string, SamplePin>): string[][] {
   const rows: string[][] = [[...VALIDATION_COLUMNS]];
-  for (const id of chosen) {
-    const { o, a, scenarios } = byId.get(id)!;
-    const p: CataloguePin | undefined = pins.get(o.pinhuntId)?.pin;
+  for (const { o, a, decision, scenarios } of items) {
+    const sp = pins.get(o.pinhuntId);
+    const p: CataloguePin | undefined = sp?.pin;
     rows.push([
-      id, [...scenarios].sort().join(" "), o.pinhuntId, pins.get(o.pinhuntId)?.market ?? "", p?.title ?? "", p?.collection ?? "",
+      validationId(o.pinhuntId, a.listing.externalId), decision, decision === "rejected" ? (a.match.rejectionReason ?? "unknown") : "",
+      a.match.score.toFixed(2), [...scenarios].sort().join(" "), o.pinhuntId, sp?.market ?? "", p?.title ?? "", p?.collection ?? "",
       p?.origin ?? "", p?.edition ?? "", p?.limitedEditionSize != null ? String(p.limitedEditionSize) : "",
-      p?.releaseYear != null ? String(p.releaseYear) : "", p?.imageUrl ?? "", a.listing.title,
-      a.listing.price !== null ? String(a.listing.price) : "", a.listing.currency, a.listing.soldDate ?? "", a.listing.url ?? "", "", "",
+      p?.releaseYear != null ? String(p.releaseYear) : "", p?.imageUrl || sp?.referenceImageUrl || "", a.listing.title,
+      a.listing.price !== null ? String(a.listing.price) : "", a.listing.currency, a.listing.soldDate ?? "",
+      a.listing.itemCountry ?? "", a.listing.condition ?? "", a.imageUrl ?? "", a.listing.url ?? "", "", "",
     ]);
   }
   return rows;
+}
+
+/** The validation sheet: accepted and rejected listings (see validationItems). */
+export function validationSample(
+  outcomes: readonly PinOutcome[], pins: ReadonlyMap<string, SamplePin>, seed: string,
+  opts: { accepted?: number; rejected?: number } = {},
+): string[][] {
+  return validationRows(validationItems(outcomes, seed, opts), pins);
 }
 
 export type Judgement = "correct" | "wrong" | "unsure";
@@ -421,6 +499,59 @@ export interface ScenarioStats {
   accuracyByBand: Partial<Record<ConfidenceBand, Accuracy>>;
   accurateMedHigh: number | null;
   creditsPerAccurateMedHigh: number | null;
+  /** Accepted but judged wrong. */
+  falsePositive: ErrorRate | null;
+  /** Rejected but judged correct, overall and by rejection reason. */
+  falseNegative: (ErrorRate & { byReason: Record<string, ErrorRate>; estimatedListings: number | null }) | null;
+  /** Pins with no valid sale that a false negative would give one. */
+  fnCoverage: { pinsWithoutSale: number; observedGain: number; expectedGain: number | null } | null;
+  /** Pins whose valuation is backed by judged-correct accepted sales (see accuratePins). */
+  accurate: AccuratePins | null;
+}
+
+export interface ErrorRate {
+  judged: number;
+  errors: number;
+  rate: number | null;
+}
+
+/**
+ * Accurately valued pins, two ways:
+ *   validated  band ≥ the threshold, ≥1 accepted sale judged correct and none judged wrong
+ *              (a lower bound: only sampled listings are judged);
+ *   estimated  pins in the band × precision of accepted listings in that band.
+ * "Any band" = low, medium or high (a value is shown); "medium/high" = confident values.
+ */
+export interface AccuratePins {
+  medHighValidated: number;
+  anyValidated: number;
+  medHighEstimated: number | null;
+  anyEstimated: number | null;
+}
+
+function errorRate(ids: Iterable<string>, judgements: ReadonlyMap<string, Judgement>, errorIs: Judgement): ErrorRate {
+  let judged = 0;
+  let errors = 0;
+  for (const id of new Set(ids)) {
+    const j = judgements.get(id);
+    if (j === "correct" || j === "wrong") {
+      judged += 1;
+      if (j === errorIs) errors += 1;
+    }
+  }
+  return { judged, errors, rate: judged ? errors / judged : null };
+}
+
+/** False-negative rate per rejection reason, pooled over every scenario (the decision depends only on pin and title). */
+export function fnRateByReason(outcomes: readonly PinOutcome[], judgements: ReadonlyMap<string, Judgement>): Record<string, ErrorRate> {
+  const ids = new Map<string, Set<string>>();
+  for (const o of outcomes) {
+    for (const a of o.rejectedListings) {
+      const r = a.match.rejectionReason ?? "unknown";
+      ids.set(r, (ids.get(r) ?? new Set()).add(validationId(o.pinhuntId, a.listing.externalId)));
+    }
+  }
+  return Object.fromEntries([...ids].map(([r, set]) => [r, errorRate(set, judgements, "correct")]));
 }
 
 export function scenarioStats(s: Scenario, outcomes: readonly PinOutcome[], judgements?: ReadonlyMap<string, Judgement>): ScenarioStats {
@@ -437,13 +568,72 @@ export function scenarioStats(s: Scenario, outcomes: readonly PinOutcome[], judg
   let accuracy: Accuracy | null = null;
   const accuracyByBand: Partial<Record<ConfidenceBand, Accuracy>> = {};
   let accurateMedHigh: number | null = null;
+  let falsePositive: ScenarioStats["falsePositive"] = null;
+  let falseNegative: ScenarioStats["falseNegative"] = null;
+  let fnCoverage: ScenarioStats["fnCoverage"] = null;
+  let accurate: AccuratePins | null = null;
   if (judgements && judgements.size) {
-    const idsOf = (list: readonly PinOutcome[]) => list.flatMap(o => o.accepted.map(a => validationId(o.pinhuntId, a.listing.externalId)));
+    const vid = (o: PinOutcome, a: Judged) => validationId(o.pinhuntId, a.listing.externalId);
+    const idsOf = (list: readonly PinOutcome[]) => list.flatMap(o => o.accepted.map(a => vid(o, a)));
     accuracy = accuracyOf(idsOf(ok), judgements);
     for (const b of ["low", "medium", "high"] as const) accuracyByBand[b] = accuracyOf(idsOf(ok.filter(o => o.band === b)), judgements);
-    const mh = accuracyOf(idsOf(ok.filter(o => o.band === "medium" || o.band === "high")), judgements);
+    const isMH = (o: PinOutcome) => o.band === "medium" || o.band === "high";
+    const isAny = (o: PinOutcome) => o.band !== "insufficient";
+    const mh = accuracyOf(idsOf(ok.filter(isMH)), judgements);
+    const anyAcc = accuracyOf(idsOf(ok.filter(isAny)), judgements);
     const p = mh.precision ?? accuracy.precision;
     accurateMedHigh = p === null ? null : medHigh * p;
+
+    falsePositive = errorRate(idsOf(ok), judgements, "wrong");
+    const byReason = fnRateByReason(outcomes, judgements);
+    const rejIds = ok.flatMap(o => o.rejectedListings.map(a => vid(o, a)));
+    const fn = errorRate(rejIds, judgements, "correct");
+    // Weighted by this scenario's own rejection mix, since the sample is stratified by reason.
+    let est = 0;
+    let estKnown = false;
+    for (const o of ok) {
+      for (const a of o.rejectedListings) {
+        const r = byReason[a.match.rejectionReason ?? "unknown"]?.rate;
+        if (r !== null && r !== undefined) {
+          est += r;
+          estKnown = true;
+        }
+      }
+    }
+    falseNegative = { ...fn, byReason, estimatedListings: estKnown ? est : null };
+
+    const noSale = ok.filter(o => o.validSales === 0);
+    let observedGain = 0;
+    let expectedGain = 0;
+    let expectedKnown = false;
+    for (const o of noSale) {
+      const priced = o.rejectedListings.filter(a => a.listing.price !== null);
+      if (priced.some(a => judgements.get(vid(o, a)) === "correct")) observedGain += 1;
+      let pNone = 1;
+      for (const a of priced) {
+        const j = judgements.get(vid(o, a));
+        const r = j === "correct" ? 1 : j === "wrong" ? 0 : byReason[a.match.rejectionReason ?? "unknown"]?.rate;
+        if (r !== null && r !== undefined) {
+          pNone *= 1 - r;
+          expectedKnown = true;
+        }
+      }
+      expectedGain += 1 - pNone;
+    }
+    fnCoverage = { pinsWithoutSale: noSale.length, observedGain, expectedGain: expectedKnown ? expectedGain : null };
+
+    const validated = (o: PinOutcome) => {
+      const js = o.accepted.filter(a => a.listing.price !== null).map(a => judgements.get(vid(o, a)));
+      return js.includes("correct") && !js.includes("wrong");
+    };
+    const anyBand = bands.low + medHigh;
+    const pAny = anyAcc.precision ?? accuracy.precision;
+    accurate = {
+      medHighValidated: ok.filter(o => isMH(o) && validated(o)).length,
+      anyValidated: ok.filter(o => isAny(o) && validated(o)).length,
+      medHighEstimated: accurateMedHigh,
+      anyEstimated: pAny === null ? null : anyBand * pAny,
+    };
   }
   return {
     scenario: s,
@@ -471,6 +661,10 @@ export function scenarioStats(s: Scenario, outcomes: readonly PinOutcome[], judg
     accuracyByBand,
     accurateMedHigh,
     creditsPerAccurateMedHigh: accurateMedHigh ? credits / accurateMedHigh : null,
+    falsePositive,
+    falseNegative,
+    fnCoverage,
+    accurate,
   };
 }
 
@@ -625,7 +819,7 @@ export function decide(stats: Record<Scenario, ScenarioStats>, comps: readonly C
   const countWithTitle = results.AB;
   const both = queryAt200 === true && (countWithTitle === true || results.CD === true);
   let pick: string;
-  if ([results.AC, results.BD, results.AB, results.CD].some(v => v === null) && !both) pick = "no final pick yet: fill in validation.csv and re-run analyse";
+  if ([results.AC, results.BD, results.AB, results.CD].some(v => v === null) && !both) pick = "no final pick yet: judge the listings in validation.html, export validation-results.csv and re-run analyse";
   else if (both) pick = "D (enriched query, 200 rows)";
   else if (countWithTitle === true) pick = "B (title query, 200 rows): ship SOLDGRAPH_SOLD_COUNT=200 alone";
   else if (results.AC === true) pick = "C (enriched query, 40 rows)";
@@ -639,7 +833,12 @@ export function decide(stats: Record<Scenario, ScenarioStats>, comps: readonly C
 const fmt = (v: number | null, d = 2) => (v === null ? "n/a" : v.toFixed(d));
 const pct = (n: number, d: number) => (d ? `${((100 * n) / d).toFixed(1)}%` : "n/a");
 
-export function formatReport(a: Analysis, meta: { plan: ExperimentPlan; sampleSource: string; generatedAt: string }): string {
+export interface CostRate {
+  label: string;
+  usdPerCredit: number;
+}
+
+export function formatReport(a: Analysis, meta: { plan: ExperimentPlan; sampleSource: string; generatedAt: string; rates?: readonly CostRate[] }): string {
   const L: string[] = [];
   const S = a.stats;
   L.push(`# Valuation search experiment: results`, "");
@@ -671,7 +870,42 @@ export function formatReport(a: Analysis, meta: { plan: ExperimentPlan; sampleSo
   row("Precision (manual)", s => (s.accuracy?.precision != null ? `${(s.accuracy.precision * 100).toFixed(1)}% of ${s.accuracy.judged}` : "pending"));
   row("Precision low / medium / high", s => (["low", "medium", "high"] as const).map(b => (s.accuracyByBand[b]?.precision != null ? `${(s.accuracyByBand[b]!.precision! * 100).toFixed(0)}%` : "–")).join(" / "));
   row("Credits per ACCURATE medium/high", s => fmt(s.creditsPerAccurateMedHigh));
+  row("False positives (accepted, judged wrong)", s => (s.falsePositive?.rate != null ? `${(s.falsePositive.rate * 100).toFixed(1)}% of ${s.falsePositive.judged}` : "pending"));
+  row("False negatives (rejected, judged correct)", s => (s.falseNegative?.rate != null ? `${(s.falseNegative.rate * 100).toFixed(1)}% of ${s.falseNegative.judged}` : "pending"));
+  row("Est. wrongly rejected listings (reason-weighted)", s => fmt(s.falseNegative?.estimatedListings ?? null, 1));
+  row("Pins with no sale a false negative would value (seen / expected)", s => (s.fnCoverage ? `${s.fnCoverage.observedGain} / ${fmt(s.fnCoverage.expectedGain, 1)} of ${s.fnCoverage.pinsWithoutSale}` : "pending"));
   L.push("");
+  L.push("## Cost per accurately valued pin", "");
+  L.push(
+    "Credits are each scenario's own (as if run alone). **Validated** = pins whose value has ≥1 accepted sale judged correct and none judged wrong (a lower bound: only sampled listings are judged). **Estimated** = pins in the band × precision of their accepted listings.",
+    "",
+  );
+  const rates = meta.rates ?? [];
+  L.push(`| | A | B | C | D |`, "|---|---|---|---|---|");
+  const per = (credits: number, n: number | null | undefined) => (n ? credits / n : null);
+  const costCells = (pick: (s: ScenarioStats) => number | null | undefined) => {
+    row(`… pins`, s => fmt(pick(s) ?? null, 1));
+    row(`… credits per pin`, s => fmt(per(s.credits, pick(s))));
+    for (const r of rates) row(`… $ per pin at ${r.label}`, s => { const c = per(s.credits, pick(s)); return c === null ? "n/a" : `$${(c * r.usdPerCredit).toFixed(4)}`; });
+  };
+  L.push("| **Medium/high, validated** | | | | |");
+  costCells(s => s.accurate?.medHighValidated);
+  L.push("| **Medium/high, estimated** | | | | |");
+  costCells(s => s.accurate?.medHighEstimated);
+  L.push("| **Any band, validated** | | | | |");
+  costCells(s => s.accurate?.anyValidated);
+  L.push("| **Any band, estimated** | | | | |");
+  costCells(s => s.accurate?.anyEstimated);
+  if (rates.length) {
+    L.push("", "Credits alone, in dollars: " + SCENARIOS.map(sc => `${sc} ${rates.map(r => `$${(S[sc].credits * r.usdPerCredit).toFixed(2)} (${r.label})`).join(" / ")}`).join("; "));
+  }
+  L.push("");
+  const fnReasons = Object.entries(SCENARIOS.map(sc => S[sc].falseNegative?.byReason).find(Boolean) ?? {}).filter(([, v]) => v.judged > 0);
+  if (fnReasons.length) {
+    L.push("## False negatives by rejection reason (all scenarios)", "", "| Reason | Judged | Judged correct | Rate |", "|---|---|---|---|");
+    for (const [r, v] of fnReasons.sort(([, x], [, y]) => y.judged - x.judged)) L.push(`| ${r} | ${v.judged} | ${v.errors} | ${v.rate === null ? "n/a" : `${(v.rate * 100).toFixed(1)}%`} |`);
+    L.push("");
+  }
   L.push("## Rejection reasons", "");
   const reasons = [...new Set(SCENARIOS.flatMap(s => Object.keys(S[s].rejectionReasons)))].sort((x, y) => (S.A.rejectionReasons[y] ?? 0) - (S.A.rejectionReasons[x] ?? 0));
   L.push("| Reason | A | B | C | D |", "|---|---|---|---|---|");

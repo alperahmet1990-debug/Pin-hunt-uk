@@ -39,10 +39,12 @@ describe("experiment.mjs", () => {
     expect(insideRepo(path.join(os.tmpdir(), "pinhunt-valx"))).toBe(false);
   });
 
-  it("plan --fixture prints both totals with no network", () => {
+  it("plan --fixture leads with full mode, then the derive alternative, with no network", () => {
     const r = runCli(["plan", "--fixture"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/250 pins/);
+    expect(r.stdout.indexOf("FULL MODE (the default)")).toBeGreaterThan(0);
+    expect(r.stdout.indexOf("FULL MODE")).toBeLessThan(r.stdout.indexOf("--derive-40-from-200"));
     expect(r.stdout).toMatch(/full\s+worst case\s+\d+/);
     expect(r.stdout).toMatch(/derived\s+worst case\s+\d+/);
   }, 60_000);
@@ -59,7 +61,29 @@ describe("experiment.mjs", () => {
     expect(r.stderr).toMatch(/--execute/);
     expect(r.stderr).toMatch(/--approved-by/);
     expect(r.stderr).toMatch(/usage/);
-    expect(fs.existsSync(path.join(out, "results.jsonl"))).toBe(false);
+    expect(fs.existsSync(path.join(out, "ledger.jsonl"))).toBe(false);
+    fs.rmSync(out, { recursive: true, force: true });
+  }, 60_000);
+
+  it("record-usage (default) writes guarded SQL and nothing else", () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "valx-test-"));
+    const at = "2026-12-11T12:00:00.000Z";
+    const lines = [
+      { type: "intent", at, key: "k1", scenarios: ["A"], pinhuntIds: ["PHUK-1"], country: "us", q: "q", count: null, page: 1, idempotencyKey: "11111111-aaaa" },
+      { type: "done", at, key: "k1", idempotencyKey: "11111111-aaaa", credits: 1, result: { ok: true } },
+      { type: "intent", at, key: "k2", scenarios: ["B"], pinhuntIds: ["PHUK-1"], country: "us", q: "q", count: 200, page: 1, idempotencyKey: "22222222-bbbb" },
+    ];
+    fs.writeFileSync(path.join(out, "ledger.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const r = runCli(["record-usage", "--out", out]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/2026-12: 2 credits over 2 requests/);
+    expect(r.stdout).toMatch(/DRY RUN: nothing written/);
+    const sql = fs.readFileSync(path.join(out, "record-usage.production.sql"), "utf8");
+    expect(sql).toMatch(/pinhunt-staging-marker/);
+    expect(sql).toMatch(/valx-1118:11111111-aaaa:2026-12:2/);
+    const w = runCli(["record-usage", "--out", out, "--write"]);
+    expect(w.status).toBe(2);
+    expect(w.stderr).toMatch(/--approved-by/);
     fs.rmSync(out, { recursive: true, force: true });
   }, 60_000);
 

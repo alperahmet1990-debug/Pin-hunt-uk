@@ -10,8 +10,12 @@ export * from "./core";
 export * from "./sample";
 export * from "./runner";
 export * from "./analyse";
+export * from "./ledger";
+export * from "./server-usage";
+export * from "./validation-page";
 export { fixtureSample } from "./fixture";
 export { createSoldgraphClient, InMemoryUsageStore, monthOf } from "../../soldgraph/client";
+export { SupabaseUsageStore } from "../../soldgraph/supabase-usage-store";
 
 /** sample.csv for the maintainer to eyeball: one row per pin with the A/C queries. */
 export function sampleCsvRows(sample: SampleFile): string[][] {

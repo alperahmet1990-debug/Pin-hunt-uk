@@ -1,10 +1,11 @@
 /**
  * Experiment execution (#1118 part 3). Sends the planned Soldgraph searches
  * through the existing client (its budget accounting, limiter, retries and
- * idempotency keys), at most 2 at a time, and hands every result to
- * `record` (the CLI appends it to a private file). Writes nothing to any
- * database: the client is built with an in-memory usage store whose hard
- * stop is --max-credits.
+ * idempotency keys), at most 2 at a time. Every request is written to the
+ * crash-safe ledger (ledger.ts) as an intent before it is sent and as done
+ * after; the ledger is where results and cumulative spend live. Writes
+ * nothing to any database: the client is built with an in-memory usage
+ * store whose hard stop is what --max-credits leaves.
  *
  * First searches run first (200-row before 40-row); fallbacks are only
  * queued once the first searches are done, and only for queries whose first
@@ -15,6 +16,7 @@ import { BudgetExceededError, ProviderDisabledError, ProviderUnavailableError } 
 import type { SoldgraphClient } from "../../soldgraph/client";
 import { SOLDGRAPH_EBAY_SOLD_ROUTE, EBAY_SOLD_ITEM_LOCATION } from "../adapters/soldgraph-ebay-sold";
 import { CallScheduler, MAX_CONCURRENCY, callKey, type ExperimentPlan, type PlannedCall, type Scenario } from "./core";
+import type { Ledger, LedgerState } from "./ledger";
 
 export interface CallResult {
   key: string;
@@ -38,10 +40,14 @@ export interface CallResult {
   cacheHit: boolean | null;
 }
 
-/** Fields never kept from a provider row (images, seller details). */
-const DROP_ROW_KEY = /image|img|photo|thumb|picture|seller|feedback|username|store_name/i;
+/**
+ * Fields never kept from a provider row: seller details. Listing image URLs
+ * ARE kept, for the maintainer's private validation page only (RIGHTS.md
+ * allows private review); results stay in --out, outside the repository.
+ */
+const DROP_ROW_KEY = /seller|feedback|username|store_name/i;
 
-/** A raw row without image or seller fields (the adapter never reads them). */
+/** A raw row without seller fields (the adapter never reads them). */
 export function sanitiseRow(row: unknown): Record<string, unknown> {
   if (typeof row !== "object" || row === null || Array.isArray(row)) return {};
   return Object.fromEntries(Object.entries(row as Record<string, unknown>).filter(([k]) => !DROP_ROW_KEY.test(k)));
@@ -111,17 +117,22 @@ export interface RunDeps {
   client: SoldgraphClient;
   now(): number;
   sleep(ms: number): Promise<void>;
-  record(r: CallResult): Promise<void>;
+  /** Crash-safe record of every request (ledger.ts). The single source of results and spend. */
+  ledger: Ledger;
+  /** A fresh Idempotency-Key for a new request. */
+  newKey(): string;
+  /** Credits the client counted for a key (its usage store), if known. */
+  creditsFor?(idempotencyKey: string): number | null;
   observed?(key: string): boolean | null;
   log?(line: string): void;
 }
 
 export interface RunOptions {
-  /** Never send more than this many requests (the client's hard stop is set to it too). */
+  /** Cumulative cap across every run on this ledger: spent (ledger) + 1 must fit before each new request. */
   maxCredits: number;
   concurrency?: number;
-  /** Results already on file (a resumed run): not sent again. */
-  previous?: ReadonlyMap<string, CallResult>;
+  /** Re-send intents with no done entry, under their recorded Idempotency-Key. */
+  retryUnconfirmed?: boolean;
   /** Stop after this many consecutive failed searches. */
   maxConsecutiveFailures?: number;
 }
@@ -131,8 +142,14 @@ export interface RunSummary {
   ok: number;
   failed: number;
   reused: number;
+  /** Retries of unconfirmed intents (same Idempotency-Key). */
+  retried: number;
+  /** Unconfirmed intents left alone (counted as spent; see --retry-unconfirmed). */
+  unconfirmedSkipped: number;
   fallbacksNeeded: number;
   fallbacksSkipped: number;
+  /** Ledger total after the run, all runs included. */
+  creditsSpent: number;
   stoppedBy?: "budget" | "quota" | "disabled" | "cap" | "failures";
 }
 
@@ -147,29 +164,67 @@ export function neededFallbacks(plan: ExperimentPlan, results: ReadonlyMap<strin
   return out;
 }
 
+/** Planned calls a run may still send (worst case: every fallback): no ok result, and not left unconfirmed. */
+export function remainingCalls(plan: ExperimentPlan, state: Pick<LedgerState, "results" | "unconfirmed">, retryUnconfirmed: boolean): PlannedCall[] {
+  return plan.calls.filter(c => state.results.get(c.key)?.ok !== true && (retryUnconfirmed || !state.unconfirmed.has(c.key)));
+}
+
+/**
+ * Credits for a finished attempt: the client's own count when known; else 0
+ * only when no request can have left (budget refusal, kill switch), 1 otherwise.
+ */
+export function attemptCredits(err: unknown, fromClient: number | null | undefined): number {
+  if (typeof fromClient === "number" && fromClient >= 0) return fromClient;
+  if (err instanceof BudgetExceededError || err instanceof ProviderDisabledError) return 0;
+  return 1;
+}
+
 export async function runExperiment(plan: ExperimentPlan, deps: RunDeps, opts: RunOptions): Promise<RunSummary> {
   const log = deps.log ?? (() => {});
+  const ledger = deps.ledger;
   const concurrency = Math.max(1, Math.min(MAX_CONCURRENCY, opts.concurrency ?? MAX_CONCURRENCY));
-  const results = new Map<string, CallResult>(opts.previous ?? []);
-  const done = (c: PlannedCall) => results.get(c.key)?.ok === true;
-  const summary: RunSummary = { sent: 0, ok: 0, failed: 0, reused: 0, fallbacksNeeded: 0, fallbacksSkipped: 0 };
+  const done = (c: PlannedCall) => ledger.state.results.get(c.key)?.ok === true;
+  const unconfirmedAtStart = new Map(ledger.state.unconfirmed);
+  const summary: RunSummary = {
+    sent: 0, ok: 0, failed: 0, reused: 0, retried: 0, unconfirmedSkipped: 0,
+    fallbacksNeeded: 0, fallbacksSkipped: 0, creditsSpent: ledger.state.spent,
+  };
   let consecutiveFailures = 0;
   const maxFailures = opts.maxConsecutiveFailures ?? 10;
 
-  const first = plan.calls.filter(c => !c.conditional);
+  // Left alone unless --retry-unconfirmed: they are spent, and their outcome is unknown.
+  const skip = (c: PlannedCall) => done(c) || (!opts.retryUnconfirmed && unconfirmedAtStart.has(c.key));
   summary.reused = plan.calls.filter(done).length;
-  const scheduler = new CallScheduler(first.filter(c => !done(c)));
-  // A resumed run keeps the spacing from what was already sent.
+  summary.unconfirmedSkipped = opts.retryUnconfirmed ? 0 : plan.calls.filter(c => !done(c) && unconfirmedAtStart.has(c.key)).length;
+
+  const first = plan.calls.filter(c => !c.conditional);
+  const scheduler = new CallScheduler(first.filter(c => !skip(c)));
+  // A resumed run keeps the spacing from what was already sent (or may have been).
   for (const c of plan.calls) {
-    const prev = results.get(c.key);
-    if (prev) scheduler.markSent(c, Date.parse(prev.startedAt));
+    const prev = ledger.state.results.get(c.key);
+    const intent = unconfirmedAtStart.get(c.key);
+    const at = prev ? Date.parse(prev.startedAt) : intent ? Date.parse(intent.at) : NaN;
+    if (Number.isFinite(at)) scheduler.markSent(c, at);
   }
 
   async function send(c: PlannedCall): Promise<void> {
+    const pending = opts.retryUnconfirmed ? unconfirmedAtStart.get(c.key) : undefined;
+    const idempotencyKey = pending?.idempotencyKey ?? deps.newKey();
     const started = deps.now();
+    if (pending) {
+      unconfirmedAtStart.delete(c.key);
+      summary.retried += 1;
+    } else {
+      // Durable before anything leaves this machine.
+      ledger.intent({
+        key: c.key, scenarios: c.scenarios, pinhuntIds: c.pinhuntIds, country: c.country, q: c.q, count: c.count,
+        page: 1, idempotencyKey,
+      }, started);
+    }
     let r: CallResult;
+    let error: unknown = null;
     try {
-      const res = await deps.client.search<unknown>(SOLDGRAPH_EBAY_SOLD_ROUTE, searchParams(c), { maxPages: 1 });
+      const res = await deps.client.search<unknown>(SOLDGRAPH_EBAY_SOLD_ROUTE, searchParams(c), { maxPages: 1, idempotencyKey });
       r = {
         ...base(c, started, deps.now()), ok: true, rows: res.rows.map(sanitiseRow), rowCount: res.rows.length,
         truncated: res.truncated, requestIds: res.requestIds, cacheHit: deps.observed?.(c.key) ?? null,
@@ -177,6 +232,7 @@ export async function runExperiment(plan: ExperimentPlan, deps: RunDeps, opts: R
       summary.ok += 1;
       consecutiveFailures = 0;
     } catch (err) {
+      error = err;
       const name = err instanceof Error ? err.name : "Error";
       r = { ...base(c, started, deps.now()), ok: false, error: name, rows: [], rowCount: 0, truncated: false, requestIds: [], cacheHit: null };
       summary.failed += 1;
@@ -186,8 +242,7 @@ export async function runExperiment(plan: ExperimentPlan, deps: RunDeps, opts: R
       else if (err instanceof ProviderDisabledError) summary.stoppedBy ??= "disabled";
       else if (consecutiveFailures >= maxFailures) summary.stoppedBy ??= "failures";
     }
-    results.set(c.key, r);
-    await deps.record(r);
+    ledger.done({ key: c.key, idempotencyKey, credits: attemptCredits(error, deps.creditsFor?.(idempotencyKey)), result: r }, deps.now());
   }
 
   async function drain(s: CallScheduler): Promise<void> {
@@ -200,7 +255,9 @@ export async function runExperiment(plan: ExperimentPlan, deps: RunDeps, opts: R
           await deps.sleep(Math.max(250, n.waitUntil - deps.now()));
           continue;
         }
-        if (summary.sent >= opts.maxCredits) {
+        // A retry re-uses a credit already counted; a new request needs one more.
+        const isRetry = opts.retryUnconfirmed === true && unconfirmedAtStart.has(n.call.key);
+        if (!isRetry && ledger.state.spent + 1 > opts.maxCredits) {
           summary.stoppedBy = "cap";
           return;
         }
@@ -211,17 +268,18 @@ export async function runExperiment(plan: ExperimentPlan, deps: RunDeps, opts: R
     await Promise.all(Array.from({ length: concurrency }, worker));
   }
 
-  log(`first searches: ${scheduler.pending} to send (${summary.reused} already on file)`);
+  log(`first searches: ${scheduler.pending} to send (${summary.reused} already done, ${summary.unconfirmedSkipped} unconfirmed left as spent, ${ledger.state.spent} credits on the ledger)`);
   await drain(scheduler);
   if (!summary.stoppedBy) {
-    const needed = neededFallbacks(plan, results);
-    const fallbacks = plan.calls.filter(c => c.conditional && needed.has(c.key) && !done(c));
+    const needed = neededFallbacks(plan, ledger.state.results);
+    const fallbacks = plan.calls.filter(c => c.conditional && needed.has(c.key) && !skip(c));
     summary.fallbacksNeeded = fallbacks.length;
     summary.fallbacksSkipped = plan.calls.filter(c => c.conditional && !needed.has(c.key)).length;
     log(`fallbacks: ${fallbacks.length} needed, ${summary.fallbacksSkipped} not needed`);
     scheduler.add(fallbacks);
     await drain(scheduler);
   }
+  summary.creditsSpent = ledger.state.spent;
   return summary;
 }
 

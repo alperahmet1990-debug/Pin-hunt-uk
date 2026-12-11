@@ -266,6 +266,32 @@ function withDefaults(o: LoadOptions): Required<LoadOptions> {
   };
 }
 
+/** pin_images.source for Pin & Pop reference pictures (reference only, never shown to collectors). */
+export const PINANDPOP_REFERENCE_SOURCE = "pin_and_pop";
+
+/**
+ * pins.id → Pin & Pop reference image URL for the given pins (select only,
+ * 100 ids per read). For the maintainer's private validation page only.
+ */
+export async function loadReferenceImages(db: ReadDb, uuids: readonly string[]): Promise<Map<string, string>> {
+  const ro = readOnlyDb(db as unknown as object) as unknown as ReadDb;
+  const out = new Map<string, string>();
+  const ids = [...new Set(uuids.filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await ro.from("pin_images")
+      .select("pin_id, image_url")
+      .eq("source", PINANDPOP_REFERENCE_SOURCE)
+      .eq("image_type", "reference")
+      .in("pin_id", ids.slice(i, i + 100));
+    if (error) throw new Error("read pin_images failed");
+    for (const r of data ?? []) {
+      const url = typeof r.image_url === "string" ? r.image_url : "";
+      if (url.startsWith("https://") && !out.has(String(r.pin_id))) out.set(String(r.pin_id), url);
+    }
+  }
+  return out;
+}
+
 /** Full sample: candidates + signals → draw → full catalogue records (production mapping, rowToPin). */
 export async function buildSample(
   db: ReadDb,
@@ -277,11 +303,13 @@ export async function buildSample(
   const { drawn, shortfalls } = drawSample(candidates, signals, opts.seed, opts.allocation);
   const repo = createSupabasePinRepository(ro as never);
   const full = new Map((await repo.getPinsByIds(drawn.map(d => d.light.pinhuntId))).map(p => [p.id, p]));
+  const refs = await loadReferenceImages(ro, drawn.map(d => d.light.uuid));
   const pins: SamplePin[] = drawn
     .filter(d => full.has(d.light.pinhuntId))
     .map(d => ({
       pinhuntId: d.light.pinhuntId, uuid: d.light.uuid, market: d.market, stratum: d.stratum, tags: d.tags,
       searchedBefore: d.searchedBefore, pin: full.get(d.light.pinhuntId)!,
+      ...(refs.has(d.light.uuid) ? { referenceImageUrl: refs.get(d.light.uuid)! } : {}),
     }));
   return {
     sample: { version: 1, seed: opts.seed, createdAt: new Date(opts.now ?? Date.now()).toISOString(), source: opts.source, pins },

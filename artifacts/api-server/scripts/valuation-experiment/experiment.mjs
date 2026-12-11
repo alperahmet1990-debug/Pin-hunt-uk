@@ -3,18 +3,22 @@
  * rows, on one fixed pin sample. See README.md in this folder.
  *
  *   node --env-file=.env.staging scripts/valuation-experiment/experiment.mjs sample --out ~/PinHunt-Private/valx
- *   node scripts/valuation-experiment/experiment.mjs plan --sample ~/PinHunt-Private/valx/sample.json
- *   node scripts/valuation-experiment/experiment.mjs plan --fixture
- *   node --env-file=.env.production scripts/valuation-experiment/experiment.mjs usage --out ~/PinHunt-Private/valx
+ *   node scripts/valuation-experiment/experiment.mjs plan --sample ~/PinHunt-Private/valx/sample.json   (full mode)
+ *   node --env-file=.env.production scripts/valuation-experiment/experiment.mjs usage --out … --production <ref>
  *   node --env-file=.env.production scripts/valuation-experiment/experiment.mjs run --sample … --out … \
- *        [--derive-40-from-200] --execute --approved-by "<name>" --max-credits <N>
- *   node scripts/valuation-experiment/experiment.mjs analyse --sample … --out … [--validation <filled validation.csv>]
+ *        --execute --approved-by "<name>" --max-credits <N> [--retry-unconfirmed] [--derive-40-from-200]
+ *   node scripts/valuation-experiment/experiment.mjs analyse --sample … --out …   (writes validation.html)
+ *   node scripts/valuation-experiment/experiment.mjs record-usage --out …        (prints guarded SQL)
  *
- * Writes nothing to any database: `sample` reads through a client that
- * throws on anything but a select; `run` uses the Soldgraph client with an
- * in-memory budget (hard stop = --max-credits) and writes results only to
- * --out, which must be outside the repository. Keys are never printed.
+ * Writes nothing to any database except `record-usage --write --approved-by
+ * … --production <ref>` (one guarded provider_usage row through the server's
+ * usage store; the SQL path is preferred). `sample`, `usage` and
+ * `reference-images` read through a client that throws on anything but a
+ * select; `run` uses the Soldgraph client with an in-memory budget and a
+ * crash-safe ledger in --out, which must be outside the repository. Keys are
+ * never printed.
  */
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,7 +39,7 @@ const fail = (msg, code = 1) => {
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   const o = { command, flags: new Set(), values: {} };
-  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency"]);
+  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency", "--usd-per-credit", "--target"]);
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (valued.has(a)) {
@@ -75,16 +79,27 @@ function outDir(o, { create = true } = {}) {
 const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 const writeJson = (f, v) => fs.writeFileSync(f, JSON.stringify(v, null, 2) + "\n", { mode: 0o600 });
 
-function readResults(file) {
-  const map = new Map();
-  if (!fs.existsSync(file)) return map;
-  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-    if (!line.trim()) continue;
-    const r = JSON.parse(line);
-    const prev = map.get(r.key);
-    if (!prev || (!prev.ok && r.ok)) map.set(r.key, r);
+const LEDGER = "ledger.jsonl";
+
+/** Guarded, read-only Supabase client: --production <ref> (refuses staging) or the staging guard. */
+async function connect(o, core) {
+  const production = o.values.production;
+  let target;
+  try {
+    target = production ? assertProductionTarget(process.env, production) : assertStagingTarget(process.env);
+  } catch (err) {
+    fail(`[guard] Refusing to run: ${err.message}`);
   }
-  return map;
+  const { createClient } = await import("@supabase/supabase-js");
+  const raw = createClient(target.url, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  try {
+    if (production) await assertNotStagingMarker(raw);
+    else await assertStagingMarker(raw);
+  } catch (err) {
+    fail(`[guard] Refusing to run: ${err.message}`);
+  }
+  say(`[guard] verified ${production ? "PRODUCTION" : "staging"} project ${target.ref}`);
+  return { raw, ro: core.readOnlyDb(raw), production: Boolean(production), ref: target.ref };
 }
 
 async function main() {
@@ -109,27 +124,23 @@ async function main() {
   switch (o.command) {
     case "sample": {
       const out = outDir(o);
-      const production = o.values.production;
-      let target;
-      try {
-        target = production ? assertProductionTarget(process.env, production) : assertStagingTarget(process.env);
-      } catch (err) {
-        fail(`[guard] Refusing to run: ${err.message}`);
-      }
-      const { createClient } = await import("@supabase/supabase-js");
-      const raw = createClient(target.url, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-      try {
-        if (production) await assertNotStagingMarker(raw);
-        else await assertStagingMarker(raw);
-      } catch (err) {
-        fail(`[guard] Refusing to run: ${err.message}`);
-      }
-      say(`[guard] verified ${production ? "PRODUCTION (reads only)" : "staging"} project ${target.ref}`);
+      const { raw, production } = await connect(o, core);
       const { sample, shortfalls } = await core.buildSample(core.readOnlyDb(raw), { seed, source: production ? "production" : "staging", log: say });
       writeJson(path.join(out, "sample.json"), sample);
       fs.writeFileSync(path.join(out, "sample.csv"), core.toCsv(core.sampleCsvRows(sample)), { mode: 0o600 });
       say(`sample: ${sample.pins.length} pins (US ${sample.pins.filter((p) => p.market === "US").length}, UK ${sample.pins.filter((p) => p.market === "UK").length}) → ${out}/sample.json, sample.csv`);
       for (const s of shortfalls) say(`  short: ${s.stratum} wanted ${s.wanted}, got ${s.got}`);
+      return;
+    }
+    case "reference-images": {
+      // For a sample made before reference images were captured: reads them (select only) into --out.
+      const out = outDir(o);
+      const sample = loadSample();
+      const { ro } = await connect(o, core);
+      const refs = await core.loadReferenceImages(ro, sample.pins.map((p) => p.uuid));
+      const byPinhuntId = Object.fromEntries(sample.pins.filter((p) => refs.has(p.uuid)).map((p) => [p.pinhuntId, refs.get(p.uuid)]));
+      writeJson(path.join(out, "reference-images.json"), byPinhuntId);
+      say(`reference images: ${Object.keys(byPinhuntId).length} of ${sample.pins.length} pins → ${out}/reference-images.json`);
       return;
     }
     case "plan": {
@@ -152,9 +163,21 @@ async function main() {
       if (!b.configured && !b.error) fail("SOLDGRAPH_API_KEY is not set");
       const snap = { checkedAt: new Date().toISOString(), ...b };
       delete snap.configured;
+      // The server's own ledger on the same Soldgraph account (selects only).
+      if (o.values.production || o.flags.has("staging")) {
+        const { ro } = await connect(o, core);
+        snap.server = await core.readServerUsage(ro, Date.now());
+      } else {
+        say("server ledger not read: add --production <ref> to compare with the server's provider_usage / provider_budgets");
+      }
       writeJson(path.join(out, "usage.json"), snap);
-      say(`usage: ${JSON.stringify(snap)}`);
-      say(`available requests: ${core.availableRequests(snap) ?? "unknown"} → ${out}/usage.json (valid for 1 hour)`);
+      const planFile = path.join(out, "plan.json");
+      const fullFile = path.join(out, "plan-full.json");
+      const planned = fs.existsSync(planFile) ? readJson(planFile) : fs.existsSync(fullFile) ? readJson(fullFile) : null;
+      const ledger = new core.FileLedger(path.join(out, LEDGER));
+      const remaining = planned ? core.remainingCalls(planned, ledger.state, false).length : null;
+      for (const l of core.formatUsage(b.error ? null : snap, snap.server ?? null, remaining)) say(l);
+      say(`available requests: ${core.availableRequests(snap) ?? "unknown"}; experiment ledger so far ${ledger.state.spent} credits → ${out}/usage.json (valid for 1 hour)`);
       return;
     }
     case "run": {
@@ -162,21 +185,33 @@ async function main() {
       const sample = loadSample();
       if (sample.source === "fixture") fail("run needs a real sample (sample.json from the sample command), not --fixture");
       const mode = o.flags.has("derive-40-from-200") ? "derived" : "full";
+      const retryUnconfirmed = o.flags.has("retry-unconfirmed");
       const plan = core.planExperiment(sample.pins, { mode, seed, verifyPins });
       const usageFile = path.join(out, "usage.json");
       const usage = fs.existsSync(usageFile) ? readJson(usageFile) : null;
       const maxCredits = o.values["max-credits"] !== undefined && /^\d+$/.test(o.values["max-credits"]) ? Number(o.values["max-credits"]) : null;
+      let ledger;
+      try {
+        ledger = new core.FileLedger(path.join(out, LEDGER));
+      } catch (err) {
+        fail(`run refused: ${err.message}`, 2);
+      }
+      const toSend = core.remainingCalls(plan, ledger.state, retryUnconfirmed);
+      // Retries of unconfirmed intents re-use a credit already counted.
+      const newSends = toSend.filter((c) => !(retryUnconfirmed && ledger.state.unconfirmed.has(c.key))).length;
       const refusals = core.runGateRefusals({
         execute: o.flags.has("execute"),
         approvedBy: o.values["approved-by"] ?? null,
         maxCredits,
         plannedWorstCase: plan.totals.worstCase,
+        alreadySpent: ledger.state.spent,
+        remainingWorstCase: newSends,
         usage,
         now: Date.now(),
         apiKeyPresent: Boolean(process.env.SOLDGRAPH_API_KEY),
         outInsideRepo: insideRepo(out),
       });
-      say(`plan (${mode}): worst case ${plan.totals.worstCase} requests, expected ≈ ${plan.totals.expected}`);
+      say(`plan (${mode}): worst case ${plan.totals.worstCase} requests, expected ≈ ${plan.totals.expected}; ledger ${ledger.state.spent} credits spent, ${ledger.state.unconfirmed.size} unconfirmed; up to ${newSends} new requests to send`);
       if (refusals.length) fail(`run refused, nothing was sent:\n  - ${refusals.join("\n  - ")}`, 2);
 
       const planFile = path.join(out, "plan.json");
@@ -184,13 +219,13 @@ async function main() {
         fail("plan.json in --out is from a different sample, seed or mode: use a new --out folder", 2);
       }
       writeJson(planFile, plan);
-      fs.appendFileSync(path.join(out, "approvals.jsonl"), JSON.stringify({ at: new Date().toISOString(), approvedBy: o.values["approved-by"], maxCredits, mode, worstCase: plan.totals.worstCase }) + "\n", { mode: 0o600 });
+      fs.appendFileSync(path.join(out, "approvals.jsonl"), JSON.stringify({ at: new Date().toISOString(), approvedBy: o.values["approved-by"], maxCredits, mode, worstCase: plan.totals.worstCase, spentBefore: ledger.state.spent, retryUnconfirmed }) + "\n", { mode: 0o600 });
 
-      const resultsFile = path.join(out, "results.jsonl");
-      const previous = readResults(resultsFile);
+      // Defence in depth: the client's own hard stop is what the ledger leaves (plus re-sent unconfirmed ones).
       const store = new core.InMemoryUsageStore();
       const now = Date.now();
-      for (const m of [core.monthOf(now), core.monthOf(now + 32 * 86_400_000)]) store.setBudget(m, { limitCredits: maxCredits, hardStop: true });
+      const clientLimit = Math.max(0, maxCredits - ledger.state.spent) + (retryUnconfirmed ? ledger.state.unconfirmed.size : 0);
+      for (const m of [core.monthOf(now), core.monthOf(now + 32 * 86_400_000)]) store.setBudget(m, { limitCredits: clientLimit, hardStop: true });
       const observing = core.observingFetch(fetch);
       const silent = { info() {}, warn() {}, error() {} };
       // The run's own client: explicit key and enabled flag, nothing read from or written to SOLDGRAPH_ENABLED.
@@ -205,16 +240,20 @@ async function main() {
       const concurrency = Math.min(core.MAX_CONCURRENCY, Number(o.values.concurrency ?? core.MAX_CONCURRENCY));
       const summary = await core.runExperiment(plan, {
         client,
+        ledger,
+        newKey: () => randomUUID(),
+        creditsFor: (key) => {
+          const r = store.records.filter((x) => x.idempotencyKey === key).pop();
+          return r ? r.credits : null;
+        },
         now: () => Date.now(),
         sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-        record: async (r) => fs.appendFileSync(resultsFile, JSON.stringify(r) + "\n", { mode: 0o600 }),
         observed: observing.observed,
         log: say,
-      }, { maxCredits: maxCredits - [...previous.values()].length, concurrency, previous });
-      const spent = (await store.getMonthUsage(core.monthOf(now))).credits + (await store.getMonthUsage(core.monthOf(now + 32 * 86_400_000))).credits;
-      writeJson(path.join(out, "run-summary.json"), { finishedAt: new Date().toISOString(), mode, ...summary, creditsCountedByClient: spent });
-      say(`run: sent ${summary.sent} (ok ${summary.ok}, failed ${summary.failed}), reused ${summary.reused}, credits counted ${spent}${summary.stoppedBy ? `, STOPPED: ${summary.stoppedBy}` : ""}`);
-      say(`results → ${resultsFile}. Next: analyse.`);
+      }, { maxCredits, concurrency, retryUnconfirmed });
+      writeJson(path.join(out, "run-summary.json"), { finishedAt: new Date().toISOString(), mode, ...summary });
+      say(`run: sent ${summary.sent} (ok ${summary.ok}, failed ${summary.failed}, retried ${summary.retried}), already done ${summary.reused}, unconfirmed left ${summary.unconfirmedSkipped}; ledger total ${summary.creditsSpent} credits${summary.stoppedBy ? `, STOPPED: ${summary.stoppedBy}` : ""}`);
+      say(`ledger → ${path.join(out, LEDGER)}. Next: analyse, then record-usage.`);
       if (summary.stoppedBy) process.exitCode = 3;
       return;
     }
@@ -222,26 +261,68 @@ async function main() {
       const out = outDir(o, { create: false });
       const sample = loadSample();
       const plan = readJson(path.join(out, "plan.json"));
-      const results = readResults(path.join(out, "results.jsonl"));
-      const vFile = expandHome(o.values.validation) ?? path.join(out, "validation.csv");
-      const judgements = fs.existsSync(vFile) ? core.readJudgements(fs.readFileSync(vFile, "utf8")) : new Map();
+      const results = new core.FileLedger(path.join(out, LEDGER)).state.results;
+      const refFile = path.join(out, "reference-images.json");
+      if (fs.existsSync(refFile)) {
+        const refs = readJson(refFile);
+        for (const p of sample.pins) if (!p.referenceImageUrl && refs[p.pinhuntId]) p.referenceImageUrl = refs[p.pinhuntId];
+      }
+      const vFile = expandHome(o.values.validation) ?? [path.join(out, "validation-results.csv"), path.join(out, "validation.csv")].find((f) => fs.existsSync(f));
+      const judgements = vFile && fs.existsSync(vFile) ? core.readJudgements(fs.readFileSync(vFile, "utf8")) : new Map();
+      const usageFile = path.join(out, "usage.json");
+      const usd = o.values["usd-per-credit"] !== undefined ? Number(o.values["usd-per-credit"]) : null;
+      const rates = core.costRates(fs.existsSync(usageFile) ? readJson(usageFile).plan : null, usd);
       const times = [...results.values()].map((r) => Date.parse(r.startedAt)).filter(Number.isFinite);
       const now = times.length ? Math.max(...times) : Date.now();
       const a = core.analyse(sample.pins, plan, results, { now, seed, judgements });
-      const report = core.formatReport(a, { plan, sampleSource: sample.source, generatedAt: new Date().toISOString() });
+      const report = core.formatReport(a, { plan, sampleSource: sample.source, generatedAt: new Date().toISOString(), rates });
       fs.writeFileSync(path.join(out, "report.md"), report, { mode: 0o600 });
       const { outcomes, ...rest } = a;
       writeJson(path.join(out, "analysis.json"), { ...rest, pins: outcomes.length });
-      const vRows = core.validationSample(a.outcomes, new Map(sample.pins.map((p) => [p.pinhuntId, p])), seed);
-      // Never overwrite a sheet the maintainer may be filling in.
+      // The sheet is drawn once and kept: never redrawn under a maintainer who is judging it.
       const vOut = path.join(out, "validation.csv");
-      if (!fs.existsSync(vOut)) fs.writeFileSync(vOut, core.toCsv(vRows), { mode: 0o600 });
+      if (!fs.existsSync(vOut)) {
+        const vRows = core.validationSample(a.outcomes, new Map(sample.pins.map((p) => [p.pinhuntId, p])), seed);
+        fs.writeFileSync(vOut, core.toCsv(vRows), { mode: 0o600 });
+      }
+      const html = core.validationHtml(core.recordsFromRows(core.parseCsv(fs.readFileSync(vOut, "utf8"))), { generatedAt: new Date().toISOString() });
+      fs.writeFileSync(path.join(out, "validation.html"), html, { mode: 0o600 });
       say(report);
-      say(`report → ${out}/report.md; validation sheet → ${vOut} (${judgements.size} judged so far)`);
+      say(`report → ${out}/report.md`);
+      say(`validation: open ${out}/validation.html in a browser (no server), then Export CSV and save it as ${out}/validation-results.csv; ${judgements.size} judged so far`);
+      return;
+    }
+    case "record-usage": {
+      const out = outDir(o, { create: false });
+      const file = path.join(out, LEDGER);
+      if (!fs.existsSync(file)) fail(`no ${LEDGER} in ${out}: nothing has been spent`);
+      const rows = core.recordUsageRows(core.parseLedger(fs.readFileSync(file, "utf8")));
+      if (!rows.length) fail("the ledger has no spent credits");
+      for (const r of rows) say(`  ${r.month}: ${r.credits} credits over ${r.attempts} requests`);
+      if (!o.flags.has("write")) {
+        const target = o.values.target ?? "production";
+        if (target !== "production" && target !== "staging") fail("--target must be production or staging");
+        const sql = core.recordUsageSql(rows, target, new Date().toISOString());
+        const sqlFile = path.join(out, `record-usage.${target}.sql`);
+        fs.writeFileSync(sqlFile, sql, { mode: 0o600 });
+        say(sql);
+        say(`DRY RUN: nothing written. SQL → ${sqlFile}; paste it into the ${target} SQL editor (its guard stops on any other project).`);
+        return;
+      }
+      const approvedBy = o.values["approved-by"];
+      if (!approvedBy || !/^[\p{L}][\p{L} .'-]{1,59}$/u.test(approvedBy.trim())) fail("--write needs --approved-by <name>: the maintainer who approved this write", 2);
+      if (!o.values.production) fail("--write needs --production <ref> (it only writes production's ledger; use the SQL for staging)", 2);
+      if (rows.length !== 1) fail(`--write records one month only; the ledger spans ${rows.length}. Use the SQL.`, 2);
+      const { raw, ro } = await connect(o, core);
+      const recorded = await core.alreadyRecorded(ro, rows[0]);
+      const store = new core.SupabaseUsageStore(raw, "soldgraph");
+      const written = await core.writeRecordedUsage(store, rows, recorded);
+      fs.appendFileSync(path.join(out, "approvals.jsonl"), JSON.stringify({ at: new Date().toISOString(), approvedBy, action: "record-usage --write", written }) + "\n", { mode: 0o600 });
+      say(written ? `recorded ${written.credits} credits for ${rows[0].month} in production provider_usage (key ${written.idempotencyKey})` : `nothing to add: ${recorded} already recorded`);
       return;
     }
     default:
-      fail("usage: experiment.mjs sample|plan|usage|run|analyse … (see scripts/valuation-experiment/README.md)");
+      fail("usage: experiment.mjs sample|plan|usage|run|analyse|record-usage|reference-images … (see scripts/valuation-experiment/README.md)");
   }
 }
 

@@ -175,6 +175,9 @@ describe('Bulk Image Matcher home', () => {
     expect(await screen.findByLabelText('Today: 6')).toBeTruthy();
     expect(await screen.findByLabelText('To check: 42')).toBeTruthy();
     expect(await screen.findByLabelText('Published: 1,474')).toBeTruthy(); // total from GET /published
+    // One count-only request, no page of photos (#1066).
+    const publishedCalls = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('/published?'));
+    expect(publishedCalls).toEqual([expect.stringContaining('/published?filter=all&countOnly=1')]);
     await fireEvent.press(screen.getByTestId('live-tile-ebay'));
     expect(mockPush).toHaveBeenLastCalledWith('/admin/bulk-images/live?filter=ebay');
     await fireEvent.press(screen.getByLabelText('Live photos'));

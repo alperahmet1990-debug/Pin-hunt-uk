@@ -40,6 +40,7 @@
  *   POST /admin/bulk-images/items/:id/publish       { replaceExisting? }
  * Published photos (services/bulkImages/publishedPhotos.ts)
  *   GET  /admin/bulk-images/published?filter=flagged|all&offset=   photos pins still show, with problem flags
+ *   GET  /admin/bulk-images/published?filter=all&countOnly=1        just { total }, no page (home tile, Live photos chip)
  *   POST /admin/bulk-images/items/:id/take-down     { reason } pin goes back to its earlier photo or none
  *   (crop accepts a published photo: cleaned again, the pin keeps the old one until it is published)
  * eBay, to check by seller (#1062; services/bulkImages/additionsReview.ts)
@@ -1286,6 +1287,16 @@ router.get("/admin/bulk-images/published", guard, async (req, res) => {
     const db = getServiceClient();
     const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0);
     const flaggedOnly = req.query.filter !== "all";
+    // countOnly=1 with filter=all: just the total (the home tile and the Live photos chip),
+    // without building a page or signing a URL per photo. Best effort: `{}` if the count fails.
+    if (req.query.countOnly === "1" && !flaggedOnly) {
+      const total = await countPublishedPhotos(db).catch((err): undefined => {
+        console.warn("[bulk-images] couldn't count published photos:", err instanceof Error ? err.message : err);
+        return undefined;
+      });
+      res.json(total !== undefined ? { total } : {});
+      return;
+    }
     // The All list's first page also carries the total that went live (Live photos' "All" count).
     // Best effort: if the count fails, the list still loads, just without `total`.
     const [{ photos, nextOffset }, total] = await Promise.all([

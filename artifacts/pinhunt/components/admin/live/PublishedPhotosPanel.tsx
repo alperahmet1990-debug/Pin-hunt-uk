@@ -85,13 +85,15 @@ function useApi() {
 }
 
 /**
- * How many matcher photos went live and aren't taken down: `total` on the
- * first page of GET /published. An upper bound on the All list (a pin given
- * another picture since still counts). Null when the server doesn't send it
- * (an older server, or the count failed there).
+ * How many matcher photos went live and aren't taken down: GET /published
+ * with countOnly=1, which returns just `{ total }` without building a page of
+ * photos (an older server ignores countOnly and sends the first page, which
+ * also carries `total`). An upper bound on the All list (a pin given another
+ * picture since still counts). Null when the server doesn't send it (the
+ * count failed there).
  */
 export async function fetchPublishedTotal(token: string | undefined): Promise<number | null> {
-  const res = await fetch(`${API_BASE}/admin/bulk-images/published?filter=all&offset=0`, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await fetch(`${API_BASE}/admin/bulk-images/published?filter=all&countOnly=1`, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) return null;
   const body = await res.json().catch(() => ({}));
   return typeof body?.total === 'number' ? body.total : null;

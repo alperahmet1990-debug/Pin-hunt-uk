@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Published photos routes: auth gates and the HTTP shape. The service is mocked
 // (services/bulkImages/publishedPhotos.test.ts covers its rules).
-const state = vi.hoisted(() => ({ isAppCreator: true, list: vi.fn(), takeDown: vi.fn(), count: vi.fn() }));
+const state = vi.hoisted(() => ({ isAppCreator: true, list: vi.fn(), takeDown: vi.fn(), count: vi.fn(), signed: 0 }));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
@@ -11,7 +11,7 @@ vi.mock("@supabase/supabase-js", () => ({
     from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { is_app_creator: state.isAppCreator }, error: null }) }) }) }),
     storage: {
       from: () => ({
-        createSignedUrls: async (paths: string[]) => ({ data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}` })), error: null }),
+        createSignedUrls: async (paths: string[]) => { state.signed += 1; return { data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}` })), error: null }; },
       }),
     },
   }),
@@ -38,6 +38,7 @@ describe("published photos routes", () => {
     state.list.mockReset();
     state.takeDown.mockReset();
     state.count.mockReset();
+    state.signed = 0;
     state.count.mockResolvedValue(0);
   });
   afterEach(() => { delete process.env.BULK_IMAGE_MATCHER_ENABLED; });
@@ -81,6 +82,28 @@ describe("published photos routes", () => {
 
     await get("?filter=all");
     expect(state.list).toHaveBeenLastCalledWith(expect.anything(), { flaggedOnly: false, offset: 0 });
+  });
+
+  it("countOnly=1 returns just the total, without listing photos or signing URLs", async () => {
+    state.count.mockResolvedValue(1474);
+    const res = await get("?filter=all&countOnly=1");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ total: 1474 });
+    expect(state.count).toHaveBeenCalledTimes(1);
+    expect(state.list).not.toHaveBeenCalled();
+    expect(state.signed).toBe(0);
+
+    // Best effort: a failed count is an empty body, still without the list.
+    state.count.mockRejectedValue(new Error("boom"));
+    const failed = await get("?filter=all&countOnly=1");
+    expect(failed.status).toBe(200);
+    expect(failed.body).toEqual({});
+    expect(state.list).not.toHaveBeenCalled();
+    expect(state.signed).toBe(0);
+
+    // Same guards as the list.
+    state.isAppCreator = false;
+    expect((await get("?filter=all&countOnly=1")).status).toBe(403);
   });
 
   it("take down needs a reason, and passes the service's refusals through", async () => {

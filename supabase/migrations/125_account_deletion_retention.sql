@@ -1,0 +1,525 @@
+-- ============================================================
+-- Migration 125: what is kept after an account is deleted, and for how long
+-- (#1158 messages, #1159 moderation records, #1160 trades)
+--
+-- Never applied by an agent. Apply in the STAGING Supabase SQL editor, run
+-- supabase/verify/125_verify.sql there, then:
+--   notify pgrst, 'reload schema';
+-- Production is a separate approval.
+--
+-- Decided 11 Dec 2026 (launch legal review, decisions 2 and 3):
+--
+--   1. Messages (#1158). Messages a deleted account sent stay with the other
+--      collector for 90 days, then their text is replaced with "Message
+--      deleted". conversation_messages.sender_deleted_at starts the clock;
+--      text_cleared_at marks the replacement. Messages already without a
+--      sender (accounts deleted before this migration) start their 90 days
+--      when this is applied.
+--
+--   2. Moderation records (#1159). Reports, and suspensions and under-18
+--      closures, are kept for 12 months after either account is deleted.
+--        - user_reports: reporter_id and reported_user_id become nullable,
+--          set to NULL on deletion instead of deleting the report.
+--          account_deleted_at is set when either collector deletes; the
+--          report is removed 12 months later. Dismissing a report still
+--          deletes it (unchanged).
+--        - moderation_holds (new, service role only): when a suspended or
+--          under-18-closed account is deleted, a hold keyed by a keyed hash
+--          of the account's email address (never the address itself) is kept
+--          for 12 months. A new account signing up with the same address in
+--          that time is suspended or closed as under 18 again. The hold
+--          stores the kind, the suspension reason and dates only.
+--      message_moderation_events already survive deletion (072).
+--
+--   3. Trades (#1160). The other collector keeps a minimal record of a trade
+--      that had ended (completed, cancelled or rejected) for 12 months: the
+--      pins (trade_items keeps each pin's id, PinHunt ID and title since
+--      070), dates and outcome. Removed at deletion: the deleted collector's
+--      id (set to NULL by the foreign key), the trade's messages, notes,
+--      carriers, tracking numbers and problem texts. counterparty_deleted_at
+--      starts the 12 months. Proposals still waiting are deleted, as before,
+--      and an open trade still blocks deletion (059).
+--
+--   4. run_retention_purge() (service role only) applies the periods above
+--      in batches and returns counts. The API calls it daily when
+--      RETENTION_PURGE_ENABLED=true; it can also be run by hand in the SQL
+--      editor: select public.run_retention_purge();
+--
+-- prepare_account_deletion (059) is replaced: everything it did before stays,
+-- with the trade and moderation steps above.
+--
+-- Rollback at the bottom.
+-- ============================================================
+
+do $$
+begin
+  if not exists (select 1 from storage.buckets where id = 'pinhunt-staging-marker') then
+    raise exception 'Not the staging project (no pinhunt-staging-marker bucket). Nothing was changed.';
+  end if;
+  if to_regprocedure('public.prepare_account_deletion(uuid)') is null
+     or to_regclass('public.user_reports') is null
+     or to_regclass('public.user_suspensions') is null then
+    raise exception 'Migrations 050/051/059 are not applied. Nothing was changed.';
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = 'public'
+                  and table_name = 'conversation_messages' and column_name = 'removed_at') then
+    raise exception 'Migration 072 is not applied. Nothing was changed.';
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = 'public'
+                  and table_name = 'trade_items' and column_name = 'pin_id') then
+    raise exception 'Migration 070 is not applied. Nothing was changed.';
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = 'public'
+                  and table_name = 'profiles' and column_name = 'age_declined_at') then
+    raise exception 'Migration 073 is not applied. Nothing was changed.';
+  end if;
+end $$;
+
+begin;
+
+-- ── 1. Messages ──────────────────────────────────────────────────────────────
+
+alter table public.conversation_messages
+  add column if not exists sender_deleted_at timestamptz,
+  add column if not exists text_cleared_at   timestamptz;
+
+create index if not exists conversation_messages_sender_deleted_idx
+  on public.conversation_messages (sender_deleted_at)
+  where sender_deleted_at is not null and text_cleared_at is null;
+
+-- Only account deletion and the purge (no signed-in user) set these.
+create or replace function public.guard_conversation_message_retention()
+returns trigger language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is not null then
+    if tg_op = 'INSERT' then
+      new.sender_deleted_at := null;
+      new.text_cleared_at := null;
+    else
+      new.sender_deleted_at := old.sender_deleted_at;
+      new.text_cleared_at := old.text_cleared_at;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guard_conversation_message_retention() from public, anon, authenticated;
+drop trigger if exists guard_conversation_message_retention_trigger on public.conversation_messages;
+create trigger guard_conversation_message_retention_trigger
+  before insert or update on public.conversation_messages
+  for each row execute function public.guard_conversation_message_retention();
+
+-- Accounts deleted before this migration: their 90 days start now.
+update public.conversation_messages
+   set sender_deleted_at = now()
+ where sender_id is null and sender_deleted_at is null;
+
+-- ── 2. Reports ───────────────────────────────────────────────────────────────
+
+do $$
+declare
+  t record;
+  c record;
+begin
+  for t in
+    select * from (values
+      ('reporter_id',      'user_reports_reporter_id_fkey'),
+      ('reported_user_id', 'user_reports_reported_user_id_fkey')
+    ) as v(col, fk)
+  loop
+    for c in
+      select con.conname
+        from pg_constraint con
+        join pg_attribute a on a.attrelid = con.conrelid and a.attnum = con.conkey[1]
+       where con.conrelid = 'public.user_reports'::regclass
+         and con.contype = 'f' and array_length(con.conkey, 1) = 1 and a.attname = t.col
+    loop
+      execute format('alter table public.user_reports drop constraint %I', c.conname);
+    end loop;
+    execute format('alter table public.user_reports alter column %I drop not null', t.col);
+    execute format(
+      'alter table public.user_reports add constraint %I foreign key (%I) references public.profiles(id) on delete set null',
+      t.fk, t.col);
+  end loop;
+end $$;
+
+alter table public.user_reports add column if not exists account_deleted_at timestamptz;
+create index if not exists user_reports_account_deleted_idx
+  on public.user_reports (account_deleted_at) where account_deleted_at is not null;
+
+-- ── 3. Moderation holds ──────────────────────────────────────────────────────
+
+create schema if not exists pinhunt_private;
+revoke all on schema pinhunt_private from public, anon, authenticated;
+
+-- A random key, made here and never returned, so the stored hashes can't be
+-- matched against a list of known addresses without it.
+create table if not exists pinhunt_private.moderation_hold_key (
+  id   boolean primary key default true check (id),
+  key  text    not null default (gen_random_uuid()::text || gen_random_uuid()::text)
+);
+insert into pinhunt_private.moderation_hold_key (id) values (true) on conflict (id) do nothing;
+revoke all on pinhunt_private.moderation_hold_key from public, anon, authenticated;
+
+create or replace function pinhunt_private.moderation_email_hash(p_email text)
+returns text language sql stable security definer
+set search_path = '' as $$
+  select case when nullif(btrim(coalesce(p_email, '')), '') is null then null
+              else encode(sha256(convert_to(k.key || ':' || lower(btrim(p_email)), 'UTF8')), 'hex') end
+    from pinhunt_private.moderation_hold_key k
+$$;
+revoke all on function pinhunt_private.moderation_email_hash(text) from public, anon, authenticated;
+
+create table if not exists public.moderation_holds (
+  id                  uuid        primary key default gen_random_uuid(),
+  email_hash          text        not null check (char_length(email_hash) = 64),
+  kind                text        not null check (kind in ('suspension', 'under_18')),
+  reason              text        check (reason is null or char_length(reason) <= 500),
+  held_since          timestamptz not null,
+  account_deleted_at  timestamptz not null default now(),
+  expires_at          timestamptz not null,
+  unique (email_hash, kind)
+);
+create index if not exists moderation_holds_expires_idx on public.moderation_holds (expires_at);
+alter table public.moderation_holds enable row level security;
+-- No policies: only the service role and the functions here read or write.
+revoke all on public.moderation_holds from public, anon, authenticated;
+
+-- A new account whose email matches a live hold gets the same state back.
+-- Never blocks a sign-up: any error here is reported as a warning only.
+create or replace function pinhunt_private.apply_moderation_holds()
+returns trigger language plpgsql security definer
+set search_path = '' as $$
+declare
+  v_hash text;
+  h record;
+begin
+  begin
+    select pinhunt_private.moderation_email_hash(u.email) into v_hash
+      from auth.users u where u.id = new.id;
+    if v_hash is null then
+      return new;
+    end if;
+    for h in
+      select kind, reason from public.moderation_holds
+       where email_hash = v_hash and expires_at > now()
+    loop
+      if h.kind = 'suspension' then
+        insert into public.user_suspensions (user_id, suspended_by, reason)
+        values (new.id, null, left(coalesce('Carried over from a deleted account. ' || h.reason,
+                                            'Carried over from a deleted account.'), 500))
+        on conflict (user_id) do nothing;
+      elsif h.kind = 'under_18' then
+        update public.profiles set age_declined_at = coalesce(age_declined_at, now()) where id = new.id;
+      end if;
+    end loop;
+  exception when others then
+    raise warning 'apply_moderation_holds skipped (%)', sqlstate;
+  end;
+  return new;
+end;
+$$;
+revoke all on function pinhunt_private.apply_moderation_holds() from public, anon, authenticated;
+drop trigger if exists profiles_apply_moderation_holds on public.profiles;
+create trigger profiles_apply_moderation_holds
+  after insert on public.profiles
+  for each row execute function pinhunt_private.apply_moderation_holds();
+
+-- ── 4. Trades ────────────────────────────────────────────────────────────────
+
+do $$
+declare
+  t record;
+  c record;
+begin
+  for t in
+    select * from (values
+      ('initiator_id', 'trades_initiator_id_fkey'),
+      ('recipient_id', 'trades_recipient_id_fkey')
+    ) as v(col, fk)
+  loop
+    for c in
+      select con.conname
+        from pg_constraint con
+        join pg_attribute a on a.attrelid = con.conrelid and a.attnum = con.conkey[1]
+       where con.conrelid = 'public.trades'::regclass
+         and con.contype = 'f' and array_length(con.conkey, 1) = 1 and a.attname = t.col
+    loop
+      execute format('alter table public.trades drop constraint %I', c.conname);
+    end loop;
+    execute format('alter table public.trades alter column %I drop not null', t.col);
+    execute format(
+      'alter table public.trades add constraint %I foreign key (%I) references auth.users(id) on delete set null',
+      t.fk, t.col);
+  end loop;
+end $$;
+
+alter table public.trades add column if not exists counterparty_deleted_at timestamptz;
+create index if not exists trades_counterparty_deleted_idx
+  on public.trades (counterparty_deleted_at) where counterparty_deleted_at is not null;
+
+-- ── 5. prepare_account_deletion ──────────────────────────────────────────────
+
+create or replace function public.prepare_account_deletion(p_user uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_audit_id      uuid;
+  v_posts         integer;
+  v_comments      integer;
+  v_messages      integer;
+  v_conversations integer;
+  v_trades        integer;
+  v_trades_kept   integer;
+  v_holds         integer := 0;
+  v_hash          text;
+  v_suspension    user_suspensions%rowtype;
+  v_declined_at   timestamptz;
+begin
+  if p_user is null then
+    raise exception 'user id required' using errcode = '22004';
+  end if;
+
+  if not exists (select 1 from auth.users where id = p_user) then
+    return jsonb_build_object('status', 'not_found');
+  end if;
+
+  -- The App Creator role can only be changed in the database console (040).
+  if exists (select 1 from profiles where id = p_user and is_app_creator) then
+    return jsonb_build_object('status', 'refused', 'reason', 'app_creator');
+  end if;
+
+  -- Pins may be in the post, so the other collector still needs this trade.
+  if exists (
+    select 1 from trades
+    where (initiator_id = p_user or recipient_id = p_user)
+      and status in ('accepted', 'problem')
+  ) then
+    return jsonb_build_object('status', 'refused', 'reason', 'open_trade');
+  end if;
+
+  -- Photo messages point at the user's community-photos folder, which the
+  -- API removes. Keep the message text, drop the attachments.
+  update conversation_messages
+     set message_type = 'text',
+         pin_ids = '[]'::jsonb,
+         for_trade_pin_ids = '[]'::jsonb,
+         photo_urls = '[]'::jsonb
+   where sender_id = p_user
+     and message_type = 'photo';
+
+  -- Messages: the other collector keeps the text for 90 days (#1158).
+  update conversation_messages
+     set sender_deleted_at = now()
+   where sender_id = p_user and sender_deleted_at is null;
+
+  update community_posts
+     set photos = '[]'::jsonb
+   where author_id = p_user
+     and photos <> '[]'::jsonb;
+
+  delete from pin_images
+   where uploaded_by = p_user
+     and status <> 'approved';
+
+  -- Trades (#1160). Waiting proposals, and trades whose other collector has
+  -- already gone, are deleted (items and messages cascade).
+  delete from trades
+   where (initiator_id = p_user or recipient_id = p_user)
+     and (status = 'pending'
+          or (initiator_id = p_user and recipient_id is null)
+          or (recipient_id = p_user and initiator_id is null));
+  get diagnostics v_trades = row_count;
+
+  -- Ended trades stay with the other collector as a minimal record. The
+  -- deleted collector's id is cleared by the foreign key.
+  update trades
+     set counterparty_deleted_at = now(),
+         notes = null,
+         initiator_carrier = null, recipient_carrier = null,
+         initiator_tracking = null, recipient_tracking = null,
+         problem_reason = null, problem_resolution_note = null
+   where (initiator_id = p_user or recipient_id = p_user)
+     and status in ('completed', 'cancelled', 'rejected');
+  get diagnostics v_trades_kept = row_count;
+  delete from trade_messages
+   where trade_id in (select id from trades
+                       where (initiator_id = p_user or recipient_id = p_user)
+                         and counterparty_deleted_at is not null);
+
+  -- Reports (#1159): kept for 12 months after the deletion.
+  update user_reports
+     set account_deleted_at = coalesce(account_deleted_at, now())
+   where reporter_id = p_user or reported_user_id = p_user;
+
+  -- Suspensions and under-18 closures (#1159): a hold for 12 months.
+  select * into v_suspension from user_suspensions where user_id = p_user;
+  select age_declined_at into v_declined_at from profiles where id = p_user;
+  if v_suspension.user_id is not null or v_declined_at is not null then
+    select pinhunt_private.moderation_email_hash(email) into v_hash from auth.users where id = p_user;
+  end if;
+  if v_hash is not null and v_suspension.user_id is not null then
+    insert into moderation_holds (email_hash, kind, reason, held_since, account_deleted_at, expires_at)
+    values (v_hash, 'suspension', v_suspension.reason, v_suspension.created_at, now(), now() + interval '12 months')
+    on conflict (email_hash, kind) do update
+      set reason = excluded.reason, held_since = excluded.held_since,
+          account_deleted_at = excluded.account_deleted_at, expires_at = excluded.expires_at;
+    v_holds := v_holds + 1;
+  end if;
+  if v_hash is not null and v_declined_at is not null then
+    insert into moderation_holds (email_hash, kind, reason, held_since, account_deleted_at, expires_at)
+    values (v_hash, 'under_18', null, v_declined_at, now(), now() + interval '12 months')
+    on conflict (email_hash, kind) do update
+      set held_since = excluded.held_since,
+          account_deleted_at = excluded.account_deleted_at, expires_at = excluded.expires_at;
+    v_holds := v_holds + 1;
+  end if;
+
+  select count(*) into v_posts from community_posts where author_id = p_user;
+  select count(*) into v_comments from post_comments where author_id = p_user;
+  select count(*) into v_messages from conversation_messages where sender_id = p_user;
+  select count(*) into v_conversations from conversations
+   where participant_a_id = p_user or participant_b_id = p_user;
+
+  -- A retry after a failed attempt reuses that attempt's audit row.
+  select id into v_audit_id
+    from account_deletions
+   where user_id = p_user and status in ('started', 'failed')
+   order by requested_at desc
+   limit 1;
+
+  if v_audit_id is null then
+    insert into account_deletions (user_id) values (p_user)
+    returning id into v_audit_id;
+  end if;
+
+  update account_deletions
+     set status = 'started',
+         details = details || jsonb_build_object(
+           'posts', v_posts,
+           'comments', v_comments,
+           'messages', v_messages,
+           'conversations', v_conversations,
+           'trades', v_trades + coalesce((details ->> 'trades')::integer, 0),
+           'trades_kept', v_trades_kept,
+           'holds', v_holds)
+   where id = v_audit_id;
+
+  return jsonb_build_object(
+    'status', 'ready',
+    'audit_id', v_audit_id,
+    'posts', v_posts,
+    'comments', v_comments,
+    'messages', v_messages,
+    'conversations', v_conversations,
+    'trades', v_trades,
+    'trades_kept', v_trades_kept);
+end;
+$$;
+
+revoke all on function public.prepare_account_deletion(uuid) from public, anon, authenticated;
+
+-- ── 6. The purge ─────────────────────────────────────────────────────────────
+
+-- Applies the periods above, at most p_batch rows per kind per call, so a
+-- backlog is worked through over several runs. Returns counts only.
+create or replace function public.run_retention_purge(p_batch integer default 5000)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_batch    integer := least(greatest(coalesce(p_batch, 5000), 1), 50000);
+  v_messages integer;
+  v_trades   integer;
+  v_reports  integer;
+  v_holds    integer;
+begin
+  -- Messages from deleted accounts, 90 days on.
+  update conversation_messages
+     set body = 'Message deleted',
+         message_type = 'text',
+         pin_ids = '[]'::jsonb,
+         for_trade_pin_ids = '[]'::jsonb,
+         photo_urls = '[]'::jsonb,
+         text_cleared_at = now()
+   where id in (
+     select id from conversation_messages
+      where sender_deleted_at < now() - interval '90 days'
+        and text_cleared_at is null
+        and sender_id is null
+        and removed_at is null
+      limit v_batch);
+  get diagnostics v_messages = row_count;
+
+  -- Minimal trade records, 12 months on.
+  delete from trades
+   where id in (
+     select id from trades
+      where counterparty_deleted_at < now() - interval '12 months'
+      limit v_batch);
+  get diagnostics v_trades = row_count;
+
+  -- Reports involving a deleted account, 12 months on.
+  delete from user_reports
+   where id in (
+     select id from user_reports
+      where account_deleted_at < now() - interval '12 months'
+      limit v_batch);
+  get diagnostics v_reports = row_count;
+
+  -- Expired holds.
+  delete from moderation_holds
+   where id in (select id from moderation_holds where expires_at <= now() limit v_batch);
+  get diagnostics v_holds = row_count;
+
+  return jsonb_build_object(
+    'messages_cleared', v_messages,
+    'trades_removed', v_trades,
+    'reports_removed', v_reports,
+    'holds_removed', v_holds);
+end;
+$$;
+
+revoke all on function public.run_retention_purge(integer) from public, anon, authenticated;
+grant execute on function public.run_retention_purge(integer) to service_role;
+
+commit;
+
+-- ============================================================
+-- Rollback (staging). Reports and trades kept since this was applied would
+-- block restoring NOT NULL: delete them first (they belong to deleted
+-- accounts), then:
+-- begin;
+-- drop function if exists public.run_retention_purge(integer);
+-- -- Re-run the prepare_account_deletion section of 059.
+-- delete from public.trades where initiator_id is null or recipient_id is null;
+-- alter table public.trades drop constraint if exists trades_initiator_id_fkey,
+--   drop constraint if exists trades_recipient_id_fkey;
+-- alter table public.trades alter column initiator_id set not null, alter column recipient_id set not null;
+-- alter table public.trades add constraint trades_initiator_id_fkey foreign key (initiator_id) references auth.users(id) on delete cascade,
+--   add constraint trades_recipient_id_fkey foreign key (recipient_id) references auth.users(id) on delete cascade;
+-- alter table public.trades drop column if exists counterparty_deleted_at;
+-- drop trigger if exists profiles_apply_moderation_holds on public.profiles;
+-- drop function if exists pinhunt_private.apply_moderation_holds();
+-- drop table if exists public.moderation_holds;
+-- drop function if exists pinhunt_private.moderation_email_hash(text);
+-- drop table if exists pinhunt_private.moderation_hold_key;
+-- delete from public.user_reports where reporter_id is null or reported_user_id is null;
+-- alter table public.user_reports drop constraint if exists user_reports_reporter_id_fkey,
+--   drop constraint if exists user_reports_reported_user_id_fkey;
+-- alter table public.user_reports alter column reporter_id set not null, alter column reported_user_id set not null;
+-- alter table public.user_reports add constraint user_reports_reporter_id_fkey foreign key (reporter_id) references public.profiles(id) on delete cascade,
+--   add constraint user_reports_reported_user_id_fkey foreign key (reported_user_id) references public.profiles(id) on delete cascade;
+-- alter table public.user_reports drop column if exists account_deleted_at;
+-- drop trigger if exists guard_conversation_message_retention_trigger on public.conversation_messages;
+-- drop function if exists public.guard_conversation_message_retention();
+-- alter table public.conversation_messages drop column if exists sender_deleted_at, drop column if exists text_cleared_at;
+-- commit;
+-- notify pgrst, 'reload schema';
+-- ============================================================

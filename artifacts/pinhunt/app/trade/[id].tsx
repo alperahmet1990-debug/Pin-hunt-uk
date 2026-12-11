@@ -381,8 +381,10 @@ export default function TradeScreen() {
       }
       // Re-fetch potential pins on every load so the banner stays current if
       // either collector adds or removes pins while the chat is open.
-      if (userId) {
-        const otherId = t.initiatorId === userId ? t.recipientId : t.initiatorId;
+      const potentialWith = t.initiatorId === userId ? t.recipientId : t.initiatorId;
+      // No matches with a deleted collector ('' id, migration 125).
+      if (userId && potentialWith) {
+        const otherId = potentialWith;
         repo.getPotentialTrades({ viewerId: userId, collectorId: otherId })
           .then(pins => setPotentialPins(pins))
           .catch(() => { /* silently ignore — banner just won't appear */ });
@@ -629,7 +631,7 @@ export default function TradeScreen() {
   return (
     <>
       {/* No trade to name ("Trade not found."): just "Trade". */}
-      <Stack.Screen options={{ title: error && !trade ? 'Trade' : otherUsername ? `Trade with @${otherUsername}` : 'Trade with the other collector' }} />
+      <Stack.Screen options={{ title: error && !trade ? 'Trade' : trade?.counterpartyDeleted ? 'Trade with a deleted account' : otherUsername ? `Trade with @${otherUsername}` : 'Trade with the other collector' }} />
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: colors.homeBackground }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -653,6 +655,16 @@ export default function TradeScreen() {
                 {tradeStatusLabel(trade.status)}
               </Text>
             </View>
+
+            {/* The other collector deleted their account (#1160, migration 125). */}
+            {trade.counterpartyDeleted ? (
+              <View testID="trade-counterparty-deleted" style={[styles.noteBox, { backgroundColor: colors.homeAqua, borderBottomColor: colors.homeLine }]}>
+                <Feather name="archive" size={12} color={colors.homeMuted} />
+                <Text style={[styles.noteText, { color: colors.homeMuted }]}>
+                  The other collector deleted their account. PinHunt keeps this record of the pins, dates and outcome for 12 months.
+                </Text>
+              </View>
+            ) : null}
 
             {/* Trade note */}
             {trade.notes ? (
@@ -742,7 +754,7 @@ export default function TradeScreen() {
               ))}
 
               {/* Rating prompt after completion */}
-              {showRating && (
+              {showRating && !trade.counterpartyDeleted && (
                 <RatingPrompt
                   tradeId={trade.id}
                   onDone={() => setShowRating(false)}
@@ -938,7 +950,7 @@ export default function TradeScreen() {
                 )}
 
                 {/* Rate after completion (re-show prompt) */}
-                {trade.status === 'completed' && !showRating && hasRated === false && (
+                {trade.status === 'completed' && !trade.counterpartyDeleted && !showRating && hasRated === false && (
                   <TouchableOpacity
                     onPress={() => setShowRating(true)}
                     activeOpacity={0.85}

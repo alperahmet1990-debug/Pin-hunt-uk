@@ -1,7 +1,7 @@
 /**
  * #1164 (launch legal review, B7): an address reminder at the top of every
  * chat, and a note on Messages when the collector's own messages are off
- * (the default for new accounts from migration 124), with a way to turn
+ * (the default for new accounts from migration 127), with a way to turn
  * them on.
  */
 import React from 'react';

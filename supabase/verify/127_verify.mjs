@@ -1,7 +1,7 @@
-// Migration 124 ("Allow messages" off for new accounts) checked in a
+// Migration 127 ("Allow messages" off for new accounts) checked in a
 // throwaway Postgres (PGlite), on a stand-in for profiles (003) and the real
 // 066 trigger. Nothing connects to Supabase.
-// Usage (from the repo root, after pnpm install): node supabase/verify/124_verify.mjs
+// Usage (from the repo root, after pnpm install): node supabase/verify/127_verify.mjs
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -40,7 +40,7 @@ const NEW = "a0000000-0000-4000-8000-000000000002";
 const SENDER = "a0000000-0000-4000-8000-000000000003";
 await db.exec(`insert into public.profiles (id, display_name) values ('${OLD}', 'old'), ('${SENDER}', 'sender')`);
 
-const migration = read("supabase/migrations/124_messages_off_by_default.sql");
+const migration = read("supabase/migrations/127_messages_off_by_default.sql");
 try { await db.exec(migration); check("stops off staging", false); }
 catch (e) { check("stops off staging", /Not the staging project/.test(e.message), e.message); }
 await db.exec("insert into storage.buckets values ('pinhunt-staging-marker')");

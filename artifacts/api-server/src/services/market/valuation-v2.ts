@@ -59,24 +59,31 @@
  *              listings", confidence band capped at "low";
  *   "none"     no usable evidence: no figures, band "insufficient".
  *
- * ── v2.2: live eBay listings with no sales (PRICE-01, #832; design §2–3, #820)
- * When a market has NO usable sold rows (tiers C/D of the pricing design):
- *   - Only eBay Browse active rows count (OFFER_ADJUSTED_PROVIDERS); Vinted
- *     and Whatnot asking prices stay in the per-source summaries but never set
- *     the figures. Rows last seen more than liveMaxAgeDays (7) ago are stale.
- *   - Outlier rules run on the raw asking prices, before any discount:
- *     5+ points 1.5×IQR; 3–4 points drop any price above 3× or below ⅓ of
- *     the median; 2 points more than 3× apart give no value.
- *   - Each remaining listing counts at its asking price, or at asking ×
- *     (1 − offerDiscount) when it accepts Best Offer (offerDiscountScope
- *     "best_offer_only"; "all" discounts every listing). Unknown buying
- *     options count at asking price.
- *   - Fair = mean of those figures; Low/High = their min/max from 4 listings.
- *     Fair is still capped at Soldgraph's median_excluding_best_offer +15%
- *     when one was reported.
- *   - Basis "listings_offer_adjusted"; fewer than 2 listings left (or the
- *     2-point conflict) → basis "single_listing" with no figures.
- * Pins with 1+ sold rows are valued exactly as in v2.1.
+ * ── v2.3: asking estimate when there are no sales (asking-estimate.ts) ─────
+ * Sold first: a market with ANY usable sold row is valued from its sales
+ * (v2.1 rules below), so a medium/high sold value is never replaced by an
+ * asking figure; the asking evidence stays as per-source summaries.
+ * When a market has NO usable sold rows:
+ *   - only rows from the asking allow-list count (asking-config.ts:
+ *     MARKET_ASKING_SOURCES ∩ source controls at the "valuation" stage ∩
+ *     MARKET_SOURCES_ENABLED_ACTIVE for Soldgraph active sources). Default:
+ *     the eBay Browse sources only, as before. Other active rows stay in the
+ *     per-source summaries but never set the figures;
+ *   - listings last seen more than maxAgeDays (7) ago are stale;
+ *   - sources of the SAME market are pooled (never across markets, never
+ *     converted), one per seller / item / near-duplicate, then the outlier
+ *     rules, then: 1 listing → "asking_indicative" (no figures); 2 → mean,
+ *     ≥3 → median of the offer-adjusted figures → "asking_estimate";
+ *     2 listings more than spreadRatio (2×) apart → "asking_indicative";
+ *   - offer discount d (default 15%) on every listing (policy "all", the
+ *     maintainer's proposal) or only Best Offer / always-offer-able listings
+ *     ("best_offer_only", #820's earlier decision); both recorded on the row;
+ *   - Low/High = min/max of the figures from 4 listings. Fair is still capped
+ *     at Soldgraph's median_excluding_best_offer +15% when one was reported.
+ * Every result records basis, n_supporting, offer_discount, discount_policy,
+ * evidence_sources and evidence_refreshed_at (migration 118).
+ * The v2.1 blend of a few asking rows into 1–2 sales (basis "listings",
+ * legacy) also only uses allow-listed asking sources.
  *
  * ── Per-source summaries (SG-12, #446) ─────────────────────────────────────
  * Alongside the figures, each market lists one summary per source id, built
@@ -103,13 +110,15 @@
  */
 import type { MarketCode } from "@workspace/pin-repository";
 import type { EvidenceType, PriceKind } from "./adapter";
+import { askingPolicy, askingSourceIds, type AskingPolicy, type DiscountPolicy } from "./asking-config";
+import { estimateAsking, evidenceSourcesOf, type EvidenceSource } from "./asking-estimate";
 import { MARKET_COUNTRY, REGION_CHECKED_SOURCE_IDS } from "./region";
 
 /**
  * v2.1 (#446): freshness by sold / last-seen date instead of stored expiry,
  * per-source summaries, region-verified evidence only (054, #450).
  */
-export const VALUATION_V2_METHOD_VERSION = "v2.2";
+export const VALUATION_V2_METHOD_VERSION = "v2.3";
 
 /**
  * Method versions whose stored values were built from region-verified
@@ -117,7 +126,7 @@ export const VALUATION_V2_METHOD_VERSION = "v2.2";
  * the pre-#450 pilot) may contain unverified regional sales and are never
  * published.
  */
-export const REGION_VERIFIED_METHOD_VERSIONS: ReadonlySet<string> = new Set(["v2.1", "v2.2"]);
+export const REGION_VERIFIED_METHOD_VERSIONS: ReadonlySet<string> = new Set(["v2.1", "v2.2", "v2.3"]);
 
 export const MARKET_CURRENCY: Record<MarketCode, string> = { UK: "GBP", FR: "EUR", US: "USD" };
 /** Display / fallback priority: eBay UK sold first, then FR, then US. */
@@ -147,25 +156,18 @@ export const VALUATION_V2_CONFIG = {
   mediumBandMinScore: 45,
   /** Sold rows needed before the band may be "high". */
   minSoldForHighBand: 5,
-  // ── v2.2 live listings with no sales (pricing design §2–3, #820) ──
-  /** Share taken off a Best Offer listing's asking price. */
-  offerDiscount: 0.15,
-  /** "best_offer_only" (decided, #820) or "all". */
-  offerDiscountScope: "best_offer_only" as "best_offer_only" | "all",
-  /** Listings needed for an offer-adjusted value. */
-  minListingsForValue: 2,
-  /** Listings needed for an offer-adjusted Low/High. */
-  minListingsForRange: 4,
-  /** Live listings last seen longer ago than this don't count for the offer-adjusted value. */
-  liveMaxAgeDays: 7,
-  /** Ratio beyond which a price is an outlier among 2–4 listings. */
-  smallSampleOutlierRatio: 3,
+  // Asking-estimate settings (offer discount, policy, spread, minimums,
+  // freshness) live in asking-config.ts (AskingPolicy), shared with asking.ts.
 } as const;
 
-/** Providers whose active rows may set an offer-adjusted value (eBay only, design §3.1). */
-export const OFFER_ADJUSTED_PROVIDERS: ReadonlySet<string> = new Set(["ebay_browse"]);
-
-export type ValuationBasis = "sold" | "listings" | "listings_offer_adjusted" | "single_listing" | "none";
+/**
+ * "sold": from sales; "listings": legacy v2.1 blend of 1–2 sales with a few
+ * asking rows; "asking_estimate": offer-adjusted estimate from ≥2 independent
+ * current listings (no sales); "asking_indicative": 1 listing, or 2 in
+ * conflict (no figures); "none": no usable evidence.
+ */
+export type ValuationBasis = "sold" | "listings" | "asking_estimate" | "asking_indicative" | "none";
+export const VALUATION_BASES: readonly ValuationBasis[] = ["sold", "listings", "asking_estimate", "asking_indicative", "none"];
 export type ConfidenceBand = "insufficient" | "low" | "medium" | "high";
 
 /** One piece of matched evidence for a pin (accepted by matchListing v2). */
@@ -199,6 +201,12 @@ export interface ValuationEvidence {
    * buying_options, 095). Null = not reported (counted at asking price).
    */
   bestOfferEnabled?: boolean | null;
+  /** In-memory salted seller key (never stored); null = not reported. */
+  sellerKey?: string | null;
+  /** normaliseTitleKey(title) for near-duplicate checks; the title itself is never kept here. */
+  titleKey?: string | null;
+  /** imageKey(url) for near-duplicate checks (in memory only). */
+  imageKey?: string | null;
 }
 
 export type ExclusionReason =
@@ -211,7 +219,9 @@ export type ExclusionReason =
   | "stale_listing"
   | "region_unverified"
   | "cross_market_duplicate"
-  | "converted_price";
+  | "converted_price"
+  | "not_asking_source"
+  | "duplicate_listing";
 
 export type RegionExclusion = Extract<ExclusionReason, "region_unverified" | "cross_market_duplicate" | "converted_price">;
 
@@ -314,6 +324,18 @@ export interface MarketValuationV2 {
   sources: ValuationSourceAttribution[];
   /** One derived summary per source id (never merged across sources). */
   sourceSummaries: ValuationSourceSummary[];
+  /** Independent sales / listings behind the figures, after de-duplication and outliers (118). */
+  nSupporting: number;
+  /** Offer discount applied (asking_estimate only), e.g. 0.15; null otherwise (118). */
+  offerDiscount: number | null;
+  /** Discount policy used (asking_estimate only); null otherwise (118). */
+  discountPolicy: DiscountPolicy | null;
+  /** Provenance of the rows behind the figures, one entry per source (118). */
+  evidenceSources: EvidenceSource[];
+  /** Newest sold / last-seen time among the rows behind the figures (ISO); null when none (118). */
+  evidenceRefreshedAt: string | null;
+  /** asking_indicative: the asking figure shown as "listed at" (never stored as a value). */
+  indicativeAsking?: number | null;
   /** Rows left out, by reason. Diagnostic only: never stored or returned to clients. */
   excluded: Partial<Record<ExclusionReason, number>>;
   methodVersion: string;
@@ -465,6 +487,28 @@ function median(values: number[]): number | null {
 export interface ValuationOptions {
   /** Epoch ms used for recency. Required so results are deterministic. */
   now: number;
+  /** Asking sources allowed to set figures; default askingSourceIds("valuation", env). */
+  askingSources?: ReadonlySet<string>;
+  /** Asking methodology; default askingPolicy(env). */
+  askingPolicy?: AskingPolicy;
+  /** Env for the defaults above (default process.env). */
+  env?: NodeJS.ProcessEnv;
+}
+
+/** Newest ISO time among the points (sold date or last seen), or null. */
+function newestObserved(points: readonly Point[]): string | null {
+  let best: number | null = null;
+  for (const p of points) {
+    const t = Date.parse((p.sold ? p.ev.soldDate : p.ev.seenAt) ?? "");
+    if (!Number.isNaN(t) && (best === null || t > best)) best = t;
+  }
+  return best === null ? null : new Date(best).toISOString();
+}
+
+function pointSources(points: readonly Point[]): EvidenceSource[] {
+  const sold = evidenceSourcesOf(points.filter(p => p.sold).map(p => ({ sourceId: p.ev.sourceId, market: p.ev.market, observedAt: p.ev.soldDate })), "sold");
+  const asking = evidenceSourcesOf(points.filter(p => !p.sold).map(p => ({ sourceId: p.ev.sourceId, market: p.ev.market, observedAt: p.ev.seenAt })), "asking");
+  return [...sold, ...asking];
 }
 
 /** Value one pin in one market from its matched evidence. */
@@ -474,6 +518,9 @@ export function computeMarketValuation(
   opts: ValuationOptions,
 ): MarketValuationV2 {
   const currency = MARKET_CURRENCY[market];
+  const env = opts.env ?? process.env;
+  const allowed = opts.askingSources ?? askingSourceIds("valuation", env);
+  const policy = opts.askingPolicy ?? askingPolicy(env);
   const excluded: MarketValuationV2["excluded"] = {};
   const exclude = (r: ExclusionReason, n = 1) => {
     if (n > 0) excluded[r] = (excluded[r] ?? 0) + n;
@@ -530,11 +577,13 @@ export function computeMarketValuation(
   }
 
   if (sold.length === 0) {
-    return valueFromLiveListings({ market, currency, active, offerMedians, sold, excluded, exclude, now: opts.now });
+    return valueFromLiveListings({ market, currency, active, offerMedians, sold, excluded, exclude, now: opts.now, allowed, policy });
   }
 
-  const useActive = sold.length < cfg.minSoldForRange && active.length > 0;
-  const candidate = useActive ? [...sold, ...active] : sold;
+  // Legacy v2.1 blend: only allow-listed asking sources may fill in.
+  const blendable = active.filter(p => allowed.has(p.ev.sourceId));
+  const useActive = sold.length < cfg.minSoldForRange && blendable.length > 0;
+  const candidate = useActive ? [...sold, ...blendable] : sold;
   const { kept, trimmed } = trimOutliers(candidate);
   exclude("outlier", trimmed);
 
@@ -582,6 +631,11 @@ export function computeMarketValuation(
     confidence,
     sources: attribution(kept),
     sourceSummaries: sourceSummaries([...sold, ...active]),
+    nSupporting: kept.length,
+    offerDiscount: null,
+    discountPolicy: null,
+    evidenceSources: pointSources(kept),
+    evidenceRefreshedAt: newestObserved(kept),
     excluded,
     methodVersion: VALUATION_V2_METHOD_VERSION,
   };
@@ -631,40 +685,14 @@ function scoreConfidence(args: { basis: ValuationBasis; kept: Point[]; keptSold:
       score = ceiling;
     }
   };
-  if (basis === "listings" || basis === "listings_offer_adjusted") capTo(cfg.mediumBandMinScore - 1, "cap_listings_only");
+  if (basis === "listings" || basis === "asking_estimate") capTo(cfg.mediumBandMinScore - 1, "cap_listings_only");
   else if (keptSold.length < cfg.minSoldForRange) capTo(cfg.mediumBandMinScore - 1, "cap_few_sales");
   else if (keptSold.length < cfg.minSoldForHighBand) capTo(cfg.highBandMinScore - 1, "cap_few_sales");
 
   return { score, band: bandForScore(score), reasons };
 }
 
-/**
- * Outlier rules for live asking prices (design §2.2), on raw prices:
- * 5+ points 1.5×IQR; 3–4 points drop prices above 3× or below ⅓ of the
- * median; 2 points more than 3× apart are a conflict (no value).
- */
-function liveOutliers(points: Point[]): { kept: Point[]; trimmed: number; conflict: boolean } {
-  if (points.length >= cfg.minPointsForTrim) return { ...trimOutliers(points), conflict: false };
-  const r = cfg.smallSampleOutlierRatio;
-  if (points.length >= 3) {
-    const med = median(points.map(p => p.price)) as number;
-    const kept = points.filter(p => p.price <= med * r && p.price >= med / r);
-    return { kept, trimmed: points.length - kept.length, conflict: false };
-  }
-  if (points.length === 2) {
-    const [a, b] = points.map(p => p.price).sort((x, y) => x - y);
-    return { kept: points, trimmed: 0, conflict: b > a * r };
-  }
-  return { kept: points, trimmed: 0, conflict: false };
-}
-
-/** A live listing's figure: asking price, less the offer discount where it applies. */
-export function offerAdjustedPrice(price: number, bestOfferEnabled: boolean | null | undefined): number {
-  const discounted = cfg.offerDiscountScope === "all" || bestOfferEnabled === true;
-  return discounted ? price * (1 - cfg.offerDiscount) : price;
-}
-
-/** Tiers C/D of the pricing design: no usable sold rows (see the header). */
+/** Tier C/D: no usable sold rows. The method is asking-estimate.ts (see the header). */
 function valueFromLiveListings(args: {
   market: MarketCode;
   currency: string;
@@ -674,20 +702,44 @@ function valueFromLiveListings(args: {
   excluded: MarketValuationV2["excluded"];
   exclude: (r: ExclusionReason, n?: number) => void;
   now: number;
+  allowed: ReadonlySet<string>;
+  policy: AskingPolicy;
 }): MarketValuationV2 {
-  const { market, currency, active, offerMedians, sold, excluded, exclude, now } = args;
+  const { market, currency, active, offerMedians, sold, excluded, exclude, now, allowed, policy } = args;
   const live: Point[] = [];
   for (const p of active) {
-    if (!OFFER_ADJUSTED_PROVIDERS.has(providerOf(p.ev.sourceId))) continue;
+    if (!allowed.has(p.ev.sourceId)) {
+      exclude("not_asking_source");
+      continue;
+    }
     const seen = p.ev.seenAt ? Date.parse(p.ev.seenAt) : NaN;
-    if (!Number.isNaN(seen) && (now - seen) / DAY_MS > cfg.liveMaxAgeDays) {
+    if (!Number.isNaN(seen) && (now - seen) / DAY_MS > policy.maxAgeDays) {
       exclude("stale_listing");
       continue;
     }
     live.push(p);
   }
-  const { kept, trimmed, conflict } = liveOutliers(live);
-  exclude("outlier", trimmed);
+  const result = estimateAsking(
+    market,
+    live.map(p => ({
+      point: p,
+      sourceId: p.ev.sourceId,
+      market: p.ev.market,
+      currency: p.ev.currency,
+      price: p.price,
+      externalId: p.ev.externalId ?? null,
+      sellerKey: p.ev.sellerKey ?? null,
+      titleKey: p.ev.titleKey ?? null,
+      imageKey: p.ev.imageKey ?? null,
+      bestOfferEnabled: p.ev.bestOfferEnabled ?? null,
+      observedAt: p.ev.seenAt ?? null,
+    })),
+    policy,
+  );
+  const dup = (result.dropped.same_item ?? 0) + (result.dropped.same_seller ?? 0) + (result.dropped.near_duplicate ?? 0);
+  exclude("duplicate_listing", dup);
+  exclude("outlier", result.trimmed);
+  const kept = result.kept.map(k => k.point);
 
   const base = {
     market,
@@ -696,52 +748,59 @@ function valueFromLiveListings(args: {
     sourceSummaries: sourceSummaries([...sold, ...active]),
     excluded,
     methodVersion: VALUATION_V2_METHOD_VERSION,
+    evidenceSources: result.evidenceSources,
+    evidenceRefreshedAt: result.evidenceRefreshedAt,
   };
 
-  if (kept.length < cfg.minListingsForValue || conflict) {
-    if (live.length === 0) {
-      return {
-        ...base,
-        basis: "none",
-        low: null,
-        fair: null,
-        high: null,
-        activeCount: 0,
-        confidence: { score: 0, band: "insufficient", reasons: [{ code: "no_evidence", points: 0 }] },
-        sources: [],
-      };
-    }
+  if (result.basis === "none") {
     return {
       ...base,
-      basis: "single_listing",
+      basis: "none",
       low: null,
       fair: null,
       high: null,
-      activeCount: live.length,
-      confidence: { score: 0, band: "insufficient", reasons: [{ code: "too_few_listings", points: 0, value: live.length }] },
-      sources: attribution(live),
+      activeCount: 0,
+      nSupporting: 0,
+      offerDiscount: null,
+      discountPolicy: null,
+      confidence: { score: 0, band: "insufficient", reasons: [{ code: "no_evidence", points: 0 }] },
+      sources: [],
+    };
+  }
+  if (result.basis === "asking_indicative") {
+    return {
+      ...base,
+      basis: "asking_indicative",
+      low: null,
+      fair: null,
+      high: null,
+      activeCount: kept.length,
+      nSupporting: kept.length,
+      offerDiscount: null,
+      discountPolicy: null,
+      indicativeAsking: result.indicative,
+      confidence: { score: 0, band: "insufficient", reasons: [{ code: "too_few_listings", points: 0, value: kept.length }] },
+      sources: attribution(kept),
     };
   }
 
-  const figures = kept.map(p => offerAdjustedPrice(p.price, p.ev.bestOfferEnabled));
-  let fair = figures.reduce((s, v) => s + v, 0) / figures.length;
+  let fair = result.value as number;
   const anchor = median(offerMedians);
   if (anchor !== null) fair = Math.min(fair, anchor * (1 + cfg.fairCapOverSold));
-  let low: number | null = null;
-  let high: number | null = null;
-  if (kept.length >= cfg.minListingsForRange) {
-    low = Math.min(Math.min(...figures), fair);
-    high = Math.max(Math.max(...figures), fair);
-  }
+  const low = result.low === null ? null : Math.min(result.low, fair);
+  const high = result.high === null ? null : Math.max(result.high, fair);
 
   return {
     ...base,
-    basis: "listings_offer_adjusted",
+    basis: "asking_estimate",
     low: low === null ? null : round2(low),
     fair: round2(fair),
     high: high === null ? null : round2(high),
     activeCount: kept.length,
-    confidence: scoreConfidence({ basis: "listings_offer_adjusted", kept, keptSold: [], keptActive: kept }),
+    nSupporting: kept.length,
+    offerDiscount: result.offerDiscount,
+    discountPolicy: result.discountPolicy,
+    confidence: scoreConfidence({ basis: "asking_estimate", kept, keptSold: [], keptActive: kept }),
     sources: attribution(kept),
   };
 }

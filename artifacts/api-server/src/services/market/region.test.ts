@@ -217,7 +217,8 @@ describe("valuation: region_unverified", () => {
       currency: "GBP", soldDate: null, bestOfferAccepted: null, matchScore: 90, seenAt: daysAgo(1), externalId: id,
     });
     const v = computeMarketValuation("UK", [active("a-1"), active("a-2")], { now: NOW });
-    expect(v).toMatchObject({ fair: 9, activeCount: 2, excluded: {} });
+    // Asking estimate (v2.3): mean of 2 after the default 15% offer discount, 9 × 0.85.
+    expect(v).toMatchObject({ basis: "asking_estimate", fair: 7.65, activeCount: 2, excluded: {} });
   });
 });
 

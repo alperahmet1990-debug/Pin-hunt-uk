@@ -80,7 +80,7 @@ describe("GET /api/pins/:pinId/asking-prices", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       pinId: "PHUK-1",
-      asking: [{ kind: "asking", market: "UK", currency: "GBP", sourceId: "ebay_browse:ebay_gb_active", low: 8, median: 11, high: 14, count: 4, latestSeenDate: "2026-12-05" }],
+      asking: [{ kind: "asking", market: "UK", currency: "GBP", sourceId: "ebay_browse:ebay_gb_active", sourceIds: ["ebay_browse:ebay_gb_active"], low: 8, median: 11, high: 14, count: 4, latestSeenDate: "2026-12-05" }],
     });
     expect(JSON.stringify(res.body)).not.toMatch(/fair|sold|value/i);
   });

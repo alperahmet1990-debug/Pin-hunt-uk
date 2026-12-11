@@ -1,28 +1,43 @@
 /**
- * eBay asking-price range per market (LW-P03, #912).
+ * Asking-price range per market (LW-P03, #912), now source-agnostic.
  *
  * The pin page's fallback when there's no sold price: the range of current
- * eBay asking prices, kept apart per market and always labelled as asking
- * prices. It is never a value: nothing here mixes in sold evidence, and
- * nothing converts currencies.
+ * asking prices, kept apart per market and always labelled as asking prices.
+ * Nothing here mixes in sold evidence, and nothing converts currencies.
  *
- * Reads stored rows only (market_listings from our own eBay Browse refresh,
- * migration 098); it never calls a provider. A listing counts when it is:
- *   - from ebay_browse:ebay_gb_active (UK, GBP) or ebay_browse:ebay_us_active (US, USD);
+ * Reads stored rows only (market_listings); it never calls a provider. A
+ * listing counts when it is:
+ *   - from an asking source allowed at the "display" stage
+ *     (asking-config.ts: MARKET_ASKING_SOURCES ∩ source controls ∩
+ *     MARKET_SOURCES_ENABLED_ACTIVE for Soldgraph active sources). With no
+ *     configuration that is ebay_browse:ebay_gb_active / ebay_us_active only,
+ *     exactly as before;
  *   - an accepted match for the pin, price_kind 'active', with a price in the
- *     source's own currency (any other currency is left out, not converted);
+ *     market's own currency (any other currency is left out, not converted);
  *   - current: not past expires_at, and not seen to have ended (end_state
  *     null or 'active', no ended_at).
- * A market needs MIN_ASKING_LISTINGS (4) such listings, else it's left out.
- * Item price only: shipping isn't added (it's often unknown).
+ * Sources of the SAME market are pooled, with the same item, the same
+ * seller-less near-duplicate (title + price within 2%) counted once
+ * (asking-estimate.ts). A market needs MIN_ASKING_LISTINGS (4) such listings
+ * for its range, else it's left out of `asking` (unchanged contract).
+ * Item price only: shipping isn't added.
+ *
+ * The range is never an estimate. Asking ESTIMATES (basis, estimate,
+ * nSupporting, offerDiscount, discountPolicy, evidenceSources,
+ * evidenceRefreshedAt) are separate (`askingEstimatesForPin`), for markets in
+ * MARKET_ASKING_ESTIMATE_MARKETS only (default none).
  *
  * Pending licence clarification (11 Dec 2026, docs/market-data/RIGHTS.md §3a):
- * the range is shown only when MARKET_ASKING_RANGE_ENABLED is exactly "true"
- * (default off), and then only for sources enabled at the 'display' stage
- * (MARKET_SOURCES_DISABLED_DISPLAY). Off changes what is shown, never what
- * is stored.
+ * ranges and estimates are shown only when MARKET_ASKING_RANGE_ENABLED is
+ * exactly "true" (default off), and then only for sources enabled at the
+ * 'display' stage (MARKET_SOURCES_DISABLED_DISPLAY, composed with the asking
+ * allow-list above). Off changes what is shown, never what is stored.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { MarketCode } from "@workspace/pin-repository";
+import { askingEstimateMarkets, askingPolicy, askingSources, type AskingPolicy, type AskingSourceInfo, type DiscountPolicy } from "./asking-config";
+import { estimateAsking, independentListings, normaliseTitleKey, type AskingBasis, type AskingListing, type EvidenceSource } from "./asking-estimate";
+import { formatEstimate } from "./rounding";
 import { isSourceEnabled } from "./source-controls";
 
 export const ASKING_RANGE_FLAG_ENV = "MARKET_ASKING_RANGE_ENABLED";
@@ -52,16 +67,39 @@ export function askingRangeEnabled(env: NodeJS.ProcessEnv = process.env): boolea
 
 export const MIN_ASKING_LISTINGS = 4;
 
-export const ASKING_SOURCES = [
-  { sourceId: "ebay_browse:ebay_gb_active", market: "UK", currency: "GBP" },
-  { sourceId: "ebay_browse:ebay_us_active", market: "US", currency: "USD" },
-] as const;
+/**
+ * The sources the range reads: the asking allow-list (asking-config.ts)
+ * filtered by the 'display' source controls and the Soldgraph active opt-in.
+ */
+export function askingDisplaySources(env: NodeJS.ProcessEnv = process.env): AskingSourceInfo[] {
+  return askingSources("display", env);
+}
+
+/** Same as askingDisplaySources (name used by the asking-safeguards work, #1142). */
+export const displayableAskingSources = askingDisplaySources;
+
+export interface AskingEstimate {
+  basis: AskingBasis;
+  /** Offer-adjusted estimate (asking_estimate only), unrounded. */
+  estimate: number | null;
+  /** The rounded "~£20" form of `estimate` (shared rounding policy). */
+  estimateDisplay: string | null;
+  /** asking_indicative: the asking figure ("listed at"). */
+  indicative: number | null;
+  nSupporting: number;
+  offerDiscount: number | null;
+  discountPolicy: DiscountPolicy | null;
+  evidenceSources: EvidenceSource[];
+  evidenceRefreshedAt: string | null;
+}
 
 export interface AskingRange {
   kind: "asking";
-  market: "UK" | "US";
-  currency: "GBP" | "USD";
+  market: MarketCode;
+  currency: string;
+  /** First source of the pooled listings (compatibility); see sourceIds. */
   sourceId: string;
+  sourceIds: string[];
   low: number;
   median: number;
   high: number;
@@ -70,16 +108,26 @@ export interface AskingRange {
   latestSeenDate: string | null;
 }
 
+export interface MarketAskingEstimate extends AskingEstimate {
+  kind: "asking_estimate";
+  market: MarketCode;
+  currency: string;
+  count: number;
+}
+
 export interface AskingRow {
   source_id: string;
+  external_id?: string | null;
+  title?: string | null;
   price: number | string | null;
   currency: string;
   price_kind: string;
   accepted: boolean;
-  expires_at: string;
+  expires_at: string | null;
   last_seen_at: string | null;
   end_state?: string | null;
   ended_at?: string | null;
+  buying_options?: unknown;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -89,42 +137,91 @@ function median(sorted: number[]): number {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/** Whether a stored row is a current, usable asking price for its source. */
-export function isCurrentAsking(row: AskingRow, now: number): boolean {
-  const source = ASKING_SOURCES.find((s) => s.sourceId === row.source_id);
+/** Whether a stored row is a current, usable asking price for one of `sources`. */
+export function isCurrentAsking(row: AskingRow, now: number, sources: readonly AskingSourceInfo[] = askingDisplaySources()): boolean {
+  const source = sources.find(s => s.sourceId === row.source_id);
   if (!source) return false;
   if (row.price_kind !== "active" || row.accepted !== true) return false;
   if (row.currency !== source.currency) return false;
   const price = Number(row.price);
   if (row.price === null || row.price === "" || !Number.isFinite(price) || price <= 0) return false;
-  const expires = Date.parse(row.expires_at);
-  if (!Number.isFinite(expires) || expires <= now) return false;
+  // Soldgraph sources may have no age-based expiry (055): a null expiry is current.
+  if (row.expires_at !== null) {
+    const expires = Date.parse(row.expires_at);
+    if (!Number.isFinite(expires) || expires <= now) return false;
+  }
   if (row.ended_at) return false;
   if (row.end_state && row.end_state !== "active") return false;
   return true;
 }
 
-/** The asking sources that may be displayed under MARKET_SOURCES_DISABLED_DISPLAY. */
-export function displayableAskingSources(env: NodeJS.ProcessEnv = process.env) {
-  return ASKING_SOURCES.filter(s => isSourceEnabled(s.sourceId, "display", env));
+interface Pooled extends AskingListing {
+  seen: string | null;
 }
 
-/**
- * Ranges per market from stored rows. Pure; markets with too few listings,
- * and sources not enabled for display, are left out.
- */
-export function summariseAsking(rows: readonly AskingRow[], now: number, env: NodeJS.ProcessEnv = process.env): AskingRange[] {
+function pooled(rows: readonly AskingRow[], now: number, sources: readonly AskingSourceInfo[]): Map<MarketCode, Pooled[]> {
+  const by = new Map<MarketCode, Pooled[]>();
+  for (const r of rows) {
+    if (!isCurrentAsking(r, now, sources)) continue;
+    const src = sources.find(s => s.sourceId === r.source_id) as AskingSourceInfo;
+    const list = by.get(src.market) ?? [];
+    list.push({
+      sourceId: r.source_id,
+      market: src.market,
+      currency: r.currency,
+      price: Number(r.price),
+      externalId: r.external_id ?? null,
+      titleKey: normaliseTitleKey(r.title ?? null),
+      bestOfferEnabled: Array.isArray(r.buying_options) ? r.buying_options.includes("BEST_OFFER") : null,
+      observedAt: r.last_seen_at,
+      seen: r.last_seen_at,
+    });
+    by.set(src.market, list);
+  }
+  return by;
+}
+
+function estimateFields(market: MarketCode, list: Pooled[], policy: AskingPolicy, currency: string): AskingEstimate {
+  const e = estimateAsking(market, list, policy);
+  return {
+    basis: e.basis,
+    estimate: e.value,
+    estimateDisplay: e.value === null ? null : formatEstimate(e.value, currency),
+    indicative: e.indicative,
+    nSupporting: e.nSupporting,
+    offerDiscount: e.offerDiscount,
+    discountPolicy: e.discountPolicy,
+    evidenceSources: e.evidenceSources,
+    evidenceRefreshedAt: e.evidenceRefreshedAt,
+  };
+}
+
+const ORDER: Record<MarketCode, number> = { UK: 0, FR: 1, US: 2 };
+
+/** Ranges per market from stored rows. Pure; markets with too few listings are left out. */
+export function summariseAsking(
+  rows: readonly AskingRow[],
+  now: number,
+  env: NodeJS.ProcessEnv = process.env,
+  opts: { sources?: readonly AskingSourceInfo[]; policy?: AskingPolicy } = {},
+): AskingRange[] {
+  const sources = opts.sources ?? askingDisplaySources(env);
+  const policy = opts.policy ?? askingPolicy(env);
   const out: AskingRange[] = [];
-  for (const source of displayableAskingSources(env)) {
-    const current = rows.filter((r) => r.source_id === source.sourceId && isCurrentAsking(r, now));
-    if (current.length < MIN_ASKING_LISTINGS) continue;
-    const prices = current.map((r) => Number(r.price)).sort((a, b) => a - b);
-    const seen = current.map((r) => r.last_seen_at ?? "").filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d)).sort();
+  for (const [market, all] of pooled(rows, now, sources)) {
+    // The same item / seller-less near-duplicate counts once in the range too.
+    const list = independentListings(all, policy.nearDuplicatePriceTolerance).kept;
+    if (list.length < MIN_ASKING_LISTINGS) continue;
+    const prices = list.map(r => r.price as number).sort((a, b) => a - b);
+    const seen = list.map(r => r.seen ?? "").filter(d => /^\d{4}-\d{2}-\d{2}/.test(d)).sort();
+    const ids = [...new Set(list.map(r => r.sourceId))].sort((a, b) => sources.findIndex(s => s.sourceId === a) - sources.findIndex(s => s.sourceId === b));
+    const currency = list[0].currency;
     out.push({
       kind: "asking",
-      market: source.market,
-      currency: source.currency,
-      sourceId: source.sourceId,
+      market,
+      currency,
+      sourceId: ids[0],
+      sourceIds: ids,
       low: round2(prices[0]),
       median: round2(median(prices)),
       high: round2(prices[prices.length - 1]),
@@ -132,36 +229,70 @@ export function summariseAsking(rows: readonly AskingRow[], now: number, env: No
       latestSeenDate: seen.length ? seen[seen.length - 1].slice(0, 10) : null,
     });
   }
-  return out;
+  return out.sort((a, b) => ORDER[a.market] - ORDER[b.market]);
+}
+
+/** Asking estimates per market (any number of listings ≥ 1). Pure. */
+export function summariseAskingEstimates(
+  rows: readonly AskingRow[],
+  now: number,
+  env: NodeJS.ProcessEnv = process.env,
+  opts: { sources?: readonly AskingSourceInfo[]; policy?: AskingPolicy } = {},
+): MarketAskingEstimate[] {
+  const sources = opts.sources ?? askingDisplaySources(env);
+  const policy = opts.policy ?? askingPolicy(env);
+  const out: MarketAskingEstimate[] = [];
+  for (const [market, list] of pooled(rows, now, sources)) {
+    const currency = list[0].currency;
+    const fields = estimateFields(market, list, policy, currency);
+    if (fields.basis === "none") continue;
+    out.push({ kind: "asking_estimate", market, currency, count: fields.nSupporting, ...fields });
+  }
+  return out.sort((a, b) => ORDER[a.market] - ORDER[b.market]);
 }
 
 /** Most rows read for one pin (one market rarely has more than a few dozen). */
 const READ_CAP = 500;
 
-/**
- * Read one pin's current eBay asking rows (service role) and summarise them.
- * Empty, with no read, when the flag is off or no asking source may be displayed.
- */
-export async function askingRangesForPin(
-  db: SupabaseClient,
-  pinUuid: string,
-  now = Date.now(),
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<AskingRange[]> {
-  if (!askingRangeEnabled(env)) return [];
-  const sources = displayableAskingSources(env);
+/** Read one pin's current asking rows (service role). */
+export async function loadAskingRows(db: SupabaseClient, pinUuid: string, now = Date.now(), sources: readonly AskingSourceInfo[] = askingDisplaySources()): Promise<AskingRow[]> {
   if (sources.length === 0) return [];
-  const { data, error } = await db
+  const nowIso = new Date(now).toISOString();
+  const base = db
     .from("market_listings")
-    .select("source_id, price, currency, price_kind, accepted, expires_at, last_seen_at, end_state, ended_at")
+    .select("source_id, external_id, title, price, currency, price_kind, accepted, expires_at, last_seen_at, end_state, ended_at, buying_options")
     .eq("pin_id", pinUuid)
-    .in("source_id", sources.map((s) => s.sourceId))
+    .in("source_id", sources.map(s => s.sourceId))
     .eq("price_kind", "active")
-    .eq("accepted", true)
-    .gt("expires_at", new Date(now).toISOString())
+    .eq("accepted", true);
+  // eBay Browse rows always carry an expiry (098); Soldgraph rows may not (055).
+  const current = sources.every(s => s.provider === "ebay_browse")
+    ? base.gt("expires_at", nowIso)
+    : base.or(`expires_at.is.null,expires_at.gt.${nowIso}`);
+  const { data, error } = await current
     .is("ended_at", null)
     .order("last_seen_at", { ascending: false })
     .limit(READ_CAP);
   if (error) throw new Error(error.message);
-  return summariseAsking((data ?? []) as AskingRow[], now, env);
+  return (data ?? []) as AskingRow[];
+}
+
+/** Read one pin's current asking rows and summarise them into ranges (no read when no source may be displayed). */
+export async function askingRangesForPin(db: SupabaseClient, pinUuid: string, now = Date.now(), env: NodeJS.ProcessEnv = process.env): Promise<AskingRange[]> {
+  if (!askingRangeEnabled(env)) return [];
+  const sources = askingDisplaySources(env);
+  if (sources.length === 0) return [];
+  return summariseAsking(await loadAskingRows(db, pinUuid, now, sources), now, env, { sources });
+}
+
+/**
+ * Asking estimates for the markets in MARKET_ASKING_ESTIMATE_MARKETS only
+ * (default none: nothing is read or returned), and only with the range flag on.
+ */
+export async function askingEstimatesForPin(db: SupabaseClient, pinUuid: string, now = Date.now(), env: NodeJS.ProcessEnv = process.env): Promise<MarketAskingEstimate[]> {
+  if (!askingRangeEnabled(env)) return [];
+  const markets = askingEstimateMarkets(env);
+  const sources = askingDisplaySources(env).filter(s => markets.has(s.market));
+  if (sources.length === 0) return [];
+  return summariseAskingEstimates(await loadAskingRows(db, pinUuid, now, sources), now, env, { sources });
 }

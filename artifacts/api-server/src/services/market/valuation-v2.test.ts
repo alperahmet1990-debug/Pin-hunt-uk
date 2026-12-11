@@ -7,7 +7,6 @@ import {
   VALUATION_V2_METHOD_VERSION,
   basisForCounts,
   computeMarketValuation,
-  offerAdjustedPrice,
   computePinValuations,
   primaryMarket,
   recencyWeight,
@@ -15,6 +14,7 @@ import {
   type MarketValuationV2,
   type ValuationEvidence,
 } from "./valuation-v2";
+import { DEFAULT_ASKING_POLICY } from "./asking-config";
 
 const NOW = Date.UTC(2026, 9, 18, 12, 0, 0);
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -174,88 +174,151 @@ describe("sold plus Best Offer", () => {
       ebayLive(22),
       ebayLive(24),
     ]);
-    expect(v.basis).toBe("listings_offer_adjusted");
+    expect(v.basis).toBe("asking_estimate");
     expect(v.soldCount).toBe(0);
     expect(v.fair).toBe(10.35); // 9 × 1.15
     expectConsistent(v);
   });
 });
 
-describe("live eBay listings with no sales (v2.2, #820)", () => {
-  it("counts Best Offer listings 15% lower and takes the mean", () => {
-    // 28 and 25 accept offers (23.80, 21.25); 22 is Buy It Now only (22.00).
+describe("asking estimate with no sales (v2.3, asking-estimate.ts)", () => {
+  const BEST_OFFER_ONLY = { ...DEFAULT_ASKING_POLICY, discountPolicy: "best_offer_only" as const };
+
+  it("policy all (default): 15% off every listing, median of 3+, provenance recorded", () => {
+    // 23.80, 21.25, 18.70 → median 21.25
     const v = value("UK", [ebayLive(28, true), ebayLive(25, true), ebayLive(22, false)]);
-    expect(v).toMatchObject({ basis: "listings_offer_adjusted", fair: 22.35, low: null, high: null, soldCount: 0, activeCount: 3 });
+    expect(v).toMatchObject({
+      basis: "asking_estimate", fair: 21.25, low: null, high: null, soldCount: 0, activeCount: 3,
+      nSupporting: 3, offerDiscount: 0.15, discountPolicy: "all", evidenceRefreshedAt: daysAgo(1),
+    });
+    expect(v.evidenceSources).toEqual([{
+      sourceId: "ebay_browse:ebay_gb_active", marketplace: "ebay", market: "UK", evidenceType: "asking", count: 3, newestObservedAt: daysAgo(1).slice(0, 10),
+    }]);
     expect(v.confidence.band).toBe("low");
     expect(v.confidence.score).toBeLessThanOrEqual(44);
     expect(v.sources).toEqual([{ source_id: "ebay_browse:ebay_gb_active", count: 3, latest_date: daysAgo(1).slice(0, 10) }]);
     expectConsistent(v);
   });
 
+  it("policy best_offer_only (#820): only Best Offer listings are discounted", () => {
+    // 23.80, 21.25, 22.00 → median 22
+    const v = computeMarketValuation("UK", [ebayLive(28, true), ebayLive(25, true), ebayLive(22, false)], { now: NOW, askingPolicy: BEST_OFFER_ONLY });
+    expect(v).toMatchObject({ basis: "asking_estimate", fair: 22, discountPolicy: "best_offer_only" });
+  });
+
+  it("the discount is configurable", () => {
+    const v = computeMarketValuation("UK", [ebayLive(20), ebayLive(30)], { now: NOW, askingPolicy: { ...DEFAULT_ASKING_POLICY, offerDiscount: 0.1 } });
+    expect(v).toMatchObject({ fair: 22.5, offerDiscount: 0.1 });
+  });
+
   it("gives Low/High (min/max of the figures) from 4 listings", () => {
     const v = value("UK", [ebayLive(28, true), ebayLive(25, true), ebayLive(22, false), ebayLive(30, true)]);
-    // 23.80, 21.25, 22.00, 25.50 → mean 23.1375
-    expect(v).toMatchObject({ fair: 23.14, low: 21.25, high: 25.5, activeCount: 4 });
+    // 23.80, 21.25, 18.70, 25.50 → median 22.525
+    expect(v).toMatchObject({ fair: 22.53, low: 18.7, high: 25.5, activeCount: 4 });
     expectConsistent(v);
   });
 
-  it("counts listings with unknown buying options at their asking price", () => {
-    const v = value("UK", [ebayLive(20, null), ebayLive(30, null)]);
-    expect(v.fair).toBe(25);
+  it("2 listings: the mean", () => {
+    expect(value("UK", [ebayLive(20, null), ebayLive(30, null)]).fair).toBe(21.25);
+    expect(value("UK", [ebayLive(20, true), ebayLive(20, false)])).toMatchObject({ basis: "asking_estimate", fair: 17, activeCount: 2, nSupporting: 2 });
   });
 
-  it("needs only 2 listings for a value", () => {
-    const v = value("UK", [ebayLive(20, true), ebayLive(20, false)]);
-    expect(v).toMatchObject({ basis: "listings_offer_adjusted", fair: 18.5, activeCount: 2 });
-  });
-
-  it("two listings more than 3× apart give no value", () => {
-    const v = value("UK", [ebayLive(10), ebayLive(31)]);
-    expect(v).toMatchObject({ basis: "single_listing", fair: null, low: null, high: null, activeCount: 2 });
+  it("2 listings more than 2× apart: indicative only (spread rule, configurable)", () => {
+    const v = value("UK", [ebayLive(10), ebayLive(21)]);
+    expect(v).toMatchObject({ basis: "asking_indicative", fair: null, low: null, high: null, activeCount: 2, offerDiscount: null });
     expect(v.confidence).toMatchObject({ score: 0, band: "insufficient" });
+    const loose = computeMarketValuation("UK", [ebayLive(10), ebayLive(21)], { now: NOW, askingPolicy: { ...DEFAULT_ASKING_POLICY, spreadRatio: 3 } });
+    expect(loose.basis).toBe("asking_estimate");
   });
 
   it("drops a 3–4 point outlier on the raw asking price, before any discount", () => {
     const v = value("UK", [ebayLive(20), ebayLive(22), ebayLive(100, true)]);
     expect(v.excluded).toEqual({ outlier: 1 });
-    expect(v).toMatchObject({ fair: 21, activeCount: 2 });
+    expect(v).toMatchObject({ fair: 17.85, activeCount: 2 });
   });
 
   it("uses IQR trimming from 5 listings", () => {
     const v = value("UK", [10, 11, 12, 13, 14, 100].map(p => ebayLive(p)));
     expect(v.excluded).toEqual({ outlier: 1 });
-    expect(v.fair).toBe(12);
+    expect(v.fair).toBe(10.2);
   });
 
   it("leaves out listings not seen for more than 7 days", () => {
     const v = value("UK", [ebayLive(20), ebayLive(22), ebayLive(30, false, { seenAt: daysAgo(10) })]);
     expect(v.excluded).toEqual({ stale_listing: 1 });
-    expect(v.fair).toBe(21);
+    expect(v.fair).toBe(17.85);
   });
 
-  it("never sets the figures from Vinted or Whatnot asking prices, but still summarises them", () => {
+  it("one listing per seller and per item, across sources of the same market", () => {
+    const opts = { now: NOW, askingSources: new Set(["ebay_browse:ebay_gb_active", "soldgraph:ebay_gb_active"]) };
+    const v = computeMarketValuation("UK", [
+      ebayLive(20, false, { externalId: "v1|111|0", sellerKey: "s1" }),
+      ebayLive(21, false, { sourceId: "soldgraph:ebay_gb_active", externalId: "111", sellerKey: "s9", locationFilter: "domestic" }), // same item
+      ebayLive(22, false, { externalId: "v1|222|0", sellerKey: "s1" }), // same seller
+      ebayLive(30, false, { sourceId: "soldgraph:ebay_gb_active", externalId: "333", sellerKey: "s2", locationFilter: "domestic" }),
+    ], opts);
+    expect(v.excluded).toMatchObject({ duplicate_listing: 2 });
+    expect(v).toMatchObject({ basis: "asking_estimate", nSupporting: 2, fair: 21.25 });
+    expect(v.evidenceSources.map(e => [e.sourceId, e.count])).toEqual([["ebay_browse:ebay_gb_active", 1], ["soldgraph:ebay_gb_active", 1]]);
+  });
+
+  it("never pools or converts across markets", () => {
+    const opts = { now: NOW, askingSources: new Set(["ebay_browse:ebay_gb_active", "ebay_browse:ebay_us_active"]) };
+    const ev = [ebayLive(20), ebayLive(22), ebayLive(30, false, { sourceId: "ebay_browse:ebay_us_active", market: "US", currency: "USD" })];
+    const [uk, , us] = computePinValuations(ev, opts);
+    expect(uk).toMatchObject({ market: "UK", currency: "GBP", nSupporting: 2, fair: 17.85 });
+    expect(us).toMatchObject({ market: "US", currency: "USD", basis: "asking_indicative", nSupporting: 1, indicativeAsking: 30 });
+    // A GBP-priced row in the US market is not converted: it is left out.
+    const odd = computeMarketValuation("US", [ebayLive(30, false, { sourceId: "ebay_browse:ebay_us_active", market: "US", currency: "GBP" })], opts);
+    expect(odd.basis).toBe("none");
+  });
+
+  it("sources off the allow-list (default: Soldgraph active) never set the figures, but are still summarised", () => {
     const v = value("UK", [active(8), active(10), active(12)]);
     expect(v).toMatchObject({ basis: "none", fair: null, activeCount: 0 });
+    expect(v.excluded).toMatchObject({ not_asking_source: 3 });
     expect(v.sourceSummaries.map(s => s.source_id)).toEqual(["soldgraph:vinted_gb_active"]);
   });
 
-  it("discounts only Best Offer listings (scope best_offer_only, #820)", () => {
-    expect(offerAdjustedPrice(20, false)).toBe(20);
-    expect(offerAdjustedPrice(20, true)).toBe(17);
+  it("an opted-in source joins the pool (MARKET_SOURCES_ENABLED_ACTIVE)", () => {
+    const env = { MARKET_SOURCES_ENABLED_ACTIVE: "soldgraph:ebay_gb_active" } as NodeJS.ProcessEnv;
+    const sg = (p: number, id: string) => ebayLive(p, false, { sourceId: "soldgraph:ebay_gb_active", externalId: id, locationFilter: "domestic" });
+    expect(computeMarketValuation("UK", [sg(20, "1"), sg(30, "2")], { now: NOW, env }).basis).toBe("asking_estimate");
+    expect(computeMarketValuation("UK", [sg(20, "1"), sg(30, "2")], { now: NOW, env: {} }).basis).toBe("none");
+  });
+
+  it("sold first: with any usable sale, asking never becomes the headline", () => {
+    const v = value("UK", [sold(10), sold(11), sold(12), ebayLive(40), ebayLive(42), ebayLive(44)]);
+    expect(v).toMatchObject({ basis: "sold", fair: 11, nSupporting: 3, offerDiscount: null, discountPolicy: null });
+    expect(v.evidenceSources.map(e => e.evidenceType)).toEqual(["sold"]);
+  });
+
+  it("Vinted-only pools need listings that differ in both title and price", () => {
+    const opts = { now: NOW, askingSources: new Set(["soldgraph:vinted_gb_active"]) };
+    const same = computeMarketValuation("UK", [active(10, { titleKey: "pin a" }), active(10.1, { titleKey: "pin b" })], opts);
+    expect(same.basis).toBe("asking_indicative");
+    const distinct = computeMarketValuation("UK", [active(10, { titleKey: "pin a" }), active(14, { titleKey: "pin b" })], opts);
+    expect(distinct).toMatchObject({ basis: "asking_estimate", fair: 10.2 });
   });
 });
 
 describe("mixed sold and active", () => {
   it("fills in with listings when fewer than 3 sales, never lifting Fair more than 15% above the sold median", () => {
-    const v = value("UK", [sold(10), active(20), active(22), active(24)]);
+    // Legacy blend: only allow-listed asking sources fill in.
+    const v = computeMarketValuation("UK", [sold(10), active(20), active(22), active(24)], { now: NOW, askingSources: new Set(["soldgraph:vinted_gb_active"]) });
     expect(v).toMatchObject({ basis: "listings", fair: 11.5, low: 10, soldCount: 1, activeCount: 3 });
     expect(v.confidence.band).toBe("low");
     expect(v.sources.map(s => s.source_id)).toEqual(["soldgraph:ebay_gb_sold", "soldgraph:vinted_gb_active"]);
     expectConsistent(v);
   });
 
+  it("does not blend asking sources off the allow-list (default)", () => {
+    const v = value("UK", [sold(10), active(20), active(22), active(24)]);
+    expect(v).toMatchObject({ basis: "sold", fair: 10, activeCount: 0 });
+  });
+
   it("does not cap Fair when listings agree with sales", () => {
-    const v = value("UK", [sold(10), sold(10), active(10), active(11), active(12)]);
+    const v = computeMarketValuation("UK", [sold(10), sold(10), active(10), active(11), active(12)], { now: NOW, askingSources: new Set(["soldgraph:vinted_gb_active"]) });
     expect(v.fair).toBe(10);
     expectConsistent(v);
   });
@@ -298,9 +361,9 @@ describe("single listing", () => {
     expectConsistent(v);
   });
 
-  it("one eBay listing: no value, basis single_listing", () => {
+  it("one eBay listing: indicative asking only, no value", () => {
     const v = value("UK", [ebayLive(15, true)]);
-    expect(v).toMatchObject({ basis: "single_listing", low: null, fair: null, high: null, activeCount: 1 });
+    expect(v).toMatchObject({ basis: "asking_indicative", indicativeAsking: 15, low: null, fair: null, high: null, activeCount: 1 });
     expect(v.confidence).toEqual({ score: 0, band: "insufficient", reasons: [{ code: "too_few_listings", points: 0, value: 1 }] });
   });
 });
@@ -411,7 +474,7 @@ describe("per-source summaries and freshness (SG-12, #446)", () => {
   });
 
   it("stamps the region-verified method version", () => {
-    expect(VALUATION_V2_METHOD_VERSION).toBe("v2.2");
+    expect(VALUATION_V2_METHOD_VERSION).toBe("v2.3");
     expect(value("UK", []).sourceSummaries).toEqual([]);
   });
 });

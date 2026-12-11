@@ -20,6 +20,8 @@ import {
   revaluePinFromStoredEvidence,
   saveMarketValuations,
   toHistoryRow,
+  withoutProvenance,
+  isMissingColumnError,
   toMarketValuationRow,
   valuationV2Enabled,
 } from "./valuation-v2-service";
@@ -248,8 +250,9 @@ describe("stored evidence and market_valuations writes", () => {
     expect(ev.every(e => e.market === "UK" && e.price !== null)).toBe(true);
     const selects = calls.filter(c => c.op === "select").map(c => String(c.args[0]));
     expect(selects.some(s => s.includes("*"))).toBe(false);
-    // Item ids and region provenance are read (#450); titles, links and any location text are not.
-    expect(selects.join(" ")).not.toMatch(/title|listing_url|location_text|seller/);
+    // Item ids and region provenance are read (#450); links, location text and sellers are not.
+    // The title is read only to build an in-memory near-duplicate key (asking-estimate.ts), never kept.
+    expect(selects.join(" ")).not.toMatch(/listing_url|location_text|seller/);
     expect(calls).toContainEqual({ table: "market_listings", op: "eq", args: ["accepted", true] });
     // Freshness is by sold date / last seen, never expires_at (NULL for Soldgraph rows, 055).
     expect(calls.some(c => JSON.stringify(c.args).includes("expires_at"))).toBe(false);
@@ -270,7 +273,13 @@ describe("stored evidence and market_valuations writes", () => {
         { source_id: "c:d", provider: "c", evidence_type: "active", count: 3, latest_date: "2026-10-02", median: 11, low: 9, high: 14 },
       ],
     }, NOW);
+    // 049 + 055 columns plus the 118 provenance columns (left out before 118 is applied).
     expect(Object.keys(row).sort()).toEqual([
+      "active_count", "basis", "calculated_at", "confidence_band", "confidence_score", "currency", "discount_policy",
+      "evidence_refreshed_at", "evidence_sources", "expires_at", "fair", "high", "low", "market", "method_version",
+      "n_supporting", "offer_discount", "pin_id", "sold_count", "source_summaries", "sources", "updated_at",
+    ]);
+    expect(Object.keys(withoutProvenance(row)).sort()).toEqual([
       "active_count", "calculated_at", "confidence_band", "confidence_score", "currency", "expires_at", "fair",
       "high", "low", "market", "method_version", "pin_id", "sold_count", "source_summaries", "sources", "updated_at",
     ]);
@@ -282,8 +291,9 @@ describe("stored evidence and market_valuations writes", () => {
     ]);
     const history = toHistoryRow(row);
     expect(Object.keys(history).sort()).toEqual([
-      "active_count", "calculated_at", "confidence_band", "confidence_score", "currency", "fair",
-      "high", "low", "market", "method_version", "pin_id", "sold_count", "source_summaries", "sources",
+      "active_count", "basis", "calculated_at", "confidence_band", "confidence_score", "currency", "discount_policy",
+      "evidence_refreshed_at", "evidence_sources", "fair", "high", "low", "market", "method_version",
+      "n_supporting", "offer_discount", "pin_id", "sold_count", "source_summaries", "sources",
     ]);
     expect(row.expires_at).toBe(new Date(NOW + 7 * 86_400_000).toISOString());
   });
@@ -303,9 +313,9 @@ describe("stored evidence and market_valuations writes", () => {
     expect(calls.findIndex(c => c.op === "insert")).toBeLessThan(calls.findIndex(c => c.op === "upsert"));
     const hist = inserts[0].args[0] as Array<Record<string, unknown>>;
     expect(hist.map(r => [r.market, r.fair, r.method_version, r.calculated_at])).toEqual([
-      ["UK", 12, "v2.2", new Date(NOW).toISOString()],
-      ["FR", null, "v2.2", new Date(NOW).toISOString()],
-      ["US", null, "v2.2", new Date(NOW).toISOString()],
+      ["UK", 12, "v2.3", new Date(NOW).toISOString()],
+      ["FR", null, "v2.3", new Date(NOW).toISOString()],
+      ["US", null, "v2.3", new Date(NOW).toISOString()],
     ]);
     expect(hist[0]).not.toHaveProperty("expires_at");
     expect(hist[0].source_summaries).toEqual([

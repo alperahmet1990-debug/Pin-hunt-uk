@@ -22,7 +22,7 @@ describe("asking-price range", () => {
       row(14), row("8.00"), row(10, { last_seen_at: "2026-12-06T07:00:00Z" }), row(12.5),
     ], NOW);
     expect(out).toEqual([{
-      kind: "asking", market: "UK", currency: "GBP", sourceId: GB,
+      kind: "asking", market: "UK", currency: "GBP", sourceId: GB, sourceIds: [GB],
       low: 8, median: 11.25, high: 14, count: 4, latestSeenDate: "2026-12-06",
     }]);
   });

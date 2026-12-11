@@ -139,12 +139,16 @@ export type {
   MarketValuationSource,
   MarketValuationSourceSummary,
   MarketValuationsClient,
+  MarketValuationBasis,
+  MarketDiscountPolicy,
+  MarketEvidenceSource,
 } from './market-valuations';
 export {
   getMarketValuations,
   mapMarketValuationRow,
   MARKET_VALUATION_COLUMNS,
   MARKET_VALUATION_COLUMNS_WITH_SUMMARIES,
+  MARKET_VALUATION_COLUMNS_WITH_PROVENANCE,
 } from './market-valuations';
 
 // ─── Collector prices and community prices (migration 065) ─────────────────────

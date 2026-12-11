@@ -26,6 +26,8 @@ import type { CataloguePin, MarketCode } from "@workspace/pin-repository";
 import { BudgetExceededError, ProviderDisabledError, ProviderUnavailableError } from "../soldgraph/errors";
 import type { EvidenceType, MarketplaceAdapter, NormalisedListing, PriceKind } from "./adapter";
 import { keepOneListingPerSeller } from "./adapter";
+import { imageKey, normaliseTitleKey } from "./asking-estimate";
+import type { DiscountPolicy } from "./asking-config";
 import { matchListing, type MatchResult } from "./matching";
 import { planPinSearches } from "./queries";
 import {
@@ -108,6 +110,10 @@ export function toEvidence(c: CollectedListing): ValuationEvidence {
     itemCountry: c.listing.itemCountry ?? null,
     priceIsConverted: c.listing.priceIsConverted ?? null,
     bestOfferEnabled: bestOfferEnabledOf(c.listing.buyingOptions),
+    // In memory only (never stored): independence checks across sources.
+    sellerKey: c.listing.sellerKey ?? null,
+    titleKey: normaliseTitleKey(c.listing.title),
+    imageKey: imageKey(c.listing.imageUrl),
   };
 }
 
@@ -208,7 +214,7 @@ export async function collectPinEvidence(
 // ─── Stored evidence (market_listings, service role) ─────────────────────────
 
 const SOURCE_COLUMNS = "id, market, currency, evidence_type, enabled";
-const LISTING_COLUMNS = "source_id, external_id, price, currency, sold_date, price_kind, best_offer_accepted, match_score, last_seen_at, location_filter, item_country, price_is_converted, buying_options";
+const LISTING_COLUMNS = "source_id, external_id, title, price, currency, sold_date, price_kind, best_offer_accepted, match_score, last_seen_at, location_filter, item_country, price_is_converted, buying_options";
 const MARKETS = new Set<string>(MARKET_PRIORITY);
 const PRICE_KINDS = new Set<string>(["sold", "sold_possible_offer", "active"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -233,7 +239,8 @@ function num(v: unknown): number | null {
  * freshness windows: sold in the last 365 days or seen in the last 30 days
  * (the exact rules are applied again in computeMarketValuation). Stored
  * expiry is not used: rows of a no-limit source have none (055).
- * Explicit columns only; titles and links are never read here. The item id
+ * Explicit columns only; links are never read. The title is read only to
+ * build an in-memory near-duplicate key (titleKey) and is not kept. The item id
  * and region provenance (054) are read only so valuation can count one
  * transaction once and leave out rows whose region is unverified (#450).
  * Sources disabled for 'valuation' are treated like disabled sources: their
@@ -285,6 +292,7 @@ export async function loadStoredEvidence(
       itemCountry: typeof r.item_country === "string" ? r.item_country : null,
       priceIsConverted: typeof r.price_is_converted === "boolean" ? r.price_is_converted : null,
       bestOfferEnabled: bestOfferEnabledOf(r.buying_options),
+      titleKey: typeof r.title === "string" ? normaliseTitleKey(r.title) : null,
     });
   }
   return out;
@@ -307,6 +315,13 @@ export interface MarketValuationRow {
   sources: Array<{ source_id: string; count: number; latest_date: string }>;
   /** Derived per-source figures (055 CHECK limits the keys). */
   source_summaries: ValuationSourceSummary[];
+  /** Provenance (118). Not written when the columns don't exist yet (saveMarketValuations). */
+  basis: MarketValuationV2["basis"];
+  n_supporting: number;
+  offer_discount: number | null;
+  discount_policy: DiscountPolicy | null;
+  evidence_sources: Array<{ source_id: string; marketplace: string; market: string; evidence_type: "sold" | "asking"; count: number; newest_observed_at: string | null }>;
+  evidence_refreshed_at: string | null;
   method_version: string;
   calculated_at: string;
   expires_at: string;
@@ -345,6 +360,20 @@ export function toMarketValuationRow(pinUuid: string, v: MarketValuationV2, calc
     // Rebuilt key by key: 049's CHECK allows only these three keys.
     sources: v.sources.map(s => ({ source_id: s.source_id, count: s.count, latest_date: s.latest_date })),
     source_summaries: toSummaryRows(v.sourceSummaries),
+    basis: v.basis,
+    n_supporting: v.nSupporting,
+    offer_discount: v.offerDiscount,
+    discount_policy: v.discountPolicy,
+    // Rebuilt key by key: 118's CHECK allows only these keys.
+    evidence_sources: v.evidenceSources.map(e => ({
+      source_id: e.sourceId,
+      marketplace: e.marketplace,
+      market: e.market,
+      evidence_type: e.evidenceType,
+      count: e.count,
+      newest_observed_at: e.newestObservedAt,
+    })),
+    evidence_refreshed_at: v.evidenceRefreshedAt,
     method_version: v.methodVersion,
     calculated_at: at,
     expires_at: new Date(calculatedAt + VALUATION_V2_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString(),
@@ -366,9 +395,31 @@ export function toHistoryRow(row: MarketValuationRow): MarketValuationHistoryRow
     confidence_band: row.confidence_band,
     sources: row.sources,
     source_summaries: row.source_summaries,
+    basis: row.basis,
+    n_supporting: row.n_supporting,
+    offer_discount: row.offer_discount,
+    discount_policy: row.discount_policy,
+    evidence_sources: row.evidence_sources,
+    evidence_refreshed_at: row.evidence_refreshed_at,
     method_version: row.method_version,
     calculated_at: row.calculated_at,
   };
+}
+
+/** The 118 provenance columns, so they can be left out before 118 is applied. */
+export const PROVENANCE_COLUMNS = ["basis", "n_supporting", "offer_discount", "discount_policy", "evidence_sources", "evidence_refreshed_at"] as const;
+
+/** A row without the 118 columns (the shape 049/055 accept). */
+export function withoutProvenance<T extends object>(row: T): Omit<T, (typeof PROVENANCE_COLUMNS)[number]> {
+  const out = { ...row } as Record<string, unknown>;
+  for (const c of PROVENANCE_COLUMNS) delete out[c];
+  return out as Omit<T, (typeof PROVENANCE_COLUMNS)[number]>;
+}
+
+/** PostgREST / Postgres "column does not exist" (before 118 is applied). */
+export function isMissingColumnError(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  return code === "42703" || code === "PGRST204";
 }
 
 /**
@@ -379,10 +430,18 @@ export function toHistoryRow(row: MarketValuationRow): MarketValuationHistoryRow
  */
 export async function saveMarketValuations(db: SupabaseClient, rows: MarketValuationRow[]): Promise<void> {
   if (rows.length === 0) return;
-  const history = await db.from("market_valuation_history").insert(rows.map(toHistoryRow));
+  // Provenance columns (118) are written when they exist; before 118 is
+  // applied the same rows are saved without them (nothing else changes).
+  let history = await db.from("market_valuation_history").insert(rows.map(toHistoryRow));
+  if (history.error && isMissingColumnError(history.error)) {
+    history = await db.from("market_valuation_history").insert(rows.map(r => withoutProvenance(toHistoryRow(r))));
+  }
   if (history.error) throw new ValuationV2Error("save valuation history");
-  const { error } = await db.from("market_valuations").upsert(rows, { onConflict: "pin_id,market" });
-  if (error) throw new ValuationV2Error("save valuations");
+  let saved = await db.from("market_valuations").upsert(rows, { onConflict: "pin_id,market" });
+  if (saved.error && isMissingColumnError(saved.error)) {
+    saved = await db.from("market_valuations").upsert(rows.map(withoutProvenance), { onConflict: "pin_id,market" });
+  }
+  if (saved.error) throw new ValuationV2Error("save valuations");
 }
 
 /** Source ids a stored valuation row records (sources and source_summaries). */
@@ -458,7 +517,7 @@ export async function revaluePinFromStoredEvidence(
   const now = opts.now ?? Date.now();
   const env = opts.env ?? process.env;
   const evidence = await loadStoredEvidence(db, pinUuid, now, env);
-  const valuations = computePinValuations(evidence, { now });
+  const valuations = computePinValuations(evidence, { now, env });
   await preserveDisabledSourceValuations(db, pinUuid, env);
   await saveMarketValuations(db, valuations.map(v => toMarketValuationRow(pinUuid, v, now)));
   return { status: "saved", valuations };

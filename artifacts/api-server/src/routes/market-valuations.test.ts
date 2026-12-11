@@ -137,11 +137,13 @@ describe("GET /api/pins/:pinId/market-valuations", () => {
           confidence: { score: 72, band: "high" },
           sources: [{ sourceId: "soldgraph:ebay_gb_sold", count: 9, latestDate: "2026-10-01" }],
           sourceSummaries: [],
+          confidenceLabel: "sold_high", nSupporting: null, offerDiscount: null, discountPolicy: null, evidenceSources: [], evidenceRefreshedAt: null, fairDisplay: null,
           methodVersion: "v2.1", calculatedAt: "2026-10-18T12:00:00.000Z", stale: false,
         },
         {
           market: "FR", currency: "EUR", basis: "none", low: null, fair: null, high: null, soldCount: 0, activeCount: 0,
           confidence: { score: 0, band: "insufficient" }, sources: [], sourceSummaries: [],
+          confidenceLabel: "insufficient", nSupporting: null, offerDiscount: null, discountPolicy: null, evidenceSources: [], evidenceRefreshedAt: null, fairDisplay: null,
           methodVersion: "v2.1", calculatedAt: "2026-10-18T12:00:00.000Z", stale: true,
         },
         {
@@ -149,6 +151,7 @@ describe("GET /api/pins/:pinId/market-valuations", () => {
           confidence: { score: 30, band: "low" },
           sources: [{ sourceId: "soldgraph:whatnot_us_active", count: 3, latestDate: "2026-10-17" }],
           sourceSummaries: [],
+          confidenceLabel: "listings_low", nSupporting: null, offerDiscount: null, discountPolicy: null, evidenceSources: [], evidenceRefreshedAt: null, fairDisplay: null,
           methodVersion: "v2.1", calculatedAt: "2026-10-18T12:00:00.000Z", stale: false,
         },
       ],

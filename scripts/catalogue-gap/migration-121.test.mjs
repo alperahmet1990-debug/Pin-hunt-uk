@@ -19,11 +19,16 @@ test("121 is in the builder and its production copy is up to date", () => {
   assert.ok(committed.includes(PRODUCTION_GUARD) && !committed.includes(STAGING_GUARD));
 });
 
-test("121 is additive only: no drop, delete, update or truncate outside comments", () => {
+test("121 is additive apart from one scoped retention update: no drop, delete or truncate", () => {
   assert.doesNotMatch(code, /\b(drop|delete|truncate)\b/i);
-  assert.doesNotMatch(code, /\bupdate\s+\w+\s+set\b/i);
   assert.doesNotMatch(code, /do update/i);
   assert.match(code, /on conflict \(id\) do nothing/);
+  const updates = code.match(/\bupdate\s+\w+\s+set\b[\s\S]*?;/gi) ?? [];
+  assert.equal(updates.length, 1, "exactly one update statement");
+  const [u] = updates;
+  assert.match(u, /^update market_sources\s+set retention_days = null, updated_at = now\(\)\s+where id in \('soldgraph:vinted_gb_active', 'soldgraph:vinted_fr_active'\)\s+and retention_days is not null;$/);
+  // Never touches enabled (no source is switched on by 121).
+  assert.doesNotMatch(u, /enabled/);
 });
 
 test("121 adds the same six nullable columns to both tables", () => {
@@ -36,11 +41,19 @@ test("121 adds the same six nullable columns to both tables", () => {
   }
 });
 
-test("121 seeds the Soldgraph eBay active sources disabled with 30-day retention", () => {
+test("121 seeds the Soldgraph eBay active sources disabled with no age-based retention (NULL)", () => {
   for (const [id, market, currency] of [["gb", "UK", "GBP"], ["us", "US", "USD"], ["fr", "FR", "EUR"]]) {
-    assert.match(code, new RegExp(`\\('soldgraph:ebay_${id}_active', 'soldgraph', 'ebay', '${market}', '${currency}', 'active', false, 30\\)`));
+    assert.match(code, new RegExp(`\\('soldgraph:ebay_${id}_active', 'soldgraph', 'ebay', '${market}', '${currency}', 'active', false, null\\)`));
   }
   assert.doesNotMatch(code, /'active', true/);
+  assert.doesNotMatch(code, /'active', false, \d/);
+});
+
+test("121 header and check comments describe NULL retention, not 30 days", () => {
+  assert.doesNotMatch(sql, /30-day row retention/);
+  assert.doesNotMatch(sql, /retention 30\)/);
+  assert.match(sql, /retention_days NULL/);
+  assert.match(sql, /'soldgraph:vinted_gb_active',\s*'soldgraph:vinted_fr_active'/);
 });
 
 test("121 evidence_sources CHECK allows exactly the keys the API writes", () => {

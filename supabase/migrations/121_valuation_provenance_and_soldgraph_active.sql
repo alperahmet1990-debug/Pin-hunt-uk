@@ -15,7 +15,7 @@
 -- (saveMarketValuations), so applying it is not urgent and changes nothing
 -- by itself.
 --
--- What (additive only; no row is changed or deleted):
+-- What (additive, plus one scoped retention update; no row is deleted):
 --   1. market_valuations and market_valuation_history gain, all nullable
 --      (NULL = a row written before 121; the API derives the basis from the
 --      counts for those):
@@ -28,11 +28,18 @@
 --        evidence_refreshed_at  newest sold / last-seen time behind the figures
 --      Derived figures only: no titles, links, sellers or item ids.
 --   2. market_sources rows soldgraph:ebay_{gb,us,fr}_active, DISABLED, with
---      30-day row retention (configurable later with an update; the retention
---      period for Soldgraph active data is pending clarification). ON CONFLICT
---      DO NOTHING: re-running never re-enables or changes a row the
---      maintainer has since edited. The API also needs
---      MARKET_SOURCES_ENABLED_ACTIVE to ingest or use them (default empty).
+--      retention_days NULL (055: no age-based deletion). Soldgraph confirmed
+--      in writing (11 Dec) that it sets no retention limit or deletion rule
+--      for active listings or asking-price history. ON CONFLICT DO NOTHING:
+--      re-running never re-enables or changes a row the maintainer has since
+--      edited. The API also needs MARKET_SOURCES_ENABLED_ACTIVE to ingest or
+--      use them (default empty).
+--   3. soldgraph:vinted_gb_active and soldgraph:vinted_fr_active (049 seeded
+--      them with the default 30): retention_days set to NULL, for the same
+--      reason. Only those two ids, only when not already NULL; enabled and
+--      every other column are left as they are. Raw rows of NULL-retention
+--      sources are never age-purged (055 purge_market_listings), and the
+--      expiry trigger clears expires_at on their next update.
 -- Safe to re-run.
 --
 -- ROLLBACK (run by hand if needed; drops only what 121 added):
@@ -44,6 +51,9 @@
 --     drop column if exists basis, drop column if exists n_supporting,
 --     drop column if exists offer_discount, drop column if exists discount_policy,
 --     drop column if exists evidence_sources, drop column if exists evidence_refreshed_at;
+--   -- Item 3 (only if a 30-day limit is wanted back for Vinted active):
+--   -- update market_sources set retention_days = 30, updated_at = now()
+--   --  where id in ('soldgraph:vinted_gb_active', 'soldgraph:vinted_fr_active');
 --   -- Only if no market_listings rows use them (the foreign key refuses otherwise):
 --   delete from market_sources where id in
 --     ('soldgraph:ebay_gb_active', 'soldgraph:ebay_us_active', 'soldgraph:ebay_fr_active');
@@ -112,19 +122,29 @@ comment on column market_valuations.evidence_sources is
 
 -- ── 2. Soldgraph eBay active sources, disabled ───────────────────────────────
 insert into market_sources (id, provider, marketplace, market, currency, evidence_type, enabled, retention_days) values
-  ('soldgraph:ebay_gb_active', 'soldgraph', 'ebay', 'UK', 'GBP', 'active', false, 30),
-  ('soldgraph:ebay_us_active', 'soldgraph', 'ebay', 'US', 'USD', 'active', false, 30),
-  ('soldgraph:ebay_fr_active', 'soldgraph', 'ebay', 'FR', 'EUR', 'active', false, 30)
+  ('soldgraph:ebay_gb_active', 'soldgraph', 'ebay', 'UK', 'GBP', 'active', false, null),
+  ('soldgraph:ebay_us_active', 'soldgraph', 'ebay', 'US', 'USD', 'active', false, null),
+  ('soldgraph:ebay_fr_active', 'soldgraph', 'ebay', 'FR', 'EUR', 'active', false, null)
 on conflict (id) do nothing;
+
+-- ── 3. Vinted active: no age-based deletion (Soldgraph sets no limit) ────────
+update market_sources
+set retention_days = null, updated_at = now()
+where id in ('soldgraph:vinted_gb_active', 'soldgraph:vinted_fr_active')
+  and retention_days is not null;
 
 commit;
 
 notify pgrst, 'reload schema';
 
--- Check (expect: 12 rows, 6 per table; then 3 rows, all enabled = false, retention 30)
+-- Check (expect: 12 rows, 6 per table; then 5 rows: the 3 eBay active rows
+-- enabled = false, and all 5 with retention_days NULL)
 select table_name, column_name, data_type from information_schema.columns
  where table_schema = 'public' and table_name in ('market_valuations', 'market_valuation_history')
    and column_name in ('basis', 'n_supporting', 'offer_discount', 'discount_policy', 'evidence_sources', 'evidence_refreshed_at')
  order by table_name, column_name;
 select id, enabled, market, currency, evidence_type, retention_days
-  from market_sources where id like 'soldgraph:ebay\_%\_active' escape '\' order by id;
+  from market_sources
+ where id in ('soldgraph:ebay_gb_active', 'soldgraph:ebay_us_active', 'soldgraph:ebay_fr_active',
+              'soldgraph:vinted_gb_active', 'soldgraph:vinted_fr_active')
+ order by id;

@@ -14,18 +14,22 @@ import { AppState, Linking, Platform, StyleSheet, Text, View } from 'react-nativ
 import * as Updates from 'expo-updates';
 import { Feather } from '@expo/vector-icons';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { demoMinApiLevel } from '@/lib/demoMode';
 import { CLIENT_API_LEVEL } from '@/constants/clientApi';
 import { useColors } from '@/hooks/useColors';
 import { Button } from '@/components/ui/Button';
 import { spacing } from '@/constants/theme';
 import {
   DEFAULT_UPDATE_MESSAGE,
+  noUpdateMessage,
   needsUpdate,
   parseRequirements,
   type ClientRequirements,
 } from '@/utils/clientRequirements';
 
 export async function fetchClientRequirements(): Promise<ClientRequirements | null> {
+  const demo = demoMinApiLevel();
+  if (demo !== null) return { minApiLevel: demo, message: null, storeUrl: null };
   if (!isSupabaseConfigured) return null;
   try {
     const { data, error } = await supabase.rpc('get_client_requirements' as never, { p_platform: Platform.OS } as never);
@@ -73,6 +77,11 @@ export function UpdateRequired({ requirements }: { requirements: ClientRequireme
 
   const update = useCallback(async () => {
     setStep('working');
+    // Web has no over-the-air update: a reload fetches the current build.
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
+      window.location.reload();
+      return;
+    }
     try {
       if (Updates.isEnabled) {
         const res = await Updates.checkForUpdateAsync();
@@ -108,12 +117,12 @@ export function UpdateRequired({ requirements }: { requirements: ClientRequireme
       <Text style={[styles.body, { color: colors.homeMuted }]}>{requirements.message ?? DEFAULT_UPDATE_MESSAGE}</Text>
       {step === 'none' && (
         <Text testID="update-none" accessibilityLiveRegion="polite" style={[styles.body, { color: colors.homeMuted }]}>
-          No update could be downloaded yet. Check your connection and try again, or update PinHunt from the App Store.
+          {noUpdateMessage(Platform.OS)}
         </Text>
       )}
       <Button
         testID="update-now"
-        label={step === 'none' ? 'Try again' : 'Update now'}
+        label={step === 'none' ? 'Try again' : Platform.OS === 'web' ? 'Reload PinHunt' : 'Update now'}
         icon="refresh-cw"
         loading={step === 'working'}
         onPress={update}

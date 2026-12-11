@@ -27,3 +27,9 @@ export function parseRequirements(data: unknown): ClientRequirements | null {
 export function needsUpdate(clientLevel: number, req: ClientRequirements | null): boolean {
   return req !== null && req.minApiLevel > clientLevel;
 }
+
+/** Shown when neither an over-the-air update nor the store link worked. */
+export function noUpdateMessage(platform: string): string {
+  const store = platform === 'android' ? 'Google Play' : 'the App Store';
+  return `No update could be downloaded yet. Check your connection and try again, or update PinHunt from ${store}.`;
+}

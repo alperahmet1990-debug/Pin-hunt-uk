@@ -1,7 +1,7 @@
 import React from 'react';
-import { Text, AppState, Linking } from 'react-native';
+import { Text, AppState, Linking, Platform } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { needsUpdate, parseRequirements } from '../utils/clientRequirements';
+import { needsUpdate, noUpdateMessage, parseRequirements } from '../utils/clientRequirements';
 import { CLIENT_API_LEVEL } from '../constants/clientApi';
 
 let mockRpc: jest.Mock;
@@ -45,6 +45,10 @@ describe('clientRequirements rules (#1099)', () => {
     expect(needsUpdate(2, { minApiLevel: 2, message: null, storeUrl: null })).toBe(false);
     expect(needsUpdate(2, { minApiLevel: 3, message: null, storeUrl: null })).toBe(true);
     expect(needsUpdate(2, null)).toBe(false);
+  });
+  it('names the right store per platform', () => {
+    expect(noUpdateMessage('ios')).toContain('the App Store');
+    expect(noUpdateMessage('android')).toContain('Google Play');
   });
   it('this build is above the seeded minimum of 1', () => {
     expect(CLIENT_API_LEVEL).toBeGreaterThan(1);
@@ -122,5 +126,25 @@ describe('ClientRequirementsGate (#1099)', () => {
     fireEvent.press(screen.getByTestId('update-now'));
     await screen.findByTestId('update-none');
     expect(screen.getByText('Try again')).toBeTruthy();
+  });
+
+  describe('on web', () => {
+    const g = globalThis as unknown as { window?: { location?: { reload: jest.Mock } } };
+    let savedWindow: unknown;
+    beforeEach(() => {
+      jest.replaceProperty(Platform, 'OS', 'web');
+      savedWindow = g.window;
+      g.window = { ...(g.window ?? {}), location: { reload: jest.fn() } } as typeof g.window;
+    });
+    afterEach(() => { g.window = savedWindow as typeof g.window; jest.restoreAllMocks(); });
+
+    it('asks for the web row and reloads the page instead of an OTA update', async () => {
+      mockRpc.mockResolvedValue(row(CLIENT_API_LEVEL + 1));
+      await render(app);
+      await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('get_client_requirements', { p_platform: 'web' }));
+      fireEvent.press(await screen.findByText('Reload PinHunt'));
+      expect(g.window!.location!.reload).toHaveBeenCalled();
+      expect(mockUpdates.checkForUpdateAsync).not.toHaveBeenCalled();
+    });
   });
 });

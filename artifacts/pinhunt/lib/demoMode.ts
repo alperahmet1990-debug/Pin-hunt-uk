@@ -123,3 +123,13 @@ export function demoStartsSignedOut(): boolean {
 export function demoIsContributor(): boolean {
   return demoQueryParam('demo_contributor') === '1';
 }
+
+/**
+ * `?demo_min_api_level=N` makes demo mode answer the update-required check
+ * (#1099) with that minimum, so the Update required screen can be captured.
+ * Off by default (no requirement), so other screenshots are unchanged.
+ */
+export function demoMinApiLevel(): number | null {
+  const v = Number(demoQueryParam('demo_min_api_level'));
+  return Number.isInteger(v) && v >= 1 ? v : null;
+}

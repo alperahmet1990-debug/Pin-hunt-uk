@@ -133,11 +133,16 @@ export async function collectPinEvidence(
   let listingsFound = 0;
   let stoppedBy: CollectResult["stoppedBy"];
 
-  for (const { adapter, query } of plan.searches) {
+  // Rows each adapter's primary searches returned; a fallback runs only after
+  // they all completed with none (#1118). Undefined = no primary completed.
+  const primaryRows = new Map<MarketplaceAdapter, number>();
+  for (const { adapter, query, fallback } of plan.searches) {
+    if (fallback && primaryRows.get(adapter) !== 0) continue;
     let res;
     try {
       res = await adapter.search(query, { pinId: opts.pinId });
       searchesRun += 1;
+      if (!fallback) primaryRows.set(adapter, (primaryRows.get(adapter) ?? 0) + res.received);
     } catch (err) {
       searchesFailed += 1;
       if (err instanceof BudgetExceededError) stoppedBy = "budget";

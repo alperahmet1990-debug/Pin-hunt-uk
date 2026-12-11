@@ -9,6 +9,7 @@
 import { createClient } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Database } from '@workspace/pin-repository';
+import { CLIENT_API_LEVEL, CLIENT_API_LEVEL_HEADER } from '@/constants/clientApi';
 
 // Trim whitespace and strip trailing slashes — a trailing slash causes
 // Supabase to construct double-slash paths like /auth/v1//signup which
@@ -44,5 +45,7 @@ export const supabase = createClient<Database>(
       persistSession: true,
       detectSessionInUrl: false,
     },
+    // The server reads this to tell builds apart (#1099, migration 118).
+    global: { headers: { [CLIENT_API_LEVEL_HEADER]: String(CLIENT_API_LEVEL) } },
   },
 );

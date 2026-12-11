@@ -445,6 +445,9 @@ function isMissingHomeMarket(err: { code?: string; message?: string } | null): b
   return isMissingColumnError(err) && Boolean(err?.message?.includes('home_market'));
 }
 
+/** get_for_trade_inventory takes at most 1000 pin ids per call (migration 117). */
+const FOR_TRADE_ID_BATCH = 500;
+
 function isMissingFunctionError(err: { code?: string; message?: string }): boolean {
   return err.code === 'PGRST202' || err.code === '42883' || /could not find the function/i.test(err.message ?? '');
 }
@@ -1874,24 +1877,40 @@ class SupabaseUserPinRepository implements IUserPinRepository {
 
   // ── Trade ratings & for-trade discovery ─────────────────────────────────────
 
-  async getUsersWithPinForTrade(pinId: string): Promise<TraderProfile[]> {
-    // 0. Callers pass the public pinhunt_id; user_pins.pin_id is the internal UUID.
+  // ── For Trade reads (migration 117) ───────────────────────────────────────
+  // Other collectors' For Trade rows are read through SECURITY DEFINER
+  // functions that return public inventory fields only. Until 117 is applied
+  // (PGRST202 / 42883), each read falls back to the old direct user_pins
+  // query, which selects the same few columns.
+
+  private async pinTraderIds(pinhuntId: string): Promise<string[] | null> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any).rpc('get_pin_trader_ids', { p_pinhunt_id: pinhuntId });
+    if (!error) return ((data ?? []) as { user_id: string }[]).map(r => r.user_id);
+    if (!isMissingFunctionError(error)) return null;
+
+    // Fallback (117 not applied). Callers pass the public pinhunt_id;
+    // user_pins.pin_id is the internal UUID.
     const { data: pinRow, error: pinRowErr } = await this.client
       .from('pins')
       .select('id')
-      .eq('pinhunt_id', pinId)
+      .eq('pinhunt_id', pinhuntId)
       .maybeSingle();
-    if (pinRowErr || !pinRow) return [];
-
-    // 1. Get user_ids of people with this pin for_trade
+    if (pinRowErr || !pinRow) return null;
     const { data: pinData, error: pinErr } = await this.client
       .from('user_pins')
       .select('user_id')
       .eq('pin_id', (pinRow as { id: string }).id)
       .eq('status', 'for_trade');
+    if (pinErr || !pinData) return null;
+    return (pinData as { user_id: string }[]).map(r => r.user_id);
+  }
 
-    if (pinErr || !pinData || pinData.length === 0) return [];
-    const userIds = (pinData as { user_id: string }[]).map(r => r.user_id);
+  async getUsersWithPinForTrade(pinId: string): Promise<TraderProfile[]> {
+    // 1. Ids of collectors with this pin For Trade. Migration 117's function
+    //    returns ids only; before it is applied, the old direct read.
+    const userIds = await this.pinTraderIds(pinId);
+    if (!userIds || userIds.length === 0) return [];
 
     // 2. Fetch their profiles (only users who have set a username = public)
     const { data: profileData, error: profileErr } = await this.client
@@ -1933,6 +1952,48 @@ class SupabaseUserPinRepository implements IUserPinRepository {
   }
 
   async getForTradeInventory(input: GetForTradeInventoryInput): Promise<ForTradeInventoryItem[]> {
+    const { pinIds, limit } = input;
+    if (pinIds && pinIds.length === 0) return [];
+
+    // Migration 117: pin + username per listing, the caller's own left out.
+    // At most 1000 ids per call, so long pin lists go in batches of 500.
+    type RpcRow = { pinhunt_id: string; title: string; image_url: string | null; collection: string | null; trader_id: string; trader_username: string };
+    const batches: (string[] | null)[] = [];
+    if (pinIds) {
+      const unique = [...new Set(pinIds)];
+      for (let i = 0; i < unique.length; i += FOR_TRADE_ID_BATCH) batches.push(unique.slice(i, i + FOR_TRADE_ID_BATCH));
+    } else {
+      batches.push(null);
+    }
+    const rpcRows: RpcRow[] = [];
+    let missingFunction = false;
+    for (const batch of batches) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await (this.client as any).rpc('get_for_trade_inventory', {
+        p_pinhunt_ids: batch,
+        p_limit: limit ?? 500,
+      });
+      if (error) {
+        if (isMissingFunctionError(error)) { missingFunction = true; break; }
+        return [];
+      }
+      rpcRows.push(...((data ?? []) as RpcRow[]));
+    }
+    if (!missingFunction) {
+      return rpcRows.map(r => ({
+        pinId: r.pinhunt_id,
+        title: r.title,
+        imageUrl: r.image_url ?? undefined,
+        collection: r.collection ?? undefined,
+        traderId: r.trader_id,
+        traderUsername: r.trader_username,
+      }));
+    }
+    return this.getForTradeInventoryDirect(input);
+  }
+
+  /** Pre-117 read of other collectors' For Trade rows (fallback only). */
+  private async getForTradeInventoryDirect(input: GetForTradeInventoryInput): Promise<ForTradeInventoryItem[]> {
     const { viewerId, pinIds, limit } = input;
 
     // Resolve app-facing pinhunt_ids → internal UUIDs when a pin list is given.
@@ -1982,6 +2043,23 @@ class SupabaseUserPinRepository implements IUserPinRepository {
   }
 
   async getCollectorForTradePins(username: string): Promise<CollectorForTradePin[]> {
+    // Migration 117: pin fields only, public/unblocked collectors only.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error: rpcError } = await (this.client as any).rpc('get_collector_for_trade_pins', {
+      p_username: username.toLowerCase(),
+    });
+    if (!rpcError) {
+      type RpcRow = { pinhunt_id: string; title: string; image_url: string | null; collection: string | null };
+      return ((data ?? []) as RpcRow[]).map(r => ({
+        pinId: r.pinhunt_id,
+        title: r.title,
+        imageUrl: r.image_url ?? undefined,
+        collection: r.collection ?? undefined,
+      }));
+    }
+    if (!isMissingFunctionError(rpcError)) return [];
+
+    // Fallback (117 not applied).
     // Same visibility rule as getPublicProfile: a private profile shows nothing.
     const { data: profile, error: profileErr } = await this.client
       .from('profiles')
@@ -1993,7 +2071,8 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     if (profileErr || !profile) return [];
 
     // Only for_trade rows: other collectors' owned and ISO pins stay private
-    // (RLS user_pins_for_trade_read allows exactly these rows).
+    // (RLS user_pins_for_trade_read allows exactly these rows until it is
+    // dropped after 117; see supabase/verify/DEFERRED_drop_for_trade_read_policy.sql).
     const { data: rows, error } = await this.client
       .from('user_pins')
       .select('pin_id, pins(pinhunt_id, title, image_url, collection)')

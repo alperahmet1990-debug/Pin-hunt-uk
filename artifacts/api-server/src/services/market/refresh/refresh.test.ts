@@ -383,6 +383,34 @@ describe("runRefresh: apply", () => {
     expect(store.revalued).toEqual([UUID_A]);
   });
 
+  it("#1118: SOLDGRAPH_SOLD_COUNT=200 sends count=200 and caps stored near-misses per source, never accepted rows", async () => {
+    const store = new FakeStore([pinRef(UUID_A, "PHUK-A")]);
+    const near = Array.from({ length: 30 }, (_, i) => ({
+      item_id: `near-${i}`, title: `Disney Hatbox Ghost pin LE 500 Haunted Mansion 50th #${i}`, price: 40, currency: "GBP",
+      sold_date: "2026-10-09T10:00:00Z", best_offer_accepted: false,
+    }));
+    const { client, search } = fakeClient([SOLD_ROWS[0], ...near]);
+    const env = { ...ON, SOLDGRAPH_SOLD_COUNT: "200", MARKET_NEAR_MISS_CAP: "5" } as NodeJS.ProcessEnv;
+    const r = await runRefresh(opts({ apply: true, confirmCredits: 1 }), deps(store, client, env).d);
+    expect(search.mock.calls[0][1]).toMatchObject({ count: 200, q: expect.any(String) });
+    expect(store.listings.filter(l => l.accepted)).toHaveLength(1);
+    expect(store.listings.filter(l => !l.accepted)).toHaveLength(5);
+    expect(r.pins[0]).toMatchObject({ accepted: 1, nearMisses: 5, nearMissesCapped: 25 });
+  });
+
+  it("#1118: by default no count is sent and every near-miss is stored (unchanged)", async () => {
+    const store = new FakeStore([pinRef(UUID_A, "PHUK-A")]);
+    const near = Array.from({ length: 30 }, (_, i) => ({
+      item_id: `near-${i}`, title: `Disney Hatbox Ghost pin LE 500 Haunted Mansion 50th #${i}`, price: 40, currency: "GBP",
+      sold_date: "2026-10-09T10:00:00Z", best_offer_accepted: false,
+    }));
+    const { client, search } = fakeClient([SOLD_ROWS[0], ...near]);
+    const r = await runRefresh(opts({ apply: true, confirmCredits: 1 }), deps(store, client).d);
+    expect(search.mock.calls[0][1]).not.toHaveProperty("count");
+    expect(store.listings.filter(l => !l.accepted)).toHaveLength(30);
+    expect(r.pins[0].nearMissesCapped).toBeUndefined();
+  });
+
   it("upserts on (source, item, pin): a second run updates last_seen_at instead of adding rows", async () => {
     const store = new FakeStore([pinRef(UUID_A, "PHUK-A")]);
     const { client } = fakeClient();

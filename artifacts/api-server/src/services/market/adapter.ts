@@ -175,6 +175,12 @@ export interface MarketplaceAdapter {
   /** Search strings for a pin, most specific first, already capped. */
   buildQueries(pin: CataloguePin): string[];
   /**
+   * Optional (#1118, enriched query strategy): searches to run only when
+   * every buildQueries search of this adapter for the pin returned no rows.
+   * Planned (and budgeted) as a worst case; undefined = no fallback (today).
+   */
+  fallbackQueries?(pin: CataloguePin): string[];
+  /**
    * Identifies the billable call `search(query)` would make. Two queries with
    * the same key are the same paid search and are only run once per pin.
    */

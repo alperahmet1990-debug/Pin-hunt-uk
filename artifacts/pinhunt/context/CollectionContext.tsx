@@ -590,8 +590,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   const entries = Object.values(visibleCollection);
   const counts = {
     owned: entries.filter(e => e.status === 'owned').length,
-    // ISO includes Owned + ISO pins (their status reads 'owned').
-    wanted: entries.filter(e => e.iso ?? e.status === 'wanted').length,
+    // Owned + ISO pins count on the ISO from part 2a (#1152), with the UI.
+    wanted: entries.filter(e => e.status === 'wanted').length,
     forTrade: entries.filter(e => e.status === 'for_trade').length,
   };
 

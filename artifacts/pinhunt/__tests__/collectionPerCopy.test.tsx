@@ -85,7 +85,9 @@ describe('pull (#1098)', () => {
     expect(entry('P1')).toMatchObject({ owned: 3, forTrade: 0, iso: true, isoNote: 'upgrade', status: 'owned', quantity: 3 });
     expect(entry('P2')).toMatchObject({ owned: 2, forTrade: 2, status: 'for_trade' });
     expect(entry('P3')).toMatchObject({ owned: 0, iso: true, status: 'wanted' });
-    expect(api.counts).toEqual({ owned: 1, wanted: 2, forTrade: 1 });
+    // P1 (Owned + ISO) derives status 'owned'; part 1 counts ISO by status,
+    // so only P3 is counted on the ISO here (part 2a counts P1 too).
+    expect(api.counts).toEqual({ owned: 1, wanted: 1, forTrade: 1 });
   });
 
   it('falls back to the legacy columns before migration 119', async () => {
@@ -182,6 +184,16 @@ describe('writes', () => {
     expect(mockRpcCalls).toContainEqual(['set_user_pin_status', { p_pinhunt_id: 'P2', p_status: 'wanted', p_quantity: 1 }]);
   });
 
+  it('before migration 119, removing falls back to the legacy "none"', async () => {
+    mockHoldingFnMissing = true;
+    await mount();
+    await act(async () => api.setHolding('P1', { owned: 1, forTrade: 0, iso: false }));
+    await settle();
+    await act(async () => api.setHolding('P1', null));
+    await settle();
+    expect(mockRpcCalls).toContainEqual(['set_user_pin_status', { p_pinhunt_id: 'P1', p_status: 'none', p_quantity: 1 }]);
+  });
+
   it('bulk writes use the per-copy batch', async () => {
     await mount();
     await act(async () => api.setStatuses(['P1', 'P2'], 'owned'));
@@ -195,6 +207,32 @@ describe('writes', () => {
 });
 
 describe('persisted state from older builds', () => {
+  it("first sync on this device: keeps every local pin the server doesn't return and pushes it", async () => {
+    // No owner key: guest data or a new device. Nothing may be dropped.
+    await AsyncStorage.setItem('@pinhunt_collection_v1', JSON.stringify({
+      L1: { pinId: 'L1', status: 'owned', quantity: 2, notes: '', dateAdded: 'd' },
+      L2: { pinId: 'L2', status: 'wanted', quantity: 1, notes: '', dateAdded: 'd' },
+    }));
+    mockPullRows = [];
+    await mount();
+    await settle();
+    expect(Object.keys(api.collection).sort()).toEqual(['L1', 'L2']);
+    const sent = JSON.stringify(mockRpcCalls);
+    expect(sent).toContain('"L1"');
+    expect(sent).toContain('"L2"');
+  });
+
+  it('returning user: a local pin the server no longer has and with nothing pending is removed (server wins)', async () => {
+    await AsyncStorage.multiSet([
+      ['@pinhunt_collection_owner_v1', MOCK_USER],
+      ['@pinhunt_collection_v1', JSON.stringify({ R1: { pinId: 'R1', status: 'owned', quantity: 1, notes: '', dateAdded: 'd' } })],
+    ]);
+    mockPullRows = [];
+    await mount();
+    await settle();
+    expect(entry('R1')).toBeUndefined();
+  });
+
   it('normalises a pre-per-copy cache and old pending shapes, then flushes them as holdings', async () => {
     await AsyncStorage.multiSet([
       ['@pinhunt_collection_owner_v1', MOCK_USER],
@@ -218,6 +256,9 @@ describe('persisted state from older builds', () => {
     expect(entry('P1')).toMatchObject({ owned: 3, forTrade: 3, status: 'for_trade' });
     expect(entry('P2')).toMatchObject({ owned: 1, forTrade: 0, quantity: 1 });
     expect(entry('P3')).toMatchObject({ owned: 0, iso: true });
+    // Nothing pending is lost: P1 and P3 aren't on the server yet but stay,
+    // because their writes are queued.
+    expect(Object.keys(api.collection).sort()).toEqual(['P1', 'P2', 'P3']);
     const sent = mockRpcCalls.filter(([n]) => n.startsWith('set_user_pin_holding')).flatMap(([n, a]) =>
       n === 'set_user_pin_holdings' ? (a.p_items as Record<string, unknown>[]) : [{ pinhunt_id: a.p_pinhunt_id, total_owned_qty: a.p_total_owned_qty, for_trade_qty: a.p_for_trade_qty, iso: a.p_iso }]);
     expect(sent).toEqual(expect.arrayContaining([

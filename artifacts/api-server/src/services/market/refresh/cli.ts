@@ -26,10 +26,13 @@ import {
   ingestDisabledSources,
 } from "./refresh";
 import { describeFilter, refreshSource } from "./sources";
+import { formatDemand, parseDemandArgs, runDemandRefresh, type DemandCliOptions } from "./demand-run";
+import { loadDemandCandidates } from "./demand-store";
 import { SupabaseRefreshStore } from "./store";
 import type { BudgetStatus, RefreshStore } from "./types";
 
-export { RefreshUsageError, parseCliArgs };
+export { RefreshUsageError, parseCliArgs, parseDemandArgs };
+export type { DemandCliOptions };
 export type { CliOptions };
 
 /** The client logs nothing to the terminal: its fields can include request ids. */
@@ -258,4 +261,25 @@ export async function executeUsageCli(opts: UsageCliOptions, d: CliDeps): Promis
   const months = await runUsageReport(opts, deps(d));
   formatUsage(months).forEach(l => d.print(l));
   return 0;
+}
+
+/**
+ * Demand-led asking refresh (scripts/market-demand-refresh.mjs). Dry run by
+ * default: read-only signal load and the refresh's own dry run per source.
+ * Returns the process exit code (1 when --apply was refused).
+ */
+export async function executeDemandCli(opts: DemandCliOptions, d: CliDeps): Promise<number> {
+  const rd = deps(d);
+  const now = d.now ?? Date.now;
+  const r = await runDemandRefresh(opts, {
+    env: d.env,
+    now,
+    load: async sources => {
+      if (!d.db) throw new Error("no database");
+      return loadDemandCandidates(d.db, { now: now(), sources });
+    },
+    refresh: o => runRefresh(o, rd),
+  });
+  formatDemand(r, opts).forEach(l => d.print(l));
+  return opts.apply && (r.blockers.length > 0 || r.stoppedEarly !== null) ? 1 : 0;
 }

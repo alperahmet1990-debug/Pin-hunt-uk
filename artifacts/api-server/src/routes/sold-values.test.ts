@@ -111,6 +111,15 @@ describe("POST /api/pins/sold-values", () => {
     expect(Object.keys((await post(ids)).body.values)).toEqual(["PHUK-1", "PHUK-2"]);
   });
 
+  it("leaves out values built from a valuation-disabled source (pending licence clarification)", async () => {
+    sb.rows = [row(U1), row(U2, { sources: [{ source_id: "ebay_browse:ebay_gb_active", count: 4, latest_date: "2026-12-04" }] })];
+    const ids = { pinIds: ["PHUK-1", "PHUK-2"], market: "UK" };
+    expect(Object.keys((await post(ids)).body.values)).toEqual(["PHUK-1", "PHUK-2"]);
+    vi.stubEnv("MARKET_SOURCES_DISABLED_VALUATION", "ebay_browse:ebay_gb_active");
+    resetSoldValuesLimitForTests();
+    expect(Object.keys((await post(ids)).body.values)).toEqual(["PHUK-1"]);
+  });
+
   it("ignores another market's rows", async () => {
     sb.rows = [row(U1, { market: "US", currency: "USD" })];
     expect((await post({ pinIds: ["PHUK-1"], market: "UK" })).body.values).toEqual({});

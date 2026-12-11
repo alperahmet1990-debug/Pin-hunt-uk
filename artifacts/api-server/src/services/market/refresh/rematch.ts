@@ -155,7 +155,7 @@ export async function executeRematchCli(opts: RematchOptions, d: RematchDeps): P
   print(`Pins whose value changes (${affected.length}):`);
   for (const uuid of affected) {
     const ref = pins.get(uuid)!;
-    const evidence = await loadStoredEvidence(db, uuid, now);
+    const evidence = await loadStoredEvidence(db, uuid, now, d.env);
     const kept = evidence.filter(e => !rejectedKeys.has(`${uuid}|${e.sourceId}|${e.externalId}`));
     const before = computePinValuations(evidence, { now });
     const after = computePinValuations(kept, { now });

@@ -160,3 +160,9 @@ export function tradeCardTitle(status: Trade['status'] | undefined): string {
     default: return 'Trade';
   }
 }
+
+/** trade_rate's refusal of a second rating from the same collector (unique_violation, migration 058). */
+export function isAlreadyRatedError(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: string } } | null)?.cause;
+  return cause?.code === '23505' || (error instanceof Error && /already rated/i.test(error.message));
+}

@@ -69,6 +69,8 @@ export interface SoldgraphAdapterConfig {
   params?: SoldgraphParams;
   maxPages?: number;
   buildQueries(pin: CataloguePin): string[];
+  /** Optional fallback searches (MarketplaceAdapter.fallbackQueries). */
+  fallbackQueries?(pin: CataloguePin): string[];
   mapRow: RowMapper;
   clock?: () => number;
 }
@@ -92,6 +94,7 @@ export function createSoldgraphAdapter(client: SoldgraphClient, cfg: SoldgraphAd
     creditsPerSearch: Math.max(1, cfg.maxPages ?? 1),
     killSwitchEnv: SOLDGRAPH_KILL_SWITCH_ENV,
     buildQueries: cfg.buildQueries,
+    ...(cfg.fallbackQueries ? { fallbackQueries: cfg.fallbackQueries } : {}),
     searchKey: query => `${SOLDGRAPH_PROVIDER}|${cfg.route}|${cfg.country}|${fixedParams}|${normaliseQueryKey(query)}`,
     async search(query, opts = {}): Promise<AdapterSearchResult> {
       const res = await client.search<unknown>(

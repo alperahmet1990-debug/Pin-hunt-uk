@@ -14,8 +14,12 @@ describe("GET /api/healthz", () => {
 // every protected route must reject a request with no Bearer token before
 // doing any work.
 describe("protected routes without a token", () => {
-  // The collector refresh route is a 404 while its flag is off (PRICE-01).
-  beforeAll(() => { vi.stubEnv("MARKET_VALUE_REFRESH_ENABLED", "true"); });
+  // The collector refresh route is a 404 while its flag is off (PRICE-01),
+  // or while the v1 estimate is hidden (MARKET_ASKING_RANGE_ENABLED).
+  beforeAll(() => {
+    vi.stubEnv("MARKET_VALUE_REFRESH_ENABLED", "true");
+    vi.stubEnv("MARKET_ASKING_RANGE_ENABLED", "true");
+  });
   afterAll(() => { vi.unstubAllEnvs(); });
 
   const protectedRoutes: Array<["get" | "post" | "patch", string]> = [

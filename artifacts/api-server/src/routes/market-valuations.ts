@@ -19,6 +19,8 @@
  *     (default: none);
  *   - only values built from region-verified evidence (054, #450) are
  *     returned: rows from an older method version are left out;
+ *   - values whose recorded sources include one disabled for 'valuation'
+ *     (MARKET_SOURCES_DISABLED_VALUATION, RIGHTS.md §3a) are left out;
  *   - each value carries per-source summaries (count, latest date, median,
  *     asking range), one per source id. Derived figures only.
  * Comparable listings are a separate endpoint behind its own flag
@@ -43,6 +45,11 @@
  *   published-markets list, which stay rules for sold values. Reads stored
  *   rows with the service role (market_listings has no client grants) after
  *   the pin is resolved as the caller sees it; only derived figures leave.
+ *   Pending licence clarification (RIGHTS.md §3a): off unless
+ *   MARKET_ASKING_RANGE_ENABLED is exactly "true". Off answers 200
+ *   { pinId, asking: [] } without reading anything, which the app treats as
+ *   "no range" (no error, and no fallback to the v1 eBay estimate). On, only
+ *   sources enabled for 'display' (MARKET_SOURCES_DISABLED_DISPLAY) count.
  */
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -57,8 +64,8 @@ import {
 } from "@workspace/pin-repository";
 import { valuationV2Enabled } from "../services/market/valuation-v2-service";
 import { basisForCounts, primaryMarket, providerOf, type ValuationBasis } from "../services/market/valuation-v2";
-import { isRegionVerifiedMethod, meetsMinBand, publishedMarkets } from "../services/market/publication";
-import { askingRangesForPin } from "../services/market/asking";
+import { builtFromValuationEnabledSources, isRegionVerifiedMethod, meetsMinBand, publishedMarkets } from "../services/market/publication";
+import { askingRangeEnabled, askingRangesForPin } from "../services/market/asking";
 import { createRateLimiter, type RateLimiter } from "../services/market/price-request/rate-limit";
 
 const router: IRouter = Router();
@@ -210,7 +217,8 @@ router.get("/pins/:pinId/market-valuations", requireUser, async (req: AuthedRequ
     const now = Date.now();
     const published = new Set<string>(publishedMarkets());
     const valuations = rows
-      .filter(v => published.has(v.market) && isRegionVerifiedMethod(v.methodVersion) && meetsMinBand(v.confidenceBand))
+      .filter(v => published.has(v.market) && isRegionVerifiedMethod(v.methodVersion) && meetsMinBand(v.confidenceBand)
+        && builtFromValuationEnabledSources(v))
       .map(v => toResponseItem(v, now));
     res.json({ pinId: pinhuntId, primaryMarket: primaryMarket(valuations), valuations });
   } catch (err) {
@@ -277,6 +285,7 @@ router.post("/pins/sold-values", requireUser, async (req: AuthedRequest, res) =>
         const v = mapMarketValuationRow(row);
         const id = v && publicId.get(v.pinId);
         if (!v || !id || v.market !== market || !isRegionVerifiedMethod(v.methodVersion) || !meetsMinBand(v.confidenceBand)) continue;
+        if (!builtFromValuationEnabledSources(v)) continue;
         if (v.soldCount <= 0 || v.fair == null || !(v.fair > 0)) continue;
         values[id] = { currency: v.currency, fair: v.fair, soldCount: v.soldCount };
       }
@@ -301,6 +310,12 @@ router.get("/pins/:pinId/asking-prices", requireUser, async (req: AuthedRequest,
   const pinhuntId = String(req.params.pinId);
   if (!PIN_ID_RE.test(pinhuntId)) {
     res.status(404).json({ error: "Pin not found" });
+    return;
+  }
+  // Flag off: an empty answer, not an error. The app then shows no asking
+  // row and doesn't fall back to the older v1 estimate (useAskingPrices).
+  if (!askingRangeEnabled()) {
+    res.json({ pinId: pinhuntId, asking: [] });
     return;
   }
   const service = askingServiceClient();

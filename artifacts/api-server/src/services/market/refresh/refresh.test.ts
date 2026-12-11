@@ -12,6 +12,7 @@ import { fixturePin } from "../__fixtures__/load";
 import {
   MAX_PINS,
   applyBlockers,
+  ingestDisabledSources,
   RefreshUsageError,
   describeFields,
   isFresh,
@@ -244,6 +245,19 @@ describe("parseCliArgs", () => {
     });
   });
 
+  it("--apply refuses a source disabled for ingest (MARKET_SOURCES_DISABLED_INGEST); unset changes nothing", () => {
+    const plan = { missingSources: [], disabledSources: [], worstCaseCredits: 0, overBudget: false, remainingCredits: 100 };
+    const opts = { confirmCredits: 0, sources: ["ebay_browse:ebay_gb_active", "ebay_browse:ebay_us_active"] };
+    const keys = { EBAY_CLIENT_ID: "x", EBAY_CLIENT_SECRET: "y" };
+    expect(applyBlockers(plan, opts, keys)).toEqual([]);
+    expect(applyBlockers(plan, opts, { ...keys, MARKET_SOURCES_DISABLED_INGEST: "ebay_browse:*" })).toEqual([
+      "disabled for ingest by MARKET_SOURCES_DISABLED_INGEST: ebay_browse:ebay_gb_active, ebay_browse:ebay_us_active",
+    ]);
+    expect(applyBlockers(plan, opts, { ...keys, MARKET_SOURCES_DISABLED_INGEST: "soldgraph:*" })).toEqual([]);
+    expect(ingestDisabledSources(["soldgraph:ebay_gb_sold", "ebay_browse:ebay_gb_active"], { MARKET_SOURCES_DISABLED_INGEST: " EBAY_BROWSE:* " }))
+      .toEqual(["ebay_browse:ebay_gb_active"]);
+  });
+
   it("only takes --confirm-credits with --apply, and checks numbers", () => {
     const base = ["--pinhunt-ids", "PHUK-1", "--sources", "soldgraph:ebay_gb_sold"];
     expect(() => parseCliArgs([...base, "--confirm-credits", "2"])).toThrow(/only goes with --apply/);
@@ -381,6 +395,34 @@ describe("runRefresh: apply", () => {
     const text = formatRefresh(r, opts({ apply: true, confirmCredits: 1 }), ON).join("\n");
     expect(text).toMatch(/found 3 {2}accepted 1 {2}near-misses 1 {2}turned down .*edition_size_conflict 1/);
     expect(store.revalued).toEqual([UUID_A]);
+  });
+
+  it("#1118: SOLDGRAPH_SOLD_COUNT=200 sends count=200 and caps stored near-misses per source, never accepted rows", async () => {
+    const store = new FakeStore([pinRef(UUID_A, "PHUK-A")]);
+    const near = Array.from({ length: 30 }, (_, i) => ({
+      item_id: `near-${i}`, title: `Disney Hatbox Ghost pin LE 500 Haunted Mansion 50th #${i}`, price: 40, currency: "GBP",
+      sold_date: "2026-10-09T10:00:00Z", best_offer_accepted: false,
+    }));
+    const { client, search } = fakeClient([SOLD_ROWS[0], ...near]);
+    const env = { ...ON, SOLDGRAPH_SOLD_COUNT: "200", MARKET_NEAR_MISS_CAP: "5" } as NodeJS.ProcessEnv;
+    const r = await runRefresh(opts({ apply: true, confirmCredits: 1 }), deps(store, client, env).d);
+    expect(search.mock.calls[0][1]).toMatchObject({ count: 200, q: expect.any(String) });
+    expect(store.listings.filter(l => l.accepted)).toHaveLength(1);
+    expect(store.listings.filter(l => !l.accepted)).toHaveLength(5);
+    expect(r.pins[0]).toMatchObject({ accepted: 1, nearMisses: 5, nearMissesCapped: 25 });
+  });
+
+  it("#1118: by default no count is sent and every near-miss is stored (unchanged)", async () => {
+    const store = new FakeStore([pinRef(UUID_A, "PHUK-A")]);
+    const near = Array.from({ length: 30 }, (_, i) => ({
+      item_id: `near-${i}`, title: `Disney Hatbox Ghost pin LE 500 Haunted Mansion 50th #${i}`, price: 40, currency: "GBP",
+      sold_date: "2026-10-09T10:00:00Z", best_offer_accepted: false,
+    }));
+    const { client, search } = fakeClient([SOLD_ROWS[0], ...near]);
+    const r = await runRefresh(opts({ apply: true, confirmCredits: 1 }), deps(store, client).d);
+    expect(search.mock.calls[0][1]).not.toHaveProperty("count");
+    expect(store.listings.filter(l => !l.accepted)).toHaveLength(30);
+    expect(r.pins[0].nearMissesCapped).toBeUndefined();
   });
 
   it("upserts on (source, item, pin): a second run updates last_seen_at instead of adding rows", async () => {

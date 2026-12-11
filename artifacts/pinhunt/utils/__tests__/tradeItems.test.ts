@@ -3,6 +3,7 @@
  */
 import type { ConversationMessage, PotentialTradePin, TradeItem } from '@workspace/pin-repository';
 import {
+  MATCH_OFFER_SHARE_BODY, MATCH_WANTED_SHARE_BODY,
   chatPinChoices, choiceKey, directionFor, matchPinChoices, mergeChoices, preselectedKeys,
   selectionProblem, sideFor, toTradeItemInputs, tradeHasPins, tradeItemChoices,
 } from '../tradeItems';
@@ -37,6 +38,70 @@ describe('chatPinChoices', () => {
       { pinhuntId: 'PHUK-3', side: 'get' },
       { pinhuntId: 'PHUK-1', side: 'give' },
     ]);
+  });
+});
+
+describe('chatPinChoices for a chat started from a match', () => {
+  // The opener ('op') wants PHUK-T1/T2, which the recipient ('rc') has; the
+  // recipient wants PHUK-M1, which the opener has (For Trade).
+  const matchFor = (viewer: 'op' | 'rc'): PotentialTradePin[] => [
+    { direction: viewer === 'op' ? 'they_have_i_want' : 'i_have_they_want', pinId: 'u1', pinhuntId: 'PHUK-T1', title: 'T1' },
+    { direction: viewer === 'op' ? 'they_have_i_want' : 'i_have_they_want', pinId: 'u2', pinhuntId: 'PHUK-T2', title: 'T2' },
+    { direction: viewer === 'op' ? 'i_have_they_want' : 'they_have_i_want', pinId: 'u3', pinhuntId: 'PHUK-M1', title: 'M1' },
+  ];
+  // Older builds: one share from the opener with both sides' pins.
+  const oldOpener = { ...share('m1', 'op', ['PHUK-T1', 'PHUK-T2', 'PHUK-M1'], 1), forTradePinIds: ['PHUK-M1'] };
+  const sorted = (choices: { pinhuntId: string; side: 'give' | 'get' }[]) => choices.map(choiceKey).sort();
+
+  it('old combined share, viewer = opener: their pins to get, mine to give', () => {
+    expect(sorted(chatPinChoices([oldOpener], 'op', { match: matchFor('op') })))
+      .toEqual(['get:PHUK-T1', 'get:PHUK-T2', 'give:PHUK-M1']);
+  });
+
+  it('old combined share, viewer = recipient: my pins to give, theirs to get', () => {
+    expect(sorted(chatPinChoices([oldOpener], 'rc', { match: matchFor('rc') })))
+      .toEqual(['get:PHUK-M1', 'give:PHUK-T1', 'give:PHUK-T2']);
+  });
+
+  it('old combined share with no match left: For Trade flags and the viewer ISO still place the pins', () => {
+    expect(sorted(chatPinChoices([oldOpener], 'op', { viewerStatus: id => (id.startsWith('PHUK-T') ? 'wanted' : undefined) })))
+      .toEqual(['get:PHUK-T1', 'get:PHUK-T2', 'give:PHUK-M1']);
+  });
+
+  it('new format: the wanted and offer shares say whose pins they are, for both viewers, without a match', () => {
+    const msgs = [
+      { ...share('m1', 'op', ['PHUK-T1', 'PHUK-T2'], 1), body: MATCH_WANTED_SHARE_BODY },
+      { ...share('m2', 'op', ['PHUK-M1'], 2), body: MATCH_OFFER_SHARE_BODY },
+    ];
+    expect(sorted(chatPinChoices(msgs, 'op'))).toEqual(['get:PHUK-T1', 'get:PHUK-T2', 'give:PHUK-M1']);
+    expect(sorted(chatPinChoices(msgs, 'rc'))).toEqual(['get:PHUK-M1', 'give:PHUK-T1', 'give:PHUK-T2']);
+  });
+
+  it("a share's body text cannot override the match or the sender's For Trade flags", () => {
+    // The recipient sends their own For Trade pins (T1) and the opener's pin
+    // (M1) but labels the share "Your pins I'm looking for" to flip sides.
+    const crafted = { ...share('m9', 'rc', ['PHUK-T1', 'PHUK-M1'], 3), body: MATCH_WANTED_SHARE_BODY, forTradePinIds: ['PHUK-T1'] };
+    // With the match: both pins land where the match says, for the opener.
+    expect(sorted(chatPinChoices([crafted], 'op', { match: matchFor('op') })))
+      .toEqual(['get:PHUK-T1', 'give:PHUK-M1']);
+    // Without the match: the For Trade flag still wins for T1.
+    expect(sorted(chatPinChoices([crafted], 'op')))
+      .toEqual(['get:PHUK-T1', 'give:PHUK-M1']);
+  });
+
+  it('ordinary shares stay on the sender side, and a match pin on both sides falls back to the sender', () => {
+    const msgs = [share('m1', 'op', ['PHUK-X'], 1), share('m2', 'rc', ['PHUK-Y'], 2)];
+    const both: PotentialTradePin[] = [
+      { direction: 'i_have_they_want', pinId: 'u', pinhuntId: 'PHUK-X', title: 'X' },
+      { direction: 'they_have_i_want', pinId: 'u', pinhuntId: 'PHUK-X', title: 'X' },
+    ];
+    expect(sorted(chatPinChoices(msgs, 'op', { match: both }))).toEqual(['get:PHUK-Y', 'give:PHUK-X']);
+  });
+
+  it('preselects the corrected sides over the match', () => {
+    const chat = chatPinChoices([oldOpener], 'rc', { match: matchFor('rc') });
+    expect([...preselectedKeys(chat, matchPinChoices(matchFor('rc')))].sort())
+      .toEqual(['get:PHUK-M1', 'give:PHUK-T1', 'give:PHUK-T2']);
   });
 });
 

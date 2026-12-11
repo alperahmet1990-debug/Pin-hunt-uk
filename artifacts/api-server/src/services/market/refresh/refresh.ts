@@ -48,7 +48,9 @@ import {
   rowContext,
   sourceParams,
 } from "./sources";
+import { isSourceEnabled } from "../source-controls";
 import { SOLDGRAPH_EBAY_SOLD_ROUTE } from "../adapters/soldgraph-ebay-sold";
+import { marketSearchConfig } from "../search-config";
 import type {
   BudgetStatus,
   ListingKey,
@@ -288,6 +290,27 @@ export function isNearMiss(c: CollectedListing): boolean {
   return !c.match.accepted && c.match.rejectionReason !== undefined && NEAR_MISS_REASONS.has(c.match.rejectionReason);
 }
 
+/**
+ * Keep at most `cap` near-misses per source (#1118), the highest-scoring
+ * first (ties keep the original order); null = keep all (today's default).
+ * Only for near-misses: accepted rows never go through this.
+ */
+export function capNearMisses(nearMisses: readonly CollectedListing[], cap: number | null): { kept: CollectedListing[]; dropped: number } {
+  if (cap === null) return { kept: [...nearMisses], dropped: 0 };
+  const bySource = new Map<string, Array<{ c: CollectedListing; i: number }>>();
+  nearMisses.forEach((c, i) => {
+    const list = bySource.get(c.listing.sourceId) ?? [];
+    list.push({ c, i });
+    bySource.set(c.listing.sourceId, list);
+  });
+  const keep = new Set<number>();
+  for (const list of bySource.values()) {
+    [...list].sort((a, b) => b.c.match.score - a.c.match.score || a.i - b.i).slice(0, cap).forEach(x => keep.add(x.i));
+  }
+  const kept = nearMisses.filter((_, i) => keep.has(i));
+  return { kept, dropped: nearMisses.length - kept.length };
+}
+
 const cap = (s: string | undefined, n: number) => (s === undefined ? undefined : s.slice(0, n));
 
 /** The small title-derived `parsed` object 049 allows (no listing detail). */
@@ -466,8 +489,9 @@ async function prepare(opts: RefreshOptions, deps: RefreshDeps, now: number): Pr
     now,
     new Map(runnable.filter(id => refreshSource(id)?.route === SOLDGRAPH_EBAY_SOLD_ROUTE).map(id => [id, filters.get(id) ?? null])),
   );
-  const adapters = buildRefreshAdapters(PLANNING_CLIENT, runnable, opts.queriesPerSource);
-  const perPinCreditLimit = adapters.reduce((n, a) => n + a.creditsPerSearch * opts.queriesPerSource, 0);
+  const adapters = buildRefreshAdapters(PLANNING_CLIENT, runnable, opts.queriesPerSource, undefined, marketSearchConfig(deps.env));
+  // An adapter with a fallback search (enriched strategy, #1118) may run one more.
+  const perPinCreditLimit = adapters.reduce((n, a) => n + a.creditsPerSearch * (opts.queriesPerSource + (a.fallbackQueries ? 1 : 0)), 0);
 
   const pinPlans: PinPlan[] = [];
   const costByKey = new Map<string, number>();
@@ -512,6 +536,15 @@ async function prepare(opts: RefreshOptions, deps: RefreshDeps, now: number): Pr
   };
 }
 
+/**
+ * Requested sources switched off for ingest (MARKET_SOURCES_DISABLED_INGEST,
+ * pending licence clarification, RIGHTS.md §3a). --apply refuses to run while
+ * any are requested; nothing already stored is touched.
+ */
+export function ingestDisabledSources(sources: readonly string[], env: NodeJS.ProcessEnv): string[] {
+  return sources.filter(id => !isSourceEnabled(id, "ingest", env));
+}
+
 /** Reasons --apply must not run, in the order they are reported. */
 export function applyBlockers(
   plan: Pick<RefreshPlan, "missingSources" | "disabledSources" | "worstCaseCredits" | "overBudget" | "remainingCredits">,
@@ -524,6 +557,8 @@ export function applyBlockers(
   }
   if (plan.missingSources.length) out.push(`no market_sources row for: ${plan.missingSources.join(", ")}`);
   if (plan.disabledSources.length) out.push(`market_sources not enabled for: ${plan.disabledSources.join(", ")}`);
+  const ingestOff = ingestDisabledSources(opts.sources ?? [], env);
+  if (ingestOff.length) out.push(`disabled for ingest by MARKET_SOURCES_DISABLED_INGEST: ${ingestOff.join(", ")}`);
   if (plan.worstCaseCredits > 0) {
     if (env.SOLDGRAPH_ENABLED !== "true") out.push("SOLDGRAPH_ENABLED is not \"true\" for this command");
     if (!env.SOLDGRAPH_API_KEY) out.push("SOLDGRAPH_API_KEY is not set");
@@ -557,6 +592,8 @@ export interface PinSummary {
   found: number;
   accepted: number;
   nearMisses: number;
+  /** Near-misses not stored because of the per-source cap (MARKET_NEAR_MISS_CAP, #1118). */
+  nearMissesCapped?: number;
   /** Why unmatched listings were turned down (counts only). */
   rejectedReasons: Record<string, number>;
   droppedAsDuplicate: number;
@@ -641,7 +678,8 @@ export async function runRefresh(opts: RefreshOptions, deps: RefreshDeps): Promi
     if (!deps.createClient) throw new Error("no Soldgraph client factory");
     client = deps.createClient();
   }
-  const adapters = buildRefreshAdapters(client, runnable, opts.queriesPerSource, clock);
+  const search = marketSearchConfig(deps.env);
+  const adapters = buildRefreshAdapters(client, runnable, opts.queriesPerSource, clock, search);
   const run = withRunCache(adapters, plan.worstCaseCredits, month);
 
   const summaries: PinSummary[] = [];
@@ -652,7 +690,8 @@ export async function runRefresh(opts: RefreshOptions, deps: RefreshDeps): Promi
     const live = run.adapters.filter(a => !pinPlan.cachedSources.includes(a.sourceId));
     const sharedBefore = run.shared();
     const res = await collectPinEvidence(ref.pin, live, { creditLimit: plan.perPinCreditLimit, pinId: ref.uuid }, clock);
-    const items = [...res.accepted, ...res.rejected.filter(isNearMiss)];
+    const near = capNearMisses(res.rejected.filter(isNearMiss), search.nearMissCap);
+    const items = [...res.accepted, ...near.kept];
     collected.push({ ref, items });
     summaries.push({
       pinhuntId: ref.pinhuntId,
@@ -663,6 +702,7 @@ export async function runRefresh(opts: RefreshOptions, deps: RefreshDeps): Promi
       found: res.listingsFound,
       accepted: res.accepted.length,
       nearMisses: items.length - res.accepted.length,
+      ...(near.dropped ? { nearMissesCapped: near.dropped } : {}),
       rejectedReasons: res.rejectedReasons,
       droppedAsDuplicate: 0,
       ...(res.stoppedBy ? { stoppedBy: res.stoppedBy } : {}),
@@ -914,6 +954,7 @@ export async function runProbe(opts: ProbeOptions, deps: RefreshDeps): Promise<P
   if (ref && !query) blockers.push("no search query could be built for this pin");
   if (!row) blockers.push(`no market_sources row for ${opts.source}`);
   else if (!row.enabled) blockers.push(`market_sources not enabled for ${opts.source}`);
+  if (ingestDisabledSources([opts.source], deps.env).length) blockers.push(`${opts.source} is disabled for ingest by MARKET_SOURCES_DISABLED_INGEST`);
   if (deps.env.SOLDGRAPH_ENABLED !== "true") blockers.push("SOLDGRAPH_ENABLED is not \"true\" for this command");
   if (!deps.env.SOLDGRAPH_API_KEY) blockers.push("SOLDGRAPH_API_KEY is not set");
   if (remainingCredits !== null && remainingCredits < 1) blockers.push("no credits left this month");

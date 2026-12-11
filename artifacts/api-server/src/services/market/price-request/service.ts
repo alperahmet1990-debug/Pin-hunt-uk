@@ -39,6 +39,7 @@ import {
   type RefreshDeps,
   type RefreshOptions,
   type RefreshResult,
+  ingestDisabledSources,
 } from "../refresh/refresh";
 import type { RefreshStore } from "../refresh/types";
 import {
@@ -169,6 +170,7 @@ export async function startPriceRequest(input: StartInput, deps: PriceRequestDep
   const plan = dry.plan;
   if (plan.missingPins.length > 0 || plan.pins.length !== 1) return { kind: "not_found" };
   if (plan.missingSources.length > 0 || plan.disabledSources.length > 0) return { kind: "unavailable", reason: "sources_off" };
+  if (ingestDisabledSources(sources, deps.env).length > 0) return { kind: "unavailable", reason: "sources_off" };
   if (plan.worstCaseCredits > MAX_CREDITS_PER_REQUEST) return { kind: "unavailable", reason: "too_costly" };
   if (!plan.budget.hardStop || plan.remainingCredits === null) return { kind: "unavailable", reason: "budget_not_hard_stop" };
   const spendable = Math.max(0, plan.remainingCredits - limits.budgetReserve);

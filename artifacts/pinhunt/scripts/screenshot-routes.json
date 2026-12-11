@@ -11648,5 +11648,12 @@
   { "name": "update-required-signed-out", "path": "/login?demo_min_api_level=99&demo_session=none" },
   { "name": "pin-owned-want-another", "path": "/pin/dp-001" },
   { "name": "pin-owned-plus-iso", "path": "/pin/dp-001", "click": "Want another" },
-  { "name": "pin-manage-owned-plus-iso", "path": "/pin/dp-001", "click": ["Want another", "Manage Collection"] }
+  { "name": "pin-manage-owned-plus-iso", "path": "/pin/dp-001", "click": ["Want another", "Manage Collection"] },
+  { "name": "community-walls", "path": "/community?demo_walls=1&view=walls" },
+  { "name": "wall-photo", "path": "/wall/demo-wall-me-1?demo_walls=1" },
+  { "name": "wall-activity", "path": "/wall/activity?demo_walls=1" },
+  { "name": "profile-wall", "path": "/profile?demo_walls=1", "scrollTo": "YOUR WALL (2)" },
+  { "name": "home-wall-activity", "path": "/?demo_walls=1" },
+  { "name": "wall-new", "path": "/wall/new" },
+  { "name": "admin-wall-reports", "path": "/admin/community-moderation?demo_admin=1&demo_walls=1" }
 ]

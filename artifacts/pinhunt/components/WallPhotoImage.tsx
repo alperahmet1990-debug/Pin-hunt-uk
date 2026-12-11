@@ -7,6 +7,8 @@ import React from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image, type ImageLoadEventData, type ImageStyle } from 'expo-image';
 import { useWallPhotoUrl } from '@/utils/communityPhoto';
+import { isDemoMode } from '@/lib/demoMode';
+import { DEMO_WALL_IMAGES } from '@/lib/demoWalls';
 
 export function WallPhotoImage({
   path,
@@ -25,7 +27,15 @@ export function WallPhotoImage({
   testID?: string;
   onLoad?: (e: ImageLoadEventData) => void;
 }) {
-  const uri = useWallPhotoUrl(path);
+  // Screenshot demo only: bundled board photos instead of signed URLs.
+  const demo = isDemoMode ? DEMO_WALL_IMAGES[path] : undefined;
+  const uri = useWallPhotoUrl(demo ? undefined : path);
+  if (demo) {
+    return (
+      <Image source={demo} style={style} contentFit={contentFit} accessible={accessible}
+        accessibilityLabel={accessibilityLabel} testID={testID} onLoad={onLoad} />
+    );
+  }
   if (!uri) {
     return (
       <View

@@ -14,6 +14,7 @@ import type {
   Conversation, ConversationMessage, IUserPinRepository, PotentialTradePin, Trade,
 } from '@workspace/pin-repository';
 import { DEMO_SESSION } from '@/lib/demoMode';
+import { DEMO_WALL_FIXTURES } from '@/lib/demoWalls';
 
 const ME = DEMO_SESSION.user.id;
 const OTHER = '00000000-0000-4000-8000-0000000071a0';
@@ -74,6 +75,14 @@ const fixtures: Record<string, (...args: never[]) => Promise<unknown>> = {
   getConversationMessages: async (id: string) => (id === CONV.id ? MESSAGES : []),
   getContactPreferences: async () => ({ acceptsMessages: true, acceptsTradeRequests: true }),
   getCommunityPost: async () => null,
+  // Admin moderation (`?demo_admin=1&demo_walls=1`): nothing else reported, so only wall reports show.
+  getCommunityFeed: async () => [],
+  getPostReportSummaries: async () => [],
+  getReportedComments: async () => [],
+  getUserReports: async () => [],
+  getSuspensions: async () => [],
+  // `?demo_walls=1`: wall screens (lib/demoWalls.ts).
+  ...DEMO_WALL_FIXTURES,
 };
 
 export function createDemoTradeRepository(): IUserPinRepository {

@@ -50,7 +50,12 @@ async function loadAsking(pinId: string, market: 'UK' | 'US', token: string): Pr
   }
 }
 
-export function useTradeValues(pinIds: readonly string[]): { currency: PriceCurrency; valuesFor: (pinId: string) => PinTradeValues } {
+/**
+ * `asking: false` skips the per-pin asking reads (there is no batch asking
+ * route): long lists such as the whole collection use sold and community only.
+ */
+export function useTradeValues(pinIds: readonly string[], options: { asking?: boolean } = {}): { currency: PriceCurrency; valuesFor: (pinId: string) => PinTradeValues } {
+  const withAsking = options.asking !== false;
   const { session } = useAuth();
   const token = session?.access_token ?? null;
   const [, , homeCurrency] = usePriceCurrency();
@@ -62,13 +67,13 @@ export function useTradeValues(pinIds: readonly string[]): { currency: PriceCurr
   const [community, setCommunity] = useState<Map<string, Amount>>(new Map());
 
   useEffect(() => {
-    if (!token || ids.length === 0) return;
+    if (!withAsking || !token || ids.length === 0) return;
     const missing = ids.filter(id => !askingCache.has(`${market}|${id}`) && !askingInflight.has(`${market}|${id}`));
     if (!missing.length) return;
     let alive = true;
     void Promise.all(missing.map(id => loadAsking(id, market, token))).then(() => { if (alive) setAskingVersion(v => v + 1); });
     return () => { alive = false; };
-  }, [ids, market, token]);
+  }, [ids, market, token, withAsking]);
 
   useEffect(() => {
     const service = getCommunityPriceService();
@@ -87,14 +92,14 @@ export function useTradeValues(pinIds: readonly string[]): { currency: PriceCurr
     const out: PinTradeValues = {};
     const sold = soldFor(pinId);
     if (sold && sold.currency === homeCurrency && sold.fair > 0) out.sold = { value: sold.fair, currency: sold.currency };
-    const asking = askingCache.get(`${market}|${pinId}`);
+    const asking = withAsking ? askingCache.get(`${market}|${pinId}`) : undefined;
     if (asking && asking.currency === homeCurrency) out.asking = asking;
     const c = community.get(pinId);
     if (c && c.currency === homeCurrency) out.community = c;
     return out;
     // askingVersion: a new lookup when asking answers arrive.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [soldFor, community, market, homeCurrency, askingVersion]);
+  }, [soldFor, community, market, homeCurrency, askingVersion, withAsking]);
 
   return { currency: homeCurrency, valuesFor };
 }

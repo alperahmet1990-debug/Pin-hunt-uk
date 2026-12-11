@@ -143,3 +143,8 @@ export function demoMinApiLevel(): number | null {
   const v = Number(demoQueryParam('demo_min_api_level'));
   return Number.isInteger(v) && v >= 1 ? v : null;
 }
+
+/** `?demo_my_prices=1` seeds the demo collector's own prices (valuation UI screenshots). Demo mode only. */
+export function demoMyPricesOn(): boolean {
+  return demoQueryParam('demo_my_prices') === '1';
+}

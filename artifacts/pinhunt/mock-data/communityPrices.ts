@@ -14,6 +14,7 @@ import {
   type PriceCurrency,
 } from '@workspace/pin-repository';
 import type { CommunityPriceService } from '@/lib/communityPriceService';
+import { demoMyPricesOn } from '@/lib/demoMode';
 
 const CONFIDENT_MIN = 3;
 
@@ -69,6 +70,12 @@ export function createDemoCommunityPrices(): CommunityPriceService {
   const mine = new Map<string, MyPinPrice>();
   let include = true;
   const key = (pinId: string, currency: PriceCurrency) => `${pinId}|${currency}`;
+  // `?demo_my_prices=1` (screenshots only): a few of the demo collector's own prices.
+  if (demoMyPricesOn()) {
+    for (const [pinId, amount] of [['dp-001', 14.5], ['dp-002', 16], ['dp-005', 32]] as const) {
+      mine.set(key(pinId, 'GBP'), { pinId, currency: 'GBP', amount, updatedAt: '2026-12-01T10:00:00.000Z' });
+    }
+  }
 
   const amountsFor = (pinId: string, currency: PriceCurrency) => {
     const own = include ? mine.get(key(pinId, currency)) : undefined;

@@ -47,6 +47,8 @@ import { buildShareListText, shareListTitle, shareOrCopy, type ShareListKind } f
 import { useToast } from '@/components/ui/Toast';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CollectionSummary } from '@/components/CollectionSummary';
+import { CollectionValueCard } from '@/components/CollectionValueCard';
+import { collectionValuePins } from '@/hooks/useCollectionValues';
 import { BoardListRow, BoardMosaicCard, NewBoardCard, type BoardMosaicItem } from '@/components/BoardMosaicCard';
 import { CollectionDeskPanel } from '@/components/CollectionDeskPanel';
 import { DeskPlacesSection } from '@/components/locations/DeskPlacesSection';
@@ -271,6 +273,8 @@ export default function CollectionScreen() {
   const botPad = Platform.OS === 'web' ? 120 : insets.bottom + 120;
 
   const ownedIds = useMemo(() => new Set(Object.values(collection).filter(e => e.status === 'owned' || e.status === 'for_trade').map(e => e.pinId)), [collection]);
+  // Value totals (valuation UI): held pins with their per-copy counts.
+  const valuePins = useMemo(() => collectionValuePins(collection), [collection]);
   const copyCount = useMemo(() => Object.values(collection).reduce((sum, e) => sum + copiesOf(e), 0), [collection]);
   const forTradeIds = useMemo(() => new Set(Object.values(collection).filter(e => e.status === 'for_trade').map(e => e.pinId)), [collection]);
   const wantedIds = useMemo(() => new Set(Object.values(collection).filter(isOnIso).map(e => e.pinId)), [collection]);
@@ -533,6 +537,7 @@ export default function CollectionScreen() {
               { value: forTradeIds.size, label: 'For Trade', icon: 'repeat', tone: 'trade' },
             ]}
           />
+          <CollectionValueCard pins={valuePins} style={[s.summary, { marginTop: spacing.md }]} />
           {placesOn && !sidePanel && (
             <View style={s.placesRow}>
               <PlacesLinkRow ownedIds={ownedIdList} onPress={() => router.push('/places')} />

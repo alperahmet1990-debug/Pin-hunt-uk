@@ -110,9 +110,11 @@ interface PriceCardProps {
   sold?: SoldPrices;
   /** The collector's own purchase price or value, when they own the pin. Shown exactly. */
   personal?: PersonalValue | null;
+  /** "Edit" on the personal row (opens "Your price"). */
+  onEditPersonal?: () => void;
 }
 
-export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, yourPrice, sold: givenSold, personal }: PriceCardProps) {
+export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, yourPrice, sold: givenSold, personal, onEditPersonal }: PriceCardProps) {
   const colors = useColors();
   const [, , homeCurrency] = usePriceCurrency();
   const home: Market = homeCurrency === 'USD' ? 'US' : 'UK';
@@ -261,10 +263,15 @@ export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, y
                 <Row
                   testID={`price-personal-${personal.currency}`}
                   label={personal.source === 'purchase' ? 'You paid' : 'Your value'}
-                  basis="From your collection"
+                  basis={personal.source === 'purchase' ? 'From your collection' : 'Set by you'}
                   amount={formatExact(personal.amount, personal.currency)}
                   confidence={PERSONAL_CONFIDENCE}
                 />
+                {onEditPersonal ? (
+                  <TouchableOpacity testID="edit-personal" onPress={onEditPersonal} accessibilityRole="button" accessibilityLabel="Edit your price" hitSlop={8} style={styles.editPersonal}>
+                    <Text style={[styles.addLabel, { color: colors.homeCoralDeep }]}>Edit</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             )}
           </>
@@ -339,6 +346,7 @@ const styles = StyleSheet.create({
   confidence: { fontSize: 11.5, fontFamily: 'Inter_600SemiBold', lineHeight: 15 },
   pending: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32 },
   note: { fontSize: 11.5, fontFamily: 'Inter_400Regular', lineHeight: 16 },
+  editPersonal: { alignSelf: 'flex-start', minHeight: 44, minWidth: 44, justifyContent: 'center' },
   addLink: { alignSelf: 'center', paddingVertical: 6, paddingHorizontal: spacing.sm, minHeight: 32, justifyContent: 'center' },
   addLabel: { fontSize: 13.5, fontFamily: 'Inter_600SemiBold' },
 });

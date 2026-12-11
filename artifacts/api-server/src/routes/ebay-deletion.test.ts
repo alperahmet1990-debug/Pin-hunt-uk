@@ -16,7 +16,7 @@ import {
   type EbayPublicKey,
 } from "../services/ebayAccountDeletion/signature";
 import { createRateLimiter } from "../services/market/price-request/rate-limit";
-import { FORMER_SELLER_LABEL, anonymisedUsername, scrubText } from "../services/ebayAccountDeletion/purge";
+import { FORMER_SELLER_LABEL, anonymisedUsername, containsUsername, scrubText } from "../services/ebayAccountDeletion/purge";
 
 // POST /api/ebay/account-deletion. eBay and Supabase are both faked: no network.
 
@@ -452,6 +452,25 @@ describe("helpers", () => {
   it("scrubText replaces the username as a whole token only", () => {
     expect(scrubText("pins", "pins")).toBe(FORMER_SELLER_LABEL);
     expect(scrubText("Disney pinsUK and pins.", "pins")).toBe(`Disney pinsUK and ${FORMER_SELLER_LABEL}.`);
+  });
+
+  it("scrubText treats -, _, ., brackets and text edges as boundaries", () => {
+    const L = FORMER_SELLER_LABEL;
+    expect(scrubText("name-suffix", "name")).toBe(`${L}-suffix`);
+    expect(scrubText("prefix_name", "name")).toBe(`prefix_${L}`);
+    expect(scrubText(".name", "name")).toBe(`.${L}`);
+    expect(scrubText("name.", "name")).toBe(`${L}.`);
+    expect(scrubText("(name)", "name")).toBe(`(${L})`);
+    expect(scrubText("NaMe and NAME", "name")).toBe(`${L} and ${L}`);
+    expect(scrubText("x nameX Xname Xnamex", "name")).toBe("x nameX Xname Xnamex");
+    expect(containsUsername("nameX Xname", "name")).toBe(false);
+  });
+
+  it("scrubText escapes usernames that contain . and -", () => {
+    const L = FORMER_SELLER_LABEL;
+    expect(scrubText("from pin.trader-uk, again PIN.TRADER-UK.", "pin.trader-uk")).toBe(`from ${L}, again ${L}.`);
+    expect(scrubText("pinXtrader-uk pin.trader-ukX", "pin.trader-uk")).toBe("pinXtrader-uk pin.trader-ukX");
+    expect(scrubText("old-pin.trader-uk_2", "pin.trader-uk")).toBe(`old-${L}_2`);
   });
 });
 

@@ -91,9 +91,13 @@ export function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
-/** The username as a whole token (not inside a longer name), case-insensitive. */
+/**
+ * Every case-insensitive occurrence of the username bounded by the start or
+ * end of the text or by a non-alphanumeric character (so `-`, `_` and `.`
+ * are boundaries; `nameX` is not a match).
+ */
 function tokenRe(username: string): RegExp {
-  return new RegExp(`(?<![A-Za-z0-9._-])${escapeRegExp(username)}(?![A-Za-z0-9_-])`, "gi");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(username)}(?![\\p{L}\\p{N}])`, "giu");
 }
 
 /** Replace the username in free text; a value that is only the username becomes the label. */

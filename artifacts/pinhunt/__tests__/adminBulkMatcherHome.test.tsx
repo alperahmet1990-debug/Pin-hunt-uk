@@ -208,6 +208,23 @@ describe('Live photos', () => {
     expect(screen.getByTestId('live-hint').props.children).toMatch(/went live today/);
   });
 
+  it('asks for the All count once, count-only, and loads a page of photos only for the All list itself (#1066)', async () => {
+    const publishedCalls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('/published?'));
+    // Opens on Today: one count-only request, no page of photos.
+    await render(<LivePhotosScreen />);
+    expect(await within(screen.getByTestId('live-filters')).findByText('All 1,474')).toBeTruthy();
+    expect(publishedCalls()).toEqual([expect.stringContaining('/published?filter=all&countOnly=1')]);
+
+    // Opens on All: the same one count request, plus the list's own first page.
+    fetchMock.mockClear();
+    mockParams = { filter: 'all' };
+    await render(<LivePhotosScreen />);
+    expect(await screen.findByText('Figment Painter')).toBeTruthy();
+    await waitFor(() => expect(publishedCalls()).toHaveLength(2));
+    expect(publishedCalls().filter((u) => u.includes('countOnly=1'))).toHaveLength(1);
+    expect(publishedCalls().filter((u) => u.includes('offset=0'))).toHaveLength(1);
+  });
+
   it('shows each old screen\'s content under its filter', async () => {
     await render(<LivePhotosScreen />);
     await screen.findByTestId('published-today-counts');

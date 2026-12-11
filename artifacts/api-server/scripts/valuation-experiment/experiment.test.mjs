@@ -120,6 +120,20 @@ describe("experiment.mjs", () => {
     fs.rmSync(out, { recursive: true, force: true });
   }, 60_000);
 
+  it("active-calibrate needs --sold and a run in --out, and writes nothing without them", () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "valx-cal-test-"));
+    const sample = path.join(out, "sample.json");
+    fs.writeFileSync(sample, JSON.stringify({ version: 1, seed: "t", createdAt: new Date().toISOString(), source: "staging", pins: [] }));
+    const noSold = runCli(["active-calibrate", "--sample", sample, "--out", out]);
+    expect(noSold.status).toBe(1);
+    expect(noSold.stderr).toMatch(/--sold/);
+    const noRun = runCli(["active-calibrate", "--sample", sample, "--out", out, "--sold", out]);
+    expect(noRun.status).toBe(1);
+    expect(noRun.stderr).toMatch(/no plan\.json/);
+    expect(fs.existsSync(path.join(out, "active-calibration.md"))).toBe(false);
+    fs.rmSync(out, { recursive: true, force: true });
+  }, 60_000);
+
   it("budget-proposal writes a prepared SQL file only, and refuses without usage", () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), "valx-bp-test-"));
     expect(runCli(["budget-proposal", "--out", out]).status).toBe(1);

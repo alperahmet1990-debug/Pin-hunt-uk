@@ -16,6 +16,8 @@
  *   node --env-file=.env.production scripts/valuation-experiment/experiment.mjs active-run --sample … --out ~/PinHunt-Private/valx-sg-active \
  *        --execute --approved-by "<name>" --max-credits <N> [--uk-sold] [--retry-unconfirmed]
  *   node scripts/valuation-experiment/experiment.mjs active-analyse --sample … --out … --sold ~/PinHunt-Private/valx
+ *   node scripts/valuation-experiment/experiment.mjs active-calibrate --sample … --out … --sold ~/PinHunt-Private/valx
+ *        (sold ÷ asking per market and source; reports only, the 15% default is not changed)
  *   node scripts/valuation-experiment/experiment.mjs budget-proposal --out … --sold ~/PinHunt-Private/valx [--target production]
  *        (writes budget-proposal.<target>.sql in --out; applies nothing)
  *
@@ -196,7 +198,7 @@ async function sgActiveRun(o, core, out, sample, seed) {
 }
 
 /** active-analyse --provider soldgraph: per channel through the Browse analysis, compared with #1131's sold truth. */
-async function sgActiveAnalyse(o, core, out, sample, seed) {
+async function sgActiveAnalyse(o, core, out, sample, seed, { calibrateOnly = false } = {}) {
   const planFile = path.join(out, "plan.json");
   if (!fs.existsSync(planFile)) fail(`no plan.json in ${out}: nothing has been run`);
   const plan = readJson(planFile);
@@ -224,13 +226,26 @@ async function sgActiveAnalyse(o, core, out, sample, seed) {
   const runs = [["ebay", ch.ebay, "eBay active (E1 = L3 title, E2 = L4 enriched + fallback)", "L3"], ["vinted", ch.vintedUk, "Vinted UK (V1, shown as L3)", "L3"], ["vinted", ch.vintedFr, "Vinted FR (V2, shown as L3)", "L3"]];
   const allOutcomes = [];
   const reports = [];
+  const bySource = [];
   for (const [channel, chPlan, title, primary] of runs) {
     if (!chPlan) continue;
     const mapped = core.sgResultsForChannel(chPlan, channel, results);
     const a = core.analyseActive(sample.pins, chPlan, mapped, { truth, judgements, primaryScenario: primary });
     reports.push(`# ${title}\n\n` + core.formatActiveReport(a, { plan: chPlan, sampleSource: sample.source, generatedAt: new Date().toISOString(), primary }));
     allOutcomes.push(...a.outcomes);
+    bySource.push({ source: channel, outcomes: a.outcomes.filter((x) => x.scenario === primary) });
   }
+  // Offer-discount calibration (sold ÷ asking per pin + market); reports only, changes no default.
+  const calibration = core.calibrate(core.calibrationPairs(bySource, truth));
+  const calibrationMd = core.formatCalibration(calibration);
+  fs.writeFileSync(path.join(out, "active-calibration.md"), calibrationMd, { mode: 0o600 });
+  writeJson(path.join(out, "active-calibration.json"), calibration);
+  if (calibrateOnly) {
+    say(calibrationMd);
+    say(`calibration → ${out}/active-calibration.md, active-calibration.json (aggregates only; the 15% default is not changed)`);
+    return;
+  }
+  reports.push(calibrationMd);
   // Optional U1: UK sold truth for the US-market pins, then UK asking compared with it.
   if (plan.ukSold && ch.ebay) {
     const usAsUk = sample.pins.filter((p) => p.market === "US").map((p) => ({ ...p, market: "UK" }));
@@ -590,6 +605,14 @@ async function main() {
       say(`report → ${out}/active-report.md; validation: open ${out}/active-validation.html, Export CSV, save as ${vRes}`);
       return;
     }
+    case "active-calibrate": {
+      // Offline: the active run's ledger in --out and the sold experiment in --sold; no network.
+      const out = outDir(o, { create: false });
+      const sample = loadSample();
+      if (provider(o) !== "soldgraph") fail("active-calibrate supports --provider soldgraph only");
+      if (!o.values.sold) fail("active-calibrate needs --sold <the sold experiment folder>");
+      return sgActiveAnalyse(o, core, out, sample, seed, { calibrateOnly: true });
+    }
     case "active-purge": {
       // eBay's licence allows only temporary copies of listing data: delete it once the analysis is done.
       const out = outDir(o, { create: false });
@@ -638,7 +661,7 @@ async function main() {
       return;
     }
     default:
-      fail("usage: experiment.mjs sample|plan|usage|run|analyse|record-usage|budget-proposal|reference-images|active-plan|active-run|active-analyse|active-purge … (see scripts/valuation-experiment/README.md)");
+      fail("usage: experiment.mjs sample|plan|usage|run|analyse|record-usage|budget-proposal|reference-images|active-plan|active-run|active-analyse|active-calibrate|active-purge|preflight … (see scripts/valuation-experiment/README.md)");
   }
 }
 

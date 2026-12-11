@@ -35,17 +35,65 @@ export function sideFor(direction: TradeItem['direction'], viewerIsInitiator: bo
 export const choiceKey = (c: { pinhuntId: string; side: TradeSide }) => `${c.side}:${c.pinhuntId}`;
 
 /**
- * Pins shared in the chat: the viewer's own shares are pins they could give,
- * the other collector's are pins they could get. Newest share first.
+ * Bodies of the two pin shares a chat started from a trade match sends
+ * (start-conversation). They say whose pins each share holds, so the
+ * proposal can put them on the right side for both collectors.
  */
-export function chatPinChoices(messages: ConversationMessage[], viewerId: string | null | undefined): TradePinChoice[] {
+export const MATCH_WANTED_SHARE_BODY = "Your pins I'm looking for";
+export const MATCH_OFFER_SHARE_BODY = "My pins you're looking for";
+
+/** What else the chat screen knows when placing shared pins. */
+export interface ChatPinContext {
+  /** The collection match between the two collectors, from the viewer's side. */
+  match?: PotentialTradePin[];
+  /** The viewer's own collection status for a pin, by PinHunt ID. */
+  viewerStatus?: (pinhuntId: string) => string | undefined;
+}
+
+/**
+ * Pins shared in the chat, each on the side it belongs to. Newest share first.
+ *
+ * A share usually holds pins from the sender's own collection, but a chat
+ * started from a match by older builds sent ONE share with both the other
+ * collector's pins and the opener's. So the side is decided per pin, by the
+ * first rule that applies:
+ *   1. The share's body is one of the match share bodies above: the "wanted"
+ *      share holds the other collector's pins, the "offer" share the sender's.
+ *   2. The sender flagged the pin For Trade when sharing: it's the sender's.
+ *   3. The collection match has the pin one way only: that way.
+ *   4. The viewer has the pin on their ISO: it's one to get.
+ *   5. Otherwise it's the sender's pin.
+ * A pin of the sender's is one the viewer gives when the viewer sent it,
+ * and one the viewer gets when the other collector sent it.
+ */
+export function chatPinChoices(
+  messages: ConversationMessage[],
+  viewerId: string | null | undefined,
+  context: ChatPinContext = {},
+): TradePinChoice[] {
+  const matchSides = new Map<string, Set<TradeSide>>();
+  for (const c of matchPinChoices(context.match ?? [])) {
+    const sides = matchSides.get(c.pinhuntId) ?? new Set<TradeSide>();
+    sides.add(c.side);
+    matchSides.set(c.pinhuntId, sides);
+  }
   const out: TradePinChoice[] = [];
   const seen = new Set<string>();
   const newestFirst = [...messages].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   for (const msg of newestFirst) {
     if (msg.messageType !== 'pin_share') continue;
-    const side: TradeSide = msg.senderId === viewerId ? 'give' : 'get';
+    const sentByViewer = msg.senderId === viewerId;
+    const sendersSide: TradeSide = sentByViewer ? 'give' : 'get';
+    const othersSide: TradeSide = sentByViewer ? 'get' : 'give';
     for (const pinhuntId of msg.pinIds) {
+      const matched = matchSides.get(pinhuntId);
+      let side: TradeSide;
+      if (msg.body === MATCH_WANTED_SHARE_BODY) side = othersSide;
+      else if (msg.body === MATCH_OFFER_SHARE_BODY) side = sendersSide;
+      else if (msg.forTradePinIds.includes(pinhuntId)) side = sendersSide;
+      else if (matched?.size === 1) side = [...matched][0];
+      else if (context.viewerStatus?.(pinhuntId) === 'wanted') side = 'get';
+      else side = sendersSide;
       const key = choiceKey({ pinhuntId, side });
       if (seen.has(key)) continue;
       seen.add(key);

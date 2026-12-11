@@ -201,3 +201,30 @@ Needs migration 098 (both sources enabled) and `EBAY_CLIENT_ID` /
 
 It prints the plan, then asks for the production ref before searching or
 writing. The probe command is Soldgraph-only.
+
+## Source controls (pending clarification, 11 Dec 2026)
+
+`MARKET_SOURCES_DISABLED_INGEST` and `MARKET_SOURCES_DISABLED_VALUATION` take comma lists of source ids or `provider:*` prefixes (docs/market-data/RIGHTS.md §3a). Set them in the shell for a script run and on Render for the API server.
+
+- **Ingest-disabled source:** the dry run prints `Disabled for ingest (MARKET_SOURCES_DISABLED_INGEST): …`. `--apply` refuses with the same reason. `probe` and price requests refuse too.
+- **Valuation-disabled source:** its stored rows stay in `market_listings` but are not read when values are recalculated (refresh, rematch). Recalculation still writes a history row first, as before. If the current value it replaces used a disabled source and has no history row, that value is copied to history first. Nothing is deleted.
+- **Unset (the default):** behaviour is unchanged.
+
+For example, to stop our own eBay Browse key feeding new fetches and values while clarification is pending:
+
+```
+MARKET_SOURCES_DISABLED_INGEST=ebay_browse:* MARKET_SOURCES_DISABLED_VALUATION=ebay_browse:* \
+  node --env-file=.env.staging scripts/market-refresh.mjs --ids-file pins.txt --sources soldgraph:ebay_gb_sold
+```
+
+**Don't run `purge` on the `ebay_browse:*` sources while clarification is pending.** Rows are kept with their provenance.
+
+### Provenance report (read-only)
+
+```
+node --env-file=.env.staging scripts/market/provenance-report.mjs --out ~/PinHunt-Private/provenance
+node --env-file=.env.production scripts/market/provenance-report.mjs --production <ref> --out ~/PinHunt-Private/provenance
+```
+
+The report lists the sources each `market_valuations` and `market_valuation_history` row used. They come from the row's recorded `sources` / `source_summaries`, or are reconstructed from accepted listings when none is recorded. It also counts eBay Browse-derived rows. It only reads. The output directory must be outside the repository and is created with mode 700.
+

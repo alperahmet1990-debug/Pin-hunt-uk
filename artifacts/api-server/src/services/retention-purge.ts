@@ -1,6 +1,6 @@
 /**
  * Retention purge (#1158, #1159, #1160): applies the periods decided in the
- * launch legal review, through run_retention_purge() (migration 125):
+ * launch legal review, through run_retention_purge() (migration 128):
  *
  *   - messages from deleted accounts read "Message deleted" after 90 days;
  *   - minimal trade records kept for the other collector go after 12 months;
@@ -8,7 +8,7 @@
  *   - moderation holds go when they expire (12 months).
  *
  * Off unless RETENTION_PURGE_ENABLED=true: turning it on deletes data, so it
- * is a separate decision from applying 125. It can also be run by hand in
+ * is a separate decision from applying 128. It can also be run by hand in
  * the SQL editor: select public.run_retention_purge();
  *
  * Runs once at start-up, then daily. Each call works through at most 5000
@@ -33,7 +33,7 @@ export function retentionPurgeEnabled(env: NodeJS.ProcessEnv = process.env): boo
 
 const KEYS: (keyof RetentionPurgeCounts)[] = ["messages_cleared", "trades_removed", "reports_removed", "holds_removed"];
 
-/** One purge call. Returns null when the function isn't there yet (125 not applied). */
+/** One purge call. Returns null when the function isn't there yet (128 not applied). */
 export async function runRetentionPurge(db: SupabaseClient): Promise<RetentionPurgeCounts | null> {
   const { data, error } = await db.rpc("run_retention_purge");
   if (error) {
@@ -65,7 +65,7 @@ export function startRetentionPurge(
     try {
       const counts = await runRetentionPurge(db);
       if (counts === null) {
-        if (!missingLogged) log.info({}, "Retention purge: run_retention_purge is not available yet (migration 125)");
+        if (!missingLogged) log.info({}, "Retention purge: run_retention_purge is not available yet (migration 128)");
         missingLogged = true;
       } else if (KEYS.some(k => counts[k] > 0)) {
         log.info(counts, "Retention purge");

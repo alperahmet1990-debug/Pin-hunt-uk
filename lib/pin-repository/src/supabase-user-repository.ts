@@ -850,7 +850,7 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     if (open.error) throw new Error(open.error.message);
     if (past.error) throw new Error(past.error.message);
     const trades = ([...(open.data ?? []), ...(past.data ?? [])] as Record<string, unknown>[]).map(rowToTrade);
-    // A deleted collector's id is '' (migration 125): nothing to look up.
+    // A deleted collector's id is '' (migration 128): nothing to look up.
     const otherIds = [...new Set(trades.map(t => (t.initiatorId === userId ? t.recipientId : t.initiatorId)))].filter(Boolean);
     if (otherIds.length === 0) return trades;
 

@@ -581,9 +581,9 @@ export type TradeStatus = 'pending' | 'accepted' | 'rejected' | 'completed' | 'c
 
 export interface Trade {
   id: string;
-  /** '' when that collector deleted their account (migration 125). */
+  /** '' when that collector deleted their account (migration 128). */
   initiatorId: string;
-  /** '' when that collector deleted their account (migration 125). */
+  /** '' when that collector deleted their account (migration 128). */
   recipientId: string;
   /**
    * The other collector deleted their account: this is the minimal record
@@ -957,9 +957,9 @@ export interface ReportUserInput {
 export interface UserReport {
   id: string;
   target: UserReportTarget;
-  /** '' once that account is deleted (the report is kept, migration 125). */
+  /** '' once that account is deleted (the report is kept, migration 128). */
   reporterId: string;
-  /** '' once that account is deleted (the report is kept, migration 125). */
+  /** '' once that account is deleted (the report is kept, migration 128). */
   reportedUserId: string;
   messageId?: string;
   reason?: string;

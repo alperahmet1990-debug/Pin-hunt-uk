@@ -1,10 +1,10 @@
-// Migration 125 (what is kept after an account is deleted) checked in a
+// Migration 128 (what is kept after an account is deleted) checked in a
 // throwaway Postgres (PGlite), on stand-ins for the tables it touches with
 // today's foreign keys (001, 006, 050, 051, 057, 059, 070, 072, 073).
 // Deletes accounts the way the API does (prepare_account_deletion, then the
 // auth user), signs up again, and runs the purge with the clock moved on.
 // Nothing connects to Supabase.
-// Usage (from the repo root, after pnpm install): node supabase/verify/125_verify.mjs
+// Usage (from the repo root, after pnpm install): node supabase/verify/128_verify.mjs
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -134,12 +134,12 @@ insert into public.user_reports (id, reporter_id, reported_user_id, reason) valu
 -- Cat is suspended; Dan is closed as under 18.
 insert into public.user_suspensions (user_id, reason, created_at) values ('${CAT}', 'scam attempts', now() - interval '3 days');
 update public.profiles set age_declined_at = now() - interval '1 day' where id = '${DAN}';
--- A message from an account deleted before 125 (no sender).
+-- A message from an account deleted before 128 (no sender).
 insert into public.conversation_messages (id, conversation_id, sender_id, body) values ('${id(302)}', '${id(200)}', null, 'Old text');
 `);
 
 // ── Apply ───────────────────────────────────────────────────────────────────
-const migration = read("supabase/migrations/125_account_deletion_retention.sql");
+const migration = read("supabase/migrations/128_account_deletion_retention.sql");
 try { await db.exec(migration); check("stops off staging", false); }
 catch (e) { check("stops off staging", /Not the staging project/.test(e.message), e.message); }
 await db.exec("insert into storage.buckets values ('pinhunt-staging-marker')");

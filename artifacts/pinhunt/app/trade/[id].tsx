@@ -382,7 +382,7 @@ export default function TradeScreen() {
       // Re-fetch potential pins on every load so the banner stays current if
       // either collector adds or removes pins while the chat is open.
       const potentialWith = t.initiatorId === userId ? t.recipientId : t.initiatorId;
-      // No matches with a deleted collector ('' id, migration 125).
+      // No matches with a deleted collector ('' id, migration 128).
       if (userId && potentialWith) {
         const otherId = potentialWith;
         repo.getPotentialTrades({ viewerId: userId, collectorId: otherId })
@@ -656,7 +656,7 @@ export default function TradeScreen() {
               </Text>
             </View>
 
-            {/* The other collector deleted their account (#1160, migration 125). */}
+            {/* The other collector deleted their account (#1160, migration 128). */}
             {trade.counterpartyDeleted ? (
               <View testID="trade-counterparty-deleted" style={[styles.noteBox, { backgroundColor: colors.homeAqua, borderBottomColor: colors.homeLine }]}>
                 <Feather name="archive" size={12} color={colors.homeMuted} />

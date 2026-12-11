@@ -1,7 +1,7 @@
--- Migration 125 (what is kept after an account is deleted): checks to run in
+-- Migration 128 (what is kept after an account is deleted): checks to run in
 -- the STAGING SQL editor after applying it. Read only. Expected results are
 -- in the comments. The full behaviour (deletion, sign-up again, purge) is
--- checked locally by supabase/verify/125_verify.mjs; test a real deletion
+-- checked locally by supabase/verify/128_verify.mjs; test a real deletion
 -- with a throwaway staging account through the app.
 
 -- 1. Columns and objects.
@@ -28,7 +28,7 @@ select has_function_privilege('authenticated', 'public.run_retention_purge(integ
        has_table_privilege('anon', 'public.moderation_holds', 'select')                               as holds_anon;           -- false
 
 -- 3. What the first purge would do (counts only). Messages from accounts
---    deleted before 125 start their 90 days at apply, so expect 0 now.
+--    deleted before 128 start their 90 days at apply, so expect 0 now.
 select
   (select count(*) from public.conversation_messages
     where sender_deleted_at < now() - interval '90 days' and text_cleared_at is null and sender_id is null and removed_at is null) as messages_due,  -- 0

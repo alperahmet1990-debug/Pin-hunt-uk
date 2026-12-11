@@ -123,3 +123,13 @@ export function demoStartsSignedOut(): boolean {
 export function demoIsContributor(): boolean {
   return demoQueryParam('demo_contributor') === '1';
 }
+
+/**
+ * `?demo_trades=1` gives the screens that use useMarketplace a small fixed
+ * trade and chat (lib/demoTradeRepository.ts), so the trade screen and a
+ * chat's Propose Trade sheet can be captured. Off by default, so other
+ * screenshots are unchanged. Demo mode only, never a real build.
+ */
+export function demoTradesOn(): boolean {
+  return demoQueryParam('demo_trades') === '1';
+}

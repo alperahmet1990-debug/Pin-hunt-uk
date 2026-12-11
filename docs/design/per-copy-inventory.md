@@ -2,7 +2,8 @@
 
 Status: option D accepted 11 Dec 2026. Owned + ISO in V1 approved by the
 maintainer 11 Dec 2026, along with the answers under "Decisions" at the end.
-Source: launch plan section 7. Nothing is applied yet.
+Source: launch plan section 7. None of the per-copy migrations are applied
+yet; the prerequisite migrations 117 (#1128) and 118 (#1134) are.
 
 ## Context
 
@@ -356,7 +357,7 @@ same pin blocked by CHECK. Relaxing it later needs no data change.
 
 ## Decisions (maintainer, 11 Dec 2026)
 
-These were approved as recommended and replace the former open questions.
+These were approved as recommended (#1149) and replace the former open questions.
 
 1. **Owned + ISO on the same pin: in V1**, as in the assessment above. ISO
    + For Trade on the same pin stays blocked by CHECK.
@@ -368,4 +369,5 @@ These were approved as recommended and replace the former open questions.
    For Trade listing others can see is unchanged.
 6. 117 keeps the direct read path for old builds; a deferred step removes it
    after the minimum version (#1099, #1136). Split-writing waits for it.
-   117 and 118 were applied on staging and production on 11 Dec.
+   The maintainer applied 117 and 118 on staging and production on 11 Dec
+   (recorded in #1128 and #1134).

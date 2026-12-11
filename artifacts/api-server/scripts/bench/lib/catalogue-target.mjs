@@ -126,7 +126,8 @@ export async function lookupPins(db, pinhuntIds) {
   const sizes = new Map();
   for (const collection of new Set([...out.values()].map((r) => r.collection).filter(Boolean))) {
     const { count, error } = await db.from("pins").select("id", { count: "exact", head: true }).eq("collection", collection);
-    if (!error && typeof count === "number") sizes.set(collection, count);
+    if (error) throw new Error(`set size lookup failed for "${collection}": ${error.message}`);
+    if (typeof count === "number") sizes.set(collection, count);
   }
   const result = new Map();
   for (const [id, r] of out) result.set(id, normaliseCatalogueRow({ ...r, collection_size: sizes.get(r.collection) ?? null }));

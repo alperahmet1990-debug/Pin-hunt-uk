@@ -35,7 +35,8 @@ describe("catalogue guard", () => {
 
 const fakeFetch = (handler) => vi.fn(async (url, init = {}) => {
   const body = handler(String(url), init);
-  return { ok: true, status: 200, headers: { get: (h) => (h === "content-range" ? body.range ?? null : null) }, json: async () => body.json, text: async () => JSON.stringify(body.json) };
+  const status = body.status ?? 200;
+  return { ok: status < 400, status, headers: { get: (h) => (h === "content-range" ? body.range ?? null : null) }, json: async () => body.json, text: async () => JSON.stringify(body.json) };
 });
 
 describe("read-only client", () => {
@@ -80,5 +81,15 @@ describe("lookupPins", () => {
     expect(out.get("PHUK-1")).toMatchObject({ title: "Stitch", hasPublicImage: false, hasReferenceImage: true, collectionSize: 7, origin: "Disneyland Paris" });
     expect(out.has("PHUK-2")).toBe(false);
     for (const [, init] of fetchImpl.mock.calls) expect(["GET", "HEAD"]).toContain(init.method);
+  });
+  it("fails loudly when a set size lookup errors, instead of dropping the segment", async () => {
+    const fetchImpl = fakeFetch((url) => {
+      if (url.includes("/pins?") && url.includes("pinhunt_id=in")) return { json: [{ id: "u1", pinhunt_id: "PHUK-1", title: "Stitch", collection: "Set A", origin: null, image_url: null }] };
+      if (url.includes("/pin_images?")) return { json: [] };
+      if (url.includes("collection=eq")) return { status: 500, json: { message: "boom" } };
+      return { json: [] };
+    });
+    const db = readOnlyClient(createRestClient("https://x.supabase.co", "k", fetchImpl));
+    await expect(lookupPins(db, ["PHUK-1"])).rejects.toThrow(/set size lookup failed for "Set A"/);
   });
 });

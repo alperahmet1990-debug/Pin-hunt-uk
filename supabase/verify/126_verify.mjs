@@ -1,8 +1,8 @@
-// Migration 123 (community prices, pooled figures only) checked in a
+// Migration 126 (community prices, pooled figures only) checked in a
 // throwaway Postgres (PGlite). Loads the real 065 on small stand-ins, applies
-// 123, and checks what get_community_prices returns for 1–6 collectors.
+// 126, and checks what get_community_prices returns for 1–6 collectors.
 // Nothing connects to Supabase.
-// Usage (from the repo root, after pnpm install): node supabase/verify/123_verify.mjs
+// Usage (from the repo root, after pnpm install): node supabase/verify/126_verify.mjs
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -55,10 +55,10 @@ const prices = async () => {
 };
 
 const before = await prices();
-check("before 123: 1 collector's amount is returned (what 123 removes)", before["PH-1"]?.entries?.length === 1, before["PH-1"]);
+check("before 126: 1 collector's amount is returned (what 126 removes)", before["PH-1"]?.entries?.length === 1, before["PH-1"]);
 
 // Guard: stops off staging.
-const migration = read("supabase/migrations/123_community_prices_pooled_only.sql");
+const migration = read("supabase/migrations/126_community_prices_pooled_only.sql");
 try { await db.exec(migration); check("stops off staging", false); }
 catch (e) { check("stops off staging", /Not the staging project/.test(e.message), e.message); }
 await db.exec("insert into storage.buckets values ('pinhunt-staging-marker')");

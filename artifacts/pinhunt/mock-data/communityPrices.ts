@@ -4,7 +4,7 @@
  *
  * Other collectors' prices are seeded per demo pin so every state can be
  * shown; the demo collector's own prices live in memory. The totals follow
- * the same rules as get_community_prices (065, 123): nothing below 3
+ * the same rules as get_community_prices (065, 126): nothing below 3
  * collectors, the median only below 5, a 10th–90th percentile range from 5,
  * outliers trimmed from 5, and never individual amounts.
  */

@@ -57,12 +57,15 @@ export interface ChatPinContext {
  * started from a match by older builds sent ONE share with both the other
  * collector's pins and the opener's. So the side is decided per pin, by the
  * first rule that applies:
- *   1. The share's body is one of the match share bodies above: the "wanted"
+ *   1. The collection match has the pin one way only: that way.
+ *   2. The sender flagged the pin For Trade when sharing (checked server-side
+ *      against the sender's own collection, migration 032): it's the sender's.
+ *   3. The share's body is one of the match share bodies above: the "wanted"
  *      share holds the other collector's pins, the "offer" share the sender's.
- *   2. The sender flagged the pin For Trade when sharing: it's the sender's.
- *   3. The collection match has the pin one way only: that way.
  *   4. The viewer has the pin on their ISO: it's one to get.
  *   5. Otherwise it's the sender's pin.
+ * The body is free text the sender controls, so it only decides when the
+ * match and the For Trade flags say nothing; it can never override them.
  * A pin of the sender's is one the viewer gives when the viewer sent it,
  * and one the viewer gets when the other collector sent it.
  */
@@ -88,10 +91,10 @@ export function chatPinChoices(
     for (const pinhuntId of msg.pinIds) {
       const matched = matchSides.get(pinhuntId);
       let side: TradeSide;
-      if (msg.body === MATCH_WANTED_SHARE_BODY) side = othersSide;
-      else if (msg.body === MATCH_OFFER_SHARE_BODY) side = sendersSide;
+      if (matched?.size === 1) side = [...matched][0];
       else if (msg.forTradePinIds.includes(pinhuntId)) side = sendersSide;
-      else if (matched?.size === 1) side = [...matched][0];
+      else if (msg.body === MATCH_WANTED_SHARE_BODY) side = othersSide;
+      else if (msg.body === MATCH_OFFER_SHARE_BODY) side = sendersSide;
       else if (context.viewerStatus?.(pinhuntId) === 'wanted') side = 'get';
       else side = sendersSide;
       const key = choiceKey({ pinhuntId, side });

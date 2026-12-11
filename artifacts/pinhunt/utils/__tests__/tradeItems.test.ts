@@ -77,6 +77,18 @@ describe('chatPinChoices for a chat started from a match', () => {
     expect(sorted(chatPinChoices(msgs, 'rc'))).toEqual(['get:PHUK-M1', 'give:PHUK-T1', 'give:PHUK-T2']);
   });
 
+  it("a share's body text cannot override the match or the sender's For Trade flags", () => {
+    // The recipient sends their own For Trade pins (T1) and the opener's pin
+    // (M1) but labels the share "Your pins I'm looking for" to flip sides.
+    const crafted = { ...share('m9', 'rc', ['PHUK-T1', 'PHUK-M1'], 3), body: MATCH_WANTED_SHARE_BODY, forTradePinIds: ['PHUK-T1'] };
+    // With the match: both pins land where the match says, for the opener.
+    expect(sorted(chatPinChoices([crafted], 'op', { match: matchFor('op') })))
+      .toEqual(['get:PHUK-T1', 'give:PHUK-M1']);
+    // Without the match: the For Trade flag still wins for T1.
+    expect(sorted(chatPinChoices([crafted], 'op')))
+      .toEqual(['get:PHUK-T1', 'give:PHUK-M1']);
+  });
+
   it('ordinary shares stay on the sender side, and a match pin on both sides falls back to the sender', () => {
     const msgs = [share('m1', 'op', ['PHUK-X'], 1), share('m2', 'rc', ['PHUK-Y'], 2)];
     const both: PotentialTradePin[] = [

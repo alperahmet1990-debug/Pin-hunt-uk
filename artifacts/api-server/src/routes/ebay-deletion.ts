@@ -11,9 +11,13 @@
  * from the incoming request.
  *
  * POST handling (docs/market-data/EBAY-ACCOUNT-DELETION.md):
- *   1. Verify X-EBAY-SIGNATURE against eBay's public key for its kid (cached).
- *      Missing or bad signature → 412, nothing done. Key lookup failure → 500
- *      so eBay retries.
+ *   0. Intake (mounted in app.ts before the global body parser): per-IP rate
+ *      limit (429) and a 64 KB body limit (413); the exact bytes are kept.
+ *   1. Verify X-EBAY-SIGNATURE over those exact bytes against eBay's public
+ *      key for its kid (cached; unknown kids cached briefly; eBay lookups
+ *      capped per minute). Missing body, missing/bad signature or unknown
+ *      kid → 412, nothing done. Key lookup failure or cap reached → 500 so
+ *      eBay retries.
  *   2. Look up the username in PinHunt's tables (services/ebayAccountDeletion).
  *      EBAY_ACCOUNT_DELETION_PURGE_ENABLED=true anonymises; otherwise it is a
  *      dry run that logs counts only.
@@ -27,7 +31,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { Router, type IRouter, type Request } from "express";
+import express, { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import {
   createPublicKeyCache,
   fetchEbayPublicKey,
@@ -35,27 +39,57 @@ import {
   type EbayPublicKey,
 } from "../services/ebayAccountDeletion/signature";
 import { processEbayUserDeletion } from "../services/ebayAccountDeletion/purge";
+import { createRateLimiter, type RateLimiter } from "../services/market/price-request/rate-limit";
+import { clientKey } from "./shared-list";
 
 export const EBAY_DELETION_PATH = "/api/ebay/account-deletion";
 const DELETION_TOPIC = "MARKETPLACE_ACCOUNT_DELETION";
 const SEEN_LIMIT = 5000;
 
+export const EBAY_DELETION_BODY_LIMIT = "64kb";
+export const EBAY_DELETION_REQUESTS_PER_MINUTE = 120;
+
+/** express.json `verify` hook: keep the exact bytes so the signature can be checked against them. */
+function captureRawBody(req: IncomingMessage, _res: unknown, buf: Buffer): void {
+  (req as IncomingMessage & { rawBody?: Buffer }).rawBody = buf;
+}
+
 /**
- * express.json `verify` hook: keep the exact bytes for this endpoint only, so
- * the signature can be checked against what eBay sent.
+ * Rate limit and body parsing for the deletion endpoint only. Mount it before
+ * the app-wide parser: once this has read the body, the 20 MB parser skips
+ * the request. Any content type is parsed as JSON so no other parser sees it.
  */
-export function captureEbayRawBody(req: IncomingMessage, _res: unknown, buf: Buffer): void {
-  if (req.url && req.url.split("?")[0] === EBAY_DELETION_PATH) {
-    (req as IncomingMessage & { rawBody?: Buffer }).rawBody = buf;
-  }
+export function createEbayDeletionIntake(
+  limiter: RateLimiter = createRateLimiter(EBAY_DELETION_REQUESTS_PER_MINUTE, 60_000),
+): IRouter {
+  const intake: IRouter = Router();
+  const parse = express.json({ limit: EBAY_DELETION_BODY_LIMIT, type: () => true, verify: captureRawBody });
+  intake.use(EBAY_DELETION_PATH, (req: Request, res: Response, next: NextFunction) => {
+    if (!limiter.take(clientKey(req))) {
+      res.set("Retry-After", "60").status(429).json({ error: "Too many requests" });
+      return;
+    }
+    parse(req, res, (err?: unknown) => {
+      if (!err) return next();
+      const status = (err as { status?: number }).status;
+      if (status === 413) {
+        req.log.warn("eBay account deletion: body too large; ignored");
+        res.status(413).json({ error: "Payload too large" });
+        return;
+      }
+      res.status(400).json({ error: "Invalid request body" });
+    });
+  });
+  return intake;
 }
 
 export function purgeEnabled(): boolean {
   return process.env.EBAY_ACCOUNT_DELETION_PURGE_ENABLED === "true";
 }
 
+// Same lazy service-role client pattern as routes/account.ts (no anon-key fallback).
 let serviceClient: SupabaseClient | null = null;
-function defaultDb(): SupabaseClient | null {
+function getServiceClient(): SupabaseClient | null {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
@@ -77,7 +111,7 @@ function endpointUrl(req: Request): string {
 
 export function createEbayDeletionRouter(deps?: Partial<EbayDeletionDeps>): IRouter {
   const getKey = deps?.getKey ?? createPublicKeyCache(fetchEbayPublicKey);
-  const db = deps?.db ?? defaultDb;
+  const db = deps?.db ?? getServiceClient;
   /** Notification ids handled by this process (bounded, oldest dropped first). */
   const seen = new Set<string>();
   const remember = (id: string) => {
@@ -119,7 +153,6 @@ export function createEbayDeletionRouter(deps?: Partial<EbayDeletionDeps>): IRou
     const verified = await verifyEbayNotification({
       header: req.get("x-ebay-signature"),
       rawBody: (req as Request & { rawBody?: Buffer }).rawBody ?? null,
-      parsedBody: req.body,
       getKey,
     });
     if (!verified.ok) {

@@ -7,8 +7,15 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import realApp from "../app";
-import { captureEbayRawBody, createEbayDeletionRouter } from "./ebay-deletion";
-import { createPublicKeyCache, parseSignatureHeader, type EbayPublicKey } from "../services/ebayAccountDeletion/signature";
+import { createEbayDeletionIntake, createEbayDeletionRouter } from "./ebay-deletion";
+import {
+  KeyFetchBudgetError,
+  UnknownKeyError,
+  createPublicKeyCache,
+  parseSignatureHeader,
+  type EbayPublicKey,
+} from "../services/ebayAccountDeletion/signature";
+import { createRateLimiter } from "../services/market/price-request/rate-limit";
 import { FORMER_SELLER_LABEL, anonymisedUsername, scrubText } from "../services/ebayAccountDeletion/purge";
 
 // POST /api/ebay/account-deletion. eBay and Supabase are both faked: no network.
@@ -128,18 +135,24 @@ function seed(): Tables {
   };
 }
 
-function harness(tables: Tables, getKey?: (kid: string) => Promise<EbayPublicKey>) {
+function harness(
+  tables: Tables,
+  opts: { getKey?: (kid: string) => Promise<EbayPublicKey>; db?: () => SupabaseClient | null; limit?: number; plainParser?: boolean } = {},
+) {
   const lines: string[] = [];
   const stream = new Writable({ write(chunk, _enc, cb) { lines.push(String(chunk)); cb(); } });
   const db = fakeDb(tables);
   const fetcher = vi.fn(async (kid: string): Promise<EbayPublicKey> => {
-    if (kid !== KID) throw new Error("unknown kid");
+    if (kid !== KID) throw new UnknownKeyError();
     return { algorithm: "ECDSA", digest: "SHA1", key: signer.pem };
   });
   const app = express();
   app.use(pinoHttp({ logger: pino({ level: "info" }, stream) }));
-  app.use(express.json({ verify: captureEbayRawBody }));
-  app.use("/api", createEbayDeletionRouter({ getKey: getKey ?? createPublicKeyCache(fetcher), db: () => db.client }));
+  // plainParser: an app that never kept the raw bytes (the verifier must not fall back to re-serialised JSON).
+  if (opts.plainParser) app.use(express.json());
+  else app.use(createEbayDeletionIntake(createRateLimiter(opts.limit ?? 1000, 60_000)));
+  app.use(express.json({ limit: "20mb" }));
+  app.use("/api", createEbayDeletionRouter({ getKey: opts.getKey ?? createPublicKeyCache(fetcher), db: opts.db ?? (() => db.client) }));
   const post = (raw: string, header?: string) => {
     const r = request(app).post("/api/ebay/account-deletion").set("Content-Type", "application/json");
     return (header ? r.set("X-EBAY-SIGNATURE", header) : r).send(raw);
@@ -170,13 +183,89 @@ describe("POST /api/ebay/account-deletion", () => {
     expect(h.tables.authorised_sellers[0].platform_username).toBe(USERNAME);
   });
 
-  it("unknown kid: key lookup fails → 500 (eBay retries); failures are not cached", async () => {
+  it("unknown kid: 412, and repeats are answered from the negative cache (one fetch)", async () => {
     const h = harness(seed());
     const raw = notification("n2");
-    expect((await h.post(raw, signatureHeader(raw, signer.privateKey, "kid-unknown"))).status).toBe(500);
-    expect((await h.post(raw, signatureHeader(raw, signer.privateKey, "kid-unknown"))).status).toBe(500);
-    expect(h.fetcher).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 5; i++) {
+      expect((await h.post(raw, signatureHeader(raw, signer.privateKey, "kid-unknown"))).status).toBe(412);
+    }
+    expect(h.fetcher).toHaveBeenCalledTimes(1);
     expect(h.db.updates).toEqual([]);
+  });
+
+  it("key lookup error (not 'unknown') → 500 so eBay retries", async () => {
+    const h = harness(seed(), { getKey: async () => { throw new Error("network"); } });
+    const raw = notification("n2b");
+    expect((await h.post(raw, signatureHeader(raw))).status).toBe(500);
+    expect(h.db.updates).toEqual([]);
+  });
+
+  it("cheap gates run before any key lookup", async () => {
+    const h = harness(seed());
+    const raw = notification("n2c");
+    const header = (o: Record<string, unknown>) => Buffer.from(JSON.stringify({ alg: "ecdsa", kid: "kid-x", signature: "AAAA", digest: "SHA1", ...o })).toString("base64");
+    expect((await h.post(raw, header({ alg: "rsa" }))).status).toBe(412);
+    expect((await h.post(raw, header({ digest: "MD5" }))).status).toBe(412);
+    expect((await h.post(raw, header({ signature: "A".repeat(1000) }))).status).toBe(412);
+    expect((await h.post("", header({}))).status).toBe(412);
+    expect(h.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("raw bytes absent: 412 without a key lookup or any work (no re-serialised fallback)", async () => {
+    vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
+    const h = harness(seed(), { plainParser: true });
+    const raw = notification("n2d");
+    expect((await h.post(raw, signatureHeader(raw))).status).toBe(412);
+    expect(h.fetcher).not.toHaveBeenCalled();
+    expect(h.db.updates).toEqual([]);
+  });
+
+  it("valid signature over re-ordered JSON is rejected (exact bytes only)", async () => {
+    const h = harness(seed());
+    const raw = notification("n2e", "nobody_we_know");
+    const reordered = JSON.stringify(JSON.parse(raw), null, 2);
+    expect((await h.post(reordered, signatureHeader(raw))).status).toBe(412);
+  });
+
+  it("database not configured → 500, nothing processed", async () => {
+    vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
+    const h = harness(seed(), { db: () => null });
+    const raw = notification("n2f");
+    const res = await h.post(raw, signatureHeader(raw));
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: "Temporarily unavailable" });
+    expect(h.tables.authorised_sellers[0].platform_username).toBe(USERNAME);
+    expect(h.lines.join("\n")).not.toContain(USERNAME);
+  });
+
+  it("body over 64 KB → 413 before any key lookup", async () => {
+    const h = harness(seed());
+    const raw = JSON.stringify({ metadata: { topic: "MARKETPLACE_ACCOUNT_DELETION" }, pad: "x".repeat(70 * 1024) });
+    const res = await h.post(raw, signatureHeader(raw));
+    expect(res.status).toBe(413);
+    expect(h.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("per-IP rate limit → 429 before any key lookup", async () => {
+    const h = harness(seed(), { limit: 2 });
+    const raw = notification("n2g", "nobody_we_know");
+    expect((await h.post(raw, signatureHeader(raw))).status).toBe(204);
+    expect((await h.post(raw, signatureHeader(raw))).status).toBe(204);
+    const res = await h.post(raw, signatureHeader(raw));
+    expect(res.status).toBe(429);
+    expect(res.headers["retry-after"]).toBe("60");
+    expect(h.fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("real app: 64 KB limit on this route only; other routes keep the 20 MB limit", async () => {
+    const big = JSON.stringify({ pad: "x".repeat(1024 * 1024) });
+    const ebay = await request(realApp).post("/api/ebay/account-deletion").set("Content-Type", "application/json").send(big);
+    expect(ebay.status).toBe(413);
+    const other = await request(realApp).post("/api/not-a-route").set("Content-Type", "application/json").send(big);
+    expect(other.status).not.toBe(413);
+    const huge = JSON.stringify({ pad: "x".repeat(21 * 1024 * 1024) });
+    const tooBig = await request(realApp).post("/api/not-a-route").set("Content-Type", "application/json").send(huge);
+    expect(tooBig.status).toBe(413);
   });
 
   it("valid signature: key fetched once per kid and cached", async () => {
@@ -295,5 +384,75 @@ describe("helpers", () => {
   it("scrubText replaces the username as a whole token only", () => {
     expect(scrubText("pins", "pins")).toBe(FORMER_SELLER_LABEL);
     expect(scrubText("Disney pinsUK and pins.", "pins")).toBe(`Disney pinsUK and ${FORMER_SELLER_LABEL}.`);
+  });
+});
+
+describe("createPublicKeyCache", () => {
+  const good: EbayPublicKey = { algorithm: "ECDSA", digest: "SHA1", key: "pem" };
+
+  it("caches unknown kids for the negative TTL, then asks again", async () => {
+    let t = 0;
+    const fetcher = vi.fn(async (): Promise<EbayPublicKey> => { throw new UnknownKeyError(); });
+    const get = createPublicKeyCache(fetcher, { negativeTtlMs: 5 * 60_000, now: () => t });
+    for (let i = 0; i < 5; i++) await expect(get("bad")).rejects.toBeInstanceOf(UnknownKeyError);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    t += 5 * 60_000 + 1;
+    await expect(get("bad")).rejects.toBeInstanceOf(UnknownKeyError);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not cache other failures", async () => {
+    const fetcher = vi.fn(async (): Promise<EbayPublicKey> => { throw new Error("HTTP 503"); });
+    const get = createPublicKeyCache(fetcher);
+    await expect(get("k")).rejects.toThrow();
+    await expect(get("k")).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("concurrent lookups of one kid share one fetch", async () => {
+    let release: (v: EbayPublicKey) => void = () => {};
+    const fetcher = vi.fn(() => new Promise<EbayPublicKey>((r) => { release = r; }));
+    const get = createPublicKeyCache(fetcher);
+    const all = Promise.all([get("k"), get("k"), get("k")]);
+    release(good);
+    expect(await all).toEqual([good, good, good]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("global fetch budget: past the cap no further fetches until the window moves", async () => {
+    let t = 0;
+    const fetcher = vi.fn(async (): Promise<EbayPublicKey> => { throw new UnknownKeyError(); });
+    const get = createPublicKeyCache(fetcher, { maxFetchesPerWindow: 3, windowMs: 60_000, now: () => t });
+    for (const kid of ["a", "b", "c"]) await expect(get(kid)).rejects.toBeInstanceOf(UnknownKeyError);
+    for (const kid of ["d", "e", "f", "g"]) await expect(get(kid)).rejects.toBeInstanceOf(KeyFetchBudgetError);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    t += 60_001;
+    await expect(get("d")).rejects.toBeInstanceOf(UnknownKeyError);
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("budget exhausted on the route → 500 (eBay retries), eBay not called", async () => {
+    const fetcher = vi.fn(async (): Promise<EbayPublicKey> => { throw new UnknownKeyError(); });
+    const getKey = createPublicKeyCache(fetcher, { maxFetchesPerWindow: 1 });
+    const app = express();
+    app.use(pinoHttp({ logger: pino({ level: "silent" }) }));
+    app.use(createEbayDeletionIntake(createRateLimiter(1000, 60_000)));
+    app.use("/api", createEbayDeletionRouter({ getKey, db: () => null }));
+    const raw = notification("b1");
+    const post = (kid: string) =>
+      request(app).post("/api/ebay/account-deletion").set("Content-Type", "application/json").set("X-EBAY-SIGNATURE", signatureHeader(raw, signer.privateKey, kid)).send(raw);
+    expect((await post("kid-a")).status).toBe(412);
+    expect((await post("kid-b")).status).toBe(500);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps the number of cached kids", async () => {
+    const fetcher = vi.fn(async (): Promise<EbayPublicKey> => good);
+    const get = createPublicKeyCache(fetcher, { maxEntries: 2, maxFetchesPerWindow: 100 });
+    await get("a"); await get("b"); await get("c");
+    await get("c"); await get("b");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    await get("a"); // evicted
+    expect(fetcher).toHaveBeenCalledTimes(4);
   });
 });

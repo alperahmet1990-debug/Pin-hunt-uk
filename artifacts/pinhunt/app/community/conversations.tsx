@@ -26,6 +26,7 @@ import type { Conversation } from '@workspace/pin-repository';
 import { formatDate, type HomeMarket } from '@/utils/format';
 import { useNow } from '@/hooks/useNow';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
+import { useProfile } from '@/context/ProfileContext';
 
 function timeAgo(iso: string, market: HomeMarket, now: number): string {
   const diff = now - new Date(iso).getTime();
@@ -101,6 +102,7 @@ export default function ConversationsScreen() {
   const insets  = useSafeAreaInsets();
   const router  = useRouter();
   const { repo, userId } = useCommunity();
+  const { profile } = useProfile();
   const { unreadByConversation } = useUnreadMessages();
 
   const [allConvs,   setConvs]      = useState<Conversation[]>([]);
@@ -152,6 +154,25 @@ export default function ConversationsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.homeCoral} />
         }
       >
+        {profile && !profile.allowMessages && (
+          <TouchableOpacity
+            testID="messages-off-note"
+            onPress={() => router.push({ pathname: '/edit-profile', params: { section: 'messages' } })}
+            accessibilityRole="button"
+            accessibilityLabel="Your messages are off. Other collectors can't start a chat with you. Turn on messages in Edit Profile."
+            activeOpacity={0.82}
+            style={[styles.offNote, { backgroundColor: colors.homeAqua, borderColor: colors.homeLine }]}
+          >
+            <Feather name="bell-off" size={16} color={colors.homeMuted} />
+            <View style={styles.offNoteText}>
+              <Text style={[styles.offNoteTitle, { color: colors.homeInk }]}>Your messages are off</Text>
+              <Text style={[styles.offNoteBody, { color: colors.homeMuted }]}>
+                Other collectors can't start a chat with you. Your chats and trades carry on.
+              </Text>
+              <Text style={[styles.offNoteLink, { color: colors.homeCoralDeep }]}>Turn on messages</Text>
+            </View>
+          </TouchableOpacity>
+        )}
         {loading ? (
           <View style={styles.center}>
             <ActivityIndicator color={colors.homeCoral} />
@@ -189,6 +210,11 @@ export default function ConversationsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  offNote: { flexDirection: 'row', gap: spacing.sm, padding: spacing.md, borderWidth: 1, borderRadius: radius.lg },
+  offNoteText: { flex: 1, gap: 2 },
+  offNoteTitle: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  offNoteBody: { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 18 },
+  offNoteLink: { fontSize: 13, fontFamily: 'Inter_600SemiBold', marginTop: 4 },
   center: { paddingTop: 60, alignItems: 'center', gap: spacing.md },
   errorText: { fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: spacing.md },

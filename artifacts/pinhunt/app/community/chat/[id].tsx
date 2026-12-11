@@ -451,6 +451,13 @@ export default function ChatScreen() {
               ItemSeparatorComponent={MessageGap}
               ListFooterComponent={
                 <View style={styles.listTop}>
+                  {/* Address reminder (#1164): the top of every chat. */}
+                  <View testID="chat-address-reminder" style={styles.addressReminder}>
+                    <Feather name="shield" size={13} color={colors.homeMuted} />
+                    <Text style={[styles.addressReminderText, { color: colors.homeMuted }]}>
+                      Only share your address with a trade partner, once you've agreed a trade.
+                    </Text>
+                  </View>
                   {contextPost && (
                     <View style={[styles.contextBanner, { backgroundColor: colors.homeAqua, borderColor: colors.homeLine }]}>
                       <Feather name="link" size={14} color={colors.homeMuted} />
@@ -726,6 +733,8 @@ const styles = StyleSheet.create({
   safelyLink: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, alignSelf: 'flex-start' },
   safelyText: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   blockedWrap: { padding: spacing.xxl, gap: spacing.md },
+  addressReminder: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: spacing.md },
+  addressReminderText: { fontSize: 12, fontFamily: 'Inter_400Regular', lineHeight: 17, textAlign: 'center', flexShrink: 1 },
   blockedTitle: { fontSize: 18, fontFamily: 'Inter_700Bold', textAlign: 'center' },
   blockedText: { fontSize: 14, fontFamily: 'Inter_400Regular', lineHeight: 20, textAlign: 'center', maxWidth: 300 },
 });

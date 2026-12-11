@@ -43,7 +43,7 @@ const TRADE_DELETED: Trade = {
   id: 'demo-trade-deleted',
   recipientId: '',
   counterpartyDeleted: true,
-  items: TRADE.items.map(i => ({ ...i, id: `${i.id}-d`, tradeId: 'demo-trade-deleted' })),
+  items: (TRADE.items ?? []).map(i => ({ ...i, id: `${i.id}-d`, tradeId: 'demo-trade-deleted' })),
 };
 
 const MATCH: PotentialTradePin[] = [

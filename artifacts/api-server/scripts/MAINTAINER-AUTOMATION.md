@@ -165,7 +165,7 @@ Then the files run in the order given. The first failure stops the run: a guard 
 | Supabase personal access token in `.env.production` | `apply-production-sql.mjs` (§3) | to create |
 | Render Cron Job for §2 (staging keys only) | unattended staging runs | decided 4 Dec 2026: Render; maintainer creates it |
 | eBay `getItems` | fetching details: ~700 calls instead of ~14,000 | still refused (403 1100) on 4 Dec 2026. Not needed for photos (search has them all); details are ordered so the calls go where they help (§2) |
-| Soldgraph credits | batch pricing | `/usage` on 4 Dec: free plan, one-time allowance used, **947 extra requests left** |
+| Soldgraph credits | batch pricing | `/usage` on 4 Dec: free plan, one-time allowance used, **947 extra requests left**; upgraded to Lite (2,000 requests per rolling 30 days) the same day. PAYG top-ups on a paid plan are $3 per 1,000 and never expire |
 | Pixian credits | cleaning | Account Status on 4 Dec: **81 credits** left (pay-as-you-go pack, valid to Oct 2028) |
 | OpenAI key on the Render job | nightly matching (`--match`, §2) | in `.env.staging` since 4 Dec 2026; on the job: to decide |
 

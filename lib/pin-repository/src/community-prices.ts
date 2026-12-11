@@ -34,7 +34,7 @@ export interface CommunityPrice {
 
 /**
  * A community price is shown only from this many collectors (#1162,
- * migration 123). The app applies it too, so a server without 123 never
+ * migration 126). The app applies it too, so a server without 126 never
  * shows a price set by one or two collectors.
  */
 export const COMMUNITY_PRICE_MIN_COLLECTORS = 3;
@@ -103,7 +103,7 @@ export function mapCommunityPriceRow(row: Record<string, unknown>, currency: Pri
   if (!pinId || collectorCount < COMMUNITY_PRICE_MIN_COLLECTORS) return null;
   const median = toNumber(row.median);
   // Below 5 collectors only the median is shown: a min and max there would be
-  // individual amounts (a server before 123 still sends them). Individual
+  // individual amounts (a server before 126 still sends them). Individual
   // `entries` are never read.
   const range = collectorCount >= 5;
   return {

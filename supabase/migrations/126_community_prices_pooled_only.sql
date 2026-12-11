@@ -1,5 +1,5 @@
 -- ============================================================
--- Migration 123: community prices show pooled figures only (#1162)
+-- Migration 126: community prices show pooled figures only (#1162)
 --
 -- Never applied by an agent. Apply in the STAGING Supabase SQL editor, then
 -- the production copy under separate approval.

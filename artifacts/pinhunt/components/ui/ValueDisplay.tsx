@@ -161,8 +161,8 @@ function TwoPriceCard({
             label="Community price"
             amount={formatPrice(community.median, currency)}
             // Below 5 collectors the server sends the median only (low = high
-            // = median, migration 123), so no range is repeated. Individual
-            // amounts (`entries`, sent by servers before 123) are never shown.
+            // = median, migration 126), so no range is repeated. Individual
+            // amounts (`entries`, sent by servers before 126) are never shown.
             detail={Math.abs(community.low - community.high) < 0.005
               ? undefined
               : formatPriceRange(community.low, community.high, currency)}

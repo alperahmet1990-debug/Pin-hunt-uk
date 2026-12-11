@@ -80,7 +80,7 @@ describe('community prices (CV-02)', () => {
     ]);
   });
 
-  it('a server before migration 123: drops 1–2 collector prices and never keeps individual amounts', async () => {
+  it('a server before migration 126: drops 1–2 collector prices and never keeps individual amounts', async () => {
     // What 065 returns for 1, 2, 3 and 4 collectors.
     const rows = [
       { pinhunt_id: 'P1', collector_count: 1, median: 9, low: 9, high: 9, entries: [9], step: 'early' },

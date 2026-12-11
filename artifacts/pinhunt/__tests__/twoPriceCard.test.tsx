@@ -31,7 +31,7 @@ const ukMarket = (confidence: 'medium' | 'high', mid = 12) => ({
 });
 let mockMarket: unknown = { estimates: [], comparables: [], ebayConfigured: true };
 
-// 3–4 collectors: the median only (migration 123), low = high = median.
+// 3–4 collectors: the median only (migration 126), low = high = median.
 const small = (median: number, n = 3): CommunityPrice => ({
   pinId: 'p1', currency: 'GBP', collectorCount: n, median, low: median, high: median, step: 'confident',
 });

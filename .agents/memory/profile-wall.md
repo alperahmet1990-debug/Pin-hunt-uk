@@ -11,3 +11,11 @@ description: Instagram-style wall of pinboard photos on profiles (migration 119)
 - SQL is covered by `scripts/catalogue-gap/profile-wall-119-120.test.mjs` (PGlite, incl. an `authenticated`-role RLS check) — the sanctioned way to exercise migrations; the agent guard blocks real DB access.
 - Design canvas for the fuller experience (Community Walls feed, profile Wall/For Trade tabs, activity notifications) exists; those parts are NOT built yet.
 - UI: `components/ProfileWallGrid.tsx`, `hooks/useWallPhotos.ts`, `app/wall/new.tsx`, `app/wall/[id].tsx`; shown on the Profile tab ("YOUR WALL") and `/collector/[username]`.
+
+## Walls feed, wall activity and pushes (migration 121)
+
+- `get_walls_feed(before, limit≤30)`: newest wall photos from everyone the viewer may see (same rule as 117/120; own photos included), with like/comment counts and `liked_by_me`. Keyset paging on `created_at`.
+- `get_wall_activity()` / `get_wall_activity_unread_count()` / `mark_wall_activity_seen()`: likes on my photos grouped per photo (latest liker + `other_count`), comments one by one, last 60 days, blocked/suspended actors hidden. "Seen" lives in `wall_activity_reads` (no client access).
+- Pushes: triggers on `wall_photo_likes` / `wall_photo_comments` write `push_outbox` rows with kind `'wall'` (121 widens the kind check) and `data.wallPhotoId`. Likes dedupe to one push per photo per UTC hour. No push for self, blocked either way, or suspended actors. App routes `wallPhotoId` → `/wall/<id>` (`lib/pushNotifications.ts`).
+- App: Community tab has a Posts | Walls `SegmentedControl` (`?view=walls` deep-links); Walls renders `components/WallsFeed.tsx`; "+" posts to the wall there. `app/wall/activity.tsx` lists activity and marks it seen; Home's needs-you line gets "N new on your wall" (`needsYouParts({ wall })`, `useWallActivityUnread`); own profile wall header has an "Activity" link.
+- PGlite test: `scripts/catalogue-gap/walls-feed-121.test.mjs` (stubs `push_outbox` and `profiles.display_name`).

@@ -527,6 +527,29 @@ export interface ReportedWallContent {
   latestReportAt: string;
 }
 
+/** One photo in the Community › Walls feed (migration 121). */
+export interface WallFeedItem extends WallPhotoDetail, WallPhotoSocial {}
+
+/**
+ * One line of "activity on your wall" (migration 121): likes come grouped per
+ * photo (the latest liker plus how many others), comments one by one.
+ */
+export interface WallActivityItem {
+  kind: 'like' | 'comment';
+  photoId: string;
+  imagePath: string;
+  actorId: string;
+  actorUsername?: string;
+  actorAvatarUrl?: string;
+  /** Likes only: how many other people liked the photo too. */
+  otherCount: number;
+  commentId?: string;
+  /** Comments only. */
+  body?: string;
+  createdAt: string;
+  unread: boolean;
+}
+
 export interface AddWallPhotoInput {
   imagePath: string;
   caption?: string;

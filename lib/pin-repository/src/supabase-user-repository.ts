@@ -41,6 +41,8 @@ import type {
   AddWallPhotoInput,
   WallPhotoSocial,
   WallPhotoComment,
+  WallFeedItem,
+  WallActivityItem,
   ReportedWallContent,
   GetAllSubmissionsInput,
   GetForTradeInventoryInput,
@@ -2299,6 +2301,67 @@ class SupabaseUserPinRepository implements IUserPinRepository {
       p_comment: input.commentId ?? null,
     });
     if (error) throw new Error(error.message);
+  }
+
+  // ── Walls feed and wall activity (migration 121) ─────────────────────────
+
+  async getWallsFeed(options?: { before?: string; limit?: number }): Promise<WallFeedItem[]> {
+    const { data, error } = await this.wallRpc('get_walls_feed', {
+      p_before: options?.before ?? null,
+      p_limit: Math.min(Math.max(Math.floor(options?.limit ?? 20), 1), 30),
+    });
+    if (error) {
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    type Row = WallRow & WallSocialRow & { user_id: string; owner_username: string | null; owner_avatar_url: string | null };
+    return ((data ?? []) as Row[]).map(r => ({
+      ...rowToWallPhoto(r),
+      ...rowToWallSocial(r),
+      userId: r.user_id,
+      ownerUsername: r.owner_username ?? undefined,
+      ownerAvatarUrl: r.owner_avatar_url ?? undefined,
+    }));
+  }
+
+  async getWallActivity(): Promise<WallActivityItem[]> {
+    const { data, error } = await this.wallRpc('get_wall_activity', { p_limit: 50 });
+    if (error) {
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    type Row = {
+      kind: string; photo_id: string; image_path: string; actor_id: string;
+      actor_username: string | null; actor_avatar_url: string | null; other_count: number;
+      comment_id: string | null; body: string | null; created_at: string; unread: boolean;
+    };
+    return ((data ?? []) as Row[]).map(r => ({
+      kind: r.kind === 'comment' ? 'comment' : 'like',
+      photoId: r.photo_id,
+      imagePath: r.image_path,
+      actorId: r.actor_id,
+      actorUsername: r.actor_username ?? undefined,
+      actorAvatarUrl: r.actor_avatar_url ?? undefined,
+      otherCount: Number(r.other_count ?? 0),
+      commentId: r.comment_id ?? undefined,
+      body: r.body ?? undefined,
+      createdAt: r.created_at,
+      unread: r.unread === true,
+    }));
+  }
+
+  async getWallActivityUnreadCount(): Promise<number> {
+    const { data, error } = await this.wallRpc('get_wall_activity_unread_count', {});
+    if (error) {
+      if (isMissingFunctionError(error)) return 0;
+      throw new Error(error.message);
+    }
+    return Number(data ?? 0) || 0;
+  }
+
+  async markWallActivitySeen(): Promise<void> {
+    const { error } = await this.wallRpc('mark_wall_activity_seen', {});
+    if (error && !isMissingFunctionError(error)) throw new Error(error.message);
   }
 
   async getTraderRating(userId: string): Promise<{ positive: number; total: number }> {

@@ -3,6 +3,8 @@
  * with a Collectors Nearby entry point.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { SegmentedControl, type SegmentedControlOption } from '@/components/ui';
+import { WallsFeed } from '@/components/WallsFeed';
 import {
   ActivityIndicator,
   Alert,
@@ -170,6 +172,12 @@ function PhotoGrid({ photos, onPress }: { photos: string[]; onPress(index: numbe
   );
 }
 
+type CommunityView = 'posts' | 'walls';
+const VIEWS: SegmentedControlOption<CommunityView>[] = [
+  { value: 'posts', label: 'Posts', icon: 'rss', tone: 'coral' },
+  { value: 'walls', label: 'Walls', icon: 'image', tone: 'coral' },
+];
+
 // ─── Category chip ────────────────────────────────────────────────────────────
 
 function Chip({ label, icon, color, active, onPress }: {
@@ -280,7 +288,7 @@ export default function CommunityScreen() {
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
   const router  = useRouter();
-  const params  = useLocalSearchParams<{ filter?: string }>();
+  const params  = useLocalSearchParams<{ filter?: string; view?: string }>();
   const { repo, userId } = useCommunity();
   const { totalUnread } = useUnreadMessages();
   // Four header buttons beside the title: on phones narrower than 430 pt "Post"
@@ -292,6 +300,12 @@ export default function CommunityScreen() {
   const iconHitSlop = narrowHeader ? 4 : 3;
 
   const [filter, setFilter]     = useState<CommunityPostType | 'all'>('all');
+  // Posts (the feed below) or Walls (collectors' wall photos, migration 121).
+  // `/(tabs)/community?view=walls` opens straight on Walls.
+  const [view, setView] = useState<CommunityView>('posts');
+  useEffect(() => {
+    if (params.view === 'walls' || params.view === 'posts') setView(params.view);
+  }, [params.view]);
 
   // Lets Home's "Events" → See all deep-link straight into the
   // Events chip instead of a bespoke events screen (`/(tabs)/community?filter=new_pickup`).
@@ -520,13 +534,13 @@ export default function CommunityScreen() {
             <TouchableOpacity
               onPress={() => {
                 if (!userId) { Alert.alert('Sign in to post'); return; }
-                router.push('/community/create-post' as any);
+                router.push((view === 'walls' ? '/wall/new' : '/community/create-post') as any);
               }}
               style={[styles.headerPostBtn, compactHeader && styles.headerPostBtnCompact, iconBtnSize, { backgroundColor: colors.homeCoral }]}
               hitSlop={compactHeader ? iconHitSlop : undefined}
               activeOpacity={0.85}
               accessibilityRole="button"
-              accessibilityLabel="New post"
+              accessibilityLabel={view === 'walls' ? 'Add to your wall' : 'New post'}
             >
               <Feather name="plus" size={17} color={colors.homeSurface} />
               {!compactHeader && <Text style={[styles.headerPostLabel, { color: colors.homeSurface }]}>Post</Text>}
@@ -534,8 +548,10 @@ export default function CommunityScreen() {
           </View>
         </View>
 
+        <SegmentedControl options={VIEWS} value={view} onChange={setView} />
+
         {/* Category chips — wraps instead of scrolling so nothing is ever hidden off-screen */}
-        <View style={styles.chips}>
+        {view === 'posts' && <View style={styles.chips}>
           {POST_TYPES.map(pt => (
             <Chip
               key={pt.key}
@@ -546,10 +562,10 @@ export default function CommunityScreen() {
               onPress={() => handleFilterChange(pt.key)}
             />
           ))}
-        </View>
+        </View>}
       </View>
 
-      <View style={{ flex: 1 }}>
+      {view === 'walls' ? <WallsFeed bottomPad={botPad} /> : <View style={{ flex: 1 }}>
       {/* New-posts nudge */}
       {newPostCount > 0 && (
         <View style={styles.newPostsWrap} pointerEvents="box-none">
@@ -632,7 +648,7 @@ export default function CommunityScreen() {
           ))
         )}
       </ScrollView>
-      </View>
+      </View>}
     </View>
   );
 }

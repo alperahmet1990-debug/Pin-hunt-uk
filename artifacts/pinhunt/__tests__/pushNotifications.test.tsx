@@ -55,6 +55,7 @@ describe('pushRoute: where a tap opens', () => {
     expect(pushRoute({ conversationId: 'c0ffee00-0000-4000-8000-000000000001', kind: 'message' }))
       .toBe('/community/chat/c0ffee00-0000-4000-8000-000000000001');
     expect(pushRoute({ tradeId: 't-1', kind: 'trade' })).toBe('/trade/t-1');
+    expect(pushRoute({ wallPhotoId: 'p-1', kind: 'wall' })).toBe('/wall/p-1');
     expect(pushRoute({ screen: 'admin-review', lane: 'board_photos' }))
       .toEqual({ pathname: '/admin/review-run', params: { lane: 'board_photos' } });
     expect(pushRoute({ screen: 'admin-review' })).toBe('/admin/review-hub');
@@ -65,6 +66,7 @@ describe('pushRoute: where a tap opens', () => {
     expect(pushRoute({})).toBeNull();
     expect(pushRoute({ conversationId: '../../admin' })).toBeNull();
     expect(pushRoute({ tradeId: 42 })).toBeNull();
+    expect(pushRoute({ wallPhotoId: 'a/b' })).toBeNull();
     expect(pushRoute({ screen: 'admin-review', lane: 'nope' })).toBe('/admin/review-hub');
     expect(pushRoute({ screen: 'settings' })).toBeNull();
   });

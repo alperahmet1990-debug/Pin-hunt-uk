@@ -35,6 +35,7 @@ export function ProfileWallGrid({
   onLoadMore,
   onRetry,
   emptyText,
+  headerAction,
 }: {
   title?: string;
   photos: WallPhoto[];
@@ -49,6 +50,8 @@ export function ProfileWallGrid({
   onRetry?: () => void;
   /** Shown when there are no photos; the section hides when omitted. */
   emptyText?: string;
+  /** Drawn at the right of the title row (e.g. the owner's "Activity" link). */
+  headerAction?: React.ReactNode;
 }) {
   const colors = useColors();
   const { width } = useWindowDimensions();
@@ -60,9 +63,12 @@ export function ProfileWallGrid({
 
   return (
     <View style={styles.section} testID="profile-wall">
-      <Text accessibilityRole="header" style={[styles.label, { color: colors.homeMuted }]}>
-        {title}{loading || photos.length === 0 ? '' : ` (${photos.length}${hasMore ? '+' : ''})`}
-      </Text>
+      <View style={styles.titleRow}>
+        <Text accessibilityRole="header" style={[styles.label, { color: colors.homeMuted }]}>
+          {title}{loading || photos.length === 0 ? '' : ` (${photos.length}${hasMore ? '+' : ''})`}
+        </Text>
+        {headerAction}
+      </View>
       {loading ? (
         <SkeletonGrid sidePadding={0} tileSize={size} columns={columns} gap={WALL_GUTTER} rows={1} label="Loading wall photos" />
       ) : error ? (
@@ -130,6 +136,7 @@ export function ProfileWallGrid({
 
 const styles = StyleSheet.create({
   section: { marginHorizontal: spacing.lg, marginTop: spacing.xl, gap: spacing.sm },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   label: { fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   addTile: {

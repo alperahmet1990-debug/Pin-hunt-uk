@@ -27,6 +27,8 @@ import type {
   WallPhotoSocial,
   WallPhotoComment,
   ReportedWallContent,
+  WallFeedItem,
+  WallActivityItem,
   GetForTradeInventoryInput,
   GetNearbyCollectorsInput,
   GetPotentialTradesInput,
@@ -584,6 +586,20 @@ export interface IUserPinRepository {
 
   /** Admins: clear the reports on a photo (no commentId) or one comment. */
   dismissWallReports(input: { photoId: string; commentId?: string }): Promise<void>;
+
+  // ── Walls feed and wall activity (migration 121) ───────────────────────────
+
+  /** Newest wall photos from everyone the viewer may see, with like/comment counts. Empty before 121. */
+  getWallsFeed(options?: { before?: string; limit?: number }): Promise<WallFeedItem[]>;
+
+  /** Likes and comments on the viewer's own wall photos, newest first. Empty before 121. */
+  getWallActivity(): Promise<WallActivityItem[]>;
+
+  /** How many wall activity lines are new since the viewer last looked. 0 before 121. */
+  getWallActivityUnreadCount(): Promise<number>;
+
+  /** Marks all wall activity as seen. */
+  markWallActivitySeen(): Promise<void>;
 
   // ── Community posts ────────────────────────────────────────────────────────
 

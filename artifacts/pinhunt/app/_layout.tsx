@@ -112,6 +112,7 @@ function RootLayoutNav() {
       <Stack.Screen name="pin/[id]" options={{ title: 'Pin Detail' }} />
       <Stack.Screen name="board/[id]" options={{ title: 'Board' }} />
       <Stack.Screen name="wall/new" options={{ title: 'Add to your wall' }} />
+      <Stack.Screen name="wall/activity" options={{ title: 'Wall activity' }} />
       <Stack.Screen name="wall/[id]" options={{ title: 'Photo' }} />
       <Stack.Screen name="board-scan-preview" options={{ title: "Board scan (preview)" }} />
       <Stack.Screen name="board-scan/index" options={{ title: 'Scan a board' }} />

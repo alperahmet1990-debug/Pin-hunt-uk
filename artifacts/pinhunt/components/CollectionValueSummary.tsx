@@ -2,8 +2,8 @@
  * CollectionValueSummary: what a list of pins is worth, one row per kind of
  * value and currency (valuation UI, 11 Dec 2026). Props-fed and standalone:
  * the caller passes each pin with the copies it holds (qty) and whatever
- * values it has. Not wired into the Collection tab yet (follow-up once the
- * per-copy collection work lands: feed qty from total_owned_qty).
+ * values it has. My Collection feeds it through CollectionValueCard, with
+ * copies from the per-copy holding (total_owned_qty).
  *
  * Sold, asking, community and personal totals are never added together, and
  * pounds, dollars and euros are never converted. Every total says how many

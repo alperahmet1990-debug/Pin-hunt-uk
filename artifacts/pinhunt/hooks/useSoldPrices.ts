@@ -13,6 +13,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
+import type { AskingEstimate } from '@/hooks/useAskingPrices';
+import { normaliseBasis, sourceLabel } from '@/utils/valuationDisplay';
 
 export type SoldMarket = 'UK' | 'US';
 
@@ -51,6 +53,13 @@ export type SoldPrices =
       valuations: SoldValuation[];
       request: RequestStatus;
       error: RequestError | null;
+      /**
+       * Asking-based v2 values from the same answer (newer servers: basis
+       * asking_estimate / listings_offer_adjusted, or asking_indicative /
+       * single_listing). They are never sold prices, so they are kept out of
+       * `valuations` and handed to the price card's asking group instead.
+       */
+      askingValuations?: AskingEstimate[];
       /** True when polling hit POLL_LIMIT_MS without an answer; cleared by the next request. */
       timedOut: boolean;
       requestPrice: () => void;
@@ -76,19 +85,48 @@ function soldLabelsOf(raw: unknown): string[] {
     .map(e => e.label as string);
 }
 
-function toValuations(body: unknown): SoldValuation[] {
+/**
+ * Splits a market-valuations answer into sold values and asking-based values.
+ *
+ * Sold and asking are kept apart (valuation UI, 11 Dec 2026): a value is
+ * shown as "Sold" only when it rests on sales (soldCount > 0) and its basis
+ * isn't an asking one. An asking-based v2 value (basis asking_estimate /
+ * listings_offer_adjusted, or asking_indicative / single_listing) goes to
+ * `asking`, so the price card shows it in the asking group rather than
+ * losing it. An older 'listings' value (active listings, no offer
+ * adjustment, no sales) is neither and is left out, as before.
+ */
+export function splitValuations(body: unknown): { sold: SoldValuation[]; asking: AskingEstimate[] } {
   const list = (body as { valuations?: unknown[] } | null)?.valuations;
-  if (!Array.isArray(list)) return [];
-  const out: SoldValuation[] = [];
+  const sold: SoldValuation[] = [];
+  const asking: AskingEstimate[] = [];
+  if (!Array.isArray(list)) return { sold, asking };
   for (const raw of list) {
-    const v = raw as Record<string, unknown>;
-    if ((v.market !== 'UK' && v.market !== 'US') || typeof v.fair !== 'number') continue;
+    const v = (raw ?? {}) as Record<string, unknown>;
+    if ((v.market !== 'UK' && v.market !== 'US' && v.market !== 'FR') || typeof v.fair !== 'number' || !(v.fair > 0)) continue;
+    const currency = typeof v.currency === 'string' ? v.currency : v.market === 'US' ? 'USD' : v.market === 'FR' ? 'EUR' : 'GBP';
+    const basis = normaliseBasis(v.basis);
+    if (basis === 'listings_offer_adjusted' || basis === 'single_listing') {
+      const n = typeof v.nSupporting === 'number' ? v.nSupporting : typeof v.activeCount === 'number' ? v.activeCount : 0;
+      asking.push({
+        market: v.market,
+        currency,
+        basis,
+        estimate: basis === 'listings_offer_adjusted' ? v.fair : null,
+        indicative: basis === 'single_listing' ? v.fair : null,
+        nSupporting: n,
+        offerDiscount: typeof v.offerDiscount === 'number' ? v.offerDiscount : null,
+        sources: askingSourcesOf(v.evidenceSources, v.market),
+        evidenceRefreshedAt: typeof v.evidenceRefreshedAt === 'string' ? v.evidenceRefreshedAt : null,
+      });
+      continue;
+    }
+    if (v.market === 'FR') continue; // no French sold row on the card yet
     const soldCount = typeof v.soldCount === 'number' ? v.soldCount : 0;
-    if (soldCount <= 0) continue; // asking-price-only values are not sold prices
-    if (v.basis === 'asking_estimate' || v.basis === 'asking_indicative' || v.basis === 'listings') continue; // nor are asking-based ones
-    out.push({
+    if (soldCount <= 0 || v.basis === 'listings') continue; // no sales behind it: not a sold price
+    sold.push({
       market: v.market,
-      currency: typeof v.currency === 'string' ? v.currency : v.market === 'US' ? 'USD' : 'GBP',
+      currency,
       low: typeof v.low === 'number' ? v.low : null,
       fair: v.fair,
       high: typeof v.high === 'number' ? v.high : null,
@@ -98,7 +136,18 @@ function toValuations(body: unknown): SoldValuation[] {
       sourceLabels: soldLabelsOf(v.evidenceSources),
     });
   }
-  return out;
+  return { sold, asking };
+}
+
+function askingSourcesOf(raw: unknown, market: string): { label: string; count: number }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map(e => (e ?? {}) as Record<string, unknown>)
+    .filter(e => e.evidenceType !== 'sold' && typeof e.count === 'number' && e.count > 0)
+    .map(e => ({
+      label: typeof e.label === 'string' ? e.label : sourceLabel(String(e.marketplace ?? ''), market),
+      count: e.count as number,
+    }));
 }
 
 function toStatus(body: unknown): RequestStatus {
@@ -117,6 +166,7 @@ export function useSoldPrices(pinId: string | null): SoldPrices {
   const { session } = useAuth();
   const token = session?.access_token ?? null;
   const [valuations, setValuations] = useState<SoldValuation[] | null | 'off'>(null);
+  const [askingValuations, setAskingValuations] = useState<AskingEstimate[]>([]);
   const [request, setRequest] = useState<RequestStatus>(CLOSED);
   const [error, setError] = useState<RequestError | null>(null);
   const [timedOut, setTimedOut] = useState(false);
@@ -132,7 +182,9 @@ export function useSoldPrices(pinId: string | null): SoldPrices {
       const r = await fetch(`${base}/market-valuations`, { headers: headers() });
       if (!alive.current) return;
       if (!r.ok) { setValuations('off'); return; }
-      setValuations(toValuations(await r.json()));
+      const split = splitValuations(await r.json());
+      setAskingValuations(split.asking);
+      setValuations(split.sold);
     } catch {
       if (alive.current) setValuations('off');
     }
@@ -220,5 +272,5 @@ export function useSoldPrices(pinId: string | null): SoldPrices {
 
   if (valuations === null) return { status: 'loading' };
   if (valuations === 'off') return { status: 'off' };
-  return { status: 'ready', valuations, request, error, timedOut, requestPrice: () => { void requestPrice(); } };
+  return { status: 'ready', valuations, askingValuations, request, error, timedOut, requestPrice: () => { void requestPrice(); } };
 }

@@ -143,7 +143,11 @@ export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, y
   const allAsking: AskingRange[] = v1
     ? [...ranges, { market: 'UK', currency: v1.currency, low: v1.estimatedLow, high: v1.estimatedHigh, median: v1.estimatedMid ?? (v1.estimatedLow + v1.estimatedHigh) / 2, count: v1.comparableCount, latestSeenDate: null }]
     : ranges;
-  const estimates: AskingEstimate[] = asking.status === 'ready' ? asking.estimates ?? [] : [];
+  // Asking estimates from the asking route, then any asking-based v2 values the
+  // valuations answer carried (never shown as sold); the asking route wins per market.
+  const routeEstimates: AskingEstimate[] = asking.status === 'ready' ? asking.estimates ?? [] : [];
+  const v2Asking: AskingEstimate[] = sold.status === 'ready' ? sold.askingValuations ?? [] : [];
+  const estimates: AskingEstimate[] = [...routeEstimates, ...v2Asking.filter(e => !routeEstimates.some(r => r.market === e.market))];
   // Per market: a newer server's estimate wins; else the asking range (older servers).
   type AskingRowData = { market: AskingMarket; estimate: AskingEstimate | null; range: AskingRange | undefined };
   const askingRows: AskingRowData[] = [];

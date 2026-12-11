@@ -291,4 +291,27 @@ describe('Price card: valuation kinds kept apart (11 Dec 2026)', () => {
     await screen.findByTestId('price-community-GBP');
     expect(screen.queryByTestId('price-personal')).toBeNull();
   });
+
+  it('asking-based v2 values from market-valuations show in the asking group, never as sold', async () => {
+    mockSold = { ...soldReady([soldValue('UK', 25)]), askingValuations: [
+      { market: 'US', currency: 'USD', basis: 'listings_offer_adjusted', estimate: 33, indicative: null, nSupporting: 3, offerDiscount: 0.15, sources: [{ label: 'Listed on eBay US', count: 3 }], evidenceRefreshedAt: null },
+    ] };
+    await render(<PriceCard pinId="p1" />);
+    const row = await screen.findByTestId('price-asking-US');
+    expect(within(row).getByText('~$35')).toBeTruthy();
+    expect(within(row).getByText('Listed on eBay US')).toBeTruthy();
+    expect(screen.queryByTestId('price-sold-US')).toBeNull();
+    expect(screen.getByTestId('price-sold-UK')).toBeTruthy();
+  });
+
+  it('the asking route wins over a v2 asking value for the same market', async () => {
+    mockSold = { ...soldReady([]), askingValuations: [
+      { market: 'UK', currency: 'GBP', basis: 'listings_offer_adjusted', estimate: 50, indicative: null, nSupporting: 3, offerDiscount: 0.15, sources: [], evidenceRefreshedAt: null },
+    ] };
+    mockAsking.body = { asking: [], estimates: [estimate()] };
+    await render(<PriceCard pinId="p1" />);
+    const row = await screen.findByTestId('price-asking-UK');
+    expect(within(row).getByText('~£20')).toBeTruthy();
+    expect(screen.getAllByTestId(/^price-asking-UK$/)).toHaveLength(1);
+  });
 });

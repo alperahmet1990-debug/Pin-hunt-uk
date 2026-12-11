@@ -667,6 +667,46 @@ describe('Matching view', () => {
   });
 });
 
+describe('Stop matching (saves AI calls)', () => {
+  const started = new Date(Date.now() - 5_000).toISOString();
+  const queued = {
+    ...batch,
+    summary: { ...batch.summary, total: 3, awaitingMatching: 3, awaitingReview: 0, counts: { ...batch.summary.counts, uploaded: 2, matching: 1, suggested: 0 } },
+    running: { match: true, clean: false },
+    items: [
+      item('m1', 'x', { status: 'matching', matching_started_at: started }),
+      item('q1', 'x', { status: 'uploaded' }),
+      item('q2', 'x', { status: 'uploaded' }),
+    ],
+  };
+  const stopCalls = () => fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith('/batches/batch-1/stop-matching') && i?.method === 'POST');
+
+  it('asks first, then skips the queued photos and says so', async () => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200, json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? queued : url.endsWith('/stop-matching') ? { stopped: 2 } : {}),
+    }));
+    await render(<BulkImageBatchScreen />);
+    await fireEvent.press(await screen.findByText('Stop matching'));
+    expect(screen.getByText(/Stop matching the 2 queued photos\? No more AI calls are spent on them\. The one matching now finishes\./)).toBeTruthy();
+    expect(stopCalls()).toHaveLength(0);
+    await fireEvent.press(screen.getByText('Keep matching'));
+    expect(stopCalls()).toHaveLength(0);
+    await fireEvent.press(screen.getByText('Stop matching'));
+    await fireEvent.press(screen.getByText('Stop them'));
+    await waitFor(() => expect(stopCalls()).toHaveLength(1));
+    expect(await screen.findByText("Stopped: 2 photos won't be matched, so no more AI calls. They're under Problems.")).toBeTruthy();
+  });
+
+  it('is not offered when nothing is queued', async () => {
+    fetchMock.mockImplementation((url: string) => Promise.resolve({
+      ok: true, status: 200, json: () => Promise.resolve(url.endsWith('/batches/batch-1') ? { ...queued, items: [queued.items[0]] } : {}),
+    }));
+    await render(<BulkImageBatchScreen />);
+    expect(await screen.findByText('1 matching now · 0 queued')).toBeTruthy();
+    expect(screen.queryByText('Stop matching')).toBeNull();
+  });
+});
+
 describe('uploading switches to Matching', () => {
   const upload = jest.requireMock('@/utils/bulkImageUpload');
   const realPick = upload.pickPhotos;

@@ -382,3 +382,9 @@ export async function eachLimited<T>(list: T[], limit: number, one: (x: T) => Pr
     while (rest.length) await one(rest.shift()!);
   }));
 }
+
+/** What "Stop matching" did, in words (the batch screen's Matching panel). */
+export const stopMatchingNote = (n: number): string =>
+  n === 0
+    ? 'Nothing was waiting to be matched.'
+    : `Stopped: ${n} photo${n === 1 ? '' : 's'} won't be matched, so no more AI calls. ${n === 1 ? "It's" : "They're"} under Problems.`;

@@ -41,12 +41,14 @@ const photo = { lane: 'contributed_photos', id: 'img-1', createdAt: null, title:
 
 let sent: Array<{ method: string; path: string; body?: unknown }>;
 let failPath: string | null;
+let failBody: Record<string, unknown>;
 let searches: string[];
 let sellerItems: unknown[];
 beforeEach(() => {
   sent = [];
   searches = [];
   failPath = null;
+  failBody = { error: 'Already reviewed.' };
   sellerItems = [seller('1', 'Stitch Hidden Disney 2026'), seller('3', 'Kuzco')];
   mockPush.mockClear();
   delete mockParams.lane;
@@ -63,7 +65,7 @@ beforeEach(() => {
     }
     if (path.startsWith('/admin/review/contributed_photos')) return json(200, { lane: 'contributed_photos', label: 'Contributed photos', items: [photo], total: 1, nextCursor: null });
     sent.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
-    if (path === failPath) return json(409, { error: 'Already reviewed.' });
+    if (path === failPath) return json(409, failBody);
     return json(200, {});
   });
 });
@@ -187,6 +189,22 @@ describe('Review card', () => {
     await act(async () => { jest.advanceTimersByTime(5000); });
     expect(await screen.findByTestId('review-notice')).toHaveTextContent(/Couldn't approve: Already reviewed\. It's back in the queue\./);
     expect(screen.getByText('Seller photo 1 of 2')).toBeTruthy();
+  });
+
+  it('a photo sent back to be matched since the list loaded drops out quietly, not back in front', async () => {
+    jest.useFakeTimers();
+    failPath = '/admin/bulk-images/items/1/confirm';
+    failBody = { error: 'This photo is being matched again after an earlier Yes.', code: 'rematching' };
+    await render(<ReviewRunScreen />);
+    await screen.findByText('Seller photo 1 of 2');
+    await fireEvent.press(screen.getByTestId('approve'));
+    await screen.findByText('Seller photo 2 of 2');
+    await act(async () => { jest.advanceTimersByTime(5000); });
+    const notice = await screen.findByTestId('review-notice');
+    expect(notice).toHaveTextContent(/being matched again after an earlier approval/);
+    expect(notice).not.toHaveTextContent(/Couldn't approve/);
+    expect(screen.getByText('Seller photo 2 of 2')).toBeTruthy();
+    expect(screen.queryByText('Seller photo 1 of 2')).toBeNull();
   });
 
   it('runs on to the next lane, and Reject asks for a reason where the lane has them', async () => {

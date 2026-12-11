@@ -23,7 +23,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useMarketplace } from '@/hooks/useMarketplace';
 import { radius, spacing } from '@/constants/theme';
 import {
-  approveFor, BATCH_LANES, cardFacts, failureNote, fetchLane, fetchSummary, isCollectorBoardPhoto, LANE_SPECS, PICK_SEARCH_DELAY_MS, rejectFor, ReviewActionError, searchCatalogue, specFor, UNDO_MS,
+  approveFor, BATCH_LANES, cardFacts, failureNote, fetchLane, fetchSummary, isCollectorBoardPhoto, isRematching, REMATCHING_NOTE, LANE_SPECS, PICK_SEARCH_DELAY_MS, rejectFor, ReviewActionError, searchCatalogue, specFor, UNDO_MS,
   type ActionContext, type LaneKey, type LaneSummary, type PinPick, type ReviewItem, type Suggestion,
 } from '@/lib/adminReview';
 
@@ -108,6 +108,12 @@ export default function ReviewRunScreen() {
       await h.run();
     } catch (e) {
       done.current.delete(`${h.item.lane}:${h.item.id}`);
+      // Sent back to be matched since this list loaded (a Yes taught its batch
+      // a set): not a failure. It drops out now and comes back once matched.
+      if (isRematching(e)) {
+        setNotice(REMATCHING_NOTE);
+        return;
+      }
       setNotice(failureNote(h.label, e, "It's back in the queue."));
       setState((s) => (s && s.index === h.snapshot.index
         ? { ...s, items: [h.item, ...s.items.filter((i) => i.id !== h.item.id)], position: Math.max(0, s.position - 1) }
@@ -130,6 +136,7 @@ export default function ReviewRunScreen() {
     const h = heldRef.current;
     if (h) {
       void h.run().catch((e) => {
+        if (isRematching(e)) return; // comes back to the queue once matched
         const timedOut = e instanceof ReviewActionError && e.code === 'timeout';
         Alert.alert(timedOut ? 'No answer' : 'Not sent', `"${h.item.title}": ${failureNote(h.label, e, "It's still in the review queue.")}`);
       });

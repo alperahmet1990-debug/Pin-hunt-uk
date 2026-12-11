@@ -52,6 +52,8 @@ function itemsTable() {
     update: (p: Record<string, unknown>) => { patch = p; return q; },
     eq: (k: string, v: unknown) => { filters.push([k, v]); return q; },
     in: (k: string, vs: unknown[]) => { inFilters.push([k, vs]); return q; },
+    order: () => q,
+    limit: () => q,
     // A copy, as a real database returns: later writes to the row don't reach what was read.
     maybeSingle: async () => ({ data: rows()[0] ? { ...rows()[0] } : null, error: null }),
     then: (resolve: (v: unknown) => void) => {
@@ -242,6 +244,51 @@ describe("bulk image matcher routes", () => {
     expect(res.body).toEqual({ confirmed: 1, left: 1 });
     expect(state.items.map((r) => [r.id, r.status])).toEqual([["a", "confirmed"], ["b", "suggested"], ["g", "suggested"], ["x", "suggested"]]);
     expect(state.items[0]).toMatchObject({ matched_pinhunt_id: "PHUK-10000001", confirmed_by: "creator-1" });
+  });
+
+  it("skips a photo file already uploaded to an earlier batch, so it isn't matched twice", async () => {
+    const sha = "a".repeat(64);
+    state.items = [{ id: "old", batch_id: "A", status: "published", original_sha256: sha, bulk_image_batches: { title: "Traders" } }];
+    const upload = (sourceSha256: string) => request(app).post("/api/admin/bulk-images/batches/B/items")
+      .set("Authorization", "Bearer t").send({ imageBase64: Buffer.from("not an image").toString("base64"), filename: "pin.jpg", sourceSha256 });
+    const again = await upload(sha);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({ duplicate: true, earlierBatch: { id: "A", title: "Traders" } });
+    expect(state.items).toHaveLength(1);
+    // A file never seen before goes on to be read (and this one isn't an image).
+    expect((await upload("b".repeat(64))).status).toBe(400);
+  });
+
+  it("Stop matching skips only the batch's photos still waiting to be matched", async () => {
+    state.items = [
+      { id: "w1", batch_id: "B", status: "uploaded" },
+      { id: "w2", batch_id: "B", status: "uploaded" },
+      { id: "now", batch_id: "B", status: "matching" },
+      { id: "s1", batch_id: "B", status: "suggested" },
+      { id: "c1", batch_id: "B", status: "confirmed" },
+      { id: "other", batch_id: "C", status: "uploaded" },
+    ];
+    const res = await request(app).post("/api/admin/bulk-images/batches/B/stop-matching").set("Authorization", "Bearer t");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ stopped: 2 });
+    expect(state.items.map((r) => [r.id, r.status])).toEqual([
+      ["w1", "skipped"], ["w2", "skipped"], ["now", "matching"], ["s1", "suggested"], ["c1", "confirmed"], ["other", "uploaded"],
+    ]);
+  });
+
+  it("a Yes on a photo sent back to be matched says so (code rematching), not a bare status", async () => {
+    state.items = [{ id: "r1", batch_id: "B", status: "uploaded" }, { id: "p1", batch_id: "B", status: "published" }];
+    const yes = (id: string) => request(app).post(`/api/admin/bulk-images/items/${id}/confirm`).set("Authorization", "Bearer t").send({ pinhuntId: "PHUK-10000001" });
+    const busy = await yes("r1");
+    expect(busy.status).toBe(409);
+    expect(busy.body).toMatchObject({ code: "rematching", error: expect.stringMatching(/being matched again/) });
+    const skip = await request(app).post("/api/admin/bulk-images/items/r1/skip").set("Authorization", "Bearer t");
+    expect(skip.status).toBe(409);
+    expect(skip.body.code).toBe("rematching");
+    const published = await yes("p1");
+    expect(published.status).toBe(409);
+    expect(published.body).toEqual({ error: "This photo is published and can't be confirmed right now." });
+    expect(state.items.map((r) => r.status)).toEqual(["uploaded", "published"]);
   });
 
   it("public display defaults to not permitted", async () => {

@@ -17,6 +17,7 @@
 import type { CollectionStatus } from '@/types/pin';
 import type { CollectionEntry } from '@/types/collection';
 import { PER_COPY_SPLITS } from '@/constants/clientApi';
+import { demoSplits } from '@/lib/demoMode';
 
 export interface Holding {
   owned: number;
@@ -135,11 +136,21 @@ export function holdingSummary(h: Holding | null | undefined): string[] {
 }
 
 /**
+ * Whether this build writes split rows. Read PER_COPY_SPLITS through this so
+ * tests can turn splits on; the demo hook works only in screenshot demo mode
+ * (no Supabase).
+ */
+export function perCopySplitsEnabled(): boolean {
+  // Optional call: test mocks of demoMode may leave the hook out.
+  return PER_COPY_SPLITS || demoSplits?.() === true;
+}
+
+/**
  * While the server refuses split rows (PER_COPY_SPLITS off: the temporary
  * no-split CHECK from migration 119), a pin is either all For Trade or none:
  * a partial For Trade count becomes all copies.
  */
-export function withoutSplit(h: Holding, splits = PER_COPY_SPLITS): Holding {
+export function withoutSplit(h: Holding, splits = perCopySplitsEnabled()): Holding {
   if (splits || h.forTrade === 0 || h.forTrade === h.owned) return h;
   return { ...h, forTrade: h.owned, iso: false, isoNote: null };
 }

@@ -1,5 +1,5 @@
 /**
- * New wall photo (migration 119): pick a photo of a pinboard, add an
+ * New wall photo (migration 123): pick a photo of a pinboard, add an
  * optional caption, post it to your profile wall. No recognition or pin
  * matching — it's just a picture, Instagram-style.
  */

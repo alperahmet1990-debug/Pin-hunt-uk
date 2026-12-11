@@ -1,6 +1,6 @@
 /**
  * ReportContentSheet (UXR-25, #691): the reason picker for reporting a
- * community post or comment, or a wall photo or its comment (migration 120). Built on the shared Sheet so it works on web and
+ * community post or comment, or a wall photo or its comment (migration 124). Built on the shared Sheet so it works on web and
  * native (Alert button callbacks don't run on Expo web; see memory
  * expo-web-action-confirmations). Content the viewer already reported shows
  * an inline note instead of the reasons, so a second report can't be sent.

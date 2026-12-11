@@ -21,4 +21,4 @@
 - [Collectible PinTrader rights record](collectible-pintrader-rights.md) — rights basis for Catalogue V2 seed data/images; evidence fields still need dates/contact filled in.
 - [Bulk image matcher](bulk-image-matcher.md) — admin batch match → Pixian → publish (076, staging, flag-gated); DB-as-queue, Pixian reuse, pinRank.ts kept identical to board-scan branch
 - [Sold-price requests](sold-price-requests.md) — "Get a price" reuses runRefresh for one pin; caps/cache/in-flight live in claim_market_price_request (079); fails closed, unlike usage-caps; no new-account restriction by maintainer choice
-- [Profile wall](profile-wall.md) — Instagram-style board photos (119): community-photos/<uid>/wall/, 117-style visibility RPCs, no recognition; 120 likes/comments/reports via definer RPCs
+- [Profile wall](profile-wall.md) — Instagram-style board photos (123): community-photos/<uid>/wall/, 117-style visibility RPCs, no recognition; 124 likes/comments/reports via definer RPCs

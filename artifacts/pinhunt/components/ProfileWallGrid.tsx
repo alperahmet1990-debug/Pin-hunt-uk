@@ -1,5 +1,5 @@
 /**
- * ProfileWallGrid — a collector's wall (migration 119) as an Instagram-style
+ * ProfileWallGrid — a collector's wall (migration 123) as an Instagram-style
  * grid of square photos: plain pictures of their pinboards, newest first.
  * No recognition or pin matching. Used on the Profile tab (own wall, with an
  * "Add photo" tile) and on /collector/[username] (someone else's).

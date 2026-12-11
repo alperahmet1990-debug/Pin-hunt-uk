@@ -492,7 +492,7 @@ export interface Database {
           { foreignKeyName: 'trade_ratings_trade_id_fkey'; columns: ['trade_id']; referencedRelation: 'trades'; referencedColumns: ['id'] }
         ];
       };
-      // Migration 119: profile wall photos.
+      // Migration 123: profile wall photos.
       wall_photos: {
         Row: {
           id: string;

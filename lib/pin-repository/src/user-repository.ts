@@ -540,7 +540,7 @@ export interface IUserPinRepository {
    */
   getCollectorForTradePins(username: string): Promise<CollectorForTradePin[]>;
 
-  // ── Profile wall (migration 119) ───────────────────────────────────────────
+  // ── Profile wall (migration 123) ───────────────────────────────────────────
 
   /** The signed-in collector's own wall photos, newest first. */
   getMyWall(userId: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]>;
@@ -561,9 +561,9 @@ export interface IUserPinRepository {
   /** Remove a wall photo (owner, or an admin). Returns the removed image path. */
   deleteWallPhoto(id: string): Promise<string | null>;
 
-  // ── Wall likes, comments and reports (migration 120) ───────────────────────
+  // ── Wall likes, comments and reports (migration 124) ───────────────────────
 
-  /** Like/comment counts and whether I liked it; null when not visible or 120 is missing. */
+  /** Like/comment counts and whether I liked it; null when not visible or 124 is missing. */
   getWallPhotoSocial(photoId: string): Promise<WallPhotoSocial | null>;
 
   /** Like or unlike a photo; returns the new counts. */
@@ -587,15 +587,15 @@ export interface IUserPinRepository {
   /** Admins: clear the reports on a photo (no commentId) or one comment. */
   dismissWallReports(input: { photoId: string; commentId?: string }): Promise<void>;
 
-  // ── Walls feed and wall activity (migration 121) ───────────────────────────
+  // ── Walls feed and wall activity (migration 125) ───────────────────────────
 
-  /** Newest wall photos from everyone the viewer may see, with like/comment counts. Empty before 121. */
+  /** Newest wall photos from everyone the viewer may see, with like/comment counts. Empty before 125. */
   getWallsFeed(options?: { before?: string; limit?: number }): Promise<WallFeedItem[]>;
 
-  /** Likes and comments on the viewer's own wall photos, newest first. Empty before 121. */
+  /** Likes and comments on the viewer's own wall photos, newest first. Empty before 125. */
   getWallActivity(): Promise<WallActivityItem[]>;
 
-  /** How many wall activity lines are new since the viewer last looked. 0 before 121. */
+  /** How many wall activity lines are new since the viewer last looked. 0 before 125. */
   getWallActivityUnreadCount(): Promise<number>;
 
   /** Marks all wall activity as seen. */

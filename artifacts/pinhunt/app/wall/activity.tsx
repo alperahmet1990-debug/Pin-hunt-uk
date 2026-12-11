@@ -1,5 +1,5 @@
 /**
- * Wall activity (migration 121): likes and comments on the signed-in
+ * Wall activity (migration 125): likes and comments on the signed-in
  * collector's wall photos from the last 60 days, newest first. Likes on one
  * photo are grouped ("@sam and 3 others liked your photo"); comments are
  * listed one by one. New lines carry a dot; opening the screen marks them

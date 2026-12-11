@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { WallsFeed, WALLS_FEED_PAGE } from '../components/WallsFeed';
 import WallActivityScreen, { wallActivityText } from '../app/wall/activity';
 
-// Community › Walls feed and wall activity (migration 121).
+// Community › Walls feed and wall activity (migration 125).
 
 const mockPush = jest.fn();
 const mockToast = jest.fn();

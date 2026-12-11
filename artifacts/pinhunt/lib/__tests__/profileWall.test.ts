@@ -1,6 +1,6 @@
 import { createSupabaseUserRepository } from '@workspace/pin-repository';
 
-// Migration 119: profile wall photos. Other collectors' walls are read
+// Migration 123: profile wall photos. Other collectors' walls are read
 // through get_collector_wall / get_wall_photo (public, unblocked,
 // unsuspended only); the owner reads and writes wall_photos directly.
 
@@ -44,7 +44,7 @@ function fakeClient(rpc: (name: string, args: Record<string, unknown>) => Result
 
 const row = { id: 'w1', image_path: 'u1/wall/1.jpg', caption: 'My lanyard', created_at: '2026-12-01T10:00:00Z' };
 
-describe('getCollectorWall (119)', () => {
+describe('getCollectorWall (123)', () => {
   it('reads through the function, lower-cased, with a clamped page size', async () => {
     const { repo, rpcCalls, fromCalls } = fakeClient(() => ({ data: [row, { ...row, id: 'w2', caption: null }] }));
     await expect(repo.getCollectorWall('Pat', { limit: 500 })).resolves.toEqual([
@@ -61,7 +61,7 @@ describe('getCollectorWall (119)', () => {
     expect(rpcCalls[0].args).toEqual({ p_username: 'pat', p_before: '2026-12-01T10:00:00Z', p_limit: 30 });
   });
 
-  it('shows no wall (not an error) before 119 is applied', async () => {
+  it('shows no wall (not an error) before 123 is applied', async () => {
     const { repo } = fakeClient(() => MISSING);
     await expect(repo.getCollectorWall('pat')).resolves.toEqual([]);
   });
@@ -72,7 +72,7 @@ describe('getCollectorWall (119)', () => {
   });
 });
 
-describe('getWallPhoto (119)', () => {
+describe('getWallPhoto (123)', () => {
   it('maps the owner fields', async () => {
     const { repo } = fakeClient(() => ({
       data: [{ ...row, user_id: 'u1', owner_username: 'pat', owner_avatar_url: null }],
@@ -89,7 +89,7 @@ describe('getWallPhoto (119)', () => {
   });
 });
 
-describe('own wall writes (119)', () => {
+describe('own wall writes (123)', () => {
   it('getMyWall reads only the owner rows, newest first', async () => {
     const { repo, fromCalls } = fakeClient(() => ({}), { wall_photos: { data: [row] } });
     await expect(repo.getMyWall('u1')).resolves.toHaveLength(1);

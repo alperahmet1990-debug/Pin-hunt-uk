@@ -184,7 +184,7 @@ export default function CollectorProfileScreen() {
 
   const isOwnProfile = !!profile && profile.id === currentUserId;
 
-  // Their wall (migration 119): plain photos of their boards, Instagram-style.
+  // Their wall (migration 123): plain photos of their boards, Instagram-style.
   const wall = useWallPhotos({ username: profile?.username });
   const wallSection = (
     <ProfileWallGrid

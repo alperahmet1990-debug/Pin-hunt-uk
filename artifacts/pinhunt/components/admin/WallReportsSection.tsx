@@ -1,6 +1,6 @@
 /**
  * Community Moderation: reported wall photos and wall comments (migration
- * 120). Each item shows what was reported, by how many people and why; an
+ * 124). Each item shows what was reported, by how many people and why; an
  * admin can open the photo, remove the content, or dismiss the reports.
  * Self-contained (loads its own data) so the moderation screen only needs to
  * pass a refresh key. Renders nothing when there are no open reports.

@@ -112,7 +112,7 @@ export default function CommunityModerationScreen() {
   const [suspensions, setSuspensions] = useState<UserSuspension[]>([]);
   const [suspendReason, setSuspendReason] = useState('');
   const [suspensionBusy, setSuspensionBusy] = useState<string | null>(null);
-  // Reported wall photos/comments (migration 120) reload with the rest.
+  // Reported wall photos/comments (migration 124) reload with the rest.
   const [wallReportsKey, setWallReportsKey] = useState(0);
 
   const botPad = Platform.OS === 'web' ? 24 : insets.bottom + 16;

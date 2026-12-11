@@ -1,7 +1,7 @@
-// Migrations 119 (profile wall) and 120 (likes, comments, reports), run in an
+// Migrations 123 (profile wall) and 124 (likes, comments, reports), run in an
 // in-memory Postgres (PGlite) with stand-in auth, storage, profiles, blocks
 // and suspensions. Checks who can see, like, comment on and report a photo.
-//   node --test scripts/catalogue-gap/profile-wall-119-120.test.mjs
+//   node --test scripts/catalogue-gap/profile-wall-123-124.test.mjs
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,8 +10,8 @@ import { PGlite } from "@electric-sql/pglite";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(root + p, "utf8");
-const M119 = read("supabase/migrations/119_profile_wall.sql");
-const M120 = read("supabase/migrations/120_wall_likes_comments.sql");
+const M119 = read("supabase/migrations/123_profile_wall.sql");
+const M120 = read("supabase/migrations/124_wall_likes_comments.sql");
 
 // Users: owner (public), fan, blocker (blocked by owner), priv (private
 // profile), admin, sus (suspended).
@@ -77,19 +77,19 @@ before(async () => {
     [U.priv, `${U.priv}/wall/1.jpg`]))[0].id;
 });
 
-test("119: a wall photo must live in its owner's wall folder", async () => {
+test("123: a wall photo must live in its owner's wall folder", async () => {
   await fails(U.fan, `insert into public.wall_photos (user_id, image_path) values ($1, $2)`,
     [U.fan, `${U.owner}/wall/2.jpg`], /wall_photos_path_in_own_wall/);
   await fails(U.fan, `insert into public.wall_photos (user_id, image_path) values ($1, $2)`,
     [U.fan, `${U.fan}/avatar.jpg`], /wall_photos_path_in_own_wall/);
 });
 
-test("119: suspended collectors can't post", async () => {
+test("123: suspended collectors can't post", async () => {
   await fails(U.sus, `insert into public.wall_photos (user_id, image_path) values ($1, $2)`,
     [U.sus, `${U.sus}/wall/1.jpg`], /cannot post/);
 });
 
-test("119: walls are visible to others only when public and unblocked", async () => {
+test("123: walls are visible to others only when public and unblocked", async () => {
   const wall = (user, name) => as(user, `select id from public.get_collector_wall($1)`, [name]);
   assert.equal((await wall(U.fan, "owner")).length, 1);
   assert.equal((await wall(U.fan, "OWNER")).length, 1, "username is case-insensitive");
@@ -101,7 +101,7 @@ test("119: walls are visible to others only when public and unblocked", async ()
   assert.equal((await as(U.admin, `select * from public.get_wall_photo($1)`, [privPhoto])).length, 1, "admin always");
 });
 
-test("120: like and unlike, once per person", async () => {
+test("124: like and unlike, once per person", async () => {
   const like = (user, on) => as(user, `select * from public.set_wall_photo_like($1, $2)`, [photo, on]);
   assert.deepEqual(await like(U.fan, true), [{ like_count: 1, comment_count: 0, liked_by_me: true }]);
   assert.deepEqual(await like(U.fan, true), [{ like_count: 1, comment_count: 0, liked_by_me: true }]);
@@ -115,7 +115,7 @@ test("120: like and unlike, once per person", async () => {
   assert.deepEqual(await as(U.blocked, `select * from public.get_wall_photo_social($1)`, [photo]), []);
 });
 
-test("120: comments, trimmed and validated, hidden across blocks", async () => {
+test("124: comments, trimmed and validated, hidden across blocks", async () => {
   const add = (user, body) => as(user, `select * from public.add_wall_photo_comment($1, $2)`, [photo, body]);
   const [c] = await add(U.fan, "  Love the Figments!  ");
   assert.equal(c.body, "Love the Figments!");
@@ -135,7 +135,7 @@ test("120: comments, trimmed and validated, hidden across blocks", async () => {
   await d.query(`delete from public.user_blocks where blocker_id = $1 and blocked_id = $2`, [U.owner, U.fan]);
 });
 
-test("120: comments can be deleted by their author, the photo owner or an admin only", async () => {
+test("124: comments can be deleted by their author, the photo owner or an admin only", async () => {
   const add = (user, body) => as(user, `select id from public.add_wall_photo_comment($1, $2)`, [photo, body]);
   const del = async (user, id) => (await as(user, `select public.delete_wall_photo_comment($1) as ok`, [id]))[0].ok;
   const [a] = await add(U.fan, "one");
@@ -147,7 +147,7 @@ test("120: comments can be deleted by their author, the photo owner or an admin 
   assert.equal(await del(U.admin, c.id), true, "admin");
 });
 
-test("120: reports — once per person, never your own, admins review and dismiss", async () => {
+test("124: reports — once per person, never your own, admins review and dismiss", async () => {
   const [c] = await as(U.owner, `select id from public.add_wall_photo_comment($1, 'mine')`, [photo]);
   const report = (user, comment, reason) =>
     as(user, `select public.report_wall_content($1, $2, $3)`, [photo, comment, reason]);
@@ -189,7 +189,7 @@ test("RLS as the authenticated role: own wall rows only, no direct access to lik
   }
 });
 
-test("120: likes and comments go away with the photo", async () => {
+test("124: likes and comments go away with the photo", async () => {
   await as(U.owner, `delete from public.wall_photos where id = $1`, [photo]);
   for (const t of ["wall_photo_likes", "wall_photo_comments", "wall_reports"]) {
     assert.equal((await d.query(`select count(*)::int as n from public.${t}`)).rows[0].n, 0, t);

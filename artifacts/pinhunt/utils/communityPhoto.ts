@@ -138,7 +138,7 @@ export async function uploadCommunityPhoto(
   return data.publicUrl;
 }
 
-// ─── Profile wall (migration 119) ─────────────────────────────────────────────
+// ─── Profile wall (migration 123) ─────────────────────────────────────────────
 
 /**
  * Upload a wall photo to `<userId>/wall/<file>.jpg` in community-photos —

@@ -2138,7 +2138,7 @@ class SupabaseUserPinRepository implements IUserPinRepository {
       }));
   }
 
-  // ── Profile wall (migration 119) ───────────────────────────────────────────
+  // ── Profile wall (migration 123) ───────────────────────────────────────────
 
   async getMyWall(userId: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]> {
     let query = this.client
@@ -2162,7 +2162,7 @@ class SupabaseUserPinRepository implements IUserPinRepository {
       p_limit: clampWallLimit(options?.limit),
     });
     if (error) {
-      // 119 not applied yet: no wall, rather than an error on every profile.
+      // 123 not applied yet: no wall, rather than an error on every profile.
       if (isMissingFunctionError(error)) return [];
       throw new Error(error.message);
     }
@@ -2211,7 +2211,7 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     return row?.image_path ?? null;
   }
 
-  // ── Wall likes, comments and reports (migration 120) ─────────────────────
+  // ── Wall likes, comments and reports (migration 124) ─────────────────────
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private wallRpc(name: string, args: Record<string, unknown>): Promise<{ data: any; error: { code?: string; message: string } | null }> {
@@ -2303,7 +2303,7 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     if (error) throw new Error(error.message);
   }
 
-  // ── Walls feed and wall activity (migration 121) ─────────────────────────
+  // ── Walls feed and wall activity (migration 125) ─────────────────────────
 
   async getWallsFeed(options?: { before?: string; limit?: number }): Promise<WallFeedItem[]> {
     const { data, error } = await this.wallRpc('get_walls_feed', {

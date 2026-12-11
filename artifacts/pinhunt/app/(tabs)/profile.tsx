@@ -167,7 +167,7 @@ export default function ProfileScreen() {
   const { count: tradesWaiting } = useTradesWaiting();
 
   const { collection, pendingCount, flushPending } = useCollection();
-  // Your wall (migration 119): photos of your boards, shown on your profile.
+  // Your wall (migration 123): photos of your boards, shown on your profile.
   const wall = useWallPhotos({ mine: true });
   const { count: wallActivity } = useWallActivityUnread();
   const [unsyncedCount, setUnsyncedCount] = React.useState<number | null>(null);
@@ -261,7 +261,7 @@ export default function ProfileScreen() {
 
             </View>
 
-            {/* Your wall — Instagram-style grid of your board photos (119) */}
+            {/* Your wall — Instagram-style grid of your board photos (123) */}
             {wall.available && (
               <ProfileWallGrid
                 title="YOUR WALL"

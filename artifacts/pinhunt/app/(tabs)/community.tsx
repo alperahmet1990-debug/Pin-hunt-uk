@@ -300,7 +300,7 @@ export default function CommunityScreen() {
   const iconHitSlop = narrowHeader ? 4 : 3;
 
   const [filter, setFilter]     = useState<CommunityPostType | 'all'>('all');
-  // Posts (the feed below) or Walls (collectors' wall photos, migration 121).
+  // Posts (the feed below) or Walls (collectors' wall photos, migration 125).
   // `/(tabs)/community?view=walls` opens straight on Walls.
   const [view, setView] = useState<CommunityView>('posts');
   useEffect(() => {

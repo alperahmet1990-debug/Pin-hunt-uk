@@ -1,7 +1,7 @@
-// Migration 121 (Walls feed, wall activity, like/comment pushes), run in an
-// in-memory Postgres (PGlite) on top of 119 and 120, with stand-in auth,
+// Migration 125 (Walls feed, wall activity, like/comment pushes), run in an
+// in-memory Postgres (PGlite) on top of 123 and 124, with stand-in auth,
 // storage, profiles, blocks, suspensions and 114's push_outbox.
-//   node --test scripts/catalogue-gap/walls-feed-121.test.mjs
+//   node --test scripts/catalogue-gap/walls-feed-125.test.mjs
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -60,9 +60,9 @@ before(async () => {
     await d.query(`insert into public.profiles (id, username, display_name, profile_visibility) values ($1, $2, $3, $4)`,
       [id, k, k === "fan" ? "Fiona" : null, k === "priv" ? "private" : "public"]);
   }
-  await d.exec(read("supabase/migrations/119_profile_wall.sql"));
-  await d.exec(read("supabase/migrations/120_wall_likes_comments.sql"));
-  await d.exec(read("supabase/migrations/121_walls_feed_and_activity.sql"));
+  await d.exec(read("supabase/migrations/123_profile_wall.sql"));
+  await d.exec(read("supabase/migrations/124_wall_likes_comments.sql"));
+  await d.exec(read("supabase/migrations/125_walls_feed_and_activity.sql"));
   for (const [k, n] of [["owner", 1], ["owner", 2], ["priv", 1], ["hater", 1]]) {
     const [row] = await as(U[k], `insert into public.wall_photos (user_id, image_path) values ($1, $2) returning id`,
       [U[k], `${U[k]}/wall/${n}.jpg`]);
@@ -140,4 +140,17 @@ test("as the authenticated role: functions work, the reads table is closed", asy
   } finally {
     await d.exec(`reset role`);
   }
+});
+
+test("re-running 123, 124 and 125 succeeds and keeps every photo, like, comment and push", async () => {
+  const counts = async () => (await d.query(`select
+    (select count(*) from public.wall_photos)::int as photos,
+    (select count(*) from public.wall_photo_likes)::int as likes,
+    (select count(*) from public.wall_photo_comments)::int as comments,
+    (select count(*) from public.push_outbox)::int as pushes`)).rows[0];
+  const before = await counts();
+  await d.exec(read("supabase/migrations/123_profile_wall.sql"));
+  await d.exec(read("supabase/migrations/124_wall_likes_comments.sql"));
+  await d.exec(read("supabase/migrations/125_walls_feed_and_activity.sql"));
+  assert.deepEqual(await counts(), before);
 });

@@ -1,5 +1,5 @@
 /**
- * One wall photo (migrations 119–120): the photo, its caption, who posted it
+ * One wall photo (migrations 123–124): the photo, its caption, who posted it
  * and when, plus likes and comments. Double-tap the photo or tap the heart
  * to like. The owner (or an admin) can remove the photo; the owner can also
  * remove comments on it. Anyone else can report the photo or a comment, or
@@ -87,7 +87,7 @@ export default function WallPhotoScreen() {
   const [deleting, setDeleting] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
 
-  // Likes and comments (migration 120). `social` stays null until 120 is
+  // Likes and comments (migration 124). `social` stays null until 124 is
   // applied, which hides the whole bar rather than showing broken controls.
   const [social, setSocial] = useState<WallPhotoSocial | null>(null);
   const [comments, setComments] = useState<WallPhotoComment[]>([]);

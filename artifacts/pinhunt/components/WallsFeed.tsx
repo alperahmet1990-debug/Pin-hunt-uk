@@ -1,5 +1,5 @@
 /**
- * Community › Walls (migration 121): the newest wall photos from collectors
+ * Community › Walls (migration 125): the newest wall photos from collectors
  * the viewer may see, Instagram-style. Each card shows who posted it, the
  * photo (double-tap to like), like and comment counts and the caption.
  * Tapping the photo's comment icon or "View all comments" opens the photo.

@@ -5,8 +5,8 @@ import WallPhotoScreen from '../app/wall/[id]';
 import { ProfileWallGrid } from '../components/ProfileWallGrid';
 import { WallReportsSection } from '../components/admin/WallReportsSection';
 
-// Profile wall (migration 119): Instagram-style photos of pinboards. No
-// recognition or pin matching — just post, view and remove. Migration 120
+// Profile wall (migration 123): Instagram-style photos of pinboards. No
+// recognition or pin matching — just post, view and remove. Migration 124
 // adds likes, comments and reports.
 
 const mockPush = jest.fn();
@@ -174,7 +174,7 @@ describe('ProfileWallGrid', () => {
   });
 });
 
-describe('Likes and comments (120)', () => {
+describe('Likes and comments (124)', () => {
   const photo = {
     id: 'w1', imagePath: 'u2/wall/1.jpg', caption: 'Lanyard day', createdAt: '2026-12-01T10:00:00Z',
     userId: 'u2', ownerUsername: 'pat',
@@ -267,7 +267,7 @@ describe('Likes and comments (120)', () => {
     expect(screen.queryByTestId('wall-report-photo')).toBeNull();
   });
 
-  it('hides likes and comments until migration 120 is applied', async () => {
+  it('hides likes and comments until migration 124 is applied', async () => {
     mockRepo.getWallPhotoSocial.mockResolvedValue(null);
     await render(<WallPhotoScreen />);
     await screen.findByTestId('wall-photo-image');
@@ -276,7 +276,7 @@ describe('Likes and comments (120)', () => {
   });
 });
 
-describe('Admin: reported wall content (120)', () => {
+describe('Admin: reported wall content (124)', () => {
   const base = {
     photoId: 'w1', imagePath: 'u2/wall/1.jpg', authorId: 'u2', authorUsername: 'pat',
     contentCreatedAt: '2026-12-01T10:00:00Z', latestReportAt: '2026-12-02T10:00:00Z',

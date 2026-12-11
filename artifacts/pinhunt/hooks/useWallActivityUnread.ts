@@ -1,8 +1,8 @@
 /**
  * useWallActivityUnread: how many likes and comments on the signed-in
  * collector's wall photos are new since they last opened their wall
- * activity (migration 121). Refreshes on focus, like useTradesWaiting.
- * Before 121 is applied the count stays 0, so nothing shows.
+ * activity (migration 125). Refreshes on focus, like useTradesWaiting.
+ * Before 125 is applied the count stays 0, so nothing shows.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';

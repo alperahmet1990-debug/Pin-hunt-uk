@@ -473,7 +473,7 @@ export interface CollectorForTradePin {
 }
 
 /**
- * A photo on a collector's wall (migration 119): a plain picture of their
+ * A photo on a collector's wall (migration 123): a plain picture of their
  * pinboard, Instagram-style. No pin recognition or catalogue matching.
  * `imagePath` is the object path in the community-photos bucket
  * (`<userId>/wall/<file>.jpg`); the app turns it into a public URL.
@@ -492,7 +492,7 @@ export interface WallPhotoDetail extends WallPhoto {
   ownerAvatarUrl?: string;
 }
 
-/** Likes and comments on one wall photo (migration 120). */
+/** Likes and comments on one wall photo (migration 124). */
 export interface WallPhotoSocial {
   likeCount: number;
   /** Comments the viewer can see (blocked authors are left out). */
@@ -500,7 +500,7 @@ export interface WallPhotoSocial {
   likedByMe: boolean;
 }
 
-/** A comment on a wall photo (migration 120). */
+/** A comment on a wall photo (migration 124). */
 export interface WallPhotoComment {
   id: string;
   authorId: string;
@@ -527,11 +527,11 @@ export interface ReportedWallContent {
   latestReportAt: string;
 }
 
-/** One photo in the Community › Walls feed (migration 121). */
+/** One photo in the Community › Walls feed (migration 125). */
 export interface WallFeedItem extends WallPhotoDetail, WallPhotoSocial {}
 
 /**
- * One line of "activity on your wall" (migration 121): likes come grouped per
+ * One line of "activity on your wall" (migration 125): likes come grouped per
  * photo (the latest liker plus how many others), comments one by one.
  */
 export interface WallActivityItem {

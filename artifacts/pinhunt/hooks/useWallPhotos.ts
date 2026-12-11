@@ -1,5 +1,5 @@
 /**
- * useWallPhotos — a collector's profile wall (migration 119): plain photos
+ * useWallPhotos — a collector's profile wall (migration 123): plain photos
  * of their pinboards, newest first. No recognition or catalogue matching.
  *
  * `{ mine: true }` loads the signed-in collector's own wall (direct read,

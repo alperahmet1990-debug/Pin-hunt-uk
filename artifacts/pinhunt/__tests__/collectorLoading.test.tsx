@@ -19,9 +19,10 @@ const mockRepo = {
   getContactPreferences: () => Promise.resolve({ acceptsMessages: true, acceptsTradeRequests: true }),
   getPotentialTrades: () => new Promise<unknown[]>(resolve => { resolveTrades = resolve; }),
   getCollectorForTradePins: mockGetForTrade,
-  getCollectorWall: () => Promise.resolve([]),
+  getCollectorWall: () => Promise.resolve(mockWall),
 };
 let mockCollection: Record<string, { pinId: string; status: string }> = {};
+let mockWall: unknown[] = [];
 const mockSetStatus = jest.fn();
 const mockToast = jest.fn();
 
@@ -38,12 +39,13 @@ jest.mock('@/context/ProfileContext', () => ({ useProfile: () => ({ getPublicPro
 jest.mock('@/hooks/useMarketplace', () => ({ useMarketplace: () => ({ repo: mockRepo, userId: 'me' }) }));
 jest.mock('@/components/Avatar', () => ({ Avatar: () => null }));
 jest.mock('@/context/CollectionContext', () => ({ useCollection: () => ({ collection: mockCollection, setStatus: mockSetStatus }) }));
+jest.mock('@/utils/communityPhoto', () => ({ useWallPhotoUrl: () => undefined }));
 jest.mock('@/components/ui/Toast', () => ({ useToast: () => ({ show: mockToast, hide: jest.fn() }) }));
 
 const profile = { id: 'u2', username: 'pinpal', displayName: 'Pin Pal' };
 
 beforeEach(() => {
-  mockEntry = undefined; mockProfileFails = false; mockForTrade = []; mockCollection = {};
+  mockEntry = undefined; mockProfileFails = false; mockForTrade = []; mockCollection = {}; mockWall = [];
   jest.clearAllMocks();
 });
 
@@ -162,3 +164,28 @@ describe('Collector profile: their whole For Trade list (UX-027, #139)', () => {
   });
 });
 
+
+describe('Collector profile: their wall (migration 123)', () => {
+  const wall = [{ id: 'w1', imagePath: 'u2/wall/1.jpg', createdAt: '2026-12-01T10:00:00Z' }];
+
+  it('shows the wall once on a normal profile', async () => {
+    mockWall = wall;
+    await render(<CollectorProfileScreen />);
+    await act(async () => { resolveProfile(profile); });
+    await act(async () => { resolveTrades([]); });
+    expect(screen.getAllByTestId('profile-wall')).toHaveLength(1);
+    expect(screen.getAllByTestId('wall-photo-tile')).toHaveLength(1);
+  });
+
+  it('shows the wall once when opened from a trade match', async () => {
+    mockWall = wall;
+    mockEntry = 'match';
+    await render(<CollectorProfileScreen />);
+    await act(async () => { resolveProfile(profile); });
+    await act(async () => {
+      resolveTrades([{ direction: 'they_have_i_want', pinId: 'PHUK-1', pinhuntId: 'PHUK-1', title: 'Stitch Surfing' }]);
+    });
+    expect(screen.getByText('You could trade with Pin Pal')).toBeTruthy();
+    expect(screen.getAllByTestId('profile-wall')).toHaveLength(1);
+  });
+});

@@ -12,8 +12,9 @@ const mockFrom = jest.fn((_bucket: string) => ({
 }));
 
 jest.mock('@/lib/supabase', () => ({ supabase: { storage: { from: (b: string) => mockFrom(b) } } }));
+const mockManipulate = jest.fn((..._args: unknown[]) => Promise.resolve({ uri: 'file:///small.jpg', width: 1000, height: 800 }));
 jest.mock('expo-image-manipulator', () => ({
-  manipulateAsync: jest.fn(() => Promise.resolve({ uri: 'file:///small.jpg' })),
+  manipulateAsync: (...args: unknown[]) => mockManipulate(...args),
   SaveFormat: { JPEG: 'jpeg' },
 }));
 
@@ -57,4 +58,24 @@ it('uploads to and removes from the private wall-photos bucket', async () => {
   await removeWallPhotoFile(path);
   expect(mockRemove).toHaveBeenCalledWith([path]);
   expect(mockFrom).not.toHaveBeenCalledWith('community-photos');
+});
+
+it('always uploads the re-encoded copy (which drops EXIF, e.g. GPS), never the original', async () => {
+  // Native uploads append a file descriptor to FormData: it must point at the re-encoded copy.
+  const append = jest.spyOn(FormData.prototype, 'append');
+  try {
+    await uploadWallPhoto('u1', 'file:///original-with-gps.jpg');
+    expect(mockManipulate).toHaveBeenCalledWith('file:///original-with-gps.jpg', [], expect.objectContaining({ format: 'jpeg' }));
+    const files = append.mock.calls.map(([, v]) => (v as unknown as { uri?: string }).uri);
+    expect(files).toEqual(['file:///small.jpg']);
+    expect(mockUpload.mock.calls[0][1]).toBe(append.mock.contexts[0]);
+  } finally {
+    append.mockRestore();
+  }
+});
+
+it('fails rather than uploading the original when re-encoding fails', async () => {
+  mockManipulate.mockRejectedValueOnce(new Error('decode failed'));
+  await expect(uploadWallPhoto('u1', 'file:///original-with-gps.jpg')).rejects.toThrow('decode failed');
+  expect(mockUpload).not.toHaveBeenCalled();
 });

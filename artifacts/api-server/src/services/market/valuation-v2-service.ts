@@ -367,13 +367,23 @@ export function toHistoryRow(row: MarketValuationRow): MarketValuationHistoryRow
 }
 
 /**
- * Save one recalculation: append one history row per market first, then
- * upsert the current rows. History first, so a current value always has its
+ * Save one recalculation: the ONLY place market_valuations is written (a
+ * source-scan test enforces this). First, for every pin in `rows`, a current
+ * value built from a valuation-disabled source is made sure to have its own
+ * history row (preserveDisabledSourceValuations; no reads when no source is
+ * disabled). Then one history row per market is appended, then the current
+ * rows are upserted. History first, so a current value always has its
  * history row; if the upsert then fails, history simply holds one more
- * calculation than market_valuations shows.
+ * calculation than market_valuations shows. Any failure before the upsert
+ * throws and nothing is overwritten.
  */
-export async function saveMarketValuations(db: SupabaseClient, rows: MarketValuationRow[]): Promise<void> {
+export async function saveMarketValuations(
+  db: SupabaseClient,
+  rows: MarketValuationRow[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
   if (rows.length === 0) return;
+  for (const pinUuid of new Set(rows.map(r => r.pin_id))) await preserveDisabledSourceValuations(db, pinUuid, env);
   const history = await db.from("market_valuation_history").insert(rows.map(toHistoryRow));
   if (history.error) throw new ValuationV2Error("save valuation history");
   const { error } = await db.from("market_valuations").upsert(rows, { onConflict: "pin_id,market" });
@@ -454,7 +464,6 @@ export async function revaluePinFromStoredEvidence(
   const env = opts.env ?? process.env;
   const evidence = await loadStoredEvidence(db, pinUuid, now, env);
   const valuations = computePinValuations(evidence, { now });
-  await preserveDisabledSourceValuations(db, pinUuid, env);
-  await saveMarketValuations(db, valuations.map(v => toMarketValuationRow(pinUuid, v, now)));
+  await saveMarketValuations(db, valuations.map(v => toMarketValuationRow(pinUuid, v, now)), env);
   return { status: "saved", valuations };
 }

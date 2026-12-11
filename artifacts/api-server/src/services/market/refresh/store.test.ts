@@ -16,7 +16,7 @@ function fakeDb(results: Record<string, Result | ((call: Call) => Result)>) {
   const rpcs: Array<[string, unknown]> = [];
   const resolve = (call: Call): Result => {
     const opNames = call.ops.map(o => o[0]);
-    const key = [`${call.table}:${opNames.find(o => ["upsert", "delete"].includes(o)) ?? "select"}`, call.table].find(k => k in results);
+    const key = [`${call.table}:${opNames.find(o => ["upsert", "delete", "insert"].includes(o)) ?? "select"}`, call.table].find(k => k in results);
     const r = key ? results[key] : undefined;
     return (typeof r === "function" ? r(call) : r) ?? { data: [], error: null };
   };
@@ -24,7 +24,7 @@ function fakeDb(results: Record<string, Result | ((call: Call) => Result)>) {
     const call: Call = { table, ops: [] };
     calls.push(call);
     const b: Record<string, unknown> = {};
-    for (const op of ["select", "eq", "in", "gt", "gte", "or", "order", "range", "upsert", "delete", "maybeSingle"]) {
+    for (const op of ["select", "eq", "in", "gt", "gte", "or", "order", "range", "upsert", "insert", "delete", "maybeSingle"]) {
       b[op] = (...args: unknown[]) => {
         call.ops.push([op, args]);
         return b;
@@ -137,5 +137,71 @@ describe("SupabaseRefreshStore", () => {
     expect(await new SupabaseRefreshStore(db, {}).loadSources()).toEqual([
       { id: "soldgraph:vinted_gb_active", provider: "soldgraph", market: "UK", evidenceType: "active", enabled: true, retentionDays: 14 },
     ]);
+  });
+});
+
+// Refresh, price requests and the leads/batch CLIs all revalue through
+// SupabaseRefreshStore.revalue, so this is the refresh write path.
+describe("SupabaseRefreshStore.revalue: values built from a valuation-disabled source", () => {
+  const PIN = "3f2b8c1e-9d4a-4c6b-8e2f-1a2b3c4d5e6f";
+  const ON = { MARKET_VALUATION_V2_ENABLED: "true" } as NodeJS.ProcessEnv;
+  const OFF_BROWSE = { ...ON, MARKET_SOURCES_DISABLED_VALUATION: "ebay_browse:*" } as NodeJS.ProcessEnv;
+  const browseValue = {
+    pin_id: PIN, market: "UK", currency: "GBP", low: "9.00", fair: "11.00", high: "15.00", sold_count: 0, active_count: 5,
+    confidence_score: 40, confidence_band: "low",
+    sources: [{ source_id: "ebay_browse:ebay_gb_active", count: 5, latest_date: "2026-12-04" }],
+    source_summaries: [], method_version: "v2.2", calculated_at: "2026-12-04T15:00:00+00:00",
+    expires_at: "2026-12-11T15:00:00+00:00", updated_at: "2026-12-04T15:00:00+00:00",
+  };
+  const writes = (calls: Call[]) =>
+    calls.flatMap(c => c.ops.filter(o => ["insert", "upsert"].includes(o[0])).map(o => ({ table: c.table, op: o[0], rows: o[1][0] as Array<Record<string, unknown>> })));
+
+  it("copies the old value to history when it has none, then overwrites", async () => {
+    const { db, calls } = fakeDb({
+      market_valuations: { data: [browseValue], error: null },
+      market_valuation_history: { data: [], error: null },
+    });
+    const res = await new SupabaseRefreshStore(db, OFF_BROWSE).revalue(PIN, NOW);
+    expect(res.status).toBe("saved");
+    const w = writes(calls);
+    expect(w.map(x => `${x.table}:${x.op}`)).toEqual(["market_valuation_history:insert", "market_valuation_history:insert", "market_valuations:upsert"]);
+    expect(w[0].rows).toHaveLength(1);
+    expect(w[0].rows[0]).toMatchObject({ market: "UK", fair: "11.00", calculated_at: browseValue.calculated_at, sources: browseValue.sources });
+  });
+
+  it("history already holds it: nothing copied", async () => {
+    const { db, calls } = fakeDb({
+      market_valuations: { data: [browseValue], error: null },
+      market_valuation_history: { data: [{ market: "UK", calculated_at: "2026-12-04T15:00:00.000Z" }], error: null },
+    });
+    await new SupabaseRefreshStore(db, OFF_BROWSE).revalue(PIN, NOW);
+    expect(writes(calls).map(x => `${x.table}:${x.op}`)).toEqual(["market_valuation_history:insert", "market_valuations:upsert"]);
+  });
+
+  it("copy fails → no overwrite", async () => {
+    const { db, calls } = fakeDb({
+      market_valuations: { data: [browseValue], error: null },
+      market_valuation_history: { data: [], error: null },
+      "market_valuation_history:insert": { data: null, error: { message: "secret detail" } },
+    });
+    const err = await new SupabaseRefreshStore(db, OFF_BROWSE).revalue(PIN, NOW).catch(e => e);
+    expect(String(err.message)).toBe("valuation v2: preserve previous valuation failed");
+    expect(writes(calls).some(x => x.op === "upsert")).toBe(false);
+  });
+
+  it("history read fails → no overwrite", async () => {
+    const { db, calls } = fakeDb({
+      market_valuations: { data: [browseValue], error: null },
+      market_valuation_history: { data: null, error: { message: "secret detail" } },
+    });
+    await expect(new SupabaseRefreshStore(db, OFF_BROWSE).revalue(PIN, NOW)).rejects.toThrow(/^valuation v2: /);
+    expect(writes(calls).some(x => x.op === "upsert")).toBe(false);
+  });
+
+  it("MARKET_SOURCES_DISABLED_VALUATION unset: no current-value read, saves as before", async () => {
+    const { db, calls } = fakeDb({ market_valuations: { data: [browseValue], error: null } });
+    await new SupabaseRefreshStore(db, ON).revalue(PIN, NOW);
+    expect(calls.some(c => c.table === "market_valuations" && c.ops.some(o => o[0] === "select"))).toBe(false);
+    expect(writes(calls).map(x => `${x.table}:${x.op}`)).toEqual(["market_valuation_history:insert", "market_valuations:upsert"]);
   });
 });

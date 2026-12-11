@@ -286,6 +286,10 @@ describe("publishItem", () => {
     const { fake, pinRepo } = await setup(null);
     const first = await publishItem(item, permitted, "admin", {}, { db: fake.db, pinRepo });
     expect(first.publicUrl).toContain("pin-catalogue/uuid-1/bulk-item-1.jpg");
+    // A year's cache, and the small copies the app shows in lists (#40).
+    expect(fake.uploadOpts.get("pin-catalogue/uuid-1/bulk-item-1.jpg")).toMatchObject({ cacheControl: "31536000" });
+    expect(fake.files.has("pin-catalogue/thumbs/256/uuid-1/bulk-item-1.jpg")).toBe(true);
+    expect(fake.files.has("pin-catalogue/thumbs/512/uuid-1/bulk-item-1.jpg")).toBe(true);
     expect(pinRepo.updatePin).toHaveBeenCalledWith("PHUK-00000001", { imageUrl: first.publicUrl, needsFrontImage: false });
     expect(fake.tables.pin_images[0]).toMatchObject({
       pin_id: "uuid-1", source: "pinhunt_bulk_upload", source_record_id: "item-1", content_hash: "abc",

@@ -17,6 +17,8 @@ function get(r: Row, col: string): unknown {
 
 export function createFakeDb(tables: Record<string, Row[]> = {}, opts: { missingTables?: string[] } = {}) {
   const files = new Map<string, Buffer>();
+  /** Upload options by `${bucket}/${path}` (e.g. cacheControl). */
+  const uploadOpts = new Map<string, Record<string, unknown>>();
 
   function from(table: string) {
     tables[table] ??= [];
@@ -76,6 +78,12 @@ export function createFakeDb(tables: Record<string, Row[]> = {}, opts: { missing
         filters.push((r) => re.test(String(r[col] ?? "")));
         return b;
       },
+      like(col: string, pattern: string) {
+        const re = new RegExp(`^${pattern.split("%").map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+        filters.push((r) => re.test(String(r[col] ?? "")));
+        return b;
+      },
+      gt(col: string, v: string) { filters.push((r) => r[col] != null && String(r[col]) > v); return b; },
       neq(col: string, v: unknown) { filters.push((r) => get(r, col) !== v); return b; },
       not(col: string, op: string, v: unknown) {
         if (op !== "is") throw new Error(`fake db: not(${op}) unsupported`);
@@ -97,7 +105,8 @@ export function createFakeDb(tables: Record<string, Row[]> = {}, opts: { missing
   const storage = {
     from(bucket: string) {
       return {
-        async upload(path: string, data: Buffer) { files.set(`${bucket}/${path}`, data); return { data: {}, error: null }; },
+        async upload(path: string, data: Buffer, o?: Record<string, unknown>) { files.set(`${bucket}/${path}`, data); uploadOpts.set(`${bucket}/${path}`, o ?? {}); return { data: {}, error: null }; },
+        async exists(path: string) { return { data: files.has(`${bucket}/${path}`), error: null }; },
         async download(path: string) {
           const f = files.get(`${bucket}/${path}`);
           return f ? { data: new Blob([new Uint8Array(f)]), error: null } : { data: null, error: { message: "not found" } };
@@ -128,5 +137,5 @@ export function createFakeDb(tables: Record<string, Row[]> = {}, opts: { missing
     return { data: null, error: { message: `function ${name} not found` } };
   }
 
-  return { db: { from, storage, rpc } as unknown as import("@supabase/supabase-js").SupabaseClient, tables, files, ai };
+  return { db: { from, storage, rpc } as unknown as import("@supabase/supabase-js").SupabaseClient, tables, files, uploadOpts, ai };
 }

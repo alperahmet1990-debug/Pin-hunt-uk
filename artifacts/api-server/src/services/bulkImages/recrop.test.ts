@@ -72,6 +72,8 @@ describe("executeRecropCli", () => {
     expect(Buffer.from(await priv.data!.arrayBuffer()).toString()).toBe("new-a");
     const pub = await fake.db.storage.from("pin-catalogue").download("pa/bulk-a-crop.jpg");
     expect(Buffer.from(await pub.data!.arrayBuffer()).toString()).toBe("new-aWM");
+    // The re-crop name is reused, so it keeps the short default cache (#40).
+    expect(fake.uploadOpts.get("pin-catalogue/pa/bulk-a-crop.jpg")).toMatchObject({ cacheControl: "3600" });
     // The pin someone else changed is untouched.
     expect(fake.tables.pins[1].image_url).toBe("https://cdn.test/other.jpg");
   });

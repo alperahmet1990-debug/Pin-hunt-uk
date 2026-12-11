@@ -17,12 +17,16 @@
  * The old public file is left in place (nothing links to it). A pin whose
  * photo has changed since is skipped, never overwritten.
  */
+import { uploadThumbs } from "../catalogueThumbs";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PinRepository } from "@workspace/pin-repository";
 import { BULK_SOURCE } from "./publish";
 import { BUCKET } from "./pipeline";
 import { watermarkPinPhoto } from "../watermark";
+
+/** Supabase's default (one hour), for the re-crop file name that is reused. */
+const SHORT_CACHE = "3600";
 
 export { createSupabasePinRepository } from "@workspace/pin-repository";
 
@@ -100,8 +104,11 @@ export async function recropOne(
   if (up.error) throw new Error(`private upload: ${up.error.message}`);
 
   const publicPath = `${pin.id}/bulk-${item.id}-crop.jpg`;
-  const pub = await db.storage.from("pin-catalogue").upload(publicPath, await watermark(cleaned), { contentType: "image/jpeg", upsert: true });
+  const watermarked = await watermark(cleaned);
+  // A fixed file name (overwritten if re-cropped again), so the default short cache, not a year.
+  const pub = await db.storage.from("pin-catalogue").upload(publicPath, watermarked, { contentType: "image/jpeg", upsert: true, cacheControl: SHORT_CACHE });
   if (pub.error) throw new Error(`public upload: ${pub.error.message}`);
+  await uploadThumbs(db.storage, publicPath, watermarked, { cacheControl: SHORT_CACHE });
   const publicUrl = db.storage.from("pin-catalogue").getPublicUrl(publicPath).data.publicUrl;
 
   const pi = await db.from("pin_images").update({ image_url: publicUrl, content_hash: sha })

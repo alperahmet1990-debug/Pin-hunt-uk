@@ -22,6 +22,8 @@ import {
   type PinRepository,
 } from "@workspace/pin-repository";
 import { watermarkPinPhoto } from "../services/watermark";
+import { LONG_CACHE, uploadThumbs } from "../services/catalogueThumbs";
+import { backfillStatus, countCataloguePhotos, startBackfill } from "../services/catalogueThumbsBackfill";
 
 const router: IRouter = Router();
 
@@ -205,6 +207,43 @@ router.get("/admin/catalogue-status", requireAppCreator, async (_req, res) => {
 });
 
 /**
+ * Small photo copies (#40, services/catalogueThumbsBackfill.ts).
+ *
+ * GET  /admin/catalogue-thumbs       the last run's progress, and how many pins have a photo in the bucket
+ * POST /admin/catalogue-thumbs/run   make the missing 256/512 px copies of published photos, in the
+ *                                    background (adds files only; one run at a time)
+ */
+function serviceClientOr503(res: Response): SupabaseClient | null {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    res.status(503).json({ error: "SUPABASE_SERVICE_ROLE_KEY must be set to make photo copies." });
+    return null;
+  }
+  return createClient(url, key);
+}
+
+router.get("/admin/catalogue-thumbs", requireAppCreator, async (_req, res) => {
+  const db = serviceClientOr503(res);
+  if (!db) return;
+  try {
+    const status = backfillStatus();
+    const photos = status.running ? status.total : await countCataloguePhotos(db);
+    res.json({ photos, status });
+  } catch (err) {
+    console.error("[catalogue-thumbs] status:", err instanceof Error ? err.message : err);
+    res.status(500).json({ error: "Couldn't count catalogue photos. Try again." });
+  }
+});
+
+router.post("/admin/catalogue-thumbs/run", requireAppCreator, (_req, res) => {
+  const db = serviceClientOr503(res);
+  if (!db) return;
+  const { started, status } = startBackfill(db);
+  res.status(started ? 202 : 200).json({ started, status });
+});
+
+/**
  * GET /admin/pins/missing-images
  *
  * Lists pins where needs_front_image OR needs_back_image is true.
@@ -351,12 +390,15 @@ router.post("/admin/catalogue-photos", requireAppCreator, async (req: Request, r
     // Same path as before (pin deletion cleans up pins/<id>/front|back.jpg);
     // the ?v= on the returned URL stops a replaced photo being served stale.
     const path = `pins/${pinhuntId}/${side}.jpg`;
-    const storage = createClient(url, key).storage.from("pin-catalogue");
-    const { error } = await storage.upload(path, watermarked, { contentType: "image/jpeg", upsert: true });
+    const client = createClient(url, key);
+    const storage = client.storage.from("pin-catalogue");
+    // A year's cache is safe: a replaced photo gets a new ?v= below.
+    const { error } = await storage.upload(path, watermarked, { contentType: "image/jpeg", upsert: true, cacheControl: LONG_CACHE });
     if (error) {
       res.status(500).json({ error: `Could not store photo: ${error.message}` });
       return;
     }
+    if (side === "front") await uploadThumbs(client.storage, path, watermarked);
     res.json({ publicUrl: `${storage.getPublicUrl(path).data.publicUrl}?v=${Date.now()}` });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });

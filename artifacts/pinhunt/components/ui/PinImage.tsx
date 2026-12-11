@@ -7,13 +7,18 @@
  * A pin with no photo (PLACEHOLDER_IMAGE) gets NoPhotoPlaceholder instead,
  * drawn in code and read as "No photo yet" (UX-066, #308).
  *
+ * Shown small (a fixed width/height up to 200 pt in `style`), a photo in
+ * our catalogue bucket loads its 256 or 512 px copy instead of the full
+ * photo (#40, pinImageUriForSize). If that copy isn't there (a photo
+ * published before copies were made), it falls back to the full photo.
+ *
  * Not for user photos (community posts, uploads, private submissions):
  * those aren't catalogue images and some use short-lived signed URLs.
  */
-import React from 'react';
-import type { ImageSourcePropType } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, type ImageSourcePropType } from 'react-native';
 import { Image, type ImageProps } from 'expo-image';
-import { PLACEHOLDER_IMAGE } from '@/utils/pinImage';
+import { PLACEHOLDER_IMAGE, pinImageUriForSize } from '@/utils/pinImage';
 import { NO_PHOTO_LABEL, NoPhotoPlaceholder } from './NoPhotoPlaceholder';
 
 export type PinImageProps = Omit<ImageProps, 'source' | 'cachePolicy' | 'recyclingKey'> & {
@@ -30,7 +35,20 @@ function sourceUri(source: ImageSourcePropType): string | undefined {
   return undefined;
 }
 
-export function PinImage({ source, recyclingKey, contentFit = 'cover', ...rest }: PinImageProps) {
+/** The larger fixed side of a style (pt), if it sets numeric width/height. */
+function displaySize(style: ImageProps['style']): number | undefined {
+  const flat = StyleSheet.flatten(style as Parameters<typeof StyleSheet.flatten>[0]) as { width?: unknown; height?: unknown } | undefined;
+  const sides = [flat?.width, flat?.height].filter((v): v is number => typeof v === 'number');
+  return sides.length ? Math.max(...sides) : undefined;
+}
+
+export function PinImage({ source, recyclingKey, contentFit = 'cover', onError, ...rest }: PinImageProps) {
+  const uri = sourceUri(source);
+  const small = uri ? pinImageUriForSize(uri, displaySize(rest.style)) : undefined;
+  // The small copy that failed to load (no copy yet): show the full photo instead.
+  const [failed, setFailed] = useState<string | null>(null);
+  const useSmall = !!small && small !== uri && failed !== small;
+
   if (source === PLACEHOLDER_IMAGE) {
     const { style, accessibilityLabel, accessible, testID } = rest;
     return (
@@ -45,10 +63,14 @@ export function PinImage({ source, recyclingKey, contentFit = 'cover', ...rest }
   return (
     <Image
       {...rest}
-      source={source as ImageProps['source']}
+      source={useSmall ? { ...(source as object), uri: small } : (source as ImageProps['source'])}
       contentFit={contentFit}
       cachePolicy="memory-disk"
-      recyclingKey={recyclingKey ?? sourceUri(source)}
+      recyclingKey={recyclingKey ?? uri}
+      onError={(e) => {
+        if (useSmall) { setFailed(small!); return; }
+        onError?.(e);
+      }}
     />
   );
 }

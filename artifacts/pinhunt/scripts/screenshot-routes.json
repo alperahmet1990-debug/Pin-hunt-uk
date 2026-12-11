@@ -516,6 +516,16 @@
     "path": "/admin?demo_admin=1"
   },
   {
+    "name": "admin-photo-copies",
+    "path": "/admin/photo-copies?demo_admin=1",
+    "api": {"/admin/catalogue-thumbs": {"status": 200, "body": {"photos": 1474, "status": {"running": false, "total": null, "checked": 0, "made": 0, "skipped": 0, "failed": 0, "startedAt": null, "finishedAt": null, "error": null}}}}
+  },
+  {
+    "name": "admin-photo-copies-done",
+    "path": "/admin/photo-copies?demo_admin=1",
+    "api": {"/admin/catalogue-thumbs": {"status": 200, "body": {"photos": 1474, "status": {"running": false, "total": 1474, "checked": 1474, "made": 1468, "skipped": 4, "failed": 2, "startedAt": "2026-12-11T13:00:00Z", "finishedAt": "2026-12-11T13:12:00Z", "error": null}}}}
+  },
+  {
     "name": "admin-events",
     "path": "/admin/events"
   },

@@ -149,26 +149,34 @@ export class FileLedger extends MemoryLedger {
     super.push(entry);
   }
   private appendRaw(text: string): void {
-    const created = !fs.existsSync(this.file);
-    const fd = fs.openSync(this.file, "a", 0o600);
+    appendDurable(this.file, text);
+  }
+}
+
+/**
+ * Append `text` to `file` (created 0600) and fsync it, plus the directory
+ * entry when the file is new. Shared with the active-listing ledger.
+ */
+export function appendDurable(file: string, text: string): void {
+  const created = !fs.existsSync(file);
+  const fd = fs.openSync(file, "a", 0o600);
+  try {
+    if (text) fs.writeSync(fd, text);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (created) {
+    // Persist the new file's directory entry too.
     try {
-      if (text) fs.writeSync(fd, text);
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    if (created) {
-      // Persist the new file's directory entry too.
+      const dfd = fs.openSync(path.dirname(file), "r");
       try {
-        const dfd = fs.openSync(path.dirname(this.file), "r");
-        try {
-          fs.fsyncSync(dfd);
-        } finally {
-          fs.closeSync(dfd);
-        }
-      } catch {
-        // Some platforms cannot fsync a directory; the file itself is fsync'd.
+        fs.fsyncSync(dfd);
+      } finally {
+        fs.closeSync(dfd);
       }
+    } catch {
+      // Some platforms cannot fsync a directory; the file itself is fsync'd.
     }
   }
 }

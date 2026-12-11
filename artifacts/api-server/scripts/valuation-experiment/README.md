@@ -134,3 +134,31 @@ The alternative, `--write --approved-by "<name>" --production <ref>`, writes the
 - A private `--out` folder, e.g. `~/PinHunt-Private/valx`.
 - The judgements, through `validation.html`.
 - Agreement to record the spend (`record-usage`).
+
+## 8. Active-listing experiment (eBay Browse, offer-adjusted asking estimate)
+
+Same 250-pin sample, searched on eBay's **live Buy It Now listings** with our own Browse key, to test an "offer-adjusted asking estimate" where sold data is missing. Design and rationale: `docs/launch-audit/19g-active-listing-valuation.md` (private). Code: `active.ts`, `active-run.ts`, `active-analyse.ts`, `rounding.ts` in `src/services/market/experiment/`.
+
+| Scenario | Query | Rows |
+|---|---|---|
+| L1 | v1 Browse query (`buildSearchQueries[0]`, what the refresh sends today) | 50 (today's `limit`) |
+| L2 | same | 200 |
+| L3 | title query (`buildEnglishQueries[0]`; French for FR) | 200 |
+| L4 | enriched query + title fallback when it finds nothing | 200 |
+
+Markets: the pin's sample market, **UK for every pin**, and **FR** (`EBAY_FR`) for Paris-related pins. Filter as production: `buyingOptions:{FIXED_PRICE},itemLocationCountry:<GB|US|FR>`. Auctions, variation listings, for-parts items, other currencies and other countries are excluded; the v2 matcher decides the rest; one listing per seller (cheapest).
+
+```
+node scripts/valuation-experiment/experiment.mjs active-plan --sample ~/PinHunt-Private/valx/sample.json      # offline call counts
+node --env-file=.env.production scripts/valuation-experiment/experiment.mjs active-run \
+     --sample ~/PinHunt-Private/valx/sample.json --out ~/PinHunt-Private/valx-active \
+     --execute --approved-by "<name>" --max-calls <N>
+node scripts/valuation-experiment/experiment.mjs active-analyse --sample … --out ~/PinHunt-Private/valx-active --sold ~/PinHunt-Private/valx
+node scripts/valuation-experiment/experiment.mjs active-purge --out ~/PinHunt-Private/valx-active [--yes]
+```
+
+- **Cost:** Browse is free. The limit is eBay's default **5,000 calls a day** for the whole application, shared with the live app's pin-page searches. `active-run` takes at most 3,000 a UTC day (`--daily-share` can lower it), one call at a time, ≤ 2 a second, and stops cleanly at the share, the cap, an auth error or HTTP 429; run it again to resume from the ledger.
+- **Gate:** `--execute`, `--approved-by`, `--max-calls` ≥ calls on the ledger + worst case still to send and ≤ 4,000, `EBAY_CLIENT_ID` / `EBAY_CLIENT_SECRET` set (production keyset, not sandbox), `--out` outside the repository. Needs **no database access**.
+- **Data:** each call is written to `active-ledger.jsonl` (fsync'd intent before the call, result after). Items are reduced to price, postage, buying options, condition, country, title, image, link and a **salted hash** of the seller (salt in `--out/.active-salt`); usernames and feedback are never written.
+- **Analysis:** sold truth comes from the Soldgraph experiment folder (`--sold`, read only): every accepted sold listing across A–D, minus those judged wrong, valued by v2. It reports coverage (≥1/≥2/≥3 independent listings), the estimator grid (proposal vs v2.2, discount 0–25%, spread rule, postage), error by category, incremental coverage, calls per estimate and the rounding impact. It draws `active-validation.csv` (150 accepted + 75 rejected, once) and `active-validation.html`; judgements from the Soldgraph sheet with the same pin and item number are reused.
+- **eBay licence:** Browse data may be kept only as temporary copies. Run `active-purge --yes` once the analysis is accepted; the report and `active-analysis.json` hold aggregates only.

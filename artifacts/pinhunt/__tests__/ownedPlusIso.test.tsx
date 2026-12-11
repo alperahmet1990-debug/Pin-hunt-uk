@@ -12,6 +12,7 @@ import { buildCollectionExportText } from '../utils/exportCollection';
 import { collectionStatusLine } from '../utils/collectionStatusLine';
 
 let mockEntry: Partial<CollectionEntry> | undefined;
+let mockPerCopy = true;
 const mockSetIso = jest.fn(() => true);
 jest.mock('@/context/CollectionContext', () => ({
   useCollection: () => ({
@@ -20,6 +21,7 @@ jest.mock('@/context/CollectionContext', () => ({
     adjustQuantity: jest.fn(),
     restoreEntry: jest.fn(),
     setIso: mockSetIso,
+    perCopy: mockPerCopy,
   }),
 }));
 jest.mock('@/context/BoardsContext', () => ({
@@ -41,7 +43,7 @@ const e = (pinId: string, owned: number, forTrade: number, iso: boolean): Collec
   status: forTrade > 0 ? 'for_trade' : owned > 0 ? 'owned' : 'wanted', quantity: Math.max(1, owned),
 });
 
-beforeEach(() => mockSetIso.mockClear());
+beforeEach(() => { mockSetIso.mockClear(); mockPerCopy = true; });
 
 describe('QuickAddSheet: "Also on your ISO"', () => {
   it('is offered on an owned pin and keeps the copies', async () => {
@@ -51,6 +53,13 @@ describe('QuickAddSheet: "Also on your ISO"', () => {
     expect(sw.props.value).toBe(false);
     fireEvent(sw, 'valueChange', true);
     expect(mockSetIso).toHaveBeenCalledWith('P1', true);
+  });
+
+  it('is hidden until the server stores per-copy holdings', async () => {
+    mockEntry = e('P1', 2, 0, false);
+    mockPerCopy = false;
+    await render(<QuickAddSheet pin={PIN} onClose={() => {}} />);
+    expect(screen.queryByLabelText('Also on your ISO')).toBeNull();
   });
 
   it('shows the switch on for an Owned + ISO pin', async () => {

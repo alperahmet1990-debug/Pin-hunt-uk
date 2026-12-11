@@ -30,6 +30,7 @@ import {
   normaliseHolding,
   withoutSplit,
   copiesOf,
+  isOnIso,
   type Holding,
 } from '@/utils/holding';
 
@@ -82,6 +83,14 @@ interface CollectionContextValue {
    * For prompts that must not act on a half-synced collection.
    */
   ready: boolean;
+  /**
+   * Whether the server stores per-copy holdings (migration 119), so Owned +
+   * ISO and split counts survive a sync. False until the first pull shows the
+   * new columns, and after any fallback to the legacy path. Always true
+   * without Supabase or when signed out (local only). Screens offer Owned +
+   * ISO only when this is true.
+   */
+  perCopy: boolean;
   /** Changes not yet confirmed by the server (queued or in flight). */
   pendingCount: number;
   /**
@@ -232,6 +241,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   const userId = user?.id;
   const pendingOwnerRef = useRef<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
+  // null = not known yet (no pull this session).
+  const [serverPerCopy, setServerPerCopy] = useState<boolean | null>(null);
 
   // ── Push helpers ────────────────────────────────────────────────────────────
   // Failed pushes are queued (per pin, last-write-wins) and retried after the
@@ -261,6 +272,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
           } as never);
           if (!isMissingFunction(res.error)) return res;
           holdingRpcMissingRef.current = true;
+          setServerPerCopy(false);
         }
         return sendLegacy(pinId, change);
       },
@@ -282,6 +294,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
             return { error, failedKeys: failed.map(f => f.pinhunt_id) };
           }
           holdingRpcMissingRef.current = true;
+          setServerPerCopy(false);
         }
         const { data, error } = await supabase.rpc('set_user_pin_statuses' as never, {
           p_items: items.map(([pinId, change]) => ({
@@ -403,11 +416,13 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
       const pull = (columns: string) =>
         supabase.from('user_pins').select(columns).eq('user_id', user.id) as unknown as PromiseLike<PullResult>;
       let { data, error } = await pull(PULL_COLUMNS);
-      if (isMissingColumn(error)) {
+      const legacyServer = isMissingColumn(error);
+      if (legacyServer) {
         // Before migration 119: legacy columns only.
         ({ data, error } = await pull(PULL_COLUMNS_LEGACY));
       }
       if (cancelled) return;
+      if (!error && data) setServerPerCopy(!legacyServer && !holdingRpcMissingRef.current);
       if (error || !data) {
         console.warn('[collection] sync pull failed:', error?.message ?? 'no data');
         if (triesLeft > 0) retryTimer = setTimeout(() => attempt(triesLeft - 1), 5000);
@@ -596,7 +611,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   const counts = {
     owned: entries.filter(e => e.status === 'owned').length,
     // ISO includes Owned + ISO pins (their status reads 'owned').
-    wanted: entries.filter(e => e.iso ?? e.status === 'wanted').length,
+    wanted: entries.filter(isOnIso).length,
     forTrade: entries.filter(e => e.status === 'for_trade').length,
     copies: entries.reduce((sum, e) => sum + copiesOf(e), 0),
   };
@@ -626,6 +641,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         estimatedValue,
         onPinsAdded,
         ready: !isSupabaseConfigured || !user || pulledUserId === user.id,
+        perCopy: !isSupabaseConfigured || !user || serverPerCopy === true,
         pendingCount,
         flushPending: flushPendingAndCount,
       }}

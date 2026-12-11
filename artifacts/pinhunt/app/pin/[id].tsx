@@ -60,7 +60,7 @@ export default function PinDetailScreen() {
   const topInset = useHeaderTopInset();
   const { hero: heroHeight, card: imageCard } = pinHeroSize(screen.width, screen.height, topInset);
   const router = useRouter();
-  const { collection, getEntry, markViewed, setIso } = useCollection();
+  const { collection, getEntry, markViewed, setIso, perCopy } = useCollection();
   const { customBoards } = useBoards();
   const { pins, repository, ensureCollections } = usePinCatalogue();
 
@@ -228,7 +228,8 @@ export default function PinDetailScreen() {
   // hunting an upgrade (Owned + ISO, #1098); a pin with For Trade copies
   // can't, so the action is hidden for it.
   const onIso = isOnIso(entry);
-  const canToggleIso = currentStatus !== 'for_trade';
+  // Owned + ISO only once the server stores it (perCopy); before that, as before.
+  const canToggleIso = perCopy ? currentStatus !== 'for_trade' : currentStatus === 'none' || currentStatus === 'wanted';
   const isoLabel = onIso ? 'On your ISO' : currentStatus === 'owned' ? 'Want another' : 'Add to ISO';
   const primaryActions: PrimaryActionBarAction[] = [
     ...(canToggleIso ? [{

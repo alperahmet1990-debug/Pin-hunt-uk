@@ -63,7 +63,7 @@ export function QuickAddSheet({ pin, onClose, onAdded }: QuickAddSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { getEntry, setStatus, adjustQuantity, restoreEntry, setIso } = useCollection();
+  const { getEntry, setStatus, adjustQuantity, restoreEntry, setIso, perCopy } = useCollection();
   const { customBoards, createBoard, addPinToBoard, removePinFromBoard, getBoardPins } = useBoards();
 
   const [creatingBoard, setCreatingBoard] = useState(false);
@@ -326,7 +326,7 @@ export function QuickAddSheet({ pin, onClose, onAdded }: QuickAddSheetProps) {
 
             {/* Owned + ISO (#1098): keep the copies and stay on the ISO while
                 hunting an upgrade. Not offered with For Trade copies. */}
-            {currentStatus === 'owned' && pin && (
+            {currentStatus === 'owned' && pin && perCopy && (
               <View style={[styles.quantityRow, { borderColor: t.border }]}>
                 <View style={styles.quantityCopy}>
                   <Text style={[styles.quantityTitle, { color: t.fg }]}>Also on your ISO</Text>

@@ -154,6 +154,9 @@ describe('Home needs-you line', () => {
     ]);
     expect(needsYouParts({ trades: 0, messages: 0, submissions: 1 })[0].route).toBe('/my-submissions');
     expect(needsYouParts({ trades: 0, messages: 0, submissions: 0 })).toEqual([]);
+    expect(needsYouParts({ trades: 0, messages: 0, submissions: 0, wall: 4 }).map(p => [p.text, p.route]))
+      .toEqual([['4 new on your wall', '/wall/activity']]);
+    expect(needsYouParts({ trades: 1, messages: 0, submissions: 0, wall: 1 }).map(p => p.kind)).toEqual(['trades', 'wall']);
   });
 });
 

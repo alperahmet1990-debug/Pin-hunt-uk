@@ -134,6 +134,11 @@ export function demoTradesOn(): boolean {
   return demoQueryParam('demo_trades') === '1';
 }
 
+/** `?demo_walls=1`: wall fixtures (lib/demoWalls.ts) through the demo repository. */
+export function demoWallsOn(): boolean {
+  return demoQueryParam('demo_walls') === '1';
+}
+
 /**
  * `?demo_min_api_level=N` makes demo mode answer the update-required check
  * (#1099) with that minimum, so the Update required screen can be captured.

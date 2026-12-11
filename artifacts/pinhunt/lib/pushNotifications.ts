@@ -49,6 +49,8 @@ export function pushRoute(data: unknown): Href | null {
   if (conversationId) return `/community/chat/${conversationId}` as Href;
   const tradeId = id(d.tradeId);
   if (tradeId) return `/trade/${tradeId}` as Href;
+  const wallPhotoId = id(d.wallPhotoId);
+  if (wallPhotoId) return `/wall/${wallPhotoId}` as Href;
   if (d.screen === 'admin-review') {
     const lane = LANES.find((l) => l === d.lane);
     return (lane ? { pathname: '/admin/review-run', params: { lane } } : '/admin/review-hub') as Href;

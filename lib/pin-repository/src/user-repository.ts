@@ -21,6 +21,14 @@ import type {
   GetAllSubmissionsInput,
   ForTradeInventoryItem,
   CollectorForTradePin,
+  WallPhoto,
+  WallPhotoDetail,
+  AddWallPhotoInput,
+  WallPhotoSocial,
+  WallPhotoComment,
+  ReportedWallContent,
+  WallFeedItem,
+  WallActivityItem,
   GetForTradeInventoryInput,
   GetNearbyCollectorsInput,
   GetPotentialTradesInput,
@@ -531,6 +539,67 @@ export interface IUserPinRepository {
    * private or unknown profile. Never returns ISO (wanted) or owned pins.
    */
   getCollectorForTradePins(username: string): Promise<CollectorForTradePin[]>;
+
+  // ── Profile wall (migration 123) ───────────────────────────────────────────
+
+  /** The signed-in collector's own wall photos, newest first. */
+  getMyWall(userId: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]>;
+
+  /**
+   * Another collector's wall photos, newest first. Same visibility rule as
+   * getCollectorForTradePins: empty for a private, blocked, suspended or
+   * unknown profile. `before` pages by createdAt.
+   */
+  getCollectorWall(username: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]>;
+
+  /** One wall photo with its owner, or null when missing or not visible. */
+  getWallPhoto(id: string): Promise<WallPhotoDetail | null>;
+
+  /** Add a photo (already uploaded to the caller's wall folder) to the wall. */
+  addWallPhoto(userId: string, input: AddWallPhotoInput): Promise<WallPhoto>;
+
+  /** Remove a wall photo (owner, or an admin). Returns the removed image path. */
+  deleteWallPhoto(id: string): Promise<string | null>;
+
+  // ── Wall likes, comments and reports (migration 124) ───────────────────────
+
+  /** Like/comment counts and whether I liked it; null when not visible or 124 is missing. */
+  getWallPhotoSocial(photoId: string): Promise<WallPhotoSocial | null>;
+
+  /** Like or unlike a photo; returns the new counts. */
+  setWallPhotoLike(photoId: string, liked: boolean): Promise<WallPhotoSocial>;
+
+  /** Comments on a photo, oldest first. Authors with a block either way are left out. */
+  getWallPhotoComments(photoId: string): Promise<WallPhotoComment[]>;
+
+  /** Add a comment (trimmed, 1–500 characters). */
+  addWallPhotoComment(photoId: string, body: string): Promise<WallPhotoComment>;
+
+  /** Delete a comment: its author, the photo's owner, or an admin. */
+  deleteWallPhotoComment(commentId: string): Promise<void>;
+
+  /** Report a photo (no commentId) or one of its comments. Repeat reports are ignored. */
+  reportWallContent(input: { photoId: string; commentId?: string; reason?: string }): Promise<void>;
+
+  /** Admins: open wall reports, grouped per photo or comment, newest first. */
+  getReportedWallContent(): Promise<ReportedWallContent[]>;
+
+  /** Admins: clear the reports on a photo (no commentId) or one comment. */
+  dismissWallReports(input: { photoId: string; commentId?: string }): Promise<void>;
+
+  // ── Walls feed and wall activity (migration 125) ───────────────────────────
+
+  /** Newest wall photos from everyone the viewer may see, with like/comment counts. Empty before 125. */
+  getWallsFeed(options?: { before?: string; limit?: number }): Promise<WallFeedItem[]>;
+
+  /** Likes and comments on the viewer's own wall photos, newest first. Empty before 125. */
+  getWallActivity(): Promise<WallActivityItem[]>;
+
+  /** How many wall activity lines are new since the viewer last looked. 0 before 125. */
+  getWallActivityUnreadCount(): Promise<number>;
+
+  /** Marks all wall activity as seen. */
+  markWallActivitySeen(): Promise<void>;
 
   // ── Community posts ────────────────────────────────────────────────────────
 

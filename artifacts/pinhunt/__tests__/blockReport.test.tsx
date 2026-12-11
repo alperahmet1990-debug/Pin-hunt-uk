@@ -31,6 +31,7 @@ const mockRepo = {
   getContactPreferences: () => Promise.resolve({ acceptsMessages: true, acceptsTradeRequests: true }),
   getPotentialTrades: jest.fn(() => Promise.resolve([] as unknown[])),
   getCollectorForTradePins: jest.fn(() => Promise.resolve([] as unknown[])),
+  getCollectorWall: jest.fn(() => Promise.resolve([] as unknown[])),
   // Conversations and chat
   getConversations: jest.fn(() => Promise.resolve([] as unknown[])),
   getConversation: jest.fn(() => Promise.resolve({
@@ -45,6 +46,7 @@ const mockRepo = {
   getCommunityFeed: jest.fn(() => Promise.resolve([] as unknown[])),
   getPostReportSummaries: jest.fn(() => Promise.resolve([] as unknown[])),
   getReportedComments: jest.fn(() => Promise.resolve([] as unknown[])),
+  getReportedWallContent: jest.fn(() => Promise.resolve([] as unknown[])),
   // Account suspensions (#503)
   getSuspensions: jest.fn(() => Promise.resolve([] as unknown[])),
   suspendUser: jest.fn(() => Promise.resolve()),

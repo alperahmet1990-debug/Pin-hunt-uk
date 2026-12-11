@@ -14,6 +14,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { ReportUserInput, UserBlock } from '@workspace/pin-repository';
 import { useCommunity } from '@/hooks/useCommunity';
 import { isDemoMode } from '@/lib/demoMode';
+import { clearWallPhotoUrlCache } from '@/utils/communityPhoto';
 
 export interface BlockTarget {
   id: string;
@@ -99,6 +100,8 @@ export function BlockedUsersProvider({ children }: { children: React.ReactNode }
     }
     try {
       await repo.blockUser(userId, target.id);
+      // Their wall photos stop being signable now; drop URLs already signed.
+      clearWallPhotoUrlCache();
     } catch (err) {
       if (userIdRef.current === userId) {
         setBlockedUsers(prev => prev.filter(b => b.blockedUserId !== target.id));

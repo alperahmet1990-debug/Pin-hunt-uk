@@ -28,6 +28,7 @@ export const USER_CONTENT_BUCKETS = [
   "pin-contributed-raw",
   "user-pin-images",
   "scan-images",
+  "wall-photos",
 ] as const;
 
 /** Storage API remove() batch size. */

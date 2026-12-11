@@ -1,0 +1,91 @@
+// Wall photos are in a private bucket (migration 123): images load through
+// signed URLs, signed in batches and cached until shortly before they expire.
+import { clearWallPhotoUrlCache, signWallPhotoUrl, uploadWallPhoto, removeWallPhotoFile, WALL_PHOTO_BUCKET } from '../utils/communityPhoto';
+
+const mockCreateSignedUrls = jest.fn();
+const mockUpload = jest.fn((..._args: unknown[]) => Promise.resolve({ error: null }));
+const mockRemove = jest.fn((..._args: unknown[]) => Promise.resolve({ error: null }));
+const mockFrom = jest.fn((_bucket: string) => ({
+  createSignedUrls: (...args: unknown[]) => mockCreateSignedUrls(...args),
+  upload: (...args: unknown[]) => mockUpload(...args),
+  remove: (...args: unknown[]) => mockRemove(...args),
+}));
+
+jest.mock('@/lib/supabase', () => ({ supabase: { storage: { from: (b: string) => mockFrom(b) } } }));
+const mockManipulate = jest.fn((..._args: unknown[]) => Promise.resolve({ uri: 'file:///small.jpg', width: 1000, height: 800 }));
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: (...args: unknown[]) => mockManipulate(...args),
+  SaveFormat: { JPEG: 'jpeg' },
+}));
+
+const signed = (paths: string[]) => ({
+  data: paths.map(path => ({ path, signedUrl: `https://signed.test/${path}?t=1`, error: null })),
+  error: null,
+});
+
+beforeEach(() => jest.clearAllMocks());
+
+it('signs requests from the same moment in one call, and reuses the URL after', async () => {
+  mockCreateSignedUrls.mockImplementation((paths: string[]) => Promise.resolve(signed(paths)));
+  const [a, b] = await Promise.all([signWallPhotoUrl('u1/wall/a.jpg'), signWallPhotoUrl('u1/wall/b.jpg')]);
+  expect(a).toBe('https://signed.test/u1/wall/a.jpg?t=1');
+  expect(b).toBe('https://signed.test/u1/wall/b.jpg?t=1');
+  expect(mockFrom).toHaveBeenCalledWith('wall-photos');
+  expect(mockCreateSignedUrls).toHaveBeenCalledTimes(1);
+  expect(mockCreateSignedUrls).toHaveBeenCalledWith(['u1/wall/a.jpg', 'u1/wall/b.jpg'], 900);
+
+  expect(await signWallPhotoUrl('u1/wall/a.jpg')).toBe('https://signed.test/u1/wall/a.jpg?t=1');
+  expect(mockCreateSignedUrls).toHaveBeenCalledTimes(1);
+});
+
+it('signs again once the cache is cleared (sign-out, block)', async () => {
+  mockCreateSignedUrls.mockImplementation((paths: string[]) => Promise.resolve(signed(paths)));
+  await signWallPhotoUrl('u1/wall/c.jpg');
+  await signWallPhotoUrl('u1/wall/c.jpg');
+  expect(mockCreateSignedUrls).toHaveBeenCalledTimes(1);
+  clearWallPhotoUrlCache();
+  await signWallPhotoUrl('u1/wall/c.jpg');
+  expect(mockCreateSignedUrls).toHaveBeenCalledTimes(2);
+});
+
+it('gives null for a photo storage will not sign (not allowed to see it)', async () => {
+  mockCreateSignedUrls.mockResolvedValue({
+    data: [{ path: 'u2/wall/private.jpg', signedUrl: null, error: 'Object not found' }], error: null,
+  });
+  expect(await signWallPhotoUrl('u2/wall/private.jpg')).toBeNull();
+});
+
+it('gives null when signing fails outright', async () => {
+  mockCreateSignedUrls.mockRejectedValue(new Error('offline'));
+  expect(await signWallPhotoUrl('u3/wall/x.jpg')).toBeNull();
+});
+
+it('uploads to and removes from the private wall-photos bucket', async () => {
+  expect(WALL_PHOTO_BUCKET).toBe('wall-photos');
+  const path = await uploadWallPhoto('u1', 'file:///board.jpg');
+  expect(path).toMatch(/^u1\/wall\/\d+-[a-z0-9]+\.jpg$/);
+  expect(mockFrom).toHaveBeenCalledWith('wall-photos');
+  await removeWallPhotoFile(path);
+  expect(mockRemove).toHaveBeenCalledWith([path]);
+  expect(mockFrom).not.toHaveBeenCalledWith('community-photos');
+});
+
+it('always uploads the re-encoded copy (which drops EXIF, e.g. GPS), never the original', async () => {
+  // Native uploads append a file descriptor to FormData: it must point at the re-encoded copy.
+  const append = jest.spyOn(FormData.prototype, 'append');
+  try {
+    await uploadWallPhoto('u1', 'file:///original-with-gps.jpg');
+    expect(mockManipulate).toHaveBeenCalledWith('file:///original-with-gps.jpg', [], expect.objectContaining({ format: 'jpeg' }));
+    const files = append.mock.calls.map(([, v]) => (v as unknown as { uri?: string }).uri);
+    expect(files).toEqual(['file:///small.jpg']);
+    expect(mockUpload.mock.calls[0][1]).toBe(append.mock.contexts[0]);
+  } finally {
+    append.mockRestore();
+  }
+});
+
+it('fails rather than uploading the original when re-encoding fails', async () => {
+  mockManipulate.mockRejectedValueOnce(new Error('decode failed'));
+  await expect(uploadWallPhoto('u1', 'file:///original-with-gps.jpg')).rejects.toThrow('decode failed');
+  expect(mockUpload).not.toHaveBeenCalled();
+});

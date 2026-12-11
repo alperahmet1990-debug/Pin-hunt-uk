@@ -20,6 +20,7 @@ import { SIGNUP_AGE_METADATA_KEY } from '@workspace/pin-repository';
 import { STARTUP_TIMEOUT_MS, withTimeout } from '@/lib/withTimeout';
 import { clearAllCatalogueRecents } from '@/utils/recentSearches';
 import { forgetDevice } from '@/lib/pushNotifications';
+import { clearWallPhotoUrlCache } from '@/utils/communityPhoto';
 
 /** How long sign-out waits for on-device recents to be cleared (#1017). */
 export const SIGN_OUT_CLEAR_TIMEOUT_MS = 2_000;
@@ -202,7 +203,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       else if (event === 'USER_UPDATED' || event === 'SIGNED_OUT') setIsRecovery(false);
       // #1030: a session can end without signOut() (expired or revoked refresh
       // token, signed out elsewhere). Clear recents then too, in the background.
-      if (event === 'SIGNED_OUT') void clearAllCatalogueRecents();
+      // Signed wall-photo URLs belong to this account too.
+      if (event === 'SIGNED_OUT') {
+        void clearAllCatalogueRecents();
+        clearWallPhotoUrlCache();
+      }
     });
 
     // Password-reset deep link: establish the recovery session from the URL.

@@ -37,6 +37,9 @@ import {
 } from '@/constants/appConfig';
 import { currentSupportSubject } from '@/utils/currentBuild';
 import { tabScreenBottomPad } from '@/utils/tabBarSpace';
+import { ProfileWallGrid } from '@/components/ProfileWallGrid';
+import { useWallPhotos } from '@/hooks/useWallPhotos';
+import { useWallActivityUnread } from '@/hooks/useWallActivityUnread';
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -164,6 +167,9 @@ export default function ProfileScreen() {
   const { count: tradesWaiting } = useTradesWaiting();
 
   const { collection, pendingCount, flushPending } = useCollection();
+  // Your wall (migration 123): photos of your boards, shown on your profile.
+  const wall = useWallPhotos({ mine: true });
+  const { count: wallActivity } = useWallActivityUnread();
   const [unsyncedCount, setUnsyncedCount] = React.useState<number | null>(null);
 
   // Sign Out (#684): nothing pending → sign out as before. Otherwise try to
@@ -254,6 +260,45 @@ export default function ProfileScreen() {
               )}
 
             </View>
+
+            {/* Your wall — Instagram-style grid of your board photos (123) */}
+            {wall.available && (
+              <ProfileWallGrid
+                title="YOUR WALL"
+                photos={wall.photos}
+                loading={wall.loading}
+                error={wall.error}
+                hasMore={wall.hasMore}
+                loadingMore={wall.loadingMore}
+                onLoadMore={() => { void wall.loadMore(); }}
+                onRetry={() => { void wall.reload(); }}
+                onOpen={photo => router.push({ pathname: '/wall/[id]', params: { id: photo.id } })}
+                onAdd={() => router.push('/wall/new')}
+                headerAction={
+                  <TouchableOpacity
+                    onPress={() => router.push('/wall/activity')}
+                    accessibilityRole="button"
+                    accessibilityLabel={wallActivity > 0 ? `Wall activity, ${wallActivity} new` : 'Wall activity'}
+                    hitSlop={10}
+                    style={styles.wallActivityLink}
+                    testID="wall-activity-link"
+                  >
+                    <Feather name="heart" size={13} color={colors.homeCoral} />
+                    <Text style={[styles.wallActivityLabel, { color: colors.homeCoral }]}>
+                      {wallActivity > 0 ? `Activity · ${wallActivity} new` : 'Activity'}
+                    </Text>
+                  </TouchableOpacity>
+                }
+                emptyText={profile?.profileVisibility === 'private'
+                  ? 'Share photos of your pinboards. Your profile is private, so only you can see them.'
+                  : 'Share photos of your pinboards. Other collectors see them on your profile.'}
+              />
+            )}
+            {wall.available && profile?.profileVisibility === 'private' && wall.photos.length > 0 && (
+              <Text style={[styles.wallPrivateNote, { color: colors.homeMuted }]}>
+                Your profile is private, so only you can see your wall.
+              </Text>
+            )}
 
             {/* Location / Nearby status */}
             {FEATURES.collectorsNearby && (
@@ -431,6 +476,9 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  wallActivityLink: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 24 },
+  wallActivityLabel: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
+  wallPrivateNote: { fontSize: 12, fontFamily: 'Inter_400Regular', marginHorizontal: 16, marginTop: 6 },
   root: { flex: 1 },
   profileCard: {
     alignItems: 'center',

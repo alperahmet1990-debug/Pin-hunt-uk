@@ -472,6 +472,90 @@ export interface CollectorForTradePin {
   collection?: string;
 }
 
+/**
+ * A photo on a collector's wall (migration 123): a plain picture of their
+ * pinboard, Instagram-style. No pin recognition or catalogue matching.
+ * `imagePath` is the object path in the private wall-photos bucket
+ * (`<userId>/wall/<file>.jpg`). Show it only through a signed URL
+ * (signWallPhotoUrl / useWallPhotoUrl in the app), never getPublicUrl.
+ */
+export interface WallPhoto {
+  id: string;
+  imagePath: string;
+  caption?: string;
+  createdAt: string;
+}
+
+/** One wall photo with its owner, for the single-photo screen. */
+export interface WallPhotoDetail extends WallPhoto {
+  userId: string;
+  ownerUsername?: string;
+  ownerAvatarUrl?: string;
+}
+
+/** Likes and comments on one wall photo (migration 124). */
+export interface WallPhotoSocial {
+  likeCount: number;
+  /** Comments the viewer can see (blocked authors are left out). */
+  commentCount: number;
+  likedByMe: boolean;
+}
+
+/** A comment on a wall photo (migration 124). */
+export interface WallPhotoComment {
+  id: string;
+  authorId: string;
+  authorUsername?: string;
+  authorAvatarUrl?: string;
+  body: string;
+  createdAt: string;
+}
+
+/** Admin review: one reported wall photo, or one reported comment on it. */
+export interface ReportedWallContent {
+  photoId: string;
+  /** Set when the report is about a comment rather than the photo. */
+  commentId?: string;
+  imagePath: string;
+  commentBody?: string;
+  /** Who posted the reported photo or comment. */
+  authorId: string;
+  authorUsername?: string;
+  authorAvatarUrl?: string;
+  contentCreatedAt: string;
+  reportCount: number;
+  reasons: string[];
+  latestReportAt: string;
+}
+
+/** One photo in the Community › Walls feed (migration 125). */
+export interface WallFeedItem extends WallPhotoDetail, WallPhotoSocial {}
+
+/**
+ * One line of "activity on your wall" (migration 125): likes come grouped per
+ * photo (the latest liker plus how many others), comments one by one.
+ */
+export interface WallActivityItem {
+  kind: 'like' | 'comment';
+  photoId: string;
+  imagePath: string;
+  actorId: string;
+  actorUsername?: string;
+  actorAvatarUrl?: string;
+  /** Likes only: how many other people liked the photo too. */
+  otherCount: number;
+  commentId?: string;
+  /** Comments only. */
+  body?: string;
+  createdAt: string;
+  unread: boolean;
+}
+
+export interface AddWallPhotoInput {
+  imagePath: string;
+  caption?: string;
+}
+
 export interface GetForTradeInventoryInput {
   /** Excluded from results — the viewer's own for-trade listings never count as opportunities for themselves. */
   viewerId: string;

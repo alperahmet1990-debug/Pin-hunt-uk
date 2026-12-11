@@ -36,6 +36,14 @@ import type {
   ExternalSaleListing,
   ForTradeInventoryItem,
   CollectorForTradePin,
+  WallPhoto,
+  WallPhotoDetail,
+  AddWallPhotoInput,
+  WallPhotoSocial,
+  WallPhotoComment,
+  WallFeedItem,
+  WallActivityItem,
+  ReportedWallContent,
   GetAllSubmissionsInput,
   GetForTradeInventoryInput,
   GetNearbyCollectorsInput,
@@ -447,6 +455,44 @@ function isMissingHomeMarket(err: { code?: string; message?: string } | null): b
 
 /** get_for_trade_inventory takes at most 1000 pin ids per call (migration 117). */
 const FOR_TRADE_ID_BATCH = 500;
+
+type WallRow = { id: string; image_path: string; caption: string | null; created_at: string };
+
+function rowToWallPhoto(r: WallRow): WallPhoto {
+  return {
+    id: r.id,
+    imagePath: r.image_path,
+    caption: r.caption ?? undefined,
+    createdAt: r.created_at,
+  };
+}
+
+type WallSocialRow = { like_count: number; comment_count: number; liked_by_me: boolean };
+
+function rowToWallSocial(r: WallSocialRow): WallPhotoSocial {
+  return { likeCount: Number(r.like_count), commentCount: Number(r.comment_count), likedByMe: r.liked_by_me === true };
+}
+
+type WallCommentRow = {
+  id: string; author_id: string; author_username: string | null; author_avatar_url: string | null;
+  body: string; created_at: string;
+};
+
+function rowToWallComment(r: WallCommentRow): WallPhotoComment {
+  return {
+    id: r.id,
+    authorId: r.author_id,
+    authorUsername: r.author_username ?? undefined,
+    authorAvatarUrl: r.author_avatar_url ?? undefined,
+    body: r.body,
+    createdAt: r.created_at,
+  };
+}
+
+/** Wall pages are 1–60 photos (the RPC applies the same clamp). */
+function clampWallLimit(limit?: number): number {
+  return Math.min(Math.max(Math.floor(limit ?? 60), 1), 60);
+}
 
 function isMissingFunctionError(err: { code?: string; message?: string }): boolean {
   return err.code === 'PGRST202' || err.code === '42883' || /could not find the function/i.test(err.message ?? '');
@@ -2090,6 +2136,232 @@ class SupabaseUserPinRepository implements IUserPinRepository {
         imageUrl: r.pins!.image_url ?? undefined,
         collection: r.pins!.collection ?? undefined,
       }));
+  }
+
+  // ── Profile wall (migration 123) ───────────────────────────────────────────
+
+  async getMyWall(userId: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]> {
+    let query = this.client
+      .from('wall_photos')
+      .select('id, image_path, caption, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(clampWallLimit(options?.limit));
+    if (options?.before) query = query.lt('created_at', options.before);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as WallRow[]).map(rowToWallPhoto);
+  }
+
+  async getCollectorWall(username: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any).rpc('get_collector_wall', {
+      p_username: username.toLowerCase(),
+      p_before: options?.before ?? null,
+      p_limit: clampWallLimit(options?.limit),
+    });
+    if (error) {
+      // 123 not applied yet: no wall, rather than an error on every profile.
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    return ((data ?? []) as WallRow[]).map(rowToWallPhoto);
+  }
+
+  async getWallPhoto(id: string): Promise<WallPhotoDetail | null> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any).rpc('get_wall_photo', { p_id: id });
+    if (error) {
+      if (isMissingFunctionError(error)) return null;
+      throw new Error(error.message);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as
+      | (WallRow & { user_id: string; owner_username: string | null; owner_avatar_url: string | null })
+      | null
+      | undefined;
+    if (!row) return null;
+    return {
+      ...rowToWallPhoto(row),
+      userId: row.user_id,
+      ownerUsername: row.owner_username ?? undefined,
+      ownerAvatarUrl: row.owner_avatar_url ?? undefined,
+    };
+  }
+
+  async addWallPhoto(userId: string, input: AddWallPhotoInput): Promise<WallPhoto> {
+    const caption = input.caption?.trim();
+    const { data, error } = await this.client
+      .from('wall_photos')
+      .insert({ user_id: userId, image_path: input.imagePath, caption: caption ? caption : null })
+      .select('id, image_path, caption, created_at')
+      .single();
+    if (error) throw new Error(error.message);
+    return rowToWallPhoto(data as WallRow);
+  }
+
+  async deleteWallPhoto(id: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from('wall_photos')
+      .delete()
+      .eq('id', id)
+      .select('image_path');
+    if (error) throw new Error(error.message);
+    const row = (data as { image_path: string }[] | null)?.[0];
+    return row?.image_path ?? null;
+  }
+
+  // ── Wall likes, comments and reports (migration 124) ─────────────────────
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private wallRpc(name: string, args: Record<string, unknown>): Promise<{ data: any; error: { code?: string; message: string } | null }> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (this.client as any).rpc(name, args);
+  }
+
+  async getWallPhotoSocial(photoId: string): Promise<WallPhotoSocial | null> {
+    const { data, error } = await this.wallRpc('get_wall_photo_social', { p_photo: photoId });
+    if (error) {
+      if (isMissingFunctionError(error)) return null;
+      throw new Error(error.message);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as WallSocialRow | undefined;
+    return row ? rowToWallSocial(row) : null;
+  }
+
+  async setWallPhotoLike(photoId: string, liked: boolean): Promise<WallPhotoSocial> {
+    const { data, error } = await this.wallRpc('set_wall_photo_like', { p_photo: photoId, p_liked: liked });
+    if (error) throw new Error(error.message);
+    const row = (Array.isArray(data) ? data[0] : data) as WallSocialRow | undefined;
+    if (!row) throw new Error('Photo not available.');
+    return rowToWallSocial(row);
+  }
+
+  async getWallPhotoComments(photoId: string): Promise<WallPhotoComment[]> {
+    const { data, error } = await this.wallRpc('get_wall_photo_comments', { p_photo: photoId });
+    if (error) {
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    return ((data ?? []) as WallCommentRow[]).map(rowToWallComment);
+  }
+
+  async addWallPhotoComment(photoId: string, body: string): Promise<WallPhotoComment> {
+    const { data, error } = await this.wallRpc('add_wall_photo_comment', { p_photo: photoId, p_body: body });
+    if (error) throw new Error(error.message);
+    const row = (Array.isArray(data) ? data[0] : data) as WallCommentRow | undefined;
+    if (!row) throw new Error('Could not add the comment.');
+    return rowToWallComment(row);
+  }
+
+  async deleteWallPhotoComment(commentId: string): Promise<void> {
+    const { data, error } = await this.wallRpc('delete_wall_photo_comment', { p_comment: commentId });
+    if (error) throw new Error(error.message);
+    if (data === false) throw new Error('Could not delete the comment.');
+  }
+
+  async reportWallContent(input: { photoId: string; commentId?: string; reason?: string }): Promise<void> {
+    const { error } = await this.wallRpc('report_wall_content', {
+      p_photo: input.photoId,
+      p_comment: input.commentId ?? null,
+      p_reason: input.reason ?? null,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async getReportedWallContent(): Promise<ReportedWallContent[]> {
+    const { data, error } = await this.wallRpc('get_reported_wall_content', {});
+    if (error) {
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    type Row = {
+      photo_id: string; comment_id: string | null; image_path: string; comment_body: string | null;
+      author_id: string; author_username: string | null; author_avatar_url: string | null;
+      content_created_at: string; report_count: number; reasons: string[] | null; latest_report_at: string;
+    };
+    return ((data ?? []) as Row[]).map(r => ({
+      photoId: r.photo_id,
+      commentId: r.comment_id ?? undefined,
+      imagePath: r.image_path,
+      commentBody: r.comment_body ?? undefined,
+      authorId: r.author_id,
+      authorUsername: r.author_username ?? undefined,
+      authorAvatarUrl: r.author_avatar_url ?? undefined,
+      contentCreatedAt: r.content_created_at,
+      reportCount: Number(r.report_count),
+      reasons: r.reasons ?? [],
+      latestReportAt: r.latest_report_at,
+    }));
+  }
+
+  async dismissWallReports(input: { photoId: string; commentId?: string }): Promise<void> {
+    const { error } = await this.wallRpc('dismiss_wall_reports', {
+      p_photo: input.photoId,
+      p_comment: input.commentId ?? null,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  // ── Walls feed and wall activity (migration 125) ─────────────────────────
+
+  async getWallsFeed(options?: { before?: string; limit?: number }): Promise<WallFeedItem[]> {
+    const { data, error } = await this.wallRpc('get_walls_feed', {
+      p_before: options?.before ?? null,
+      p_limit: Math.min(Math.max(Math.floor(options?.limit ?? 20), 1), 30),
+    });
+    if (error) {
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    type Row = WallRow & WallSocialRow & { user_id: string; owner_username: string | null; owner_avatar_url: string | null };
+    return ((data ?? []) as Row[]).map(r => ({
+      ...rowToWallPhoto(r),
+      ...rowToWallSocial(r),
+      userId: r.user_id,
+      ownerUsername: r.owner_username ?? undefined,
+      ownerAvatarUrl: r.owner_avatar_url ?? undefined,
+    }));
+  }
+
+  async getWallActivity(): Promise<WallActivityItem[]> {
+    const { data, error } = await this.wallRpc('get_wall_activity', { p_limit: 50 });
+    if (error) {
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    type Row = {
+      kind: string; photo_id: string; image_path: string; actor_id: string;
+      actor_username: string | null; actor_avatar_url: string | null; other_count: number;
+      comment_id: string | null; body: string | null; created_at: string; unread: boolean;
+    };
+    return ((data ?? []) as Row[]).map(r => ({
+      kind: r.kind === 'comment' ? 'comment' : 'like',
+      photoId: r.photo_id,
+      imagePath: r.image_path,
+      actorId: r.actor_id,
+      actorUsername: r.actor_username ?? undefined,
+      actorAvatarUrl: r.actor_avatar_url ?? undefined,
+      otherCount: Number(r.other_count ?? 0),
+      commentId: r.comment_id ?? undefined,
+      body: r.body ?? undefined,
+      createdAt: r.created_at,
+      unread: r.unread === true,
+    }));
+  }
+
+  async getWallActivityUnreadCount(): Promise<number> {
+    const { data, error } = await this.wallRpc('get_wall_activity_unread_count', {});
+    if (error) {
+      if (isMissingFunctionError(error)) return 0;
+      throw new Error(error.message);
+    }
+    return Number(data ?? 0) || 0;
+  }
+
+  async markWallActivitySeen(): Promise<void> {
+    const { error } = await this.wallRpc('mark_wall_activity_seen', {});
+    if (error && !isMissingFunctionError(error)) throw new Error(error.message);
   }
 
   async getTraderRating(userId: string): Promise<{ positive: number; total: number }> {

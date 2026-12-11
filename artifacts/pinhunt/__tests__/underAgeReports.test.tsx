@@ -24,6 +24,7 @@ const mockRepo = {
   getCommunityFeed: jest.fn(() => Promise.resolve([] as unknown[])),
   getPostReportSummaries: jest.fn(() => Promise.resolve([] as unknown[])),
   getReportedComments: jest.fn(() => Promise.resolve([] as unknown[])),
+  getReportedWallContent: jest.fn(() => Promise.resolve([] as unknown[])),
   getSuspensions: jest.fn(() => Promise.resolve([] as unknown[])),
   suspendUser: jest.fn(() => Promise.resolve()),
   liftSuspension: jest.fn(() => Promise.resolve()),

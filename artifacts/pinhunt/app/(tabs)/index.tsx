@@ -30,6 +30,7 @@ import { NewPinsStrip } from '@/components/NewPinsStrip';
 import { useProfile } from '@/context/ProfileContext';
 import { useUnreadMessages } from '@/context/UnreadMessagesContext';
 import { useTradesWaiting } from '@/hooks/useTradesWaiting';
+import { useWallActivityUnread } from '@/hooks/useWallActivityUnread';
 import { useSubmissionNotifications } from '@/context/SubmissionNotificationsContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCommunity } from '@/hooks/useCommunity';
@@ -66,6 +67,7 @@ export default function HomeScreen() {
   const { collection } = useCollection();
   const { totalUnread } = useUnreadMessages();
   const { count: tradesWaiting } = useTradesWaiting();
+  const { count: wallActivity } = useWallActivityUnread();
   const { unseenCount } = useSubmissionNotifications();
   const { repo: userRepo } = useCommunity();
   const { pins, ensurePins } = usePinCatalogue();
@@ -113,7 +115,7 @@ export default function HomeScreen() {
     () => selectUpcomingEvents([...curatedEvents, ...pickupPosts.map(communityPostToEvent)]).slice(0, HOME_EVENTS),
     [curatedEvents, pickupPosts],
   );
-  const needsYou = needsYouParts({ trades: tradesWaiting, messages: totalUnread, submissions: unseenCount });
+  const needsYou = needsYouParts({ trades: tradesWaiting, messages: totalUnread, submissions: unseenCount, wall: wallActivity });
 
   if (!user) return <View style={[styles.root, { backgroundColor: colors.homeBackground }]} />;
 

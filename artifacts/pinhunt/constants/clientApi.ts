@@ -16,3 +16,11 @@
 export const CLIENT_API_LEVEL = 2;
 
 export const CLIENT_API_LEVEL_HEADER = 'x-pinhunt-api-level';
+
+/**
+ * Whether this build may write split rows (some copies For Trade, some kept).
+ * Off until #1092 step 2 and the deferred no-split step of migration 119 are
+ * applied; turned on together with CLIENT_API_LEVEL 3. While off, the app
+ * keeps a pin all For Trade or none, which the server accepts.
+ */
+export const PER_COPY_SPLITS = false;

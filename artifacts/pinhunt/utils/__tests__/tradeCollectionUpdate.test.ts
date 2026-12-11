@@ -57,7 +57,7 @@ describe('collectionUpdateRows', () => {
     expect(after.B).toBeUndefined(); // removed
     expect(after.D).toMatchObject({ status: 'owned', quantity: 1 }); // off the ISO
     expect(after.E).toMatchObject({ status: 'owned', quantity: 3 });
-    expect(after.F).toEqual({ pinId: 'F', status: 'owned', quantity: 1, notes: '', dateAdded: NOW });
+    expect(after.F).toEqual({ pinId: 'F', status: 'owned', quantity: 1, owned: 1, forTrade: 0, iso: false, isoNote: null, notes: '', dateAdded: NOW });
     expect(Object.fromEntries(undo)).toEqual({ A: collection.A, B: collection.B, D: collection.D, E: collection.E, F: undefined });
   });
 
@@ -74,6 +74,45 @@ describe('collectionUpdateRows', () => {
     expect(apply).toEqual([['A', expect.objectContaining({ quantity: 2, status: 'for_trade' })]]);
     // Each row reads the way the collection will be by then.
     expect(rows.map(r => r.action)).toEqual(['Keep 1 copy', 'Add to your copies (2 in all)']);
+  });
+});
+
+describe('per-copy trade completion (#1098)', () => {
+  const held = (pinId: string, owned: number, forTrade: number, iso = false, isoNote: string | null = null): CollectionEntry =>
+    ({ pinId, status: forTrade > 0 ? 'for_trade' : 'owned', quantity: owned, owned, forTrade, iso, isoNote, notes: 'n', dateAdded: '2026-01-01T00:00:00Z' });
+
+  it('received Owned + ISO: adds copies and offers "Take off your ISO" as its own ticked row', () => {
+    const collection: CollectionMap = { P: held('P', 2, 0, true, 'upgrade') };
+    const rows = collectionUpdateRows([item('1', 'requested', 'P')], true, collection);
+    expect(rows.map(r => [r.action, r.kind ?? 'copies'])).toEqual([
+      ['Add to your copies (3 in all)', 'copies'],
+      ['Take off your ISO', 'iso'],
+    ]);
+    const both = planCollectionUpdate(rows, all(rows), collection, NOW).apply[0][1];
+    expect(both).toMatchObject({ owned: 3, forTrade: 0, iso: false, isoNote: null, notes: 'n' });
+    // Untick the ISO row to keep hunting an upgrade.
+    const keep = planCollectionUpdate(rows, new Set([rows[0].key]), collection, NOW).apply[0][1];
+    expect(keep).toMatchObject({ owned: 3, iso: true, isoNote: 'upgrade' });
+  });
+
+  it('sent the last copy of an Owned + ISO pin: it stays on the ISO', () => {
+    const collection: CollectionMap = { P: held('P', 1, 0, true) };
+    const rows = collectionUpdateRows([item('1', 'offered', 'P')], true, collection);
+    expect(rows[0].action).toBe('Remove your copies (stays on your ISO)');
+    expect(planCollectionUpdate(rows, all(rows), collection, NOW).apply[0][1]).toMatchObject({ owned: 0, iso: true, status: 'wanted' });
+  });
+
+  it('sent from an all-For-Trade pin: For Trade copies leave, the rest stay For Trade', () => {
+    const collection: CollectionMap = { P: held('P', 3, 3) };
+    const rows = collectionUpdateRows([item('1', 'offered', 'P')], true, collection);
+    expect(rows[0].action).toBe('Keep 2 copies');
+    expect(planCollectionUpdate(rows, all(rows), collection, NOW).apply[0][1]).toMatchObject({ owned: 2, forTrade: 2 });
+  });
+
+  it('received onto an all-For-Trade pin: stays all For Trade while splits are off', () => {
+    const collection: CollectionMap = { P: held('P', 1, 1) };
+    const rows = collectionUpdateRows([item('1', 'requested', 'P', 2)], true, collection);
+    expect(planCollectionUpdate(rows, all(rows), collection, NOW).apply[0][1]).toMatchObject({ owned: 3, forTrade: 3 });
   });
 });
 

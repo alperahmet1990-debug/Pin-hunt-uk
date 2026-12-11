@@ -1,7 +1,8 @@
 # Per-copy inventory (ADR)
 
-Status: option D accepted 11 Dec 2026. Owned + ISO recommended for V1 (see
-the assessment). Source: launch plan section 7. Nothing is applied yet.
+Status: option D accepted 11 Dec 2026. Owned + ISO in V1 approved by the
+maintainer 11 Dec 2026, along with the answers under "Decisions" at the end.
+Source: launch plan section 7. Nothing is applied yet.
 
 ## Context
 
@@ -353,15 +354,18 @@ persisted-state migration, and unlearning "moving to ISO drops copies".
 **Recommendation: support Owned + ISO in V1.** Keep ISO + For Trade on the
 same pin blocked by CHECK. Relaxing it later needs no data change.
 
-## Open questions
+## Decisions (maintainer, 11 Dec 2026)
 
-1. Should ISO + For Trade on one pin (trade the worn copy away, hunt a mint
-   one) be allowed after launch? It needs matching to skip X-for-X.
-2. Should `iso_note` ever be public, on the shared ISO page? The default is
-   no.
-3. For Trade ×N with N > 10: `trade_items.quantity` is capped at 10 (070).
-   Keep the cap?
-4. Should a −1 from an old build on a split row remove a kept copy (as
-   proposed) or a For Trade copy?
-5. Answered: 117 keeps the direct read path for old builds; a deferred step
-   removes it after the minimum version (#1099). Split-writing waits for it.
+These were approved as recommended and replace the former open questions.
+
+1. **Owned + ISO on the same pin: in V1**, as in the assessment above. ISO
+   + For Trade on the same pin stays blocked by CHECK.
+2. **ISO + For Trade on one pin** (trade the worn copy, hunt a mint one): not
+   in V1. Revisit after launch; matching would first need to skip X-for-X.
+3. **`iso_note` stays private.** It never appears on the shared ISO page.
+4. **Keep the 10-per-pin cap** on `trade_items.quantity` (070).
+5. **A −1 from an old build on a split row removes a kept copy**, so the
+   For Trade listing others can see is unchanged.
+6. 117 keeps the direct read path for old builds; a deferred step removes it
+   after the minimum version (#1099, #1136). Split-writing waits for it.
+   117 and 118 were applied on staging and production on 11 Dec.

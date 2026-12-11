@@ -18,6 +18,7 @@
  *     one of the seller's batches. Another source with the same credit text
  *     is never touched.
  *   - seller_items.title / description_text for that seller's listings
+ *     (rows chosen by seller_id; the text match is done here, not in SQL)
  * Market tables (market_listings etc.) hold no seller details; the Browse
  * adapter's per-seller key is in memory only.
  *
@@ -223,15 +224,14 @@ function jobsFor(db: SupabaseClient, seller: SellerRow, username: string): Table
     {
       key: "sellerItems",
       table: "seller_items",
+      // Exact match on seller_id only; the username is found in JS, so no
+      // LIKE wildcard or filter-syntax character in it can widen the match.
       find: async () => {
-        const { data, error } = await db
-          .from("seller_items")
-          .select("id, title, description_text")
-          .eq("seller_id", seller.id)
-          .or(`title.ilike.${JSON.stringify(like)},description_text.ilike.${JSON.stringify(like)}`)
-          .limit(PAGE);
-        check(error, "seller_items");
-        return (data ?? []) as Row[];
+        const rows = await readAll(
+          (from, to) => db.from("seller_items").select("id, seller_id, title, description_text").eq("seller_id", seller.id).order("id").range(from, to),
+          "seller_items",
+        );
+        return rows.filter((r) => r.seller_id === seller.id && (containsUsername(r.title as string, username) || containsUsername(r.description_text as string, username)));
       },
       patch: (row) => scrubFields(row, ["title", "description_text"]),
     },

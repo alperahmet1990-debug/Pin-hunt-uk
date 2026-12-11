@@ -402,6 +402,28 @@ describe("POST /api/ebay/account-deletion", () => {
     expect(h.tables.authorised_sellers[0].platform_username).toBe(anonymisedUsername(SELLER_ID));
   });
 
+  it("seller_items: only the matched seller's rows; %, _ and , in the username don't widen the match", async () => {
+    vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
+    const odd = "pin%_,uk";
+    const tables = seed();
+    tables.authorised_sellers[0].platform_username = odd;
+    tables.authorised_sellers[0].display_name = "Odd Pins";
+    tables.seller_items = [
+      { id: "o1", seller_id: SELLER_ID, title: "Stitch", description_text: `Ships from ${odd} daily` },
+      { id: "o2", seller_id: SELLER_ID, title: "Mickey", description_text: "Ships from pinAB,uk daily" },
+      { id: "o3", seller_id: SELLER_ID, title: "Goofy", description_text: "Ships from pin%_uk daily, or pin,uk" },
+      { id: "o4", seller_id: OTHER_SELLER_ID, title: "Donald", description_text: `Bought from ${odd}` },
+      { id: "o5", seller_id: OTHER_SELLER_ID, title: odd, description_text: null },
+    ];
+    const before = JSON.stringify(tables.seller_items.filter((r) => r.id !== "o1"));
+    const h = harness(tables);
+    const raw = notification("n12", odd);
+    expect((await h.post(raw, signatureHeader(raw))).status).toBe(204);
+    expect(h.tables.seller_items[0].description_text).toBe(`Ships from ${FORMER_SELLER_LABEL} daily`);
+    expect(JSON.stringify(h.tables.seller_items.filter((r) => r.id !== "o1"))).toBe(before);
+    expect(h.db.updates.filter((u) => u.table === "seller_items").map((u) => u.id)).toEqual(["o1"]);
+  });
+
   it("other topics are acknowledged and ignored", async () => {
     vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
     const h = harness(seed());

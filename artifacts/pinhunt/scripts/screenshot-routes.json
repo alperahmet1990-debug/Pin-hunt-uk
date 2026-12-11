@@ -169,12 +169,12 @@
   {
     "name": "pin-community-below-threshold",
     "path": "/pin/dp-002",
-    "scrollTo": "Asking price"
+    "scrollTo": "PRICES"
   },
   {
     "name": "pin-community-three-collectors",
     "path": "/pin/dp-010",
-    "scrollTo": "Asking price"
+    "scrollTo": "PRICES"
   },
   {
     "name": "pin-sold-priced",

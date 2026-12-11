@@ -55,16 +55,22 @@ const NORMALISED_KEYS = [
   "url",
 ].sort();
 
+/** In-memory extras of Vinted rows (never stored: no market_listings column). */
+const VINTED_EXTRA_KEYS = ["buyerProtectionFee", "imageUrl", "originalPrice", "priceCut", "promoted", "sellerKey", "totalWithFee"];
+
 /** Region provenance (#450): only eBay sold rows carry these, always all five. */
 const PROVENANCE_KEYS = ["displayedCurrency", "itemCountry", "locationFilter", "priceIsConverted", "site"];
 
 function expectNoThirdPartyDetail(listings: NormalisedListing[]) {
   for (const l of listings) {
     const keys = Object.keys(l).sort();
-    const expected = l.sourceId.includes("_sold") ? [...NORMALISED_KEYS, ...PROVENANCE_KEYS].sort() : NORMALISED_KEYS;
+    const expected = l.sourceId.includes("_sold")
+      ? [...NORMALISED_KEYS, ...PROVENANCE_KEYS].sort()
+      : l.sourceId.includes("vinted") ? [...NORMALISED_KEYS, ...VINTED_EXTRA_KEYS].sort() : NORMALISED_KEYS;
     expect(keys).toEqual(expected);
   }
-  const text = JSON.stringify(listings);
+  // Values only: the in-memory key name "sellerKey" is not seller detail.
+  const text = JSON.stringify(listings.map(l => Object.values(l)));
   expect(text).not.toMatch(/SENTINEL|ebayimg|images\.|photo|seller|feedback|London/i);
 }
 
@@ -293,7 +299,8 @@ describe("soldgraph Vinted active adapter", () => {
     expect(adapter).toMatchObject({ sourceId: "soldgraph:vinted_gb_active", evidenceType: "active", currency: "GBP" });
     const res = await adapter.search("Disney Stitch pin");
     const url = new URL(h.urls[0]);
-    expect(url.pathname).toBe("/v1/vinted/search");
+    expect(url.pathname).toBe("/v1/vinted/listings");
+    expect(url.searchParams.has("count")).toBe(false);
     expect(url.searchParams.get("country")).toBe("uk");
     expect(res.rejected).toEqual({ not_active: 2, currency_mismatch: 1 });
     expect(res.listings).toEqual([
@@ -312,6 +319,14 @@ describe("soldgraph Vinted active adapter", () => {
         medianExcludingBestOffer: null,
         url: "https://www.vinted.co.uk/items/4001-disney-stitch-pin",
         condition: "Very good",
+        sellerKey: null,
+        buyerProtectionFee: null,
+        // The older fixture's total_item_price is read as the total with fee.
+        totalWithFee: 6.99,
+        originalPrice: null,
+        priceCut: null,
+        imageUrl: null,
+        promoted: null,
       },
       expect.objectContaining({ externalId: "4004", price: null, shipping: null }),
     ]);

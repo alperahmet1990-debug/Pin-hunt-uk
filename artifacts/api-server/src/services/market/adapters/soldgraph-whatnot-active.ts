@@ -10,8 +10,12 @@ import { buildEnglishQueries } from "../queries";
 import { cleanExternalId, cleanText, parseBool, pick, rowPrices, safeListingUrl, type RawRow } from "./normalise";
 import { SOLDGRAPH_DEFAULT_MAX_QUERIES, createSoldgraphAdapter, type RowContext } from "./soldgraph-common";
 
-/** Provisional route name; confirm against a recorded response (SG-08). */
-export const SOLDGRAPH_WHATNOT_ROUTE = "whatnot/search";
+/**
+ * Documented route (19h §1, docs read 11 Dec 2026); the earlier provisional
+ * "whatnot/search" does not exist. Mapping is otherwise unchanged and the
+ * source stays disabled (049) and behind MARKET_SOURCES_ENABLED_ACTIVE.
+ */
+export const SOLDGRAPH_WHATNOT_ROUTE = "whatnot/listings";
 
 export const WHATNOT_HOSTS = ["whatnot.com"] as const;
 

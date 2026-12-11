@@ -19,6 +19,7 @@ export * from "./active-analyse";
 export * from "./sg-active";
 export * from "./budget";
 export * from "./calibrate";
+export * from "./preflight";
 export * from "./rounding";
 export { searchItemSummariesRaw, ebayConfigured } from "../../ebay";
 export { fixtureSample } from "./fixture";

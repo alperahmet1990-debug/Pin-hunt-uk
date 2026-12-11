@@ -18,6 +18,8 @@
  *   node scripts/valuation-experiment/experiment.mjs active-analyse --sample … --out … --sold ~/PinHunt-Private/valx
  *   node scripts/valuation-experiment/experiment.mjs active-calibrate --sample … --out … --sold ~/PinHunt-Private/valx
  *        (sold ÷ asking per market and source; reports only, the 15% default is not changed)
+ *   node scripts/valuation-experiment/experiment.mjs preflight --sample … --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx [--max-credits N] [--uk-sold]
+ *        (offline readiness list: plan file, sample hash, validation template, ledger, usage.json age, key presence, max-credits)
  *   node scripts/valuation-experiment/experiment.mjs budget-proposal --out … --sold ~/PinHunt-Private/valx [--target production]
  *        (writes budget-proposal.<target>.sql in --out; applies nothing)
  *
@@ -36,7 +38,7 @@
  * crash-safe ledger in --out, which must be outside the repository. Keys are
  * never printed.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -612,6 +614,52 @@ async function main() {
       if (provider(o) !== "soldgraph") fail("active-calibrate supports --provider soldgraph only");
       if (!o.values.sold) fail("active-calibrate needs --sold <the sold experiment folder>");
       return sgActiveAnalyse(o, core, out, sample, seed, { calibrateOnly: true });
+    }
+    case "preflight": {
+      // Offline: reads the sample, --out files and usage.json; sends nothing, writes nothing.
+      const out = expandHome(o.values.out);
+      if (!out) fail("--out <the active run folder> is required");
+      const samplePath = expandHome(o.values.sample);
+      if (!samplePath) fail("--sample <sample.json> is required");
+      const sampleBytes = fs.readFileSync(samplePath);
+      const sample = JSON.parse(sampleBytes.toString("utf8"));
+      const plan = core.planSoldgraphActive(sample.pins, { seed, ukSold: o.flags.has("uk-sold") });
+      const exists = fs.existsSync(out);
+      const planFiles = ["plan-preview.json", "plan.json"].filter((f) => exists && fs.existsSync(path.join(out, f))).map((name) => {
+        try {
+          return { name, keys: readJson(path.join(out, name)).calls.map((c) => c.key) };
+        } catch {
+          return { name, keys: null };
+        }
+      });
+      const ledgerFile = path.join(out, LEDGER);
+      const ledgerExists = exists && fs.existsSync(ledgerFile);
+      // Read-only: parse the ledger text (FileLedger may repair a torn last line, which is a write).
+      const state = new core.MemoryLedger(ledgerExists ? core.parseLedger(fs.readFileSync(ledgerFile, "utf8")) : []).state;
+      const usageFile = exists && fs.existsSync(path.join(out, "usage.json")) ? path.join(out, "usage.json") : null;
+      const soldDir = o.values.sold ? expandHome(o.values.sold) : null;
+      const maxCredits = o.values["max-credits"] !== undefined && /^\d+$/.test(o.values["max-credits"]) ? Number(o.values["max-credits"]) : null;
+      const r = core.sgPreflight({
+        now: Date.now(),
+        out: { path: out, exists, insideRepo: insideRepo(out), mode: exists ? fs.statSync(out).mode : null },
+        sample: { path: samplePath, sha256: createHash("sha256").update(sampleBytes).digest("hex"), pins: sample.pins.length, source: sample.source },
+        plan,
+        planFiles,
+        ledger: { exists: ledgerExists, spent: state.spent, unconfirmed: state.unconfirmed.size, results: state.results.size, toSend: core.remainingCalls(plan, state, false).length },
+        usage: { snapshot: usageFile ? readJson(usageFile) : null, file: usageFile },
+        apiKeyPresent: Boolean(process.env.SOLDGRAPH_API_KEY),
+        maxCredits,
+        sold: soldDir ? {
+          path: soldDir,
+          plan: fs.existsSync(path.join(soldDir, "plan.json")),
+          ledger: fs.existsSync(path.join(soldDir, LEDGER)),
+          judgements: fs.existsSync(path.join(soldDir, "validation-results.csv")) ? "validation-results.csv"
+            : fs.existsSync(path.join(soldDir, "validation.csv")) ? "validation.csv drawn, not judged yet (no validation-results.csv)" : null,
+        } : null,
+      });
+      for (const l of core.formatPreflight(r)) say(l);
+      if (r.checks.some((c) => c.status === "fail")) process.exitCode = 2;
+      return;
     }
     case "active-purge": {
       // eBay's licence allows only temporary copies of listing data: delete it once the analysis is done.

@@ -134,6 +134,22 @@ describe("experiment.mjs", () => {
     fs.rmSync(out, { recursive: true, force: true });
   }, 60_000);
 
+  it("preflight lists every readiness check offline, never prints the key, and writes nothing", () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "valx-pf-test-"));
+    const sample = path.join(out, "sample.json");
+    fs.writeFileSync(sample, JSON.stringify({ version: 1, seed: "t", createdAt: new Date().toISOString(), source: "staging", pins: [] }));
+    const before = fs.readdirSync(out).sort();
+    const r = runCli(["preflight", "--sample", sample, "--out", out], { SOLDGRAPH_API_KEY: "sg-test-secret-value" });
+    expect(r.status).toBe(2);
+    for (const check of ["--out folder", "sample", "plan", "plan file", "validation template", "ledger", "usage.json", "SOLDGRAPH_API_KEY", "--max-credits", "sold experiment"]) {
+      expect(r.stdout).toContain(` ${check}`);
+    }
+    expect(r.stdout).toMatch(/SOLDGRAPH_API_KEY: present \(not shown\)/);
+    expect(r.stdout + r.stderr).not.toContain("sg-test-secret-value");
+    expect(fs.readdirSync(out).sort()).toEqual(before);
+    fs.rmSync(out, { recursive: true, force: true });
+  }, 60_000);
+
   it("budget-proposal writes a prepared SQL file only, and refuses without usage", () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), "valx-bp-test-"));
     expect(runCli(["budget-proposal", "--out", out]).status).toBe(1);

@@ -202,3 +202,53 @@ three separate, guarded, re-runnable sections: (a) #1131's credits, (b) this
 experiment's credits, (c) a PROPOSED `provider_budgets` limit for 2026-12 and
 2027-01 (used + requests left, from usage.json minus ledger spend since).
 Nothing is applied.
+
+**Expected credits** (every fallback weighted by the observed fallback rate):
+≈ 1,367 without `--uk-sold`, ≈ 1,551 with it. Worst case stays the approval
+figure (1,623 / 1,807).
+
+### 9a. Preflight (offline)
+
+```
+node scripts/valuation-experiment/experiment.mjs preflight --sample ~/PinHunt-Private/valx/sample.json \
+     --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx [--max-credits 1623] [--uk-sold]
+```
+
+One list of every readiness check, with OK / WARN / FAIL: the `--out` folder
+(outside the repo, mode 700), the sample (pin count, source, SHA-256), the
+plan and its worst case against the 2,500 ceiling, `plan-preview.json` /
+`plan.json` built from the same sample, seed and `--uk-sold` setting, the
+validation page template (rendered from fixture rows: pin and listing images,
+accepted and rejected), the ledger (spent, unconfirmed), `usage.json` age
+(< 60 min) and requests left, `SOLDGRAPH_API_KEY` presence (never its value),
+`--max-credits` and the sold folder. It then prints what `active-run`'s own
+gate would still refuse on, apart from `--execute` and `--approved-by`.
+Sends nothing and writes nothing; exit code 2 while any check fails.
+
+### 9b. Offer-discount calibration (offline)
+
+```
+node scripts/valuation-experiment/experiment.mjs active-calibrate --sample … --out ~/PinHunt-Private/valx-sg-active --sold ~/PinHunt-Private/valx
+```
+
+For each pin + market with BOTH a validated sold value from #1131 (listings
+judged wrong in `validation-results.csv` removed, medium/high confidence) and
+an asking estimate from the active run, the ratio sold ÷ asking, where asking
+is the engine's figure before the discount (n = 2 mean, n ≥ 3 median, trimmed,
+one per seller). Reported per market × source (eBay, Vinted) and per market:
+n, median ratio, IQR, implied discount (1 − median) and a distribution-free
+95% CI. A change from 15% is suggested only when n ≥ 15 in that group and the
+CI excludes 15%; nothing changes the default (asking-config.ts). Also part of
+`active-analyse` (`active-calibration.md` / `.json`, aggregates only).
+
+### 9c. Retention and display
+
+Soldgraph sets no retention limit or deletion rule for active listings or
+asking-price history (confirmed 11 Dec 2026). Migration 121 seeds the eBay
+active sources with `retention_days` NULL and sets the Vinted active rows to
+NULL. That covers what Soldgraph allows. eBay's and Vinted's own terms are a
+separate question, and Soldgraph's answer does not settle them. Asking
+estimates and ranges always name their sources ("Listed on eBay UK",
+"Listed on Vinted FR") with counts. The individual listings behind them,
+with links to the original listing, are returned only when
+`MARKET_COMPS_PUBLIC_ENABLED` is `true` (default off).

@@ -9,7 +9,7 @@
  *   2. source-controls.ts doesn't disable it for that stage
  *      (MARKET_SOURCES_DISABLED_{INGEST,VALUATION,DISPLAY}).
  * Its market_sources row must also be enabled for the refresh to search it
- * (migration 118 seeds the eBay active rows disabled). Nothing here turns a
+ * (migration 121 seeds the eBay active rows disabled). Nothing here turns a
  * source on by itself.
  *
  * Sold sources and every other provider are unchanged: only the

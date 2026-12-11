@@ -45,11 +45,11 @@ export interface MarketValuationSourceSummary {
   high?: number;
 }
 
-/** Valuation basis (118): sold, legacy blend, asking estimate / indicative, none. */
+/** Valuation basis (121): sold, legacy blend, asking estimate / indicative, none. */
 export type MarketValuationBasis = 'sold' | 'listings' | 'asking_estimate' | 'asking_indicative' | 'none';
 export type MarketDiscountPolicy = 'all' | 'best_offer_only';
 
-/** One provenance entry (118): which source, marketplace and market, sold or asking, how many, how fresh. */
+/** One provenance entry (121): which source, marketplace and market, sold or asking, how many, how fresh. */
 export interface MarketEvidenceSource {
   sourceId: string;
   marketplace: string;
@@ -75,7 +75,7 @@ export interface MarketValuation {
   sources: MarketValuationSource[];
   /** Present only when read with `withSummaries` (055 applied). */
   sourceSummaries?: MarketValuationSourceSummary[];
-  /** Provenance (118); present only when read with `withProvenance` and the columns exist. */
+  /** Provenance (121); present only when read with `withProvenance` and the columns exist. */
   basis?: MarketValuationBasis;
   nSupporting?: number;
   offerDiscount?: number;
@@ -94,7 +94,7 @@ export const MARKET_VALUATION_COLUMNS =
 /** MARKET_VALUATION_COLUMNS plus the 055 per-source summaries. */
 export const MARKET_VALUATION_COLUMNS_WITH_SUMMARIES = `${MARKET_VALUATION_COLUMNS}, source_summaries`;
 
-/** Plus the 118 provenance columns. */
+/** Plus the 121 provenance columns. */
 export const MARKET_VALUATION_COLUMNS_WITH_PROVENANCE =
   `${MARKET_VALUATION_COLUMNS_WITH_SUMMARIES}, basis, n_supporting, offer_discount, discount_policy, evidence_sources, evidence_refreshed_at`;
 
@@ -171,7 +171,7 @@ function mapEvidenceSources(v: unknown): MarketEvidenceSource[] {
   return out;
 }
 
-/** The 118 fields of a row, only those present. */
+/** The 121 fields of a row, only those present. */
 function mapProvenance(row: Record<string, unknown>): Partial<MarketValuation> {
   const out: Partial<MarketValuation> = {};
   if (BASES.includes(row.basis as MarketValuationBasis)) out.basis = row.basis as MarketValuationBasis;
@@ -222,7 +222,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * (migration 049 not applied: PostgREST 42P01 / PGRST205). Other errors throw.
  * `withSummaries` also reads source_summaries (055); if that column does not
  * exist yet (42703), it reads again without it. `withProvenance` also
- * reads the 118 columns (and implies withSummaries); before 118 is applied
+ * reads the 121 columns (and implies withSummaries); before 121 is applied
  * it falls back the same way, so the result is backwards-compatible.
  */
 export async function getMarketValuations(

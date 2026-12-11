@@ -23,7 +23,7 @@
  *     (MARKET_SOURCES_DISABLED_VALUATION, RIGHTS.md §3a) are left out;
  *   - each value carries per-source summaries (count, latest date, median,
  *     asking range), one per source id. Derived figures only;
- *   - provenance (migration 118, backwards-compatible: absent fields are
+ *   - provenance (migration 121, backwards-compatible: absent fields are
  *     derived or null): the stored `basis` (sold | listings | asking_estimate
  *     | asking_indicative | none; older rows: from the counts), nSupporting,
  *     offerDiscount, discountPolicy, evidenceSources, evidenceRefreshedAt,
@@ -178,7 +178,7 @@ export function confidenceLabel(basis: ValuationBasis, band: string): Confidence
   return band === "high" ? "sold_high" : band === "medium" ? "sold_medium" : "sold_low";
 }
 
-/** The stored basis when it is a known value (118), else the one the counts imply (older rows). */
+/** The stored basis when it is a known value (121), else the one the counts imply (older rows). */
 export function basisOf(v: Pick<MarketValuation, "basis" | "soldCount" | "activeCount">): ValuationBasis {
   return v.basis && (VALUATION_BASES as readonly string[]).includes(v.basis) ? v.basis : basisForCounts(v.soldCount, v.activeCount);
 }

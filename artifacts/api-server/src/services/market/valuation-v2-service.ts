@@ -315,7 +315,7 @@ export interface MarketValuationRow {
   sources: Array<{ source_id: string; count: number; latest_date: string }>;
   /** Derived per-source figures (055 CHECK limits the keys). */
   source_summaries: ValuationSourceSummary[];
-  /** Provenance (118). Not written when the columns don't exist yet (saveMarketValuations). */
+  /** Provenance (121). Not written when the columns don't exist yet (saveMarketValuations). */
   basis: MarketValuationV2["basis"];
   n_supporting: number;
   offer_discount: number | null;
@@ -364,7 +364,7 @@ export function toMarketValuationRow(pinUuid: string, v: MarketValuationV2, calc
     n_supporting: v.nSupporting,
     offer_discount: v.offerDiscount,
     discount_policy: v.discountPolicy,
-    // Rebuilt key by key: 118's CHECK allows only these keys.
+    // Rebuilt key by key: 121's CHECK allows only these keys.
     evidence_sources: v.evidenceSources.map(e => ({
       source_id: e.sourceId,
       marketplace: e.marketplace,
@@ -406,17 +406,17 @@ export function toHistoryRow(row: MarketValuationRow): MarketValuationHistoryRow
   };
 }
 
-/** The 118 provenance columns, so they can be left out before 118 is applied. */
+/** The 121 provenance columns, so they can be left out before 121 is applied. */
 export const PROVENANCE_COLUMNS = ["basis", "n_supporting", "offer_discount", "discount_policy", "evidence_sources", "evidence_refreshed_at"] as const;
 
-/** A row without the 118 columns (the shape 049/055 accept). */
+/** A row without the 121 columns (the shape 049/055 accept). */
 export function withoutProvenance<T extends object>(row: T): Omit<T, (typeof PROVENANCE_COLUMNS)[number]> {
   const out = { ...row } as Record<string, unknown>;
   for (const c of PROVENANCE_COLUMNS) delete out[c];
   return out as Omit<T, (typeof PROVENANCE_COLUMNS)[number]>;
 }
 
-/** PostgREST / Postgres "column does not exist" (before 118 is applied). */
+/** PostgREST / Postgres "column does not exist" (before 121 is applied). */
 export function isMissingColumnError(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code;
   return code === "42703" || code === "PGRST204";
@@ -430,7 +430,7 @@ export function isMissingColumnError(err: unknown): boolean {
  */
 export async function saveMarketValuations(db: SupabaseClient, rows: MarketValuationRow[]): Promise<void> {
   if (rows.length === 0) return;
-  // Provenance columns (118) are written when they exist; before 118 is
+  // Provenance columns (121) are written when they exist; before 121 is
   // applied the same rows are saved without them (nothing else changes).
   let history = await db.from("market_valuation_history").insert(rows.map(toHistoryRow));
   if (history.error && isMissingColumnError(history.error)) {

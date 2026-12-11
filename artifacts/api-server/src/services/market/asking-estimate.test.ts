@@ -170,14 +170,14 @@ describe("provenance on stored rows and the read route", () => {
     price, currency: "GBP", soldDate: null, bestOfferAccepted: null, matchScore: 90, seenAt: "2026-12-09T10:00:00Z", externalId: id,
   });
 
-  it("writes basis, n_supporting, discount, policy and evidence_sources with the 118-allowed keys only", () => {
+  it("writes basis, n_supporting, discount, policy and evidence_sources with the 121-allowed keys only", () => {
     const v = computeMarketValuation("UK", [live(10, "a"), live(14, "b")], { now: NOW, env: {} });
     const row = toMarketValuationRow("00000000-0000-4000-8000-000000000001", v, NOW);
     expect(row).toMatchObject({ basis: "asking_estimate", n_supporting: 2, offer_discount: 0.15, discount_policy: "all", evidence_refreshed_at: "2026-12-09T10:00:00.000Z" });
     expect(row.evidence_sources).toEqual([{ source_id: "ebay_browse:ebay_gb_active", marketplace: "ebay", market: "UK", evidence_type: "asking", count: 2, newest_observed_at: "2026-12-09" }]);
   });
 
-  it("saves without the 118 columns when they don't exist yet", async () => {
+  it("saves without the 121 columns when they don't exist yet", async () => {
     const writes: Array<{ table: string; keys: string[] }> = [];
     let first = true;
     const table = (name: string) => ({

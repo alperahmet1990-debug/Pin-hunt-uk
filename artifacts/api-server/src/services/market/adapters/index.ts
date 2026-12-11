@@ -24,7 +24,7 @@ export function defaultAdapters(deps: DefaultAdapterDeps): MarketplaceAdapter[] 
     createSoldgraphEbaySoldAdapter(deps.soldgraph, { country: "uk" }),
     createSoldgraphEbaySoldAdapter(deps.soldgraph, { country: "fr" }),
     createSoldgraphEbaySoldAdapter(deps.soldgraph, { country: "us" }),
-    // Soldgraph eBay active (asking prices): rows seeded disabled (118) and
+    // Soldgraph eBay active (asking prices): rows seeded disabled (121) and
     // gated by MARKET_SOURCES_ENABLED_ACTIVE (active-sources.ts).
     createSoldgraphEbayActiveAdapter(deps.soldgraph, { country: "uk" }),
     createSoldgraphEbayActiveAdapter(deps.soldgraph, { country: "fr" }),

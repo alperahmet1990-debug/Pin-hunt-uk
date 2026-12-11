@@ -34,12 +34,12 @@ const ALL_049_SOURCES: MarketSourceSetting[] = [
 const ON = { SOLDGRAPH_ENABLED: "true", MARKET_SOURCES_ENABLED_ACTIVE: "soldgraph:*" } as NodeJS.ProcessEnv;
 /** Kill switch on, no active opt-in: the default. */
 const ON_NO_OPT_IN = { SOLDGRAPH_ENABLED: "true" } as NodeJS.ProcessEnv;
-/** Soldgraph eBay active sources (seeded disabled by 118). */
+/** Soldgraph eBay active sources (seeded disabled by 121). */
 const EBAY_ACTIVE_IDS = ["soldgraph:ebay_gb_active", "soldgraph:ebay_fr_active", "soldgraph:ebay_us_active"];
 const OFF = { SOLDGRAPH_ENABLED: "" } as NodeJS.ProcessEnv;
 
 describe("default adapters", () => {
-  it("use exactly the market_sources ids seeded by 049, plus US Browse (098) and the eBay active ids (118)", () => {
+  it("use exactly the market_sources ids seeded by 049, plus US Browse (098) and the eBay active ids (121)", () => {
     const ids = defaultAdapters({ soldgraph: noCallClient }).map(a => a.sourceId);
     expect(ids.filter(id => id !== "ebay_browse:ebay_us_active" && !EBAY_ACTIVE_IDS.includes(id)).sort()).toEqual(
       ALL_049_SOURCES.map(s => s.id).sort(),

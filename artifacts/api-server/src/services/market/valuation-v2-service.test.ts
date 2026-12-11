@@ -273,7 +273,7 @@ describe("stored evidence and market_valuations writes", () => {
         { source_id: "c:d", provider: "c", evidence_type: "active", count: 3, latest_date: "2026-10-02", median: 11, low: 9, high: 14 },
       ],
     }, NOW);
-    // 049 + 055 columns plus the 118 provenance columns (left out before 118 is applied).
+    // 049 + 055 columns plus the 121 provenance columns (left out before 121 is applied).
     expect(Object.keys(row).sort()).toEqual([
       "active_count", "basis", "calculated_at", "confidence_band", "confidence_score", "currency", "discount_policy",
       "evidence_refreshed_at", "evidence_sources", "expires_at", "fair", "high", "low", "market", "method_version",

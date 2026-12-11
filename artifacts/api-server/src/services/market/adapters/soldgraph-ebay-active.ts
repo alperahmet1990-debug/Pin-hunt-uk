@@ -26,7 +26,7 @@
  * The username itself is never stored, logged or returned.
  *
  * Source ids: soldgraph:ebay_gb_active, soldgraph:ebay_us_active,
- * soldgraph:ebay_fr_active. They are seeded DISABLED (migration 118) and are
+ * soldgraph:ebay_fr_active. They are seeded DISABLED (migration 121) and are
  * also gated by MARKET_SOURCES_ENABLED_ACTIVE (asking-config.ts) until
  * Soldgraph confirms storage and derived-value rights in writing.
  */

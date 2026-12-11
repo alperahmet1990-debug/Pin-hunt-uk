@@ -81,7 +81,7 @@
  *   - Low/High = min/max of the figures from 4 listings. Fair is still capped
  *     at Soldgraph's median_excluding_best_offer +15% when one was reported.
  * Every result records basis, n_supporting, offer_discount, discount_policy,
- * evidence_sources and evidence_refreshed_at (migration 118).
+ * evidence_sources and evidence_refreshed_at (migration 121).
  * The v2.1 blend of a few asking rows into 1–2 sales (basis "listings",
  * legacy) also only uses allow-listed asking sources.
  *
@@ -324,15 +324,15 @@ export interface MarketValuationV2 {
   sources: ValuationSourceAttribution[];
   /** One derived summary per source id (never merged across sources). */
   sourceSummaries: ValuationSourceSummary[];
-  /** Independent sales / listings behind the figures, after de-duplication and outliers (118). */
+  /** Independent sales / listings behind the figures, after de-duplication and outliers (121). */
   nSupporting: number;
-  /** Offer discount applied (asking_estimate only), e.g. 0.15; null otherwise (118). */
+  /** Offer discount applied (asking_estimate only), e.g. 0.15; null otherwise (121). */
   offerDiscount: number | null;
-  /** Discount policy used (asking_estimate only); null otherwise (118). */
+  /** Discount policy used (asking_estimate only); null otherwise (121). */
   discountPolicy: DiscountPolicy | null;
-  /** Provenance of the rows behind the figures, one entry per source (118). */
+  /** Provenance of the rows behind the figures, one entry per source (121). */
   evidenceSources: EvidenceSource[];
-  /** Newest sold / last-seen time among the rows behind the figures (ISO); null when none (118). */
+  /** Newest sold / last-seen time among the rows behind the figures (ISO); null when none (121). */
   evidenceRefreshedAt: string | null;
   /** asking_indicative: the asking figure shown as "listed at" (never stored as a value). */
   indicativeAsking?: number | null;

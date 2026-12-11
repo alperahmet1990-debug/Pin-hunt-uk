@@ -46,6 +46,7 @@ describe("POST market-value/refresh controls", () => {
   beforeEach(() => {
     resetRefreshLimits();
     vi.stubEnv("MARKET_VALUE_REFRESH_ENABLED", "true");
+    vi.stubEnv("MARKET_ASKING_RANGE_ENABLED", "true"); // pending licence clarification: v1 estimate shown only with this
     svc.getMarketValueForPin.mockReset().mockResolvedValue(result(hoursAgo(48)));
     svc.refreshMarketValueForPin.mockReset().mockResolvedValue(result(new Date().toISOString()));
     svc.ebayConfigured.mockReturnValue(true);

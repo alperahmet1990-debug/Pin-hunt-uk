@@ -43,6 +43,11 @@
  *   published-markets list, which stay rules for sold values. Reads stored
  *   rows with the service role (market_listings has no client grants) after
  *   the pin is resolved as the caller sees it; only derived figures leave.
+ *   Pending licence clarification (RIGHTS.md §3a): off unless
+ *   MARKET_ASKING_RANGE_ENABLED is exactly "true". Off answers 200
+ *   { pinId, asking: [] } without reading anything, which the app treats as
+ *   "no range" (no error, and no fallback to the v1 eBay estimate). On, only
+ *   sources enabled for 'display' (MARKET_SOURCES_DISABLED_DISPLAY) count.
  */
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -58,7 +63,7 @@ import {
 import { valuationV2Enabled } from "../services/market/valuation-v2-service";
 import { basisForCounts, primaryMarket, providerOf, type ValuationBasis } from "../services/market/valuation-v2";
 import { isRegionVerifiedMethod, meetsMinBand, publishedMarkets } from "../services/market/publication";
-import { askingRangesForPin } from "../services/market/asking";
+import { askingRangeEnabled, askingRangesForPin } from "../services/market/asking";
 import { createRateLimiter, type RateLimiter } from "../services/market/price-request/rate-limit";
 
 const router: IRouter = Router();
@@ -301,6 +306,12 @@ router.get("/pins/:pinId/asking-prices", requireUser, async (req: AuthedRequest,
   const pinhuntId = String(req.params.pinId);
   if (!PIN_ID_RE.test(pinhuntId)) {
     res.status(404).json({ error: "Pin not found" });
+    return;
+  }
+  // Flag off: an empty answer, not an error. The app then shows no asking
+  // row and doesn't fall back to the older v1 estimate (useAskingPrices).
+  if (!askingRangeEnabled()) {
+    res.json({ pinId: pinhuntId, asking: [] });
     return;
   }
   const service = askingServiceClient();

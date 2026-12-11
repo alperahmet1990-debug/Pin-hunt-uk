@@ -49,6 +49,7 @@ import { tabScreenBottomPad } from '@/utils/tabBarSpace';
 import { formatDayMonth } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { PolkaDots } from '@/components/PolkaDots';
+import { copiesOf, isOnIso } from '@/utils/holding';
 
 type Colors = ReturnType<typeof useColors>;
 type IconName = React.ComponentProps<typeof Feather>['name'];
@@ -88,7 +89,7 @@ export default function HomeScreen() {
     return () => { cancelled = true; };
   }, [userRepo, user?.id]);
 
-  // Counting rules unchanged: Total pins = owned + for trade; ISO = wanted.
+  // Total pins = unique pins held (owned + for trade); ISO includes Owned + ISO.
   const entries = Object.values(collection);
   const owned = useMemo(
     () => Object.values(collection).filter(entry => entry.status === 'owned' || entry.status === 'for_trade')
@@ -96,8 +97,9 @@ export default function HomeScreen() {
     [collection],
   );
   const ownedCount = owned.length;
+  const copyCount = owned.reduce((sum, entry) => sum + copiesOf(entry), 0);
   const tradeCount = entries.filter(entry => entry.status === 'for_trade').length;
-  const isoCount = entries.filter(entry => entry.status === 'wanted').length;
+  const isoCount = entries.filter(isOnIso).length;
 
   // Up to three of the collector's newest pins for the Total pins tile.
   const byId = useMemo(() => new Map(pins.map(pin => [pin.id, pin])), [pins]);
@@ -146,7 +148,7 @@ export default function HomeScreen() {
           testID="home-stat-total"
           value={ownedCount}
           label="Total pins"
-          a11y={`${ownedCount} total pins. Open your collection`}
+          a11y={`${ownedCount} total pins${copyCount > ownedCount ? `, ${copyCount} copies` : ''}. Open your collection`}
           onPress={() => router.push({ pathname: '/(tabs)/collection', params: { tab: 'all' } })}
           bg={colors.homeSurface} line={colors.homeLine} labelColor={colors.homeMuted} colors={colors}
           art={<View style={styles.thumbs}>

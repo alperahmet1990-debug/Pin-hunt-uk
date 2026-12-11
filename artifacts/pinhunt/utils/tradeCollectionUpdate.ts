@@ -2,11 +2,11 @@
  * "Update your collection?" after a trade completes (WP1 step 3).
  *
  * Built from the agreed pins (migration 070) and the collector's collection:
- *   - Pins they sent: take one copy off per pin sent, or remove the pin when
- *     that was their last copy. A pin they still hold keeps its status (more
- *     copies For Trade stay For Trade).
+ *   - Pins they sent: For Trade copies leave first, then kept ones; the pin
+ *     leaves when that was the last copy (an Owned + ISO pin stays on the ISO).
  *   - Pins they received: mark Owned, or add the copies to a pin they
- *     already hold. A received pin that was on their ISO comes off it.
+ *     already hold (never as For Trade copies). An ISO-only pin comes off the
+ *     ISO; an Owned + ISO pin gets a separate "Take off your ISO" row (#1098).
  *
  * Rows are applied in order on a working copy, so a pin on both sides, or
  * the same pin twice, ends up right. The result is one restoreEntries call,
@@ -15,6 +15,9 @@
 import type { TradeItem } from '@workspace/pin-repository';
 import type { CollectionEntry, CollectionMap } from '@/types/collection';
 import { sideFor, type TradeSide } from '@/utils/tradeItems';
+import {
+  MAX_COPIES, entryFromHolding, holdingOf, holdsSomething, isHeld, withoutSplit, type Holding,
+} from '@/utils/holding';
 
 export interface CollectionUpdateRow {
   key: string;
@@ -24,34 +27,59 @@ export interface CollectionUpdateRow {
   quantity: number;
   /** What ticking it does, e.g. "Remove from your collection". */
   action: string;
+  /**
+   * 'iso': the separate "Take off your ISO" row for a received pin that was
+   * Owned + ISO. Untick it to keep hunting an upgrade (#1098).
+   */
+  kind?: 'copies' | 'iso';
 }
 
-const held = (e?: CollectionEntry) => e?.status === 'owned' || e?.status === 'for_trade';
+type RowInput = { side: TradeSide; quantity: number; kind?: 'copies' | 'iso' };
+const copiesWord = (n: number) => `${n} ${n === 1 ? 'copy' : 'copies'}`;
 
-function describe(row: { side: TradeSide; quantity: number }, entry: CollectionEntry | undefined): string | null {
+/** The holding after sending copies: For Trade copies leave first, then kept ones. */
+function afterSend(h: Holding, quantity: number): Holding {
+  const owned = Math.max(0, h.owned - quantity);
+  const forTrade = Math.max(0, Math.min(owned, h.forTrade - quantity));
+  return { ...h, owned, forTrade };
+}
+
+/** The holding after receiving copies. A trade never adds For Trade copies. */
+function afterReceive(h: Holding | null, quantity: number): Holding {
+  if (!h || !isHeld(h)) return { owned: quantity, forTrade: 0, iso: false, isoNote: null };
+  // Keeps an Owned + ISO pin on the ISO; the separate 'iso' row takes it off.
+  // With splits off, an all-For-Trade pin stays all For Trade.
+  return withoutSplit({ ...h, owned: Math.min(MAX_COPIES, h.owned + quantity) });
+}
+
+function describe(row: RowInput, entry: CollectionEntry | undefined): string | null {
+  const h = holdingOf(entry);
+  if (row.kind === 'iso') return 'Take off your ISO';
   if (row.side === 'give') {
-    if (!held(entry)) return null; // Nothing to take off.
-    const left = (entry!.quantity ?? 1) - row.quantity;
-    return left >= 1 ? `Keep ${left} ${left === 1 ? 'copy' : 'copies'}` : 'Remove from your collection';
+    if (!isHeld(h)) return null; // Nothing to take off.
+    const after = afterSend(h!, row.quantity);
+    if (after.owned === 0) return h!.iso ? 'Remove your copies (stays on your ISO)' : 'Remove from your collection';
+    const split = after.forTrade > 0 && after.forTrade < after.owned;
+    return split ? `Keep ${after.owned}, ${after.forTrade} for trade` : `Keep ${copiesWord(after.owned)}`;
   }
-  if (held(entry)) {
-    const total = (entry!.quantity ?? 1) + row.quantity;
-    return `Add to your copies (${total} in all)`;
-  }
-  return entry?.status === 'wanted' ? 'Mark Owned and take off your ISO' : 'Mark Owned';
+  if (isHeld(h)) return `Add to your copies (${Math.min(MAX_COPIES, h!.owned + row.quantity)} in all)`;
+  return h?.iso ? 'Mark Owned and take off your ISO' : 'Mark Owned';
 }
 
 /** One row's effect on an entry, or undefined when the pin leaves the collection. */
 function applyRow(
-  row: { pinhuntId: string; side: TradeSide; quantity: number }, entry: CollectionEntry | undefined, now: string,
+  row: { pinhuntId: string; side: TradeSide; quantity: number; kind?: 'copies' | 'iso' },
+  entry: CollectionEntry | undefined,
+  now: string,
 ): CollectionEntry | undefined {
-  if (row.side === 'give') {
-    if (!held(entry)) return entry;
-    const left = (entry!.quantity ?? 1) - row.quantity;
-    return left >= 1 ? { ...entry!, quantity: left } : undefined;
-  }
-  if (held(entry)) return { ...entry!, quantity: (entry!.quantity ?? 1) + row.quantity };
-  return { pinId: row.pinhuntId, status: 'owned', quantity: row.quantity, notes: entry?.notes ?? '', dateAdded: now };
+  const h = holdingOf(entry);
+  const base = { notes: entry?.notes ?? '', dateAdded: entry?.dateAdded ?? now };
+  let next: Holding | null;
+  if (row.kind === 'iso') next = h ? { ...h, iso: false, isoNote: null } : null;
+  else if (row.side === 'give') next = isHeld(h) ? afterSend(h!, row.quantity) : h;
+  else next = afterReceive(h, row.quantity);
+  if (!next || !holdsSomething(next)) return undefined;
+  return entryFromHolding(row.pinhuntId, next, base);
 }
 
 /**
@@ -82,6 +110,14 @@ export function collectionUpdateRows(
     };
     rows.push(row);
     working[item.pinhuntId] = applyRow(row, entry, '');
+    // Received a pin that was Owned + ISO: taking it off the ISO is its own
+    // row, ticked by default, so the collector can keep hunting an upgrade.
+    const h = holdingOf(entry);
+    if (side === 'get' && isHeld(h) && h!.iso) {
+      const isoRow = { ...row, key: `iso:${item.pinhuntId}:${item.id}`, kind: 'iso' as const, action: 'Take off your ISO' };
+      rows.push(isoRow);
+      working[item.pinhuntId] = applyRow(isoRow, working[item.pinhuntId], '');
+    }
   }
   return rows;
 }

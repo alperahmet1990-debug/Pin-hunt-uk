@@ -36,6 +36,7 @@ import { sortCollectorForTrade } from '@/utils/collectorForTrade';
 import { useBlockedUsers } from '@/context/BlockedUsersContext';
 import { UserSafetySheet } from '@/components/UserSafetySheet';
 import { userErrorLine } from '@/utils/userError';
+import { isOnIso } from '@/utils/holding';
 
 // ─── Potential trade row ──────────────────────────────────────────────────────
 
@@ -162,11 +163,11 @@ export default function CollectorProfileScreen() {
       .finally(() => { if (!cancelled) setForTradeLoading(false); });
     return () => { cancelled = true; };
   }, [repo, profile]);
-  const isoIds = new Set(Object.values(collection).filter(e => e.status === 'wanted').map(e => e.pinId));
+  const isoIds = new Set(Object.values(collection).filter(isOnIso).map(e => e.pinId));
   const sortedForTrade = sortCollectorForTrade(forTradePins, isoIds);
   const addToIso = (pin: CollectorForTradePin) => {
     const current = collection[pin.pinId]?.status;
-    if (current === 'wanted') { toast.show({ message: `${pin.title} is already on your ISO` }); return; }
+    if (isOnIso(collection[pin.pinId])) { toast.show({ message: `${pin.title} is already on your ISO` }); return; }
     if (current === 'owned' || current === 'for_trade') { toast.show({ message: `You already have ${pin.title}` }); return; }
     setStatus(pin.pinId, 'wanted');
     toast.show({ message: `Added ${pin.title} to your ISO`, action: { label: 'Undo', onPress: () => setStatus(pin.pinId, 'none') } });

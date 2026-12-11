@@ -30,6 +30,8 @@ Matching runs against the live catalogue, which is Pin & Pop (~116k pins, `scrip
 
 **Staging (to try a change first):** the same migrations in the staging SQL editor (rollback SQL is in each header) and the same variables on `pin-hunt-uk`, with `PIXIAN_TEST_MODE=true` (free, watermarked results) and a low-budget `OPENAI_API_KEY`. Without `BOARD_SCAN_ENABLED=true` every board-scan route returns 404 and the Board Scans screen says it's switched off.
 
+**Staging is suspended (11 Dec 2026).** The `pin-hunt-uk` Render service was suspended to save cost and bandwidth, so `pin-hunt-uk.onrender.com` doesn't respond and pushes to `main` don't redeploy it. Before trying a change on staging or running `staging:board-bench`, open the service in Render and click **Resume service**; it restarts with its settings unchanged.
+
 ## Permission and rights
 
 Every board records, before anything is processed: whose photo it is (PinHunt's own, or a collector's with their name, handle and where the permission evidence is kept), permission to crop/process (required), permission to display publicly (required to clean or publish), and a declaration that it isn't taken from Pin & Pop or another catalogue. The database enforces the first and last (`board_scans` check constraints). Published photos carry `pin_images.source = 'pinhunt_board_scan'` and `source_record_id = board_scan_items.id`, which traces back to the board's permission record.

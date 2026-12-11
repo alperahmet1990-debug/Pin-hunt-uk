@@ -1,9 +1,9 @@
 -- ============================================================
--- Migration 125: what is kept after an account is deleted, and for how long
+-- Migration 128: what is kept after an account is deleted, and for how long
 -- (#1158 messages, #1159 moderation records, #1160 trades)
 --
 -- Never applied by an agent. Apply in the STAGING Supabase SQL editor, run
--- supabase/verify/125_verify.sql there, then:
+-- supabase/verify/128_verify.sql there, then:
 --   notify pgrst, 'reload schema';
 -- Production is a separate approval.
 --

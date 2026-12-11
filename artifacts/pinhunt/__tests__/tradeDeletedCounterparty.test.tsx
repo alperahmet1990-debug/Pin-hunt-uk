@@ -1,5 +1,5 @@
 /**
- * #1160 (migration 125): a finished trade whose other collector deleted their
+ * #1160 (migration 128): a finished trade whose other collector deleted their
  * account is kept for 12 months as a minimal record. The trade screen says
  * so, offers no rating, and looks nothing up about the deleted collector.
  */
@@ -9,7 +9,7 @@ import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 const at = (m: number) => `2026-11-14T10:0${m}:00Z`;
-// The other collector (u2) deleted their account: their id is '' (migration 125).
+// The other collector (u2) deleted their account: their id is '' (migration 128).
 const completed = {
   id: 't1', initiatorId: 'u1', recipientId: '', counterpartyDeleted: true, status: 'completed', messages: [],
   initiatorPostedAt: at(1), recipientPostedAt: at(1), initiatorReceivedAt: at(2), recipientReceivedAt: at(3),

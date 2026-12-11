@@ -47,7 +47,7 @@ app.listen(port, (err) => {
   // Delete collectors' board scans after 30 days (#923); sent-in crops are kept.
   startCollectorRetention(logger);
 
-  // Retention periods after account deletion (#1158–#1160, migration 125).
+  // Retention periods after account deletion (#1158–#1160, migration 128).
   // Off unless RETENTION_PURGE_ENABLED=true.
   startRetentionPurge(logger);
 

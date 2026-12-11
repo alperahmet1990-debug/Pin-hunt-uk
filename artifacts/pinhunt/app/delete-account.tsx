@@ -34,7 +34,7 @@ const REMOVED_ITEMS = [
   'Submissions and photos still waiting for review',
 ];
 
-// Periods decided 11 Dec 2026 (#1158–#1160, migration 125).
+// Periods decided 11 Dec 2026 (#1158–#1160, migration 128).
 const KEPT_ITEMS = [
   'Messages you sent stay visible to the other collector for 90 days, without your name, then read “Message deleted”.',
   'The text of your community posts and comments stays visible to other people, without your name.',

@@ -6,7 +6,7 @@
  *
  *   /trade/demo-trade-rated         a completed trade the demo collector has rated
  *   /trade/demo-trade-deleted       a completed trade whose other collector deleted
- *                                   their account (the record kept, migration 125)
+ *                                   their account (the record kept, migration 128)
  *   /community/chat/demo-chat-match a chat opened from a match by an older build:
  *                                   one pin share holding both collectors' pins
  *

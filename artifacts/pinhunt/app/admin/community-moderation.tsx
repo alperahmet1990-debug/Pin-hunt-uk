@@ -139,7 +139,7 @@ export default function CommunityModerationScreen() {
       const ids = [...new Set([
         ...userReportRows.flatMap(r => [r.reportedUserId, r.reporterId]),
         ...suspensionRows.map(x => x.userId),
-      ])].filter(Boolean); // '' = a deleted account (migration 125)
+      ])].filter(Boolean); // '' = a deleted account (migration 128)
       const profiles = await Promise.all(ids.map(id => repo.getProfile(id).catch(() => null)));
       const names: ProfileNames = new Map();
       ids.forEach((id, i) => {

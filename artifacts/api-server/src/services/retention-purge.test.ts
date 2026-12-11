@@ -17,7 +17,7 @@ describe("retention purge (#1158–#1160)", () => {
     expect((db.rpc as ReturnType<typeof vi.fn>).mock.calls[0]).toEqual(["run_retention_purge"]);
   });
 
-  it("returns null before migration 125, and throws other errors without their message", async () => {
+  it("returns null before migration 128, and throws other errors without their message", async () => {
     await expect(runRetentionPurge(client(async () => ({ data: null, error: { code: "PGRST202", message: "x" } })))).resolves.toBeNull();
     await expect(runRetentionPurge(client(async () => ({ data: null, error: { code: "42501", message: "secret detail" } }))))
       .rejects.toThrow("run_retention_purge failed (42501)");

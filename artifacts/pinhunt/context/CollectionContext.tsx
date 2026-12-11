@@ -20,6 +20,7 @@ import {
 } from '@/context/collection-push-queue';
 import {
   EMPTY_HOLDING,
+  entryFromHolding,
   fromLegacy,
   holdingOf,
   holdsSomething,
@@ -27,6 +28,8 @@ import {
   legacyQuantityOf,
   legacyStatusOf,
   normaliseHolding,
+  withoutSplit,
+  copiesOf,
   type Holding,
 } from '@/utils/holding';
 
@@ -51,8 +54,19 @@ interface CollectionContextValue {
   setHolding: (pinId: string, holding: Holding | null) => void;
   /** setHolding for many pins at once — one state update, batched sync. */
   setHoldings: (items: Array<[pinId: string, holding: Holding | null]>) => void;
+  /**
+   * Puts a pin on or takes it off the ISO and keeps its copies, so an owned
+   * pin can stay on the ISO while hunting an upgrade (Owned + ISO). A pin
+   * with For Trade copies can't go on the ISO: returns false and changes
+   * nothing.
+   */
+  setIso: (pinId: string, on: boolean, note?: string | null) => boolean;
   getEntry: (pinId: string) => CollectionEntry | undefined;
-  counts: { owned: number; wanted: number; forTrade: number };
+  /**
+   * owned/forTrade/wanted count unique pins (Owned + ISO counts as owned and
+   * ISO). `copies` is the sum of copies held (#1098: "312 pins · 340 copies").
+   */
+  counts: { owned: number; wanted: number; forTrade: number; copies: number };
   recentlyViewed: string[];
   markViewed: (pinId: string) => void;
   estimatedValue: number;
@@ -77,24 +91,7 @@ interface CollectionContextValue {
   flushPending: () => Promise<number>;
 }
 
-/** Builds an entry from a holding; status/quantity are derived from it. */
-export function entryFromHolding(
-  pinId: string,
-  h: Holding,
-  base?: Partial<CollectionEntry>,
-): CollectionEntry {
-  return {
-    pinId,
-    notes: base?.notes ?? '',
-    dateAdded: base?.dateAdded ?? new Date().toISOString(),
-    owned: h.owned,
-    forTrade: h.forTrade,
-    iso: h.iso,
-    isoNote: h.isoNote ?? null,
-    status: legacyStatusOf(h),
-    quantity: legacyQuantityOf(h),
-  };
-}
+export { entryFromHolding } from '@/utils/holding';
 
 /** The queued sync value for a holding (`null` = remove the pin). */
 function changeFor(h: Holding | null | undefined): PendingPush {
@@ -497,7 +494,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     const newlyHeld: string[] = [];
     for (const [pinId, raw, base] of items) {
       const existing = prev[pinId];
-      const h = raw && holdsSomething(raw) ? normaliseHolding(raw) : null;
+      // No split rows until the server allows them (PER_COPY_SPLITS).
+      const h = raw && holdsSomething(raw) ? withoutSplit(normaliseHolding(raw)) : null;
       if (reportAdded && h && holdingIsHeld(h) && !holdingIsHeld(holdingOf(existing))) newlyHeld.push(pinId);
       changes.push([pinId, changeFor(h)]);
       if (!h) delete next[pinId];
@@ -525,6 +523,13 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   const setHoldings = useCallback((items: Array<[string, Holding | null]>) => {
     const seen = new Map(items);
     applyHoldings([...seen.entries()]);
+  }, [applyHoldings]);
+
+  const setIso = useCallback((pinId: string, on: boolean, note?: string | null) => {
+    const h = holdingOf(latestCollectionRef.current[pinId]) ?? EMPTY_HOLDING;
+    if (on && h.forTrade > 0) return false;
+    applyHoldings([[pinId, { ...h, iso: on, isoNote: on ? (note ?? h.isoNote ?? null) : null }]]);
+    return true;
   }, [applyHoldings]);
 
   // Legacy status writes, mapped exactly as the server maps them (119).
@@ -593,6 +598,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     // ISO includes Owned + ISO pins (their status reads 'owned').
     wanted: entries.filter(e => e.iso ?? e.status === 'wanted').length,
     forTrade: entries.filter(e => e.status === 'for_trade').length,
+    copies: entries.reduce((sum, e) => sum + copiesOf(e), 0),
   };
 
   // Estimated value is computed by the calling screen from PINS + collection
@@ -612,6 +618,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         setNotes,
         setHolding,
         setHoldings,
+        setIso,
         getEntry,
         counts,
         recentlyViewed,

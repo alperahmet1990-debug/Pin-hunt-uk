@@ -85,7 +85,7 @@ describe('pull (#1098)', () => {
     expect(entry('P1')).toMatchObject({ owned: 3, forTrade: 0, iso: true, isoNote: 'upgrade', status: 'owned', quantity: 3 });
     expect(entry('P2')).toMatchObject({ owned: 2, forTrade: 2, status: 'for_trade' });
     expect(entry('P3')).toMatchObject({ owned: 0, iso: true, status: 'wanted' });
-    expect(api.counts).toEqual({ owned: 1, wanted: 2, forTrade: 1 });
+    expect(api.counts).toEqual({ owned: 1, wanted: 2, forTrade: 1, copies: 5 });
   });
 
   it('falls back to the legacy columns before migration 119', async () => {
@@ -234,5 +234,32 @@ describe('persisted state from older builds', () => {
     await mount();
     await settle();
     expect(mockRpcCalls.some(([, a]) => a.p_pinhunt_id === 'P1' || JSON.stringify(a).includes('"P1"'))).toBe(false);
+  });
+});
+
+describe('setIso (#1098 part 2a)', () => {
+  it('puts an owned pin on the ISO and keeps its copies; refuses with For Trade copies', async () => {
+    await mount();
+    await act(async () => api.setHolding('P1', { owned: 2, forTrade: 0, iso: false }));
+    let ok = false;
+    await act(async () => { ok = api.setIso('P1', true, 'mint'); });
+    expect(ok).toBe(true);
+    expect(entry('P1')).toMatchObject({ owned: 2, iso: true, isoNote: 'mint', status: 'owned' });
+    expect(api.counts).toMatchObject({ owned: 1, wanted: 1, copies: 2 });
+    await act(async () => { ok = api.setIso('P1', false); });
+    expect(entry('P1')).toMatchObject({ owned: 2, iso: false, isoNote: null });
+
+    await act(async () => api.setHolding('P2', { owned: 1, forTrade: 1, iso: false }));
+    await act(async () => { ok = api.setIso('P2', true); });
+    expect(ok).toBe(false);
+    expect(entry('P2')).toMatchObject({ forTrade: 1, iso: false });
+  });
+
+  it('never writes a split row while splits are off', async () => {
+    await mount();
+    await act(async () => api.setHolding('P1', { owned: 3, forTrade: 1, iso: false }));
+    expect(entry('P1')).toMatchObject({ owned: 3, forTrade: 3 });
+    await settle();
+    expect(lastHoldingCall('P1')).toMatchObject({ p_total_owned_qty: 3, p_for_trade_qty: 3 });
   });
 });

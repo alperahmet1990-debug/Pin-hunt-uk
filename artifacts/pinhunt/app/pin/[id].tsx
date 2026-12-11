@@ -45,6 +45,7 @@ import { editionTypeAddsInfo } from '@/utils/editionRow';
 import { formatDate as formatMarketDate, type HomeMarket } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { pinCharacterNames } from '@/utils/pinCharacters';
+import { isOnIso } from '@/utils/holding';
 
 const SET_TILE = 78;
 
@@ -59,7 +60,7 @@ export default function PinDetailScreen() {
   const topInset = useHeaderTopInset();
   const { hero: heroHeight, card: imageCard } = pinHeroSize(screen.width, screen.height, topInset);
   const router = useRouter();
-  const { collection, getEntry, markViewed, setStatus } = useCollection();
+  const { collection, getEntry, markViewed, setIso } = useCollection();
   const { customBoards } = useBoards();
   const { pins, repository, ensureCollections } = usePinCatalogue();
 
@@ -199,7 +200,7 @@ export default function PinDetailScreen() {
   const quantity = entry?.quantity ?? 1;
   // Owned and For Trade are mutually exclusive in the current data model (one
   // status + one quantity per pin); For Trade copies still count as owned.
-  const statusLine = collectionStatusLine(currentStatus, quantity);
+  const statusLine = collectionStatusLine(currentStatus, quantity, !!entry?.iso);
   // "Be the first" only makes sense to someone who has the pin to offer.
   const tradersMeta = traderCount > 0
     ? `${traderCount} collector${traderCount !== 1 ? 's' : ''} offering this for trade`
@@ -223,17 +224,19 @@ export default function PinDetailScreen() {
 
   // Based on Your Collection lands here first ("this looks interesting"), so
   // the two obvious next steps are surfaced directly: add it to the ISO list,
-  // or go find a trade for it. The ISO toggle only makes sense for a pin you
-  // don't already own/have for trade — reuses the same setStatus mutation
-  // QuickAddSheet uses, no new wishlist logic.
-  const canToggleIso = currentStatus === 'none' || currentStatus === 'wanted';
+  // or go find a trade for it. An owned pin can stay on the ISO too, while
+  // hunting an upgrade (Owned + ISO, #1098); a pin with For Trade copies
+  // can't, so the action is hidden for it.
+  const onIso = isOnIso(entry);
+  const canToggleIso = currentStatus !== 'for_trade';
+  const isoLabel = onIso ? 'On your ISO' : currentStatus === 'owned' ? 'Want another' : 'Add to ISO';
   const primaryActions: PrimaryActionBarAction[] = [
     ...(canToggleIso ? [{
       key: 'iso',
-      label: currentStatus === 'wanted' ? 'On your ISO' : 'Add to ISO',
+      label: isoLabel,
       icon: 'bookmark' as const,
       variant: 'secondary' as const,
-      onPress: () => setStatus(pin.id, currentStatus === 'wanted' ? 'none' : 'wanted'),
+      onPress: () => setIso(pin.id, !onIso),
     }] : []),
     {
       key: 'trades',

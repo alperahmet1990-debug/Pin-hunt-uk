@@ -1,6 +1,16 @@
+/**
+ * One pin's desired state. Per-copy builds (#1098) send the holding fields
+ * (owned, forTrade, iso, isoNote) and keep status/quantity, derived from
+ * them, for the legacy write path. Older queued values only have
+ * status/quantity.
+ */
 export interface CollectionPushChange {
   status: string;
   quantity: number;
+  owned?: number;
+  forTrade?: number;
+  iso?: boolean;
+  isoNote?: string | null;
 }
 
 interface PushResult {
@@ -35,7 +45,9 @@ function changesMatch(
   left: CollectionPushChange | undefined,
   right: CollectionPushChange,
 ) {
-  return left?.status === right.status && left.quantity === right.quantity;
+  return left?.status === right.status && left.quantity === right.quantity
+    && left.owned === right.owned && left.forTrade === right.forTrade
+    && left.iso === right.iso && (left.isoNote ?? null) === (right.isoNote ?? null);
 }
 
 export function normalizeCollectionQuantities<

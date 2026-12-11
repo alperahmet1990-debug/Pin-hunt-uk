@@ -1,4 +1,5 @@
 import type { CollectionMap } from '@/types/collection';
+import { isOnIso } from '@/utils/holding';
 
 type Titles = Record<string, string | undefined>;
 
@@ -17,10 +18,10 @@ export function buildCollectionExportText(collection: CollectionMap, titles: Tit
   const blocks: string[] = [];
   for (const { status, heading } of SECTIONS) {
     const lines = Object.values(collection)
-      .filter(e => e.status === status)
+      .filter(e => (status === 'wanted' ? isOnIso(e) : e.status === status))
       .map(e => {
         const title = titles[e.pinId] ?? e.pinId;
-        const qty = e.quantity > 1 ? ` x${e.quantity}` : '';
+        const qty = status !== 'wanted' && e.quantity > 1 ? ` x${e.quantity}` : '';
         return `- ${title} (${e.pinId})${qty}`;
       })
       .sort((a, b) => a.localeCompare(b));

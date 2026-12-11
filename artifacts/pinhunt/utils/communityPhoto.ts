@@ -148,8 +148,12 @@ export async function uploadCommunityPhoto(
  * visibility rule: public, adult, unsuspended, no block either way).
  */
 export const WALL_PHOTO_BUCKET = 'wall-photos';
-/** How long a signed URL works. */
-const SIGNED_URL_TTL_S = 60 * 60;
+/**
+ * How long a signed URL works. Kept short: a viewer who already holds one can
+ * load the file until it expires, even after a block, a switch to private or
+ * the photo's removal.
+ */
+const SIGNED_URL_TTL_S = 15 * 60;
 /** Re-sign this long before a cached URL expires. */
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 /** createSignedUrls batch size. */
@@ -170,6 +174,14 @@ export async function uploadWallPhoto(userId: string, uri: string): Promise<stri
 const signedCache = new Map<string, { url: string; expiresAt: number }>();
 const waiting = new Map<string, ((url: string | null) => void)[]>();
 let flushQueued = false;
+
+/**
+ * Forget every signed URL: on sign-out (the next account on this device must
+ * sign its own) and after blocking someone (their photos must not keep loading).
+ */
+export function clearWallPhotoUrlCache(): void {
+  signedCache.clear();
+}
 
 function cachedWallPhotoUrl(path: string): string | undefined {
   const hit = signedCache.get(path);

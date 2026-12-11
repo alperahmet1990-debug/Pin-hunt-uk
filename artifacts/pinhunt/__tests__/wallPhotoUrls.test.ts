@@ -1,6 +1,6 @@
 // Wall photos are in a private bucket (migration 123): images load through
 // signed URLs, signed in batches and cached until shortly before they expire.
-import { signWallPhotoUrl, uploadWallPhoto, removeWallPhotoFile, WALL_PHOTO_BUCKET } from '../utils/communityPhoto';
+import { clearWallPhotoUrlCache, signWallPhotoUrl, uploadWallPhoto, removeWallPhotoFile, WALL_PHOTO_BUCKET } from '../utils/communityPhoto';
 
 const mockCreateSignedUrls = jest.fn();
 const mockUpload = jest.fn((..._args: unknown[]) => Promise.resolve({ error: null }));
@@ -32,10 +32,20 @@ it('signs requests from the same moment in one call, and reuses the URL after', 
   expect(b).toBe('https://signed.test/u1/wall/b.jpg?t=1');
   expect(mockFrom).toHaveBeenCalledWith('wall-photos');
   expect(mockCreateSignedUrls).toHaveBeenCalledTimes(1);
-  expect(mockCreateSignedUrls).toHaveBeenCalledWith(['u1/wall/a.jpg', 'u1/wall/b.jpg'], 3600);
+  expect(mockCreateSignedUrls).toHaveBeenCalledWith(['u1/wall/a.jpg', 'u1/wall/b.jpg'], 900);
 
   expect(await signWallPhotoUrl('u1/wall/a.jpg')).toBe('https://signed.test/u1/wall/a.jpg?t=1');
   expect(mockCreateSignedUrls).toHaveBeenCalledTimes(1);
+});
+
+it('signs again once the cache is cleared (sign-out, block)', async () => {
+  mockCreateSignedUrls.mockImplementation((paths: string[]) => Promise.resolve(signed(paths)));
+  await signWallPhotoUrl('u1/wall/c.jpg');
+  await signWallPhotoUrl('u1/wall/c.jpg');
+  expect(mockCreateSignedUrls).toHaveBeenCalledTimes(1);
+  clearWallPhotoUrlCache();
+  await signWallPhotoUrl('u1/wall/c.jpg');
+  expect(mockCreateSignedUrls).toHaveBeenCalledTimes(2);
 });
 
 it('gives null for a photo storage will not sign (not allowed to see it)', async () => {

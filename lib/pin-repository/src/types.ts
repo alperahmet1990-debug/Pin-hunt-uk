@@ -475,8 +475,9 @@ export interface CollectorForTradePin {
 /**
  * A photo on a collector's wall (migration 123): a plain picture of their
  * pinboard, Instagram-style. No pin recognition or catalogue matching.
- * `imagePath` is the object path in the community-photos bucket
- * (`<userId>/wall/<file>.jpg`); the app turns it into a public URL.
+ * `imagePath` is the object path in the private wall-photos bucket
+ * (`<userId>/wall/<file>.jpg`). Show it only through a signed URL
+ * (signWallPhotoUrl / useWallPhotoUrl in the app), never getPublicUrl.
  */
 export interface WallPhoto {
   id: string;

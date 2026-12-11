@@ -12,3 +12,12 @@ Build it with `urllib.parse.urlencode({...}, quote_via=urllib.parse.quote)`
 and show it as a markdown link in chat. Don't hand over the issue text in a
 file or a code block. Ask for the new number afterwards if a PR needs
 `Closes #<n>`.
+
+Keep the link short. Browsers and GitHub can cut off very long URLs, so
+past about 6,000 characters, prefill a shorter body (summary plus links)
+and add the rest as an issue comment once the number exists.
+
+The issue is public. Never put secrets, tokens, collectors' personal data
+(emails, addresses, locations) or details of an unfixed security problem in
+the link. Those go to the maintainer privately, e.g. a GitHub security
+advisory, not a prefilled issue.

@@ -59,7 +59,7 @@ const fail = (msg, code = 1) => {
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   const o = { command, flags: new Set(), values: {} };
-  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency", "--usd-per-credit", "--target", "--max-calls", "--sold", "--primary", "--daily-share", "--provider", "--months"]);
+  const valued = new Set(["--out", "--sample", "--seed", "--verify-pins", "--approved-by", "--max-credits", "--production", "--validation", "--concurrency", "--usd-per-credit", "--target", "--max-calls", "--sold", "--primary", "--daily-share", "--provider", "--months", "--scenarios"]);
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (valued.has(a)) {
@@ -136,10 +136,21 @@ function saltFor(out) {
   return fs.readFileSync(f, "utf8").trim();
 }
 
+/** --scenarios E1,E2,V1,V2[,U1]: a subset of the Soldgraph active scenarios (default: all but U1). */
+export function sgScenarioOpts(o, core) {
+  const raw = o.values.scenarios;
+  if (raw === undefined) return { ukSold: o.flags.has("uk-sold") };
+  const list = String(raw).split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+  const bad = list.filter((s) => !core.SG_ACTIVE_SCENARIOS.includes(s));
+  if (!list.length || bad.length) fail(`--scenarios must be a comma list of ${core.SG_ACTIVE_SCENARIOS.join(", ")}${bad.length ? ` (not ${bad.join(", ")})` : ""}`, 2);
+  const ukSold = o.flags.has("uk-sold") || list.includes("U1");
+  return { scenarios: [...new Set(list)], ukSold };
+}
+
 /** active-run --provider soldgraph: #1131's gate and credit ledger, Soldgraph active routes. */
 async function sgActiveRun(o, core, out, sample, seed) {
   const retryUnconfirmed = o.flags.has("retry-unconfirmed");
-  const plan = core.planSoldgraphActive(sample.pins, { seed, ukSold: o.flags.has("uk-sold") });
+  const plan = core.planSoldgraphActive(sample.pins, { seed, ...sgScenarioOpts(o, core) });
   const usageFile = path.join(out, "usage.json");
   const usage = fs.existsSync(usageFile) ? readJson(usageFile) : null;
   const maxCredits = o.values["max-credits"] !== undefined && /^\d+$/.test(o.values["max-credits"]) ? Number(o.values["max-credits"]) : null;
@@ -495,8 +506,8 @@ async function main() {
     case "active-plan": {
       const sample = loadSample();
       if (provider(o) === "soldgraph") {
-        const plan = core.planSoldgraphActive(sample.pins, { seed, ukSold: o.flags.has("uk-sold") });
-        const withUkSold = o.flags.has("uk-sold") ? null : core.planSoldgraphActive(sample.pins, { seed, ukSold: true });
+        const plan = core.planSoldgraphActive(sample.pins, { seed, ...sgScenarioOpts(o, core) });
+        const withUkSold = o.flags.has("uk-sold") || o.values.scenarios !== undefined ? null : core.planSoldgraphActive(sample.pins, { seed, ukSold: true });
         for (const l of core.formatSgActivePlan(plan, sample.source, { withUkSold })) say(l);
         if (o.values.out) {
           const out = outDir(o);
@@ -623,7 +634,7 @@ async function main() {
       if (!samplePath) fail("--sample <sample.json> is required");
       const sampleBytes = fs.readFileSync(samplePath);
       const sample = JSON.parse(sampleBytes.toString("utf8"));
-      const plan = core.planSoldgraphActive(sample.pins, { seed, ukSold: o.flags.has("uk-sold") });
+      const plan = core.planSoldgraphActive(sample.pins, { seed, ...sgScenarioOpts(o, core) });
       const exists = fs.existsSync(out);
       const planFiles = ["plan-preview.json", "plan.json"].filter((f) => exists && fs.existsSync(path.join(out, f))).map((name) => {
         try {

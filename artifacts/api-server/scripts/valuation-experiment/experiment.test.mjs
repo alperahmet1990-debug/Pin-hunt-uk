@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { insideRepo, parseArgs } from "./experiment.mjs";
+import { insideRepo, parseArgs, sgScenarioOpts } from "./experiment.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./experiment.mjs", import.meta.url));
 const API_ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -162,4 +162,13 @@ describe("experiment.mjs", () => {
     expect(sql).toMatch(/is distinct from 'staging'/);
     fs.rmSync(out, { recursive: true, force: true });
   }, 60_000);
+});
+
+describe("--scenarios", () => {
+  const core = { SG_ACTIVE_SCENARIOS: ["E1", "E2", "V1", "V2", "U1"] };
+  it("defaults to the full set (no scenarios key), and reads a subset", () => {
+    expect(sgScenarioOpts(parseArgs(["active-plan"]), core)).toEqual({ ukSold: false });
+    expect(sgScenarioOpts(parseArgs(["active-plan", "--scenarios", "v1, V2"]), core)).toEqual({ scenarios: ["V1", "V2"], ukSold: false });
+    expect(sgScenarioOpts(parseArgs(["active-plan", "--scenarios", "E1,U1"]), core)).toEqual({ scenarios: ["E1", "U1"], ukSold: true });
+  });
 });

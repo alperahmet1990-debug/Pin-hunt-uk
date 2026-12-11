@@ -364,7 +364,10 @@ export default function ChatScreen() {
     return () => { cancelled = true; };
   }, [repo, userId, otherId]);
   useEffect(() => { void ensurePins(matchPins.map(p => p.pinhuntId)); }, [matchPins, ensurePins]);
-  const chatChoices = useMemo(() => chatPinChoices(messages, userId), [messages, userId]);
+  const chatChoices = useMemo(
+    () => chatPinChoices(messages, userId, { match: matchPins, viewerStatus: pinId => collection[pinId]?.status }),
+    [messages, userId, matchPins, collection],
+  );
   const matchChoices = useMemo(() => matchPinChoices(matchPins), [matchPins]);
   const tradeChoices = useMemo(() => mergeChoices(chatChoices, matchChoices), [chatChoices, matchChoices]);
   const tradePreselected = useMemo(() => preselectedKeys(chatChoices, matchChoices), [chatChoices, matchChoices]);

@@ -131,6 +131,7 @@ function generateSubmissionId(): string {
 
 /** Postgres unique_violation: the row already exists. */
 const UNIQUE_VIOLATION = '23505';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ─── Row → domain mappers ─────────────────────────────────────────────────────
 
@@ -443,6 +444,9 @@ const MARKET_PROFILE_COLUMNS = `${SAFE_PROFILE_COLUMNS}, home_market`;
 function isMissingHomeMarket(err: { code?: string; message?: string } | null): boolean {
   return isMissingColumnError(err) && Boolean(err?.message?.includes('home_market'));
 }
+
+/** get_for_trade_inventory takes at most 1000 pin ids per call (migration 117). */
+const FOR_TRADE_ID_BATCH = 500;
 
 function isMissingFunctionError(err: { code?: string; message?: string }): boolean {
   return err.code === 'PGRST202' || err.code === '42883' || /could not find the function/i.test(err.message ?? '');
@@ -1873,24 +1877,40 @@ class SupabaseUserPinRepository implements IUserPinRepository {
 
   // ── Trade ratings & for-trade discovery ─────────────────────────────────────
 
-  async getUsersWithPinForTrade(pinId: string): Promise<TraderProfile[]> {
-    // 0. Callers pass the public pinhunt_id; user_pins.pin_id is the internal UUID.
+  // ── For Trade reads (migration 117) ───────────────────────────────────────
+  // Other collectors' For Trade rows are read through SECURITY DEFINER
+  // functions that return public inventory fields only. Until 117 is applied
+  // (PGRST202 / 42883), each read falls back to the old direct user_pins
+  // query, which selects the same few columns.
+
+  private async pinTraderIds(pinhuntId: string): Promise<string[] | null> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any).rpc('get_pin_trader_ids', { p_pinhunt_id: pinhuntId });
+    if (!error) return ((data ?? []) as { user_id: string }[]).map(r => r.user_id);
+    if (!isMissingFunctionError(error)) return null;
+
+    // Fallback (117 not applied). Callers pass the public pinhunt_id;
+    // user_pins.pin_id is the internal UUID.
     const { data: pinRow, error: pinRowErr } = await this.client
       .from('pins')
       .select('id')
-      .eq('pinhunt_id', pinId)
+      .eq('pinhunt_id', pinhuntId)
       .maybeSingle();
-    if (pinRowErr || !pinRow) return [];
-
-    // 1. Get user_ids of people with this pin for_trade
+    if (pinRowErr || !pinRow) return null;
     const { data: pinData, error: pinErr } = await this.client
       .from('user_pins')
       .select('user_id')
       .eq('pin_id', (pinRow as { id: string }).id)
       .eq('status', 'for_trade');
+    if (pinErr || !pinData) return null;
+    return (pinData as { user_id: string }[]).map(r => r.user_id);
+  }
 
-    if (pinErr || !pinData || pinData.length === 0) return [];
-    const userIds = (pinData as { user_id: string }[]).map(r => r.user_id);
+  async getUsersWithPinForTrade(pinId: string): Promise<TraderProfile[]> {
+    // 1. Ids of collectors with this pin For Trade. Migration 117's function
+    //    returns ids only; before it is applied, the old direct read.
+    const userIds = await this.pinTraderIds(pinId);
+    if (!userIds || userIds.length === 0) return [];
 
     // 2. Fetch their profiles (only users who have set a username = public)
     const { data: profileData, error: profileErr } = await this.client
@@ -1932,6 +1952,48 @@ class SupabaseUserPinRepository implements IUserPinRepository {
   }
 
   async getForTradeInventory(input: GetForTradeInventoryInput): Promise<ForTradeInventoryItem[]> {
+    const { pinIds, limit } = input;
+    if (pinIds && pinIds.length === 0) return [];
+
+    // Migration 117: pin + username per listing, the caller's own left out.
+    // At most 1000 ids per call, so long pin lists go in batches of 500.
+    type RpcRow = { pinhunt_id: string; title: string; image_url: string | null; collection: string | null; trader_id: string; trader_username: string };
+    const batches: (string[] | null)[] = [];
+    if (pinIds) {
+      const unique = [...new Set(pinIds)];
+      for (let i = 0; i < unique.length; i += FOR_TRADE_ID_BATCH) batches.push(unique.slice(i, i + FOR_TRADE_ID_BATCH));
+    } else {
+      batches.push(null);
+    }
+    const rpcRows: RpcRow[] = [];
+    let missingFunction = false;
+    for (const batch of batches) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await (this.client as any).rpc('get_for_trade_inventory', {
+        p_pinhunt_ids: batch,
+        p_limit: limit ?? 500,
+      });
+      if (error) {
+        if (isMissingFunctionError(error)) { missingFunction = true; break; }
+        return [];
+      }
+      rpcRows.push(...((data ?? []) as RpcRow[]));
+    }
+    if (!missingFunction) {
+      return rpcRows.map(r => ({
+        pinId: r.pinhunt_id,
+        title: r.title,
+        imageUrl: r.image_url ?? undefined,
+        collection: r.collection ?? undefined,
+        traderId: r.trader_id,
+        traderUsername: r.trader_username,
+      }));
+    }
+    return this.getForTradeInventoryDirect(input);
+  }
+
+  /** Pre-117 read of other collectors' For Trade rows (fallback only). */
+  private async getForTradeInventoryDirect(input: GetForTradeInventoryInput): Promise<ForTradeInventoryItem[]> {
     const { viewerId, pinIds, limit } = input;
 
     // Resolve app-facing pinhunt_ids → internal UUIDs when a pin list is given.
@@ -1981,6 +2043,23 @@ class SupabaseUserPinRepository implements IUserPinRepository {
   }
 
   async getCollectorForTradePins(username: string): Promise<CollectorForTradePin[]> {
+    // Migration 117: pin fields only, public/unblocked collectors only.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error: rpcError } = await (this.client as any).rpc('get_collector_for_trade_pins', {
+      p_username: username.toLowerCase(),
+    });
+    if (!rpcError) {
+      type RpcRow = { pinhunt_id: string; title: string; image_url: string | null; collection: string | null };
+      return ((data ?? []) as RpcRow[]).map(r => ({
+        pinId: r.pinhunt_id,
+        title: r.title,
+        imageUrl: r.image_url ?? undefined,
+        collection: r.collection ?? undefined,
+      }));
+    }
+    if (!isMissingFunctionError(rpcError)) return [];
+
+    // Fallback (117 not applied).
     // Same visibility rule as getPublicProfile: a private profile shows nothing.
     const { data: profile, error: profileErr } = await this.client
       .from('profiles')
@@ -1992,7 +2071,8 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     if (profileErr || !profile) return [];
 
     // Only for_trade rows: other collectors' owned and ISO pins stay private
-    // (RLS user_pins_for_trade_read allows exactly these rows).
+    // (RLS user_pins_for_trade_read allows exactly these rows until it is
+    // dropped after 117; see supabase/verify/DEFERRED_drop_for_trade_read_policy.sql).
     const { data: rows, error } = await this.client
       .from('user_pins')
       .select('pin_id, pins(pinhunt_id, title, image_url, collection)')
@@ -2041,6 +2121,17 @@ class SupabaseUserPinRepository implements IUserPinRepository {
       comment: (row.comment as string | null) ?? undefined,
       createdAt: row.created_at as string,
     };
+  }
+
+  async hasRatedTrade(tradeId: string, raterId: string): Promise<boolean> {
+    const { data, error } = await this.client
+      .from('trade_ratings')
+      .select('id')
+      .eq('trade_id', tradeId)
+      .eq('rater_id', raterId)
+      .limit(1);
+    if (error) throw new PinRepositoryError('UPSTREAM_ERROR', error.message, error);
+    return ((data ?? []) as unknown[]).length > 0;
   }
 
   // ── Nearby collectors (migration 007) ────────────────────────────────────────
@@ -2867,6 +2958,18 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     }, currentUserId);
   }
 
+  /**
+   * Starting a conversation reuses the most recent existing one between the
+   * same two collectors (either participant order), so "Message" from a
+   * post, pin or profile doesn't open a new thread each time. The opening
+   * message is added to it, after a 'Re: …' line when it is about something
+   * other than what the thread started with; the thread's own context
+   * columns are left as they are. A thread with a block between the two is
+   * not reused, and a new one is inserted as before (which RLS refuses).
+   * There is no per-user hidden or archived state for conversations.
+   * Nothing stops two inserts racing; a unique pair index would need a
+   * migration.
+   */
   async startConversation(initiatorId: string, input: StartConversationInput): Promise<Conversation> {
     // Resolve pin pinhunt_id → UUID if provided
     let contextPinUuid: string | null = null;
@@ -2877,6 +2980,19 @@ class SupabaseUserPinRepository implements IUserPinRepository {
         .eq('pinhunt_id', input.contextPinId)
         .maybeSingle();
       if (pinRow) contextPinUuid = (pinRow as { id: string }).id;
+    }
+
+    const existing = await this.findReusableConversation(initiatorId, input.recipientId);
+    if (existing) {
+      const contextPostId = input.contextPostId ?? null;
+      const sameContext =
+        (contextPostId === null && contextPinUuid === null) ||
+        ((existing.context_post_id ?? null) === contextPostId &&
+          (existing.context_pin_id ?? null) === contextPinUuid);
+      const label = input.contextLabel?.trim();
+      const body = !sameContext && label ? `${label}\n${input.openingMessage}` : input.openingMessage;
+      await this.sendConversationMessage(existing.id as string, initiatorId, body);
+      return this.getConversation(existing.id as string, initiatorId) as Promise<Conversation>;
     }
 
     const { data, error } = await this.client
@@ -2898,6 +3014,45 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     await this.sendConversationMessage(conv.id as string, initiatorId, input.openingMessage);
 
     return this.getConversation(conv.id as string, initiatorId) as Promise<Conversation>;
+  }
+
+  /**
+   * The most recent conversation between the two collectors that can take a
+   * new message, or null. A failed lookup returns null so starting a chat
+   * still works.
+   */
+  private async findReusableConversation(
+    userId: string,
+    otherId: string,
+  ): Promise<Record<string, unknown> | null> {
+    // Both go into a PostgREST filter string: only plain UUIDs.
+    if (!UUID_PATTERN.test(userId) || !UUID_PATTERN.test(otherId) || userId === otherId) return null;
+    const { data, error } = await this.client
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .from('conversations')
+      .select('*')
+      .or(
+        `and(participant_a_id.eq.${userId},participant_b_id.eq.${otherId}),` +
+        `and(participant_a_id.eq.${otherId},participant_b_id.eq.${userId})`,
+      )
+      .order('last_message_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .limit(1);
+    if (error) return null;
+    const row = ((data ?? []) as Record<string, unknown>[])[0];
+    if (!row) return null;
+
+    const { data: blocked, error: blockError } = await this.client.rpc(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      'conversation_has_block' as any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      { p_conversation_id: row.id } as any,
+    );
+    // Fail closed: reuse only when the check answered "no block". An error or
+    // any other answer means a new conversation is inserted instead, which RLS
+    // refuses when there is a block.
+    if (blockError || blocked !== false) return null;
+    return row;
   }
 
   async getConversationMessages(conversationId: string): Promise<ConversationMessage[]> {

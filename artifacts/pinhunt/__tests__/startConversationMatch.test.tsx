@@ -60,7 +60,7 @@ describe('Start conversation from a trade match', () => {
     expect(screen.getByDisplayValue('Hello! Swap?')).toBeTruthy();
   });
 
-  it('on Send: text first, then one pin_share with the remaining pins and the sender’s For Trade flags', async () => {
+  it('on Send: text first, then their pins and mine as two attributed pin_shares, with my For Trade flags', async () => {
     await render(<StartConversationScreen />);
     await act(async () => {});
     await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Remove Stitch Aloha' })); });
@@ -71,9 +71,15 @@ describe('Start conversation from a trade match', () => {
       recipientId: 'them',
       openingMessage: expect.stringContaining('Fancy a swap?'),
     }));
-    expect(mockSend).toHaveBeenCalledWith('conv-1', 'me', '', {
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockSend).toHaveBeenNthCalledWith(1, 'conv-1', 'me', "Your pins I'm looking for", {
       messageType: 'pin_share',
-      pinIds: ['PHUK-1', 'PHUK-3'],
+      pinIds: ['PHUK-1'],
+      forTradePinIds: [],
+    });
+    expect(mockSend).toHaveBeenNthCalledWith(2, 'conv-1', 'me', "My pins you're looking for", {
+      messageType: 'pin_share',
+      pinIds: ['PHUK-3'],
       forTradePinIds: ['PHUK-3'],
     });
     expect(mockReplace).toHaveBeenCalled();
@@ -96,6 +102,33 @@ describe('Start conversation from a trade match', () => {
     await act(async () => {});
     expect(screen.queryByText(/will be shared/)).toBeNull();
     expect(screen.getByPlaceholderText('Hi! I saw your post and…').props.value).toBe('');
+  });
+});
+
+describe('Start conversation into an existing chat', () => {
+  beforeEach(() => { jest.clearAllMocks(); mockAcceptsMessages = true; });
+
+  it('passes the post context label, so a reused chat shows what the message is about', async () => {
+    mockParams = { recipientId: 'them', recipientName: 'pinpal', contextPostId: 'post-1', contextPostTitle: 'Trading day' };
+    await render(<StartConversationScreen />);
+    await act(async () => {});
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(/.+/), 'Still trading?'); });
+    await act(async () => { fireEvent.press(screen.getByText('Send Message')); });
+    expect(mockStart).toHaveBeenCalledWith('me', {
+      recipientId: 'them', contextPostId: 'post-1', contextPinId: undefined,
+      openingMessage: 'Still trading?', contextLabel: 'Re: "Trading day"',
+    });
+    // Navigates to whichever conversation the repository returned.
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: '/community/chat/[id]', params: { id: 'conv-1' } });
+  });
+
+  it('sends no label without a context', async () => {
+    mockParams = { recipientId: 'them', recipientName: 'pinpal' };
+    await render(<StartConversationScreen />);
+    await act(async () => {});
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(/.+/), 'Hello'); });
+    await act(async () => { fireEvent.press(screen.getByText('Send Message')); });
+    expect(mockStart).toHaveBeenCalledWith('me', expect.objectContaining({ contextLabel: undefined }));
   });
 });
 

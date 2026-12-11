@@ -472,6 +472,31 @@ export interface CollectorForTradePin {
   collection?: string;
 }
 
+/**
+ * A photo on a collector's wall (migration 119): a plain picture of their
+ * pinboard, Instagram-style. No pin recognition or catalogue matching.
+ * `imagePath` is the object path in the community-photos bucket
+ * (`<userId>/wall/<file>.jpg`); the app turns it into a public URL.
+ */
+export interface WallPhoto {
+  id: string;
+  imagePath: string;
+  caption?: string;
+  createdAt: string;
+}
+
+/** One wall photo with its owner, for the single-photo screen. */
+export interface WallPhotoDetail extends WallPhoto {
+  userId: string;
+  ownerUsername?: string;
+  ownerAvatarUrl?: string;
+}
+
+export interface AddWallPhotoInput {
+  imagePath: string;
+  caption?: string;
+}
+
 export interface GetForTradeInventoryInput {
   /** Excluded from results — the viewer's own for-trade listings never count as opportunities for themselves. */
   viewerId: string;

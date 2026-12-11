@@ -59,6 +59,9 @@ export type {
   GetPotentialTradesInput,
   ForTradeInventoryItem,
   CollectorForTradePin,
+  WallPhoto,
+  WallPhotoDetail,
+  AddWallPhotoInput,
   GetForTradeInventoryInput,
   // Community (migration 007_community)
   CommunityPost,

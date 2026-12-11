@@ -19,6 +19,7 @@ const mockRepo = {
   getContactPreferences: () => Promise.resolve({ acceptsMessages: true, acceptsTradeRequests: true }),
   getPotentialTrades: () => new Promise<unknown[]>(resolve => { resolveTrades = resolve; }),
   getCollectorForTradePins: mockGetForTrade,
+  getCollectorWall: () => Promise.resolve([]),
 };
 let mockCollection: Record<string, { pinId: string; status: string }> = {};
 const mockSetStatus = jest.fn();
@@ -30,6 +31,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ username: 'pinpal', entry: mockEntry }),
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
+  useFocusEffect: () => {},
   Stack: { Screen: () => null },
 }));
 jest.mock('@/context/ProfileContext', () => ({ useProfile: () => ({ getPublicProfile: mockGetPublicProfile }) }));

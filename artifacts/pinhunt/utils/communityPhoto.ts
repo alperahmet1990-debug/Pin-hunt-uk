@@ -95,17 +95,10 @@ export async function compressPhoto(uri: string): Promise<string> {
 }
 
 /**
- * Compress and upload a single local photo URI to the `community-photos`
- * bucket. Returns the public URL. Throws on failure — callers must surface
- * the failure to the user (e.g. "N photos couldn't be uploaded").
+ * Compress `uri` and upload it to `path` in the `community-photos` bucket.
+ * Throws on failure.
  */
-export async function uploadCommunityPhoto(
-  userId: string,
-  uri: string,
-  index: number,
-): Promise<string> {
-  const path = `${userId}/${Date.now()}-${index}.jpg`;
-
+async function uploadToCommunityBucket(path: string, uri: string, index: number): Promise<void> {
   // Platform-specific compression + upload bodies:
   // - Web: expo-image-manipulator is unreliable and the RN FormData
   //   file-descriptor trick silently uploads a 0-byte file — compress via
@@ -127,7 +120,52 @@ export async function uploadCommunityPhoto(
     .upload(path, body, { upsert: false, contentType: 'image/jpeg' });
 
   if (error) throw new Error(error.message);
+}
 
+/**
+ * Compress and upload a single local photo URI to the `community-photos`
+ * bucket. Returns the public URL. Throws on failure — callers must surface
+ * the failure to the user (e.g. "N photos couldn't be uploaded").
+ */
+export async function uploadCommunityPhoto(
+  userId: string,
+  uri: string,
+  index: number,
+): Promise<string> {
+  const path = `${userId}/${Date.now()}-${index}.jpg`;
+  await uploadToCommunityBucket(path, uri, index);
   const { data } = supabase.storage.from('community-photos').getPublicUrl(path);
   return data.publicUrl;
+}
+
+// ─── Profile wall (migration 119) ─────────────────────────────────────────────
+
+/**
+ * Upload a wall photo to `<userId>/wall/<file>.jpg` in community-photos —
+ * the only folder a wall_photos row may point at. Returns the object path
+ * (store it with addWallPhoto); use wallPhotoUrl() to display it.
+ */
+export async function uploadWallPhoto(userId: string, uri: string): Promise<string> {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const path = `${userId}/wall/${Date.now()}-${suffix}.jpg`;
+  await uploadToCommunityBucket(path, uri, 0);
+  return path;
+}
+
+/** Public URL for a wall photo's object path. */
+export function wallPhotoUrl(imagePath: string): string {
+  return supabase.storage.from('community-photos').getPublicUrl(imagePath).data.publicUrl;
+}
+
+/**
+ * Best-effort removal of a wall photo's file (owner only — storage policies
+ * refuse anyone else's folder). The row is the source of truth; a leftover
+ * file is harmless and is cleared with the account on deletion.
+ */
+export async function removeWallPhotoFile(imagePath: string): Promise<void> {
+  try {
+    await supabase.storage.from('community-photos').remove([imagePath]);
+  } catch {
+    // Ignore: see above.
+  }
 }

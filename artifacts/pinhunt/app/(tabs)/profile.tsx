@@ -37,6 +37,8 @@ import {
 } from '@/constants/appConfig';
 import { currentSupportSubject } from '@/utils/currentBuild';
 import { tabScreenBottomPad } from '@/utils/tabBarSpace';
+import { ProfileWallGrid } from '@/components/ProfileWallGrid';
+import { useWallPhotos } from '@/hooks/useWallPhotos';
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -164,6 +166,8 @@ export default function ProfileScreen() {
   const { count: tradesWaiting } = useTradesWaiting();
 
   const { collection, pendingCount, flushPending } = useCollection();
+  // Your wall (migration 119): photos of your boards, shown on your profile.
+  const wall = useWallPhotos({ mine: true });
   const [unsyncedCount, setUnsyncedCount] = React.useState<number | null>(null);
 
   // Sign Out (#684): nothing pending → sign out as before. Otherwise try to
@@ -254,6 +258,30 @@ export default function ProfileScreen() {
               )}
 
             </View>
+
+            {/* Your wall — Instagram-style grid of your board photos (119) */}
+            {wall.available && (
+              <ProfileWallGrid
+                title="YOUR WALL"
+                photos={wall.photos}
+                loading={wall.loading}
+                error={wall.error}
+                hasMore={wall.hasMore}
+                loadingMore={wall.loadingMore}
+                onLoadMore={() => { void wall.loadMore(); }}
+                onRetry={() => { void wall.reload(); }}
+                onOpen={photo => router.push({ pathname: '/wall/[id]', params: { id: photo.id } })}
+                onAdd={() => router.push('/wall/new')}
+                emptyText={profile?.profileVisibility === 'private'
+                  ? 'Share photos of your pinboards. Your profile is private, so only you can see them.'
+                  : 'Share photos of your pinboards. Other collectors see them on your profile.'}
+              />
+            )}
+            {wall.available && profile?.profileVisibility === 'private' && wall.photos.length > 0 && (
+              <Text style={[styles.wallPrivateNote, { color: colors.homeMuted }]}>
+                Your profile is private, so only you can see your wall.
+              </Text>
+            )}
 
             {/* Location / Nearby status */}
             {FEATURES.collectorsNearby && (
@@ -431,6 +459,7 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  wallPrivateNote: { fontSize: 12, fontFamily: 'Inter_400Regular', marginHorizontal: 16, marginTop: 6 },
   root: { flex: 1 },
   profileCard: {
     alignItems: 'center',

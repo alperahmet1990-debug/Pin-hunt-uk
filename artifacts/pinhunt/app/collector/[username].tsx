@@ -28,6 +28,8 @@ import { radius, spacing } from '@/constants/theme';
 import type { CollectorForTradePin, PotentialTradePin, PublicProfile } from '@workspace/pin-repository';
 import { PinImage } from '@/components/ui/PinImage';
 import { CollectorForTradeGrid } from '@/components/CollectorForTradeGrid';
+import { ProfileWallGrid } from '@/components/ProfileWallGrid';
+import { useWallPhotos } from '@/hooks/useWallPhotos';
 import { useCollection } from '@/context/CollectionContext';
 import { useToast } from '@/components/ui/Toast';
 import { sortCollectorForTrade } from '@/utils/collectorForTrade';
@@ -180,6 +182,22 @@ export default function CollectorProfileScreen() {
   );
 
   const isOwnProfile = !!profile && profile.id === currentUserId;
+
+  // Their wall (migration 119): plain photos of their boards, Instagram-style.
+  const wall = useWallPhotos({ username: profile?.username });
+  const wallSection = (
+    <ProfileWallGrid
+      photos={wall.photos}
+      loading={wall.available && wall.loading}
+      error={wall.error}
+      hasMore={wall.hasMore}
+      loadingMore={wall.loadingMore}
+      onLoadMore={() => { void wall.loadMore(); }}
+      onRetry={() => { void wall.reload(); }}
+      onOpen={photo => router.push({ pathname: '/wall/[id]', params: { id: photo.id } })}
+      onAdd={isOwnProfile ? () => router.push('/wall/new') : undefined}
+    />
+  );
   // A collector I blocked: no trade matches, For Trade list or Message.
   const blocked = !!profile && isBlocked(profile.id);
   // Allow Messages off: no new chats (migration 066). Existing chats carry on.
@@ -431,6 +449,8 @@ export default function CollectorProfileScreen() {
                     already been shown first. */}
                 {forTradeSection}
 
+                {!blocked && wallSection}
+
                 {(badgeRow || ratingRow) && (
                   <View style={[styles.section, { marginHorizontal: spacing.lg, marginTop: spacing.xl }]}>
                     <Text style={[styles.sectionLabel, { color: colors.homeMuted }]}>ABOUT {profile.username}</Text>
@@ -504,6 +524,8 @@ export default function CollectorProfileScreen() {
                 )}
 
                 {!blocked && bioSection}
+
+                {!blocked && wallSection}
 
                 {(hasPotentialTrades || tradesLoading) && (
                   <View style={[styles.section, { marginHorizontal: spacing.lg, marginTop: spacing.xl }]}>

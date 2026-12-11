@@ -21,6 +21,9 @@ import type {
   GetAllSubmissionsInput,
   ForTradeInventoryItem,
   CollectorForTradePin,
+  WallPhoto,
+  WallPhotoDetail,
+  AddWallPhotoInput,
   GetForTradeInventoryInput,
   GetNearbyCollectorsInput,
   GetPotentialTradesInput,
@@ -531,6 +534,27 @@ export interface IUserPinRepository {
    * private or unknown profile. Never returns ISO (wanted) or owned pins.
    */
   getCollectorForTradePins(username: string): Promise<CollectorForTradePin[]>;
+
+  // ── Profile wall (migration 119) ───────────────────────────────────────────
+
+  /** The signed-in collector's own wall photos, newest first. */
+  getMyWall(userId: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]>;
+
+  /**
+   * Another collector's wall photos, newest first. Same visibility rule as
+   * getCollectorForTradePins: empty for a private, blocked, suspended or
+   * unknown profile. `before` pages by createdAt.
+   */
+  getCollectorWall(username: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]>;
+
+  /** One wall photo with its owner, or null when missing or not visible. */
+  getWallPhoto(id: string): Promise<WallPhotoDetail | null>;
+
+  /** Add a photo (already uploaded to the caller's wall folder) to the wall. */
+  addWallPhoto(userId: string, input: AddWallPhotoInput): Promise<WallPhoto>;
+
+  /** Remove a wall photo (owner, or an admin). Returns the removed image path. */
+  deleteWallPhoto(id: string): Promise<string | null>;
 
   // ── Community posts ────────────────────────────────────────────────────────
 

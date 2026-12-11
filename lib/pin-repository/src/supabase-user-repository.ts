@@ -36,6 +36,9 @@ import type {
   ExternalSaleListing,
   ForTradeInventoryItem,
   CollectorForTradePin,
+  WallPhoto,
+  WallPhotoDetail,
+  AddWallPhotoInput,
   GetAllSubmissionsInput,
   GetForTradeInventoryInput,
   GetNearbyCollectorsInput,
@@ -447,6 +450,22 @@ function isMissingHomeMarket(err: { code?: string; message?: string } | null): b
 
 /** get_for_trade_inventory takes at most 1000 pin ids per call (migration 117). */
 const FOR_TRADE_ID_BATCH = 500;
+
+type WallRow = { id: string; image_path: string; caption: string | null; created_at: string };
+
+function rowToWallPhoto(r: WallRow): WallPhoto {
+  return {
+    id: r.id,
+    imagePath: r.image_path,
+    caption: r.caption ?? undefined,
+    createdAt: r.created_at,
+  };
+}
+
+/** Wall pages are 1–60 photos (the RPC applies the same clamp). */
+function clampWallLimit(limit?: number): number {
+  return Math.min(Math.max(Math.floor(limit ?? 60), 1), 60);
+}
 
 function isMissingFunctionError(err: { code?: string; message?: string }): boolean {
   return err.code === 'PGRST202' || err.code === '42883' || /could not find the function/i.test(err.message ?? '');
@@ -2090,6 +2109,79 @@ class SupabaseUserPinRepository implements IUserPinRepository {
         imageUrl: r.pins!.image_url ?? undefined,
         collection: r.pins!.collection ?? undefined,
       }));
+  }
+
+  // ── Profile wall (migration 119) ───────────────────────────────────────────
+
+  async getMyWall(userId: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]> {
+    let query = this.client
+      .from('wall_photos')
+      .select('id, image_path, caption, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(clampWallLimit(options?.limit));
+    if (options?.before) query = query.lt('created_at', options.before);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as WallRow[]).map(rowToWallPhoto);
+  }
+
+  async getCollectorWall(username: string, options?: { before?: string; limit?: number }): Promise<WallPhoto[]> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any).rpc('get_collector_wall', {
+      p_username: username.toLowerCase(),
+      p_before: options?.before ?? null,
+      p_limit: clampWallLimit(options?.limit),
+    });
+    if (error) {
+      // 119 not applied yet: no wall, rather than an error on every profile.
+      if (isMissingFunctionError(error)) return [];
+      throw new Error(error.message);
+    }
+    return ((data ?? []) as WallRow[]).map(rowToWallPhoto);
+  }
+
+  async getWallPhoto(id: string): Promise<WallPhotoDetail | null> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any).rpc('get_wall_photo', { p_id: id });
+    if (error) {
+      if (isMissingFunctionError(error)) return null;
+      throw new Error(error.message);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as
+      | (WallRow & { user_id: string; owner_username: string | null; owner_avatar_url: string | null })
+      | null
+      | undefined;
+    if (!row) return null;
+    return {
+      ...rowToWallPhoto(row),
+      userId: row.user_id,
+      ownerUsername: row.owner_username ?? undefined,
+      ownerAvatarUrl: row.owner_avatar_url ?? undefined,
+    };
+  }
+
+  async addWallPhoto(userId: string, input: AddWallPhotoInput): Promise<WallPhoto> {
+    const caption = input.caption?.trim();
+    const { data, error } = await this.client
+      .from('wall_photos')
+      .insert({ user_id: userId, image_path: input.imagePath, caption: caption ? caption : null })
+      .select('id, image_path, caption, created_at')
+      .single();
+    if (error) throw new Error(error.message);
+    return rowToWallPhoto(data as WallRow);
+  }
+
+  async deleteWallPhoto(id: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from('wall_photos')
+      .delete()
+      .eq('id', id)
+      .select('image_path');
+    if (error) throw new Error(error.message);
+    const row = (data as { image_path: string }[] | null)?.[0];
+    return row?.image_path ?? null;
   }
 
   async getTraderRating(userId: string): Promise<{ positive: number; total: number }> {

@@ -492,6 +492,27 @@ export interface Database {
           { foreignKeyName: 'trade_ratings_trade_id_fkey'; columns: ['trade_id']; referencedRelation: 'trades'; referencedColumns: ['id'] }
         ];
       };
+      // Migration 119: profile wall photos.
+      wall_photos: {
+        Row: {
+          id: string;
+          user_id: string;
+          image_path: string;
+          caption: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          image_path: string;
+          caption?: string | null;
+          created_at?: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [
+          { foreignKeyName: 'wall_photos_user_id_fkey'; columns: ['user_id']; referencedRelation: 'profiles'; referencedColumns: ['id'] }
+        ];
+      };
       external_sale_listings: {
         Row: {
           id: string;

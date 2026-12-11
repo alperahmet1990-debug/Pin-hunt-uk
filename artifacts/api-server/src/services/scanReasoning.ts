@@ -42,6 +42,11 @@ export function isReasoningEffortRejected(err: unknown): boolean {
 
 let rejected = false;
 
+/** True once the model has rejected the option in this process (nothing is sent from then on). */
+export function scanReasoningSwitchedOff(): boolean {
+  return rejected;
+}
+
 /** For tests: forget that the model rejected the option. */
 export function resetScanReasoningForTests() {
   rejected = false;

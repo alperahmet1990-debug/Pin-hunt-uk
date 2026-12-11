@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Scan diagnostics (services/scanDiagnostics.ts): only an admin who asks gets
 // them. All upstreams are mocked: no real Supabase, OpenAI, Vision or Vertex.
 const create = vi.fn();
-const state = vi.hoisted(() => ({ admin: false, adminChecks: 0 }));
+const state = vi.hoisted(() => ({ admin: false, adminChecks: 0, adminThrows: false }));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({ auth: { getUser: async () => ({ data: { user: { id: "user-1" } }, error: null }) } }),
@@ -50,10 +50,16 @@ vi.mock("../services/usage-caps", async (importOriginal) => ({
   cachedResult: async () => null,
   withinDailyCap: async () => true,
   recordUsage: async () => {},
-  isAdminUser: async () => { state.adminChecks++; return state.admin; },
+  isAdminUser: async () => {
+    state.adminChecks++;
+    if (state.adminThrows) throw new Error("admin check blew up");
+    return state.admin;
+  },
 }));
 
 import app from "../app";
+import { rankCandidateList, SCAN_MAX_CANDIDATES, SCAN_PHOTO_PEERS_SEARCHED } from "./scan";
+import { resetScanReasoningForTests } from "../services/scanReasoning";
 
 const reply = (content: string, usage = { prompt_tokens: 1000, completion_tokens: 100, completion_tokens_details: { reasoning_tokens: 40 } }) =>
   ({ choices: [{ message: { content }, finish_reason: "stop" }], usage });
@@ -70,7 +76,8 @@ const mockCalls = () => create
 let log: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   create.mockReset();
-  Object.assign(state, { admin: false, adminChecks: 0 });
+  Object.assign(state, { admin: false, adminChecks: 0, adminThrows: false });
+  resetScanReasoningForTests();
   vi.stubEnv("SCAN_PICTURE_SEARCH", "true");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.now() + Math.floor(Math.random() * 1e9) + 1e6);
@@ -79,6 +86,7 @@ beforeEach(() => {
 afterEach(() => {
   log.mockRestore();
   vi.unstubAllEnvs();
+  resetScanReasoningForTests();
 });
 
 const timingsLine = () => JSON.parse(String(log.mock.calls.find((c: unknown[]) => c[0] === "[scan] timings:")![1]));
@@ -173,5 +181,110 @@ describe("benchmark switches in the scan", () => {
     expect(res.body.diagnostics.candidates.count).toBe(3);
     expect(res.body.diagnostics.config).toMatchObject({ candidateCap: 3, rankImageDetail: "low", rankEffort: "minimal" });
     expect(res.body.diagnostics.calls[1].imageDetail).toEqual(["low"]);
+  });
+});
+
+describe("reasoning effort in the diagnostics", () => {
+  it("each call records the effort it actually sent; a rejected effort is kept, config shows the configured values", async () => {
+    vi.stubEnv("OPENAI_SCAN_DESCRIBE_REASONING_EFFORT", "medium");
+    state.admin = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The model rejects reasoning_effort on the first (describe) call; it is
+    // retried without it, and nothing is sent on the later calls.
+    create.mockRejectedValueOnce(Object.assign(new Error("Unsupported parameter: reasoning_effort"), { status: 400, param: "reasoning_effort" }));
+    mockCalls();
+    const res = await scan({ header: true });
+    warn.mockRestore();
+    expect(res.status).toBe(200);
+    expect(create.mock.calls.map((c) => c[0].reasoning_effort)).toEqual(["medium", undefined, undefined, undefined]);
+    const calls = res.body.diagnostics.calls;
+    expect(calls.map((c: { stage: string }) => c.stage)).toEqual(["describe", "rank", "verify"]);
+    expect(calls[0]).toMatchObject({ reasoningEffort: null, reasoningEffortRejected: "medium" });
+    expect(calls[1]).toMatchObject({ reasoningEffort: null, reasoningEffortRejected: null });
+    expect(calls[2]).toMatchObject({ reasoningEffort: null, reasoningEffortRejected: null });
+    expect(res.body.diagnostics.config).toMatchObject({
+      reasoningEffort: "low", describeEffort: "medium", rankEffort: "low", verifyEffort: "low", reasoningEffortSwitchedOff: false,
+    });
+
+    // The next scan: config still shows what's configured, says it's switched
+    // off, and every call records that none was sent.
+    mockCalls();
+    vi.setSystemTime(Date.now() + 60_000);
+    const next = await scan({ header: true });
+    expect(next.body.diagnostics.config).toMatchObject({ describeEffort: "medium", reasoningEffortSwitchedOff: true });
+    expect(next.body.diagnostics.calls.map((c: { reasoningEffort: unknown; reasoningEffortRejected: unknown }) => [c.reasoningEffort, c.reasoningEffortRejected]))
+      .toEqual([[null, null], [null, null], [null, null]]);
+  });
+
+  it("without a rejection each call records its own stage's effort", async () => {
+    vi.stubEnv("OPENAI_SCAN_RANK_REASONING_EFFORT", "minimal");
+    state.admin = true;
+    mockCalls();
+    const res = await scan({ header: true });
+    expect(res.body.diagnostics.calls.map((c: { reasoningEffort: unknown }) => c.reasoningEffort)).toEqual(["low", "minimal", "low"]);
+    expect(res.body.diagnostics.calls.every((c: { reasoningEffortRejected: unknown }) => c.reasoningEffortRejected === null)).toBe(true);
+  });
+});
+
+describe("diagnostics admin check when the scan ends early", () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  beforeEach(() => { unhandled.length = 0; process.on("unhandledRejection", onUnhandled); });
+  afterEach(() => { process.off("unhandledRejection", onUnhandled); });
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+
+  it("a failing admin check on a scan that errors (500) is not an unhandled rejection", async () => {
+    state.adminThrows = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    create.mockRejectedValue(new Error("upstream broke"));
+    const res = await scan({ header: true });
+    await settle();
+    err.mockRestore();
+    expect(res.status).toBe(500);
+    expect(res.body.diagnostics).toBeUndefined();
+    expect(state.adminChecks).toBe(1);
+    expect(unhandled).toEqual([]);
+  });
+
+  it("a failing admin check on a scan that answers normally just means no diagnostics", async () => {
+    state.adminThrows = true;
+    mockCalls();
+    const res = await scan({ header: true });
+    await settle();
+    expect(res.status).toBe(200);
+    expect(res.body.diagnostics).toBeUndefined();
+    expect(unhandled).toEqual([]);
+  });
+});
+
+describe("rank candidate list (collector-visible behaviour unchanged at the default cap)", () => {
+  // The expression on main before the cap became configurable.
+  const before = <T>(found: T[], photoExtras: T[]) => [...found.slice(0, SCAN_MAX_CANDIDATES - photoExtras.length), ...photoExtras];
+  const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+
+  it("matches main for every found length up to past the cap and every possible photo-peer count", () => {
+    expect(SCAN_MAX_CANDIDATES).toBe(150);
+    for (let f = 0; f <= SCAN_MAX_CANDIDATES + 20; f++) {
+      for (let e = 0; e <= SCAN_PHOTO_PEERS_SEARCHED; e++) {
+        const found = ids("F", f);
+        const extras = ids("E", e);
+        expect(rankCandidateList(found, extras, SCAN_MAX_CANDIDATES)).toEqual(before(found, extras));
+      }
+    }
+  });
+
+  it("a short found list keeps every candidate and every photo peer", () => {
+    expect(rankCandidateList(ids("F", 3), ids("E", 2), SCAN_MAX_CANDIDATES)).toEqual(["F0", "F1", "F2", "E0", "E1"]);
+    expect(rankCandidateList([], ids("E", 2), SCAN_MAX_CANDIDATES)).toEqual(["E0", "E1"]);
+  });
+
+  it("photo peers past the cap: never more than the cap (main went over it); can't happen in the scan", () => {
+    // The scan takes at most SCAN_PHOTO_PEERS_SEARCHED photo peers, far below
+    // the cap, so this case never reaches collectors either way.
+    expect(SCAN_PHOTO_PEERS_SEARCHED).toBeLessThan(SCAN_MAX_CANDIDATES);
+    const extras = ids("E", SCAN_MAX_CANDIDATES + 5);
+    const now = rankCandidateList(ids("F", 10), extras, SCAN_MAX_CANDIDATES);
+    expect(now).toEqual(extras.slice(0, SCAN_MAX_CANDIDATES));
+    expect(before(ids("F", 10), extras).length).toBeGreaterThan(SCAN_MAX_CANDIDATES);
   });
 });

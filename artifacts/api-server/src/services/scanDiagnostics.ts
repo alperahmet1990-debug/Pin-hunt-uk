@@ -29,7 +29,13 @@ export type ScanStage = "describe" | "rank" | "verify";
 export interface ScanCallRecord {
   stage: ScanStage;
   model: string;
+  /** Effort sent on the attempt that answered (null: none sent). */
   reasoningEffort: string | null;
+  /**
+   * Effort sent first and rejected by the model, when withScanReasoning had
+   * to retry without it (scanReasoning.ts); otherwise null.
+   */
+  reasoningEffortRejected: string | null;
   /** Detail of each image sent, in order: the photo first, then any references. */
   imageDetail: string[];
   tokens: CallTokens;
@@ -59,6 +65,19 @@ type UsageLike = {
   prompt_tokens_details?: { cached_tokens?: number | null } | null;
   completion_tokens_details?: { reasoning_tokens?: number | null } | null;
 } | null | undefined;
+
+/**
+ * Records the reasoning effort each attempt of ONE model call actually sent.
+ * withScanReasoning may call twice (with the effort, then without it after a
+ * rejection), so a fresh log per call keeps both, and calls never share one.
+ */
+export function effortsSent() {
+  const sent: Array<string | null> = [];
+  return {
+    sent: sent as ReadonlyArray<string | null>,
+    note(extra: { reasoning_effort?: string }) { sent.push(extra.reasoning_effort ?? null); },
+  };
+}
 
 const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
@@ -103,10 +122,15 @@ export function createScanTrace(config: ScanDiagnostics["config"], startedAt: nu
   return {
     data: d,
     /** One model call's response (null when it timed out or failed: no tokens are known). */
-    call(stage: ScanStage, model: string, reasoningEffort: string | null, imageDetail: string[], resp: { usage?: UsageLike; choices?: Array<{ finish_reason?: string | null }> } | null) {
+    call(stage: ScanStage, model: string, effort: string | null | ReadonlyArray<string | null>, imageDetail: string[], resp: { usage?: UsageLike; choices?: Array<{ finish_reason?: string | null }> } | null) {
       const tokens = callTokens(resp);
       const costUsd = resp ? estimateCostUsd(model, tokens) : 0;
-      d.calls.push({ stage, model, reasoningEffort, imageDetail, tokens, costUsd, finishReason: resp?.choices?.[0]?.finish_reason ?? null });
+      // A list is every attempt in order: the last one answered, an earlier
+      // one (if any) was the effort the model rejected.
+      const attempts = typeof effort === "string" || effort === null ? [effort] : effort;
+      const reasoningEffort = attempts.length ? attempts[attempts.length - 1] : null;
+      const reasoningEffortRejected = attempts.length > 1 ? attempts[0] : null;
+      d.calls.push({ stage, model, reasoningEffort, reasoningEffortRejected, imageDetail, tokens, costUsd, finishReason: resp?.choices?.[0]?.finish_reason ?? null });
       const t = d.totals;
       t.inputTokens += tokens.inputTokens;
       t.outputTokens += tokens.outputTokens;

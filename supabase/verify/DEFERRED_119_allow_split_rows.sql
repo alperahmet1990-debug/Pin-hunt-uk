@@ -6,9 +6,7 @@
 --
 -- Apply ONLY after all of these, in both projects:
 --   1. Migration 117 is applied (For Trade reads through functions).
---   2. #1092 step 2 is applied (DEFERRED_drop_for_trade_read_policy.sql):
---      the direct For Trade read policy (006) is gone. Until then a split
---      row would show a collector's kept copies to others.
+--   2. #1092 step 2 is applied (DEFERRED_drop_for_trade_read_policy.sql).
 --   3. The minimum API level (migration 118, client_requirements) is at
 --      least 2, so builds still using the direct read path are retired.
 -- The per-copy app release (API level 3, #1098) is what starts writing
@@ -27,7 +25,7 @@ begin
   if exists (select 1 from pg_policies
               where schemaname = 'public' and tablename = 'user_pins'
                 and policyname = 'user_pins_for_trade_read') then
-    raise exception 'The direct For Trade read policy (006) still exists. Apply #1092 step 2 first. Nothing was changed.';
+    raise exception '#1092 step 2 is not applied yet. Apply it first. Nothing was changed.';
   end if;
 end $$;
 

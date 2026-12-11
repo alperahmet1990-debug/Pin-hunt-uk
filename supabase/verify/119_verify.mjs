@@ -212,7 +212,7 @@ check("location cleared by an old build's 'wanted'", (await db.query(`select cou
 
 // ── Deferred step: allow split rows (only after #1092 step 2) ────────────────
 try { await db.exec(deferred); check("deferred step refuses while the 006 read policy exists", false); }
-catch (e) { check("deferred step refuses while the 006 read policy exists", /still exists/.test(e.message), e.message); await db.exec("rollback"); }
+catch (e) { check("deferred step refuses while the 006 read policy exists", /not applied yet/.test(e.message), e.message); await db.exec("rollback"); }
 await db.exec(`drop policy "user_pins_for_trade_read" on public.user_pins`); // #1092 step 2
 await db.exec(deferred);
 await holding(A, 30, 3, 1, false);

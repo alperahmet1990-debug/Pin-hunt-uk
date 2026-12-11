@@ -26,10 +26,9 @@
 --   3. CHECKs: ranges; holds something (copies or ISO); no ISO on a pin with
 --      For Trade copies (V1); iso_note only with iso.
 --      TEMPORARY: user_pins_no_split_yet, for_trade_qty is 0 or all copies.
---      While the older direct For Trade read path (006) exists, a split row
---      would show a collector's kept copies to others. Drop this CHECK only
---      after #1092 step 2 has removed that path
---      (supabase/verify/DEFERRED_119_allow_split_rows.sql).
+--      Split rows wait for #1092 step 2 (design record, "Public outputs").
+--      Drop this CHECK only after that step, with
+--      supabase/verify/DEFERRED_119_allow_split_rows.sql.
 --   4. Sync trigger (BEFORE INSERT OR UPDATE): split columns win; a write
 --      that changes only status/quantity (an older build through
 --      set_user_pin_status, or a direct owner write) is mapped onto the

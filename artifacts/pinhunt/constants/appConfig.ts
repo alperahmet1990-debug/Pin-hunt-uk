@@ -5,8 +5,14 @@
  * is a one-line change.
  */
 
-/** Support address for Send Feedback. Empty string hides the row. */
-export const SUPPORT_EMAIL: string = '';
+import { COMPANY } from '@/utils/legal';
+
+/**
+ * Support address for "Contact us / Report a problem", account deletion and
+ * the age check. It is the legal pages' contact email (#941), so there is one
+ * address to set: COMPANY.contactEmail in utils/legal.ts. Empty hides the row.
+ */
+export const SUPPORT_EMAIL: string = COMPANY.contactEmail;
 
 /** Rate the App row: re-enable at store launch, once a store listing exists. */
 export const RATE_APP_ENABLED = false;

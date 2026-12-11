@@ -42,3 +42,15 @@ export function buildInfoLines(info: BuildInfoInput, market: HomeMarket): string
   if (channel || runtime) lines.push([channel, runtime].filter(Boolean).join(' · '));
   return lines;
 }
+
+/**
+ * Subject for the "Contact us / Report a problem" email (#941): the app
+ * version, plus which over-the-air update is running when there is one, so a
+ * report says what the collector was using.
+ */
+export function supportSubject(
+  info: Pick<BuildInfoInput, 'version' | 'updatesEnabled' | 'isEmbeddedLaunch' | 'updateId'>,
+): string {
+  const update = info.updatesEnabled && !info.isEmbeddedLaunch && info.updateId ? `, update ${short(info.updateId)}` : '';
+  return `PinHunt support (version ${info.version}${update})`;
+}

@@ -82,10 +82,10 @@ try { await db.exec(migration); check("stops while a row has private details", f
 catch (e) { check("stops while a row has private details", /1 user_pins rows have notes/.test(e.message), e.message); await db.exec("rollback"); }
 await db.exec(`update user_pins set notes = null`);
 
-// Before 117 the second user can read A's private columns (the exposure).
+// Baseline: behaviour before 117, for comparison.
 await db.exec(`update user_pins set notes = 'spare from Paris', purchase_price_gbp = 12 where user_id = '${A}' and pin_id = '${PIN1}'`);
 const before = await as(B, `select notes, purchase_price_gbp from user_pins where user_id = '${A}' and notes is not null`);
-check("before 117: the old policy exposes private columns (sanity)", before.length === 1);
+check("before 117: baseline read behaviour (sanity)", before.length === 1);
 await db.exec(`update user_pins set notes = null, purchase_price_gbp = null`);
 
 await db.exec(migration);

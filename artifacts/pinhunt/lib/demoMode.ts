@@ -125,6 +125,16 @@ export function demoIsContributor(): boolean {
 }
 
 /**
+ * `?demo_trades=1` gives the screens that use useMarketplace a small fixed
+ * trade and chat (lib/demoTradeRepository.ts), so the trade screen and a
+ * chat's Propose Trade sheet can be captured. Off by default, so other
+ * screenshots are unchanged. Demo mode only, never a real build.
+ */
+export function demoTradesOn(): boolean {
+  return demoQueryParam('demo_trades') === '1';
+}
+
+/**
  * `?demo_min_api_level=N` makes demo mode answer the update-required check
  * (#1099) with that minimum, so the Update required screen can be captured.
  * Off by default (no requirement), so other screenshots are unchanged.

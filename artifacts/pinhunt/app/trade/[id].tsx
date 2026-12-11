@@ -31,7 +31,7 @@ import {
   persistBannerDismissal,
   tradeBannerDismissalKey,
 } from '@/utils/tradeBannerDismissals';
-import { otherSideTracking, otherUserIdFor, ownSideTracking, sendFailureLine, tradeActionsFor, tradeStatusLabel } from '@/utils/tradeActions';
+import { isAlreadyRatedError, otherSideTracking, otherUserIdFor, ownSideTracking, sendFailureLine, tradeActionsFor, tradeStatusLabel } from '@/utils/tradeActions';
 import { useBlockedUsers } from '@/context/BlockedUsersContext';
 import type { PotentialTradePin, Trade, TradeMessage, TradeStatus } from '@workspace/pin-repository';
 import { Avatar } from '@/components/Avatar';
@@ -185,16 +185,18 @@ const bannerStyles = StyleSheet.create({
 
 // ─── Rating modal ─────────────────────────────────────────────────────────────
 
-function RatingPrompt({ tradeId, onDone, colors, repo, userId }: {
+function RatingPrompt({ tradeId, onDone, onRated, colors, repo, userId }: {
   tradeId: string;
   onDone: () => void;
+  /** The collector has a rating on this trade now (just sent, or sent before). */
+  onRated: () => void;
   colors: ReturnType<typeof useColors>;
   repo: ReturnType<typeof useMarketplace>['repo'];
   userId: string | null;
 }) {
   const [comment, setComment]   = useState('');
   const [saving,  setSaving]    = useState(false);
-  const [done,    setDone]      = useState(false);
+  const [done,    setDone]      = useState<'rated' | 'already' | null>(null);
 
   const submit = async (isPositive: boolean) => {
     if (!repo || !userId) return;
@@ -205,8 +207,16 @@ function RatingPrompt({ tradeId, onDone, colors, repo, userId }: {
         isPositive,
         comment: comment.trim() || undefined,
       });
-      setDone(true);
+      setDone('rated');
+      onRated();
     } catch (e) {
+      // One rating per collector per trade: a second one is refused (trade_rate,
+      // migration 058), e.g. one sent from another device. Treat it as rated.
+      if (isAlreadyRatedError(e)) {
+        setDone('already');
+        onRated();
+        return;
+      }
       Alert.alert('Rating failed', e instanceof Error ? e.message : 'Try again.');
     } finally {
       setSaving(false);
@@ -216,7 +226,9 @@ function RatingPrompt({ tradeId, onDone, colors, repo, userId }: {
   if (done) {
     return (
       <View style={[styles.ratingBox, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
-        <Text style={[styles.ratingTitle, { color: colors.homeInk }]}>Rating submitted! 👍</Text>
+        <Text style={[styles.ratingTitle, { color: colors.homeInk }]}>
+          {done === 'already' ? "You've already rated this trade." : 'Rating submitted! 👍'}
+        </Text>
         <TouchableOpacity onPress={onDone} style={{ padding: spacing.sm }} accessibilityRole="button">
           <Text style={{ color: colors.homeCoral, fontFamily: 'Inter_500Medium', textAlign: 'center' }}>Done</Text>
         </TouchableOpacity>
@@ -313,6 +325,9 @@ export default function TradeScreen() {
   const [sending,        setSending]        = useState(false);
   const [actioning,      setActioning]      = useState(false);
   const [showRating,     setShowRating]     = useState(false);
+  // Whether this collector has rated the trade: null until known. Rate this
+  // Trade and the prompt are only offered when it's false.
+  const [hasRated,       setHasRated]       = useState<boolean | null>(null);
   const [carrier,        setCarrier]        = useState('');
   const [tracking,       setTracking]       = useState('');
   const [reportOpen,     setReportOpen]     = useState(false);
@@ -379,6 +394,22 @@ export default function TradeScreen() {
   }, [repo, id, userId]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Has this collector rated the trade already (e.g. earlier, or on another
+  // device)? Then neither Rate this Trade nor the prompt is offered again.
+  const loadedTradeId = trade?.id;
+  const tradeCompleted = trade?.status === 'completed';
+  useEffect(() => {
+    if (!repo || !userId || !loadedTradeId || !tradeCompleted) return;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => repo.hasRatedTrade(loadedTradeId, userId))
+      // A rating sent on this screen wins over an older answer.
+      .then(rated => { if (!cancelled) setHasRated(prev => (prev === true ? true : rated)); })
+      // Unknown: offer rating as before; the server still refuses a second one.
+      .catch(() => { if (!cancelled) setHasRated(prev => prev ?? false); });
+    return () => { cancelled = true; };
+  }, [repo, userId, loadedTradeId, tradeCompleted]);
 
   // The other collector's name: read once per trade, not on every reload.
   const otherId = trade ? (trade.initiatorId === userId ? trade.recipientId : trade.initiatorId) : undefined;
@@ -466,7 +497,7 @@ export default function TradeScreen() {
       setActioning(true);
       const updated = await action();
       await load();
-      if (updated.status === 'completed') setShowRating(true);
+      if (updated.status === 'completed' && hasRated !== true) setShowRating(true);
       return true;
     } catch (e) {
       Alert.alert('Error', e instanceof Error ? e.message : 'Try again.');
@@ -704,6 +735,7 @@ export default function TradeScreen() {
                 <RatingPrompt
                   tradeId={trade.id}
                   onDone={() => setShowRating(false)}
+                  onRated={() => setHasRated(true)}
                   colors={colors}
                   repo={repo}
                   userId={userId}
@@ -895,7 +927,7 @@ export default function TradeScreen() {
                 )}
 
                 {/* Rate after completion (re-show prompt) */}
-                {trade.status === 'completed' && !showRating && (
+                {trade.status === 'completed' && !showRating && hasRated === false && (
                   <TouchableOpacity
                     onPress={() => setShowRating(true)}
                     activeOpacity={0.85}

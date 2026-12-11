@@ -24,10 +24,11 @@ import {
   RANK_RESERVE_MS,
   VERIFY_MIN_MS,
 } from "../services/scanBudget";
-import { withScanReasoning } from "../services/scanReasoning";
-import { referencePlan, shouldCompare, verifyDecision } from "../services/scanVerify";
+import { scanReasoningEffort, withScanReasoning } from "../services/scanReasoning";
+import { alwaysCompare, referencePlan, richReferenceCount, shouldCompare, verifyDecision } from "../services/scanVerify";
 import { pinAndPopReferenceImages } from "../services/scanReferenceImages";
-import { cachedResult, imageHash, recordUsage, withinDailyCap } from "../services/usage-caps";
+import { cachedResult, imageHash, isAdminUser, recordUsage, withinDailyCap } from "../services/usage-caps";
+import { createScanTrace, diagnosticsRequested, scanLogFields } from "../services/scanDiagnostics";
 import { isScanId, recordScanOutcome } from "../services/scan-outcomes";
 import { randomUUID } from "node:crypto";
 
@@ -367,8 +368,26 @@ router.post("/scan/identify", requireUser, async (req, res) => {
     return;
   }
 
+  // Diagnostics (services/scanDiagnostics.ts) go back only to an admin who
+  // asked for them. The admin check runs only when asked, alongside the scan.
+  const diagnosticsAllowed: Promise<boolean> = diagnosticsRequested(req.headers, req.body)
+    ? isAdminUser(userId)
+    : Promise.resolve(false);
+
   // Per-stage timings (#349), logged once per scan however it ends.
   const timer = createStageTimer();
+  const pictureSearch = scanPictureSearchOn();
+  const trace = createScanTrace({
+    describeModel: scanDescribeModel(),
+    scanModel: SCAN_MODEL,
+    reasoningEffort: scanReasoningEffort(),
+    alwaysCompare: alwaysCompare(),
+    maxReferences: richReferenceCount(),
+    candidateCap: SCAN_MAX_CANDIDATES,
+    rankImageDetail: "high",
+    pictureSearch,
+  });
+  trace.pictureIndexOn(pictureSearch);
   // One time budget for the whole scan, so it answers before the app stops
   // waiting (services/scanBudget.ts). Steps it had to skip are logged.
   const budget = createScanBudget();
@@ -381,6 +400,7 @@ router.post("/scan/identify", requireUser, async (req, res) => {
   const logTimings = (outcome: string) => console.log("[scan] timings:", JSON.stringify({
     outcome,
     ...stageTimings(),
+    ...scanLogFields(trace.data),
   }));
 
   try {
@@ -392,14 +412,17 @@ router.post("/scan/identify", requireUser, async (req, res) => {
     // describe call — it adds no latency and is entirely best-effort.
     const visionPromise: Promise<VisionSignals | null> = getVisionSignals(imageBase64).catch(
       () => null,
-    );
+    ).then((signals) => {
+      trace.vision(signals);
+      return signals;
+    });
     // The picture index (migration 085): catalogue pins whose reference
     // pictures look like the photo, also alongside the describe call. One
     // Google Vertex AI call (UK/EU region, ≈ $0.0001); best-effort and capped
     // at LOOKALIKE_TIMEOUT_MS, so a slow or failed search only means none.
-    const lookalikesPromise: Promise<CataloguePin[]> = scanPictureSearchOn()
+    const lookalikesPromise: Promise<CataloguePin[]> = pictureSearch
       ? withTimeout(
-        lookalikePins(Buffer.from(imageBase64, "base64"), SCAN_LOOKALIKES).then(async (ids) => {
+        lookalikePins(Buffer.from(imageBase64, "base64"), SCAN_LOOKALIKES, (rows) => trace.pictureIndex(rows)).then(async (ids) => {
           if (ids.length === 0) return [];
           const order = new Map(ids.map((id, i) => [id, i]));
           const pins = await repository.getPinsByIds(ids);
@@ -412,13 +435,15 @@ router.post("/scan/identify", requireUser, async (req, res) => {
       }).catch((err: unknown) => {
         console.warn("[scan] picture search failed, using text search only:", err instanceof Error ? err.message : err);
         return [] as CataloguePin[];
-      })
+      }).finally(() => trace.pictureIndexSettled())
       : Promise.resolve([]);
     // A slow or failed description isn't fatal: ranking still sees the photo
     // and whatever Vision found. It just mustn't eat ranking's time.
-    const describeResp = await withScanReasoning((extra) => openai.chat.completions.create({
+    const describeModel = scanDescribeModel();
+    let describeEffort: string | null = null;
+    const describeResp = await withScanReasoning((extra) => (describeEffort = extra.reasoning_effort ?? null, openai.chat.completions.create({
       ...extra,
-      model: scanDescribeModel(),
+      model: describeModel,
       max_completion_tokens: 2048,
       messages: [
         {
@@ -442,13 +467,14 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
           ],
         },
       ],
-    }, { timeout: budget.timeoutFor(DESCRIBE_MAX_MS, RANK_RESERVE_MS), maxRetries: 0 })).catch((err: unknown) => {
+    }, { timeout: budget.timeoutFor(DESCRIBE_MAX_MS, RANK_RESERVE_MS), maxRetries: 0 }))).catch((err: unknown) => {
       if (!isUpstreamTimeout(err)) throw err;
       skipped.push("describe");
       return null;
     });
 
     timer.mark("describe");
+    trace.call("describe", describeModel, describeEffort, ["high"], describeResp);
 
     let description = { characters: [] as string[], keywords: [] as string[] };
     let describedText = "";
@@ -531,6 +557,8 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
     const photoExtras = withPhotos.filter((p) => !foundIds.has(p.id)).slice(0, SCAN_PHOTO_PEERS_SEARCHED);
     const catalogue = [...found.slice(0, SCAN_MAX_CANDIDATES - photoExtras.length), ...photoExtras];
     timer.mark("candidates");
+    const lookalikeIds = new Set(lookalikes.map((p) => p.id));
+    trace.candidates(catalogue.map((p) => p.id), catalogue.filter((p) => lookalikeIds.has(p.id)).length, photoExtras.length);
     if (catalogue.length === 0) {
       logTimings("empty-catalogue");
       res.status(503).json({
@@ -562,7 +590,8 @@ For keywords, include the object type AND close synonyms/series words (e.g. maca
     // fails as a timeout (504), the same as before.
     const rankTimeout = budget.timeoutFor(Number.MAX_SAFE_INTEGER);
     if (rankTimeout <= 0) throw Object.assign(new Error("Scan budget used up"), { name: "APIConnectionTimeoutError" });
-    const response = await withScanReasoning((extra) => openai.chat.completions.create({
+    let rankEffort: string | null = null;
+    const response = await withScanReasoning((extra) => (rankEffort = extra.reasoning_effort ?? null, openai.chat.completions.create({
       ...extra,
       model: SCAN_MODEL,
       max_completion_tokens: 1024,
@@ -601,9 +630,10 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
           ],
         },
       ],
-    }, { timeout: rankTimeout, maxRetries: 0 }));
+    }, { timeout: rankTimeout, maxRetries: 0 })));
 
     timer.mark("rank");
+    trace.call("rank", SCAN_MODEL, rankEffort, ["high"], response);
     const raw = response.choices[0]?.message?.content ?? "[]";
 
     let matches: ScanMatch[] = [];
@@ -633,6 +663,7 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
       seen.add(m.pinId);
       return true;
     });
+    trace.rank(matches);
 
     // ── Stage 3: visual verification against real catalogue images ──
     // Only when it can change the answer (services/scanVerify.ts): skipped
@@ -647,6 +678,7 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
     const verifyPlan = verifyDecision(matches);
     const compare = shouldCompare(verifyPlan);
     if (!compare) skipped.push(`verify:${verifyPlan}`);
+    trace.verifyPlan(verifyPlan, compare);
     if (compare) {
       // When any candidate has a stored catalogue photo, show the model the
       // user's photo alongside those reference images and let it re-rank.
@@ -730,12 +762,17 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
       const withImages = downloaded.filter((c) => !!c.image);
       if (withImages.length < wanted.length) skipped.push(`references:${wanted.length - withImages.length}`);
       timer.mark("download");
+      trace.references(wanted.length, withImages.length, plan.highDetail);
       const shown = new Set(withImages.map((c) => c.pin.id));
 
       // Comparing against catalogue photos sharpens the ranking but is
       // optional: skipped when there isn't enough time left for it.
       const verifyTimeout = budget.timeoutFor(Number.MAX_SAFE_INTEGER);
-      if (withImages.length > 0 && verifyTimeout < VERIFY_MIN_MS) skipped.push("verify");
+      if (withImages.length === 0) trace.verifySkipped("no-references");
+      if (withImages.length > 0 && verifyTimeout < VERIFY_MIN_MS) {
+        skipped.push("verify");
+        trace.verifySkipped("budget");
+      }
       if (withImages.length > 0 && verifyTimeout >= VERIFY_MIN_MS) {
         try {
           const refContent: Array<
@@ -764,7 +801,8 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
             })
             .join("\n");
 
-          const verifyResp = await withScanReasoning((extra) => openai.chat.completions.create({
+          let verifyEffort: string | null = null;
+          const verifyResp = await withScanReasoning((extra) => (verifyEffort = extra.reasoning_effort ?? null, openai.chat.completions.create({
             ...extra,
             model: SCAN_MODEL,
             max_completion_tokens: 1024,
@@ -782,7 +820,8 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
               },
               { role: "user", content: refContent },
             ],
-          }, { timeout: verifyTimeout, maxRetries: 0 }));
+          }, { timeout: verifyTimeout, maxRetries: 0 })));
+          trace.call("verify", SCAN_MODEL, verifyEffort, ["high", ...withImages.map((_, i) => (i < plan.highDetail ? "high" : "low"))], verifyResp);
 
           const vraw = verifyResp.choices[0]?.message?.content ?? "[]";
           const vs = vraw.indexOf("[");
@@ -798,13 +837,16 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
               return true;
             });
             if (deduped.length > 0) {
+              trace.verified(deduped);
               matches = deduped;
               verified = true;
               pictured = shown;
               formatMismatch = formatMismatches(vraw);
             }
           }
+          if (!verified) trace.verifySkipped("unparsed");
         } catch (verifyErr) {
+          trace.verifySkipped(isUpstreamTimeout(verifyErr) ? "timeout" : "error");
           if (isUpstreamTimeout(verifyErr)) skipped.push("verify");
           console.warn("[scan] visual verification failed, using text ranking:", verifyErr);
         }
@@ -813,6 +855,7 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
     }
 
     const ruled = applyConfidenceRules(matches, { verified, pictured, formatMismatch });
+    trace.final(ruled.matches);
     logTimings("ok");
     const result = {
       matches: ruled.matches.slice(0, 3),
@@ -828,7 +871,9 @@ If the image is unclear, not a Disney pin, or doesn't match any pin well, still 
     void recordUsage(userId, "scan", photoHash, result);
     // Stage durations (ms) for the app's admin scan details. Not stored with
     // the result, so a repeat of this photo (cached) doesn't show stale ones.
-    res.json({ ...result, timings: stageTimings() });
+    // Diagnostics only for an admin who asked (scanDiagnostics.ts), never stored.
+    const diagnostics = (await diagnosticsAllowed) ? { ...trace.data, timings: stageTimings() } : undefined;
+    res.json({ ...result, timings: stageTimings(), ...(diagnostics ? { diagnostics } : {}) });
   } catch (err) {
     // The upstream calls were still made (and billed), so they count.
     void recordUsage(userId, "scan", photoHash);

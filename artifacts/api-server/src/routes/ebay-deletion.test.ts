@@ -76,9 +76,10 @@ function fakeDb(tables: Tables) {
       let mode: "select" | "update" = "select";
       let patch: Record<string, unknown> = {};
       let limit = Infinity;
+      let offset = 0;
       const run = () => {
         const rows = (tables[table] ?? []).filter((r) => preds.every((p) => p(r)));
-        if (mode === "select") return { data: rows.slice(0, limit).map((r) => ({ ...r })), error: null };
+        if (mode === "select") return { data: rows.slice(offset, offset + limit).map((r) => ({ ...r })), error: null };
         for (const r of rows) {
           Object.assign(r, patch);
           updates.push({ table, id: r.id, patch });
@@ -95,6 +96,9 @@ function fakeDb(tables: Tables) {
           preds.push((r) => parts.some(([c, re]) => typeof r[c] === "string" && re.test(r[c] as string)));
           return chain;
         },
+        in: (c: string, vs: unknown[]) => { preds.push((r) => vs.includes(r[c])); return chain; },
+        order: () => chain,
+        range: (from: number, to: number) => { offset = from; limit = to - from + 1; return chain; },
         limit: (n: number) => { limit = n; return chain; },
         then: (resolve: (v: unknown) => unknown) => resolve(run()),
       };
@@ -126,10 +130,27 @@ function seed(): Tables {
       { id: "s1", source: "authorised_seller", notes: `From authorised seller ${USERNAME} (ebay:${USERNAME}), listing 123: Stitch`, credit_text: USERNAME },
       { id: "s2", source: "authorised_seller", notes: "From authorised seller Other Pins Ltd (ebay:other_seller), listing 9", credit_text: "Other Pins Ltd" },
     ],
+    seller_photos: [
+      { id: "sp1", seller_id: SELLER_ID, bulk_item_id: null },
+      { id: "sp2", seller_id: SELLER_ID, bulk_item_id: "bi1" },
+      { id: "sp9", seller_id: OTHER_SELLER_ID, bulk_item_id: null },
+    ],
+    bulk_image_items: [
+      { id: "bi1", batch_id: "b1" },
+      { id: "bi2", batch_id: "b1" },
+      { id: "bi9", batch_id: "b2" },
+    ],
     pin_images: [
-      { id: "p1", pin_id: "pin-1", attribution_text: USERNAME },
-      { id: "p2", pin_id: "pin-2", attribution_text: "Other Pins Ltd" },
-      { id: "p3", pin_id: "pin-3", attribution_text: null },
+      // This seller's photos: a draft photo, a matcher photo via seller_photos, one via its batch.
+      { id: "p1", pin_id: "pin-1", source: "authorised_seller", source_record_id: "sp1", attribution_text: USERNAME },
+      { id: "p4", pin_id: "pin-4", source: "pinhunt_bulk_upload", source_record_id: "bi1", attribution_text: USERNAME },
+      { id: "p6", pin_id: "pin-6", source: "pinhunt_bulk_upload", source_record_id: "bi2", attribution_text: USERNAME },
+      { id: "p2", pin_id: "pin-2", source: "pinhunt_bulk_upload", source_record_id: "bi9", attribution_text: "Other Pins Ltd" },
+      { id: "p3", pin_id: "pin-3", source: "pin_and_pop", source_record_id: "x", attribution_text: null },
+      // Same credit text, not this seller's photos: must never be relabelled.
+      { id: "p5", pin_id: "pin-5", source: "collectible_pintrader", source_record_id: "sp1", attribution_text: USERNAME },
+      { id: "p7", pin_id: "pin-7", source: "authorised_seller", source_record_id: "sp9", attribution_text: USERNAME },
+      { id: "p8", pin_id: "pin-8", source: "pinhunt_bulk_upload", source_record_id: "bi9", attribution_text: USERNAME },
     ],
     pins: [{ id: "pin-1", name: "Stitch" }],
   };
@@ -227,6 +248,29 @@ describe("POST /api/ebay/account-deletion", () => {
     expect((await h.post(reordered, signatureHeader(raw))).status).toBe(412);
   });
 
+  it("unverified notices: only the reason and kid are logged, nothing from the body", async () => {
+    const h = harness(seed());
+    const raw = notification("n-secret-id");
+    expect((await h.post(raw, signatureHeader(raw, otherSigner.privateKey))).status).toBe(412);
+    const entry = h.lines.map((l) => JSON.parse(l)).find((l) => l.reason);
+    expect(entry).toMatchObject({ reason: "bad_signature", kid: KID });
+    expect(entry).not.toHaveProperty("topic");
+    expect(entry).not.toHaveProperty("notificationId");
+    expect(entry).not.toHaveProperty("eventDate");
+    const all = h.lines.join("\n");
+    expect(all).not.toContain("n-secret-id");
+    expect(all).not.toContain("2026-12-11T10:00:00");
+  });
+
+  it("key digest differs from the header digest → 412", async () => {
+    vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
+    const h = harness(seed(), { getKey: async () => ({ algorithm: "ECDSA", digest: "SHA256", key: signer.pem }) });
+    const raw = notification("n2h");
+    expect((await h.post(raw, signatureHeader(raw))).status).toBe(412);
+    expect(h.db.updates).toEqual([]);
+    expect(h.lines.map((l) => JSON.parse(l)).find((l) => l.reason)).toMatchObject({ reason: "digest_mismatch" });
+  });
+
   it("database not configured → 500, nothing processed", async () => {
     vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
     const h = harness(seed(), { db: () => null });
@@ -286,7 +330,7 @@ describe("POST /api/ebay/account-deletion", () => {
     expect(h.db.updates).toEqual([]);
     expect(JSON.stringify(h.tables)).toBe(before);
     const log = h.lines.map((l) => JSON.parse(l)).find((l) => l.notificationId === "n6" && l.counts);
-    expect(log).toMatchObject({ dryRun: true, matched: true, counts: { sellers: 1, sellerItems: 1, bulkBatches: 1, pinSubmissions: 1, pinImageCredits: 1 } });
+    expect(log).toMatchObject({ dryRun: true, matched: true, counts: { sellers: 1, sellerItems: 1, bulkBatches: 1, pinSubmissions: 1, pinImageCredits: 3 } });
     const all = h.lines.join("\n");
     expect(all).not.toContain(USERNAME);
     expect(all).not.toContain("ebay-user-id-abc");
@@ -296,10 +340,12 @@ describe("POST /api/ebay/account-deletion", () => {
   it("flag on: anonymises only the matched seller's identifiers; pins and other sellers untouched", async () => {
     vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
     const h = harness(seed());
-    const untouched = JSON.stringify({
+    const unrelated = () => JSON.stringify({
       other: h.tables.authorised_sellers[1], i3: h.tables.seller_items[2], b2: h.tables.bulk_image_batches[1],
-      s2: h.tables.pin_submissions[1], p2: h.tables.pin_images[1], p3: h.tables.pin_images[2], pins: h.tables.pins,
+      s2: h.tables.pin_submissions[1], pins: h.tables.pins,
+      images: h.tables.pin_images.filter((i) => !["p1", "p4", "p6"].includes(i.id)),
     });
+    const untouched = unrelated();
     const raw = notification("n7");
     expect((await h.post(raw, signatureHeader(raw))).status).toBe(204);
 
@@ -315,16 +361,16 @@ describe("POST /api/ebay/account-deletion", () => {
     expect(String(h.tables.bulk_image_batches[0].permission_notes)).toContain(`authorised_sellers ${SELLER_ID}`);
     expect(String(h.tables.pin_submissions[0].notes)).not.toContain(USERNAME);
     expect(h.tables.pin_submissions[0].credit_text).toBe(FORMER_SELLER_LABEL);
-    expect(h.tables.pin_images[0].attribution_text).toBe(FORMER_SELLER_LABEL);
+    const image = (id: string) => h.tables.pin_images.find((i) => i.id === id)!;
+    for (const id of ["p1", "p4", "p6"]) expect(image(id).attribution_text).toBe(FORMER_SELLER_LABEL);
+    // An unrelated image with an identical credit string is unchanged.
+    for (const id of ["p5", "p7", "p8"]) expect(image(id).attribution_text).toBe(USERNAME);
 
     // Rows were updated, never deleted; nothing outside the matched seller changed.
     expect(h.tables.seller_items).toHaveLength(3);
-    expect(h.tables.pin_images).toHaveLength(3);
-    expect(JSON.stringify({
-      other: h.tables.authorised_sellers[1], i3: h.tables.seller_items[2], b2: h.tables.bulk_image_batches[1],
-      s2: h.tables.pin_submissions[1], p2: h.tables.pin_images[1], p3: h.tables.pin_images[2], pins: h.tables.pins,
-    })).toBe(untouched);
-    expect(new Set(h.db.updates.map((u) => u.id))).toEqual(new Set([SELLER_ID, "i1", "b1", "s1", "p1"]));
+    expect(h.tables.pin_images).toHaveLength(8);
+    expect(unrelated()).toBe(untouched);
+    expect(new Set(h.db.updates.map((u) => u.id))).toEqual(new Set([SELLER_ID, "i1", "b1", "s1", "p1", "p4", "p6"]));
     expect(h.lines.join("\n")).not.toContain(USERNAME);
   });
 
@@ -444,6 +490,41 @@ describe("createPublicKeyCache", () => {
     expect((await post("kid-a")).status).toBe(412);
     expect((await post("kid-b")).status).toBe(500);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("serves a stale key while one background refresh runs", async () => {
+    let t = 0;
+    let release: (v: EbayPublicKey) => void = () => {};
+    const fresh: EbayPublicKey = { ...good, key: "pem-2" };
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(good)
+      .mockImplementationOnce(() => new Promise<EbayPublicKey>((r) => { release = r; }));
+    const get = createPublicKeyCache(fetcher, { ttlMs: 1000, now: () => t });
+    expect(await get("k")).toBe(good);
+    t = 5000; // stale
+    expect(await get("k")).toBe(good);
+    expect(await get("k")).toBe(good);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    release(fresh);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await get("k")).toBe(fresh);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("random kids can't spend the budget for refreshing known kids", async () => {
+    let t = 0;
+    const fetcher = vi.fn(async (kid: string): Promise<EbayPublicKey> => {
+      if (kid === "real") return good;
+      throw new UnknownKeyError();
+    });
+    const get = createPublicKeyCache(fetcher, { ttlMs: 1000, maxStaleMs: 1000, maxFetchesPerWindow: 2, maxRefreshesPerWindow: 2, windowMs: 60_000, now: () => t });
+    expect(await get("real")).toBe(good); // spends 1 of the unknown-kid budget (never seen before)
+    t = 10_000; // past TTL and max staleness: a blocking refresh is needed
+    await expect(get("r1")).rejects.toBeInstanceOf(UnknownKeyError);
+    for (const kid of ["r2", "r3", "r4"]) await expect(get(kid)).rejects.toBeInstanceOf(KeyFetchBudgetError);
+    // The known kid still refreshes from its own budget.
+    expect(await get("real")).toBe(good);
+    expect(fetcher.mock.calls.map((c) => c[0])).toEqual(["real", "r1", "real"]);
   });
 
   it("caps the number of cached kids", async () => {

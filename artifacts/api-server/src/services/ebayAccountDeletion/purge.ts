@@ -11,7 +11,12 @@
  *     the seller-images scripts as "Authorised seller ebay:<username> (authorised_sellers <id>)"
  *   - pin_submissions.notes ("… (ebay:<username>) …") and credit_text on
  *     seller-sourced drafts
- *   - pin_images.attribution_text, when the seller's public credit is the username
+ *   - pin_images.attribution_text, when the seller's public credit is the
+ *     username, on that seller's photos only: source 'authorised_seller' with
+ *     source_record_id = seller_photos.id, or 'pinhunt_bulk_upload' with
+ *     source_record_id = a bulk item from seller_photos.bulk_item_id or from
+ *     one of the seller's batches. Another source with the same credit text
+ *     is never touched.
  *   - seller_items.title / description_text for that seller's listings
  * Market tables (market_listings etc.) hold no seller details; the Browse
  * adapter's per-seller key is in memory only.
@@ -32,6 +37,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const FORMER_SELLER_LABEL = "Former eBay seller";
 const MAX_ROUNDS = 20;
 const PAGE = 500;
+/** ids per `in (...)` filter, to keep request URLs short. */
+const IN_CHUNK = 100;
+/** Most rows read when listing a seller's photos, items or batches. */
+const MAX_REFS = 20_000;
 
 export interface SellerRow {
   id: string;
@@ -135,6 +144,53 @@ export async function findSellers(db: SupabaseClient, username: string): Promise
 
 type Row = Record<string, unknown> & { id: string };
 
+/** Read every row of a filtered query, a page at a time (ordered by id). */
+async function readAll(
+  query: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
+  step: string,
+): Promise<Row[]> {
+  const out: Row[] = [];
+  for (let from = 0; from < MAX_REFS; from += PAGE) {
+    const { data, error } = await query(from, from + PAGE - 1);
+    check(error, step);
+    const rows = (data ?? []) as Row[];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
+function chunks<T>(xs: T[], n: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+  return out;
+}
+
+/**
+ * The pin_images source references that belong to this seller, the same
+ * links the seller-images pipeline writes (migrations 090 / 092 / 096).
+ */
+async function sellerImageRefs(db: SupabaseClient, sellerId: string): Promise<{ sellerPhotoIds: string[]; bulkItemIds: string[] }> {
+  const photos = await readAll(
+    (from, to) => db.from("seller_photos").select("id, bulk_item_id").eq("seller_id", sellerId).order("id").range(from, to),
+    "seller_photos",
+  );
+  const batches = await readAll(
+    (from, to) => db.from("bulk_image_batches").select("id").ilike("permission_notes", `%authorised_sellers ${sellerId}%`).order("id").range(from, to),
+    "bulk_image_batches_ids",
+  );
+  const bulkItemIds = new Set<string>();
+  for (const p of photos) if (typeof p.bulk_item_id === "string") bulkItemIds.add(p.bulk_item_id);
+  for (const ids of chunks(batches.map((b) => b.id), IN_CHUNK)) {
+    const items = await readAll(
+      (from, to) => db.from("bulk_image_items").select("id").in("batch_id", ids).order("id").range(from, to),
+      "bulk_image_items",
+    );
+    for (const i of items) bulkItemIds.add(i.id);
+  }
+  return { sellerPhotoIds: photos.map((p) => p.id), bulkItemIds: [...bulkItemIds] };
+}
+
 interface TableJob {
   key: Exclude<keyof PurgeCounts, "sellers">;
   /** Rows that still need a change (at most one page). */
@@ -216,17 +272,33 @@ function jobsFor(db: SupabaseClient, seller: SellerRow, username: string): Table
   ];
 
   if (creditChanges) {
+    let refs: ReturnType<typeof sellerImageRefs> | null = null;
     jobs.push({
       key: "pinImageCredits",
       table: "pin_images",
       find: async () => {
-        const { data, error } = await db
-          .from("pin_images")
-          .select("id, attribution_text")
-          .eq("attribution_text", oldCredit)
-          .limit(PAGE);
-        check(error, "pin_images");
-        return (data ?? []) as Row[];
+        refs ??= sellerImageRefs(db, seller.id);
+        const { sellerPhotoIds, bulkItemIds } = await refs;
+        const groups: Array<[string, string[]]> = [
+          ["authorised_seller", sellerPhotoIds],
+          ["pinhunt_bulk_upload", bulkItemIds],
+        ];
+        const out: Row[] = [];
+        for (const [source, ids] of groups) {
+          for (const chunk of chunks(ids, IN_CHUNK)) {
+            const { data, error } = await db
+              .from("pin_images")
+              .select("id, attribution_text")
+              .eq("attribution_text", oldCredit)
+              .eq("source", source)
+              .in("source_record_id", chunk)
+              .limit(PAGE - out.length);
+            check(error, "pin_images");
+            out.push(...((data ?? []) as Row[]));
+            if (out.length >= PAGE) return out;
+          }
+        }
+        return out;
       },
       patch: () => ({ attribution_text: newCredit }),
     });

@@ -25,7 +25,7 @@ PinHunt stores eBay usernames only, never eBay user ids. They appear in these pl
 | `authorised_sellers.platform_username` (platform `ebay`) | the seller's username, plus any mention of it in that row's text fields |
 | `bulk_image_batches.title / supplier_name / permission_notes` | "Authorised seller ebay:<username> (authorised_sellers <id>)" |
 | `pin_submissions.notes / credit_text` (source `authorised_seller`) | "(ebay:<username>)" and the credit |
-| `pin_images.attribution_text` | the seller's public credit, when that credit is the username |
+| `pin_images.attribution_text` | the seller's public credit, when that credit is the username, on that seller's own photos only (linked through `seller_photos` or the seller's `bulk_image_batches`) |
 | `seller_items.title / description_text` | mentions of the username in that seller's own listings |
 
 Market tables (`market_listings` and related) hold no seller details. The Browse adapter's per-seller key is kept in memory only.

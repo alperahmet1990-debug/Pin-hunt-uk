@@ -14,10 +14,11 @@
  *   0. Intake (mounted in app.ts before the global body parser): per-IP rate
  *      limit (429) and a 64 KB body limit (413); the exact bytes are kept.
  *   1. Verify X-EBAY-SIGNATURE over those exact bytes against eBay's public
- *      key for its kid (cached; unknown kids cached briefly; eBay lookups
- *      capped per minute). Missing body, missing/bad signature or unknown
- *      kid → 412, nothing done. Key lookup failure or cap reached → 500 so
- *      eBay retries.
+ *      key for its kid (cached, served stale while refreshed; unknown kids
+ *      cached briefly; eBay lookups capped per minute). Missing body,
+ *      missing/bad signature, digest mismatch or unknown kid → 412, nothing
+ *      done, only the reason and kid logged. Key lookup failure or cap
+ *      reached → 500 so eBay retries.
  *   2. Look up the username in PinHunt's tables (services/ebayAccountDeletion).
  *      EBAY_ACCOUNT_DELETION_PURGE_ENABLED=true anonymises; otherwise it is a
  *      dry run that logs counts only.
@@ -143,28 +144,30 @@ export function createEbayDeletionRouter(deps?: Partial<EbayDeletionDeps>): IRou
   });
 
   router.post("/ebay/account-deletion", async (req, res) => {
-    const body = req.body as
-      | { metadata?: { topic?: unknown }; notification?: { notificationId?: unknown; eventDate?: unknown; data?: { username?: unknown; userId?: unknown } } }
-      | undefined;
-    const topic = typeof body?.metadata?.topic === "string" ? body.metadata.topic : undefined;
-    const notificationId = typeof body?.notification?.notificationId === "string" ? body.notification.notificationId.slice(0, 100) : undefined;
-    const meta = { topic, notificationId, eventDate: body?.notification?.eventDate };
-
+    // Nothing from the body is logged until the signature checks out.
     const verified = await verifyEbayNotification({
       header: req.get("x-ebay-signature"),
       rawBody: (req as Request & { rawBody?: Buffer }).rawBody ?? null,
       getKey,
     });
     if (!verified.ok) {
+      const unverified = { reason: verified.reason, kid: verified.kid };
       if (verified.reason === "key_unavailable") {
-        req.log.error(meta, "eBay account deletion: public key unavailable; not processed");
+        req.log.error(unverified, "eBay account deletion: public key unavailable; not processed");
         res.status(500).json({ error: "Temporarily unavailable" });
         return;
       }
-      req.log.warn({ ...meta, reason: verified.reason }, "eBay account deletion: signature not verified; ignored");
+      req.log.warn(unverified, "eBay account deletion: signature not verified; ignored");
       res.status(412).json({ error: "Signature verification failed" });
       return;
     }
+
+    const body = req.body as
+      | { metadata?: { topic?: unknown }; notification?: { notificationId?: unknown; data?: { username?: unknown; userId?: unknown } } }
+      | undefined;
+    const topic = typeof body?.metadata?.topic === "string" ? body.metadata.topic.slice(0, 100) : undefined;
+    const notificationId = typeof body?.notification?.notificationId === "string" ? body.notification.notificationId.slice(0, 100) : undefined;
+    const meta = { topic, notificationId, kid: verified.kid };
 
     if (topic !== DELETION_TOPIC) {
       req.log.info(meta, "eBay notification with another topic; ignored");

@@ -6,7 +6,8 @@
  * The public key for `kid` comes from the Notification API
  * (GET /commerce/notification/v1/public_key/{kid}, application token) and is
  * cached here, so a burst of notifications costs one key lookup per kid.
- * Unknown kids are cached briefly and lookups to eBay are capped per minute.
+ * Unknown kids are cached briefly; stale keys are served while refreshed;
+ * lookups to eBay are capped per minute (known and unknown kids separately).
  *
  * The key fetcher is injectable so tests never call eBay.
  */
@@ -33,7 +34,20 @@ export type PublicKeyFetcher = (kid: string) => Promise<EbayPublicKey>;
 
 export type VerifyResult =
   | { ok: true; kid: string }
-  | { ok: false; reason: "missing_signature" | "malformed_signature" | "unsupported_algorithm" | "missing_body" | "unknown_key" | "key_unavailable" | "bad_signature" };
+  | {
+      ok: false;
+      reason:
+        | "missing_signature"
+        | "malformed_signature"
+        | "unsupported_algorithm"
+        | "digest_mismatch"
+        | "missing_body"
+        | "unknown_key"
+        | "key_unavailable"
+        | "bad_signature";
+      /** Set once the header parsed (KID_RE-checked, safe to log). */
+      kid?: string;
+    };
 
 const KID_RE = /^[A-Za-z0-9._-]{1,200}$/;
 
@@ -102,37 +116,58 @@ export const fetchEbayPublicKey: PublicKeyFetcher = async (kid) => {
 };
 
 export interface PublicKeyCacheOptions {
-  /** How long a found key is kept (eBay rotates rarely; their SDK caches for an hour). */
+  /** How long a found key is fresh (eBay rotates rarely; their SDK caches for an hour). */
   ttlMs?: number;
+  /** How long a stale key may still be served while it is refreshed. */
+  maxStaleMs?: number;
   /** How long an unknown kid is remembered, so repeats don't reach eBay. */
   negativeTtlMs?: number;
   /** Most kids kept per map (found and unknown each); oldest dropped first. */
   maxEntries?: number;
-  /** Most requests to eBay per window, across all kids. */
+  /** Most lookups to eBay per window for kids never seen to be valid. */
   maxFetchesPerWindow?: number;
+  /** Most refreshes per window for kids that were valid before (own budget). */
+  maxRefreshesPerWindow?: number;
   windowMs?: number;
   now?: () => number;
 }
 
+function slidingBudget(limit: number, windowMs: number, now: () => number) {
+  let times: number[] = [];
+  return () => {
+    const t = now();
+    times = times.filter((at) => at > t - windowMs);
+    if (times.length >= limit) return false;
+    times.push(t);
+    return true;
+  };
+}
+
 /**
  * Caches keys per kid. Concurrent lookups for the same kid share one request.
- * Unknown kids are cached as failures for a short time. Requests to eBay are
- * capped globally per window; past the cap, lookups fail with
- * KeyFetchBudgetError without calling eBay (the route answers 500 so eBay
- * retries later). Other failures (network, 5xx) are not cached.
+ *
+ * - A known kid past its TTL is served stale (up to maxStaleMs) while one
+ *   background refresh runs.
+ * - Lookups to eBay have two budgets per window: one for refreshing kids
+ *   that were valid before, one for kids never seen. Random kids can only
+ *   spend the second, so they can't push real notices into failures.
+ * - Unknown kids (eBay 400/404) are cached as misses for negativeTtlMs.
+ * - Past a budget, lookups fail with KeyFetchBudgetError without calling eBay
+ *   (the route answers 500 so eBay retries). Other failures are not cached.
  */
 export function createPublicKeyCache(fetcher: PublicKeyFetcher, opts: PublicKeyCacheOptions = {}) {
   const ttlMs = opts.ttlMs ?? 60 * 60 * 1000;
+  const maxStaleMs = opts.maxStaleMs ?? 24 * 60 * 60 * 1000;
   const negativeTtlMs = opts.negativeTtlMs ?? 5 * 60 * 1000;
   const maxEntries = opts.maxEntries ?? 50;
-  const maxFetches = opts.maxFetchesPerWindow ?? 10;
   const windowMs = opts.windowMs ?? 60 * 1000;
   const now = opts.now ?? Date.now;
+  const takeUnknown = slidingBudget(opts.maxFetchesPerWindow ?? 10, windowMs, now);
+  const takeKnown = slidingBudget(opts.maxRefreshesPerWindow ?? 10, windowMs, now);
 
   const entries = new Map<string, { value: EbayPublicKey; expiresAt: number }>();
   const unknown = new Map<string, number>(); // kid -> expiresAt
   const inFlight = new Map<string, Promise<EbayPublicKey>>();
-  let fetchTimes: number[] = [];
 
   const put = <V>(map: Map<string, V>, kid: string, value: V) => {
     map.delete(kid);
@@ -140,19 +175,7 @@ export function createPublicKeyCache(fetcher: PublicKeyFetcher, opts: PublicKeyC
     map.set(kid, value);
   };
 
-  return async function get(kid: string): Promise<EbayPublicKey> {
-    const t = now();
-    const hit = entries.get(kid);
-    if (hit && hit.expiresAt > t) return hit.value;
-    const miss = unknown.get(kid);
-    if (miss !== undefined && miss > t) throw new UnknownKeyError();
-    const pending = inFlight.get(kid);
-    if (pending) return pending;
-
-    fetchTimes = fetchTimes.filter((at) => at > t - windowMs);
-    if (fetchTimes.length >= maxFetches) throw new KeyFetchBudgetError();
-    fetchTimes.push(t);
-
+  const fetchKey = (kid: string): Promise<EbayPublicKey> => {
     const p = fetcher(kid)
       .then(
         (value) => {
@@ -161,13 +184,36 @@ export function createPublicKeyCache(fetcher: PublicKeyFetcher, opts: PublicKeyC
           return value;
         },
         (err: unknown) => {
-          if (err instanceof UnknownKeyError) put(unknown, kid, now() + negativeTtlMs);
+          if (err instanceof UnknownKeyError) {
+            entries.delete(kid); // eBay no longer has it
+            put(unknown, kid, now() + negativeTtlMs);
+          }
           throw err;
         },
       )
       .finally(() => inFlight.delete(kid));
     inFlight.set(kid, p);
     return p;
+  };
+
+  return async function get(kid: string): Promise<EbayPublicKey> {
+    const t = now();
+    const hit = entries.get(kid);
+    if (hit && hit.expiresAt > t) return hit.value;
+    if (!hit) {
+      const miss = unknown.get(kid);
+      if (miss !== undefined && miss > t) throw new UnknownKeyError();
+    }
+    const pending = inFlight.get(kid);
+
+    if (hit && hit.expiresAt + maxStaleMs > t) {
+      // Stale but usable: answer now, refresh in the background.
+      if (!pending && takeKnown()) fetchKey(kid).catch(() => {});
+      return hit.value;
+    }
+    if (pending) return pending;
+    if (!(hit ? takeKnown() : takeUnknown())) throw new KeyFetchBudgetError();
+    return fetchKey(kid);
   };
 }
 
@@ -183,21 +229,24 @@ export async function verifyEbayNotification(opts: {
   if (!opts.header) return { ok: false, reason: "missing_signature" };
   const sig = parseSignatureHeader(opts.header);
   if (!sig) return { ok: false, reason: "malformed_signature" };
-  if (sig.alg.toUpperCase() !== "ECDSA") return { ok: false, reason: "unsupported_algorithm" };
+  const kid = sig.kid;
+  if (sig.alg.toUpperCase() !== "ECDSA") return { ok: false, reason: "unsupported_algorithm", kid };
   const digest = nodeDigest(sig.digest);
-  if (!digest) return { ok: false, reason: "unsupported_algorithm" };
+  if (!digest) return { ok: false, reason: "unsupported_algorithm", kid };
   const signature = Buffer.from(sig.signature, "base64");
-  if (!signature.length || signature.length > 256) return { ok: false, reason: "malformed_signature" };
-  if (!opts.rawBody || !opts.rawBody.length) return { ok: false, reason: "missing_body" };
+  if (!signature.length || signature.length > 256) return { ok: false, reason: "malformed_signature", kid };
+  if (!opts.rawBody || !opts.rawBody.length) return { ok: false, reason: "missing_body", kid };
 
   let key: KeyObject;
   try {
     const pub = await opts.getKey(sig.kid);
-    if (pub.algorithm.toUpperCase() !== "ECDSA") return { ok: false, reason: "unsupported_algorithm" };
+    if (pub.algorithm.toUpperCase() !== "ECDSA") return { ok: false, reason: "unsupported_algorithm", kid: sig.kid };
+    // The digest eBay publishes with the key must be the one the header claims.
+    if (nodeDigest(pub.digest) !== digest) return { ok: false, reason: "digest_mismatch", kid: sig.kid };
     key = toKeyObject(pub.key);
   } catch (err) {
-    if (err instanceof UnknownKeyError) return { ok: false, reason: "unknown_key" };
-    return { ok: false, reason: "key_unavailable" };
+    if (err instanceof UnknownKeyError) return { ok: false, reason: "unknown_key", kid: sig.kid };
+    return { ok: false, reason: "key_unavailable", kid: sig.kid };
   }
 
   try {
@@ -205,5 +254,5 @@ export async function verifyEbayNotification(opts: {
   } catch {
     // malformed signature bytes: treat as a mismatch
   }
-  return { ok: false, reason: "bad_signature" };
+  return { ok: false, reason: "bad_signature", kid: sig.kid };
 }

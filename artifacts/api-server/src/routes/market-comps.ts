@@ -28,6 +28,7 @@ import { Router, type IRouter } from "express";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { MarketCode } from "@workspace/pin-repository";
 import { PIN_ID_RE, requireUser, userClient, type AuthedRequest } from "./market-valuations";
+import { isSourceEnabled } from "../services/market/source-controls";
 import { compsPublicEnabled, isMarketPublished, sanitiseListingLink } from "../services/market/publication";
 import { MARKET_CURRENCY, VALUATION_V2_CONFIG, providerOf, regionExclusions, type ValuationEvidence } from "../services/market/valuation-v2";
 
@@ -188,6 +189,8 @@ router.get(
       for (const s of (sourcesRes.data ?? []) as Row[]) {
         if (s.enabled !== true || typeof s.id !== "string" || !MARKETS.has(String(s.market))) continue;
         if (s.evidence_type !== "sold" || typeof s.marketplace !== "string") continue;
+        // Pending licence clarification: a source disabled for display is never shown.
+        if (!isSourceEnabled(s.id, "display")) continue;
         sources.set(s.id, { market: s.market as MarketCode, marketplace: s.marketplace });
       }
       const now = Date.now();

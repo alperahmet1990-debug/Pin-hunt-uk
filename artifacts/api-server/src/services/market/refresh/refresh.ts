@@ -48,9 +48,10 @@ import {
   rowContext,
   sourceParams,
 } from "./sources";
+import { isSourceEnabled } from "../source-controls";
 import { SOLDGRAPH_EBAY_SOLD_ROUTE } from "../adapters/soldgraph-ebay-sold";
 import { marketSearchConfig } from "../search-config";
-import { ACTIVE_OPT_IN_ENV, ingestBlockedSources } from "../active-sources";
+import { ACTIVE_OPT_IN_ENV, activeNotOptedIn } from "../active-sources";
 import type {
   BudgetStatus,
   ListingKey,
@@ -536,6 +537,15 @@ async function prepare(opts: RefreshOptions, deps: RefreshDeps, now: number): Pr
   };
 }
 
+/**
+ * Requested sources switched off for ingest (MARKET_SOURCES_DISABLED_INGEST,
+ * pending licence clarification, RIGHTS.md §3a). --apply refuses to run while
+ * any are requested; nothing already stored is touched.
+ */
+export function ingestDisabledSources(sources: readonly string[], env: NodeJS.ProcessEnv): string[] {
+  return sources.filter(id => !isSourceEnabled(id, "ingest", env));
+}
+
 /** Reasons --apply must not run, in the order they are reported. */
 export function applyBlockers(
   plan: Pick<RefreshPlan, "missingSources" | "disabledSources" | "worstCaseCredits" | "overBudget" | "remainingCredits">,
@@ -546,12 +556,16 @@ export function applyBlockers(
   if ((opts.sources ?? []).some(id => refreshSource(id)?.provider === "ebay_browse") && !(env.EBAY_CLIENT_ID && env.EBAY_CLIENT_SECRET)) {
     out.push("EBAY_CLIENT_ID and EBAY_CLIENT_SECRET are needed for the eBay live sources");
   }
-  const blocked = ingestBlockedSources(opts.sources ?? [], env);
-  if (blocked.length) {
-    out.push(`not allowed to ingest (source controls / ${ACTIVE_OPT_IN_ENV}): ${blocked.join(", ")}`);
+  // Soldgraph active sources need an explicit opt-in (active-sources.ts);
+  // the per-stage source controls are reported separately below.
+  const notOptedIn = activeNotOptedIn(opts.sources ?? [], env);
+  if (notOptedIn.length) {
+    out.push(`not opted in by ${ACTIVE_OPT_IN_ENV}: ${notOptedIn.join(", ")}`);
   }
   if (plan.missingSources.length) out.push(`no market_sources row for: ${plan.missingSources.join(", ")}`);
   if (plan.disabledSources.length) out.push(`market_sources not enabled for: ${plan.disabledSources.join(", ")}`);
+  const ingestOff = ingestDisabledSources(opts.sources ?? [], env);
+  if (ingestOff.length) out.push(`disabled for ingest by MARKET_SOURCES_DISABLED_INGEST: ${ingestOff.join(", ")}`);
   if (plan.worstCaseCredits > 0) {
     if (env.SOLDGRAPH_ENABLED !== "true") out.push("SOLDGRAPH_ENABLED is not \"true\" for this command");
     if (!env.SOLDGRAPH_API_KEY) out.push("SOLDGRAPH_API_KEY is not set");
@@ -947,6 +961,8 @@ export async function runProbe(opts: ProbeOptions, deps: RefreshDeps): Promise<P
   if (ref && !query) blockers.push("no search query could be built for this pin");
   if (!row) blockers.push(`no market_sources row for ${opts.source}`);
   else if (!row.enabled) blockers.push(`market_sources not enabled for ${opts.source}`);
+  if (activeNotOptedIn([opts.source], deps.env).length) blockers.push(`${opts.source} is not opted in by ${ACTIVE_OPT_IN_ENV}`);
+  if (ingestDisabledSources([opts.source], deps.env).length) blockers.push(`${opts.source} is disabled for ingest by MARKET_SOURCES_DISABLED_INGEST`);
   if (deps.env.SOLDGRAPH_ENABLED !== "true") blockers.push("SOLDGRAPH_ENABLED is not \"true\" for this command");
   if (!deps.env.SOLDGRAPH_API_KEY) blockers.push("SOLDGRAPH_API_KEY is not set");
   if (remainingCredits !== null && remainingCredits < 1) blockers.push("no credits left this month");

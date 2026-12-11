@@ -41,6 +41,11 @@ export function sourceAllowed(sourceId: string, stage: SourceStage, env: NodeJS.
 }
 
 /** The requested sources that may not be searched (ingest stage), for refusals and plans. */
+/** Requested ids that need the active opt-in and don't have it. */
+export function activeNotOptedIn(sourceIds: readonly string[], env: NodeJS.ProcessEnv = process.env): string[] {
+  return sourceIds.filter(id => requiresActiveOptIn(id) && !activeSourceOptedIn(id, env));
+}
+
 export function ingestBlockedSources(sourceIds: readonly string[], env: NodeJS.ProcessEnv = process.env): string[] {
   return sourceIds.filter(id => !sourceAllowed(id, "ingest", env));
 }

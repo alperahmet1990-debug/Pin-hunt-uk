@@ -42,9 +42,9 @@ describe("Soldgraph eBay active refresh sources", () => {
     const plan = { missingSources: [], disabledSources: [], worstCaseCredits: 1, overBudget: false, remainingCredits: 100 };
     const env = { SOLDGRAPH_ENABLED: "true", SOLDGRAPH_API_KEY: "k" };
     const opts = { confirmCredits: 1, sources: ["soldgraph:ebay_gb_active", "soldgraph:ebay_gb_sold"] };
-    expect(applyBlockers(plan, opts, env)).toEqual(["not allowed to ingest (source controls / MARKET_SOURCES_ENABLED_ACTIVE): soldgraph:ebay_gb_active"]);
+    expect(applyBlockers(plan, opts, env)).toEqual(["not opted in by MARKET_SOURCES_ENABLED_ACTIVE: soldgraph:ebay_gb_active"]);
     expect(applyBlockers(plan, opts, { ...env, MARKET_SOURCES_ENABLED_ACTIVE: "soldgraph:ebay_gb_active" })).toEqual([]);
     expect(applyBlockers(plan, opts, { ...env, MARKET_SOURCES_ENABLED_ACTIVE: "soldgraph:*", MARKET_SOURCES_DISABLED_INGEST: "soldgraph:ebay_gb_sold" }))
-      .toEqual(["not allowed to ingest (source controls / MARKET_SOURCES_ENABLED_ACTIVE): soldgraph:ebay_gb_sold"]);
+      .toEqual(["disabled for ingest by MARKET_SOURCES_DISABLED_INGEST: soldgraph:ebay_gb_sold"]);
   });
 });

@@ -15,6 +15,11 @@
  *   retention) belongs to SG-06; this module only reads them. Freshness is
  *   by sold date / last-seen date (VALUATION_V2_CONFIG), never by stored
  *   expiry: Soldgraph rows have no age-based expiry (055).
+ * - Source controls (pending licence clarification, RIGHTS.md §3a): rows of a
+ *   source disabled for 'valuation' (MARKET_SOURCES_DISABLED_VALUATION) are
+ *   not read as evidence. Before a recompute replaces a current value whose
+ *   recorded sources include such a source, that value is made sure to be in
+ *   market_valuation_history (copied there if it isn't), so nothing is lost.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CataloguePin, MarketCode } from "@workspace/pin-repository";
@@ -31,6 +36,7 @@ import {
   type ValuationEvidence,
   type ValuationSourceSummary,
 } from "./valuation-v2";
+import { isSourceEnabled, sourceControlsSummary } from "./source-controls";
 
 export const VALUATION_V2_FLAG_ENV = "MARKET_VALUATION_V2_ENABLED";
 /** How long a stored v2 valuation is considered fresh (matches SG-06's sold cache TTL). */
@@ -230,8 +236,15 @@ function num(v: unknown): number | null {
  * Explicit columns only; titles and links are never read here. The item id
  * and region provenance (054) are read only so valuation can count one
  * transaction once and leave out rows whose region is unverified (#450).
+ * Sources disabled for 'valuation' are treated like disabled sources: their
+ * rows stay stored but are not read as evidence.
  */
-export async function loadStoredEvidence(db: SupabaseClient, pinUuid: string, now: number): Promise<ValuationEvidence[]> {
+export async function loadStoredEvidence(
+  db: SupabaseClient,
+  pinUuid: string,
+  now: number,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<ValuationEvidence[]> {
   if (!UUID_RE.test(pinUuid)) return [];
   const sourcesRes = await db.from("market_sources").select(SOURCE_COLUMNS);
   if (sourcesRes.error) throw new ValuationV2Error("load sources");
@@ -239,6 +252,7 @@ export async function loadStoredEvidence(db: SupabaseClient, pinUuid: string, no
   for (const s of (sourcesRes.data ?? []) as Record<string, unknown>[]) {
     if (s.enabled !== true || typeof s.id !== "string" || !MARKETS.has(String(s.market))) continue;
     if (s.evidence_type !== "sold" && s.evidence_type !== "active") continue;
+    if (!isSourceEnabled(s.id, "valuation", env)) continue;
     sources.set(s.id, { market: s.market as MarketCode, evidenceType: s.evidence_type });
   }
   if (sources.size === 0) return [];
@@ -371,6 +385,60 @@ export async function saveMarketValuations(db: SupabaseClient, rows: MarketValua
   if (error) throw new ValuationV2Error("save valuations");
 }
 
+/** Source ids a stored valuation row records (sources and source_summaries). */
+export function recordedSourceIds(row: { sources?: unknown; source_summaries?: unknown }): string[] {
+  const ids = new Set<string>();
+  for (const list of [row.sources, row.source_summaries]) {
+    if (!Array.isArray(list)) continue;
+    for (const e of list) {
+      const id = (e as { source_id?: unknown } | null)?.source_id;
+      if (typeof id === "string" && id) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
+/** True when a stored row records a source that is disabled for 'valuation'. */
+export function usesValuationDisabledSource(row: { sources?: unknown; source_summaries?: unknown }, env: NodeJS.ProcessEnv = process.env): boolean {
+  return recordedSourceIds(row).some(id => !isSourceEnabled(id, "valuation", env));
+}
+
+const CURRENT_COLUMNS = "pin_id, market, currency, low, fair, high, sold_count, active_count, confidence_score, confidence_band, sources, source_summaries, method_version, calculated_at, expires_at, updated_at";
+
+/**
+ * Before a recompute replaces this pin's current values: any current value
+ * whose recorded sources include a valuation-disabled source is made sure to
+ * have its own row in market_valuation_history (same market and
+ * calculated_at). Since 055 every save appends history first, so this
+ * normally writes nothing; it copies a row only when its history is missing
+ * (e.g. calculated before 055). Append-only: it never updates or deletes.
+ * Does nothing (no reads) when no source is disabled for valuation.
+ * Returns how many rows it copied. Throws, so the recompute stops and
+ * overwrites nothing, if it can't confirm or copy.
+ */
+export async function preserveDisabledSourceValuations(
+  db: SupabaseClient,
+  pinUuid: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  if (sourceControlsSummary(env).valuation.disabled.length === 0) return 0;
+  const current = await db.from("market_valuations").select(CURRENT_COLUMNS).eq("pin_id", pinUuid);
+  if (current.error) throw new ValuationV2Error("read current valuations");
+  const affected = ((current.data ?? []) as unknown as MarketValuationRow[]).filter(r => usesValuationDisabledSource(r, env));
+  if (affected.length === 0) return 0;
+  const history = await db.from("market_valuation_history").select("market, calculated_at").eq("pin_id", pinUuid);
+  if (history.error) throw new ValuationV2Error("read valuation history");
+  const kept = new Set(
+    ((history.data ?? []) as Array<{ market?: unknown; calculated_at?: unknown }>)
+      .map(h => `${String(h.market)}|${Date.parse(String(h.calculated_at))}`),
+  );
+  const missing = affected.filter(r => !kept.has(`${r.market}|${Date.parse(String(r.calculated_at))}`));
+  if (missing.length === 0) return 0;
+  const copied = await db.from("market_valuation_history").insert(missing.map(toHistoryRow));
+  if (copied.error) throw new ValuationV2Error("preserve previous valuation");
+  return missing.length;
+}
+
 export type RevalueResult =
   | { status: "disabled" }
   | { status: "saved"; valuations: MarketValuationV2[] };
@@ -388,8 +456,10 @@ export async function revaluePinFromStoredEvidence(
   if (!valuationV2Enabled(opts.env)) return { status: "disabled" };
   if (!UUID_RE.test(pinUuid)) throw new ValuationV2Error("pin id");
   const now = opts.now ?? Date.now();
-  const evidence = await loadStoredEvidence(db, pinUuid, now);
+  const env = opts.env ?? process.env;
+  const evidence = await loadStoredEvidence(db, pinUuid, now, env);
   const valuations = computePinValuations(evidence, { now });
+  await preserveDisabledSourceValuations(db, pinUuid, env);
   await saveMarketValuations(db, valuations.map(v => toMarketValuationRow(pinUuid, v, now)));
   return { status: "saved", valuations };
 }

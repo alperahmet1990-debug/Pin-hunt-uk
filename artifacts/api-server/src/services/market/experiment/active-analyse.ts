@@ -111,6 +111,8 @@ export interface CoverageRow {
   excluded: Record<string, number>;
   rejected: Record<string, number>;
   bestOfferShare: number | null;
+  /** Accepted listings with no seller reported (eBay withholds US usernames): one-per-seller can't apply to them. */
+  unknownSellerShare: number | null;
 }
 
 export interface GridRow {
@@ -187,6 +189,7 @@ export function analyseActive(
         pagesTruncated: os.filter(o => o.status === "ok" && o.rawRows >= ACTIVE_SCENARIO_DEFS[s].limit).length,
         excluded: tally(o => o.excluded), rejected: tally(o => o.rejectedReasons),
         bestOfferShare: bo.length ? bo.filter(x => x.item.buyingOptions.includes("BEST_OFFER")).length / bo.length : null,
+        unknownSellerShare: (() => { const acc = os.flatMap(o => o.accepted); return acc.length ? acc.filter(x => !x.item.sellerKey).length / acc.length : null; })(),
       });
     }
   }
@@ -379,9 +382,9 @@ export function formatActiveReport(a: ActiveAnalysis, meta: { plan: ActivePlan; 
   L.push(`Generated ${meta.generatedAt}. Sample: ${meta.plan.pins} pins (${meta.sampleSource}). Primary scenario ${meta.primary}; primary estimator ${cfgLabel(PRIMARY_CONFIG)}.`);
   L.push(`Sold truth (Soldgraph experiment, sample market only): ${a.truthPins.any} pins with a sold value, ${a.truthPins.strong} medium/high. **Time mismatch:** asking prices are today's; sold rows are up to ~90 days old.`, "");
   L.push("## Coverage (independent listings = one per seller)", "");
-  L.push("| Market | Scenario | Pins | Searched OK | Raw rows | Accepted | ≥1 | ≥2 | ≥3 | Estimate | Indicative only | Calls | Page full | Best Offer share |");
-  L.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
-  for (const c of a.coverage) L.push(`| ${c.market} | ${c.scenario} | ${c.pins} | ${c.searchedOk} | ${c.rawRows} | ${c.accepted} | ${c.ge1} (${pc(c.ge1 / c.pins)}) | ${c.ge2} (${pc(c.ge2 / c.pins)}) | ${c.ge3} (${pc(c.ge3 / c.pins)}) | ${c.estimates} | ${c.indicative} | ${c.calls} | ${c.pagesTruncated} | ${pc(c.bestOfferShare)} |`);
+  L.push("| Market | Scenario | Pins | Searched OK | Raw rows | Accepted | ≥1 | ≥2 | ≥3 | Estimate | Indicative only | Calls | Page full | Best Offer share | No seller reported |");
+  L.push("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+  for (const c of a.coverage) L.push(`| ${c.market} | ${c.scenario} | ${c.pins} | ${c.searchedOk} | ${c.rawRows} | ${c.accepted} | ${c.ge1} (${pc(c.ge1 / c.pins)}) | ${c.ge2} (${pc(c.ge2 / c.pins)}) | ${c.ge3} (${pc(c.ge3 / c.pins)}) | ${c.estimates} | ${c.indicative} | ${c.calls} | ${c.pagesTruncated} | ${pc(c.bestOfferShare)} | ${pc(c.unknownSellerShare)} |`);
   L.push("", "### Exclusions and matcher rejections (primary scenario)", "");
   for (const c of a.coverage.filter(x => x.scenario === meta.primary)) {
     L.push(`- ${c.market}: excluded ${JSON.stringify(c.excluded)}; rejected ${JSON.stringify(Object.fromEntries(Object.entries(c.rejected).sort((x, y) => y[1] - x[1]).slice(0, 8)))}`);

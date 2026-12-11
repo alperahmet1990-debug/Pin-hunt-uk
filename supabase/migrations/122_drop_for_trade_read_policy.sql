@@ -20,9 +20,10 @@
 --   2. App builds from API level 2 read For Trade listings through 117's
 --      functions (those reads shipped before level 2).
 --   3. Production requires API level 2 (client_requirements 'all' = 2,
---      set 11 Dec). Older builds see the update-required screen.
--- Older builds that skip the gate would see empty For Trade lists, nothing
--- worse.
+--      set 11 Dec).
+-- Builds from before the 11 Dec over-the-air update have no update-required
+-- screen (it arrived with level 2), so they don't show one: their For Trade
+-- lists are simply empty until they update. Nothing worse.
 --
 -- Realtime (013): user_pins stays in the supabase_realtime publication.
 -- Realtime applies RLS to each event, so a client then only receives events

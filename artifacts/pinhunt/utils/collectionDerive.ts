@@ -6,11 +6,13 @@
  */
 import type { CataloguePin, PinSetSummary } from '@workspace/pin-repository';
 import type { CollectionMap } from '@/types/collection';
+import { isOnIso } from '@/utils/holding';
 
 export interface StatusLists {
   /** Owned and For Trade (both count as owned), in catalogue order. */
   owned: CataloguePin[];
   forTrade: CataloguePin[];
+  /** On the ISO, Owned + ISO pins included (they are in `owned` too). */
   wanted: CataloguePin[];
 }
 
@@ -20,10 +22,11 @@ export function partitionByStatus(catalogue: CataloguePin[], collection: Collect
   const forTrade: CataloguePin[] = [];
   const wanted: CataloguePin[] = [];
   for (const pin of catalogue) {
-    const status = collection[pin.id]?.status;
+    const entry = collection[pin.id];
+    const status = entry?.status;
     if (status === 'owned') owned.push(pin);
     else if (status === 'for_trade') { owned.push(pin); forTrade.push(pin); }
-    else if (status === 'wanted') wanted.push(pin);
+    if (isOnIso(entry)) wanted.push(pin);
   }
   return { owned, forTrade, wanted };
 }

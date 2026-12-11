@@ -63,7 +63,7 @@ export function TradeCollectionUpdateSheet({ visible, rows, onClose, onApply }: 
             <Text accessibilityRole="header" style={[styles.groupLabel, { color: colors.homeInk }]}>{group.label}</Text>
             {groupRows.map(row => {
               const checked = ticked.has(row.key);
-              const name = row.quantity > 1 ? `${row.title} ×${row.quantity}` : row.title;
+              const name = row.kind !== 'iso' && row.quantity > 1 ? `${row.title} ×${row.quantity}` : row.title;
               return (
                 <TouchableOpacity
                   key={row.key}

@@ -33,6 +33,7 @@ import { PinImage } from '@/components/ui/PinImage';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useBlockedUsers } from '@/context/BlockedUsersContext';
 import { withoutBlockedProfiles } from '@/utils/blockedUsers';
+import { isOnIso } from '@/utils/holding';
 
 // ─── Rating badge ─────────────────────────────────────────────────────────────
 
@@ -192,7 +193,7 @@ export default function TradersScreen() {
 
   // Empty-state next step (UXR-15): ISO and For Trade stay separate states.
   const currentStatus = pinId ? collection[pinId]?.status : undefined;
-  const onIso = currentStatus === 'wanted';
+  const onIso = isOnIso(pinId ? collection[pinId] : undefined);
   const canAddToIso = !!pinId && (!currentStatus || currentStatus === 'none');
   const addToIso = () => {
     if (!pinId) return;

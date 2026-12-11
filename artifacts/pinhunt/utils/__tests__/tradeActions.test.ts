@@ -4,6 +4,7 @@ import {
   canProposeInChat,
   contactRefusalLine,
   groupTrades,
+  isAlreadyRatedError,
   isOpenTrade,
   otherUserIdFor,
   proposalRefusalLine,
@@ -285,5 +286,30 @@ describe('groupTrades ordering', () => {
     const waiting2 = trade({ id: 'w2', initiatorId: 'z', recipientId: 'me' });
     const { active } = groupTrades([mine, waiting, waiting2], 'me');
     expect(active.map(t => t.id)).toEqual(['w', 'w2', 'm']);
+  });
+});
+
+describe('trade ratings: one per collector (#rate-once)', () => {
+  it('recognises the refusal of a second rating', () => {
+    const { PinRepositoryError } = jest.requireActual('@workspace/pin-repository');
+    expect(isAlreadyRatedError(new PinRepositoryError('UPSTREAM_ERROR', 'x', { code: '23505' }))).toBe(true);
+    expect(isAlreadyRatedError(new Error('You have already rated this trade.'))).toBe(true);
+    expect(isAlreadyRatedError(new Error('Network request failed'))).toBe(false);
+    expect(isAlreadyRatedError(null)).toBe(false);
+  });
+
+  it("asks for the collector's own rating on the trade", async () => {
+    const ops: unknown[][] = [];
+    const builder: Record<string, unknown> = {};
+    for (const op of ['select', 'eq', 'limit']) builder[op] = (...a: unknown[]) => { ops.push([op, ...a]); return builder; };
+    let rows: unknown[] = [{ id: 'r1' }];
+    builder.then = (resolve: (r: unknown) => void) => resolve({ data: rows, error: null });
+    const from = jest.fn(() => builder);
+    const repo = createSupabaseUserRepository({ from } as never);
+    await expect(repo.hasRatedTrade('t1', 'a')).resolves.toBe(true);
+    expect(from).toHaveBeenCalledWith('trade_ratings');
+    expect(ops).toEqual([['select', 'id'], ['eq', 'trade_id', 't1'], ['eq', 'rater_id', 'a'], ['limit', 1]]);
+    rows = [];
+    await expect(repo.hasRatedTrade('t1', 'a')).resolves.toBe(false);
   });
 });

@@ -498,6 +498,9 @@ export interface IUserPinRepository {
   /** Submit a positive or negative rating for a trader after a trade. */
   createTradeRating(input: CreateTradeRatingInput): Promise<TradeRating>;
 
+  /** Whether the collector has already rated this trade (one rating each, migration 006/058). */
+  hasRatedTrade(tradeId: string, raterId: string): Promise<boolean>;
+
   // ── Nearby collectors (migration 007) ────────────────────────────────────
 
   /**

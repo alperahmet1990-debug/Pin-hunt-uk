@@ -1,0 +1,303 @@
+-- ============================================================
+-- Migration 117: For Trade inventory reads through functions (step 1 of 2)
+--
+-- Never applied by an agent. Apply in the STAGING Supabase SQL editor first,
+-- then the production copy
+-- (supabase/verify/production-rollout/117_for_trade_inventory_reads.PRODUCTION.sql).
+-- Afterwards: notify pgrst, 'reload schema';  (included below)
+-- Runbook (both steps): supabase/verify/117_RUNBOOK.md
+--
+-- Why: other collectors' For Trade listings should only ever show the public
+-- inventory fields (who, which pin). Private details on a collection row
+-- (notes, purchase price, value, acquired date) must never be reachable
+-- through those reads.
+--
+-- What (additive, the current and older app builds keep working):
+--   1. Three read functions returning only public inventory fields.
+--      SECURITY DEFINER, STABLE, search_path '', execute for authenticated
+--      only (not anon):
+--        get_pin_trader_ids(pinhunt_id)
+--            ids of collectors with that pin For Trade (the app then reads
+--            their public profiles as before).
+--        get_for_trade_inventory(pinhunt_ids, limit)
+--            pin + collector username per For Trade listing, the caller's own
+--            left out. With a pin list: at most 1000 ids, 2000 rows. Without
+--            one: newest listings, limit 1 to 500 (default 500).
+--        get_collector_for_trade_pins(username)
+--            one collector's For Trade pins, at most 500.
+--      Who is shown: a username, a public profile, not closed as under 18
+--      (age_declined_at, 073), not suspended (050), and no block either way
+--      between the caller and the collector (050). Your own listings in
+--      get_pin_trader_ids are always included (as before).
+--      Which pins: verified and searchable catalogue pins, or pins the caller
+--      has in their own collection (the same rule as the pins read policy,
+--      027), so archived pins don't surface through someone else's listing.
+--      Nothing else is returned: no quantity, timestamps, row ids, notes,
+--      prices, values or dates.
+--   2. Containment until step 2: a trigger refuses any non-empty notes,
+--      purchase_price_gbp, current_value_gbp or acquired_date on user_pins.
+--      No app build writes these columns, so nothing breaks; any future
+--      feature has to keep them in an owner-only table instead. The guard
+--      below stops (nothing changed) if any row already has one set.
+--
+-- Step 2 (later, NOT in this file): drop the user_pins_for_trade_read
+-- policy (006) once the app update using these functions is the minimum
+-- version. Draft: supabase/verify/DEFERRED_drop_for_trade_read_policy.sql.
+--
+-- Needs 027 (pins.is_searchable), 050 (user_blocks, user_suspensions) and
+-- 073 (profiles.age_declined_at); the guard checks them. Safe to re-run.
+--
+-- ROLLBACK (run by hand if needed; the app falls back to its old reads):
+--   drop trigger if exists user_pins_private_fields_guard on public.user_pins;
+--   drop function if exists pinhunt_private.user_pins_private_fields_guard();
+--   drop function if exists public.get_pin_trader_ids(text);
+--   drop function if exists public.get_for_trade_inventory(text[], integer);
+--   drop function if exists public.get_collector_for_trade_pins(text);
+--   notify pgrst, 'reload schema';
+--
+-- PRE-CHECK (read only; the guard runs the same count and stops if not 0):
+--   select count(*) filter (where notes is not null)              as notes,
+--          count(*) filter (where purchase_price_gbp is not null) as purchase_price,
+--          count(*) filter (where current_value_gbp is not null)  as current_value,
+--          count(*) filter (where acquired_date is not null)      as acquired_date
+--     from public.user_pins;
+--
+-- VERIFY (after applying; expected results in the comments):
+--   select has_function_privilege('anon', 'public.get_pin_trader_ids(text)', 'execute');                    -- false
+--   select has_function_privilege('authenticated', 'public.get_pin_trader_ids(text)', 'execute');           -- true
+--   select has_function_privilege('anon', 'public.get_for_trade_inventory(text[], integer)', 'execute');    -- false
+--   select has_function_privilege('authenticated', 'public.get_for_trade_inventory(text[], integer)', 'execute'); -- true
+--   select has_function_privilege('anon', 'public.get_collector_for_trade_pins(text)', 'execute');          -- false
+--   select has_function_privilege('authenticated', 'public.get_collector_for_trade_pins(text)', 'execute'); -- true
+--   select tgname from pg_trigger where tgname = 'user_pins_private_fields_guard';                          -- 1 row
+--   -- As a signed-in test user (two users, with RLS): supabase/verify/117_verify.sql (rolls back).
+--
+-- STAGING RUN: the guard stops unless this is the staging project.
+-- PRODUCTION RUN: supabase/verify/production-rollout/117_for_trade_inventory_reads.PRODUCTION.sql
+-- (generated by scripts/catalogue-gap/build-production-migrations.mjs).
+-- ============================================================
+
+begin;
+
+do $$
+declare
+  v_private bigint;
+begin
+  if not exists (select 1 from storage.buckets where id = 'pinhunt-staging-marker') then
+    raise exception 'Not the staging project (no pinhunt-staging-marker bucket). Nothing was changed.';
+  end if;
+  if to_regclass('public.user_blocks') is null or to_regclass('public.user_suspensions') is null then
+    raise exception 'Migration 050 is not applied (user_blocks / user_suspensions missing). Nothing was changed.';
+  end if;
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'profiles' and column_name = 'age_declined_at') then
+    raise exception 'Migration 073 is not applied (profiles.age_declined_at missing). Nothing was changed.';
+  end if;
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'pins' and column_name = 'is_searchable') then
+    raise exception 'Migration 027 is not applied (pins.is_searchable missing). Nothing was changed.';
+  end if;
+  select count(*) into v_private
+    from public.user_pins
+   where notes is not null or purchase_price_gbp is not null
+      or current_value_gbp is not null or acquired_date is not null;
+  if v_private > 0 then
+    raise exception '% user_pins rows have notes, prices, values or dates set; they would be refused by the new guard. Nothing was changed. See the PRE-CHECK in this file.', v_private;
+  end if;
+end $$;
+
+create schema if not exists pinhunt_private;
+revoke all on schema pinhunt_private from public, anon, authenticated;
+
+-- ── 1a. Who has this pin For Trade ───────────────────────────────────────────
+
+create or replace function public.get_pin_trader_ids(p_pinhunt_id text)
+returns table (user_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select distinct up.user_id
+  from public.pins pin
+  join public.user_pins up
+    on up.pin_id = pin.id
+   and up.status = 'for_trade'
+  join public.profiles pr
+    on pr.id = up.user_id
+  where (select auth.uid()) is not null
+    and p_pinhunt_id is not null
+    and char_length(p_pinhunt_id) <= 64
+    and pin.pinhunt_id = p_pinhunt_id
+    and (
+      (pin.verification_status = 'verified' and pin.is_searchable = true)
+      or exists (select 1 from public.user_pins mine
+                  where mine.pin_id = pin.id and mine.user_id = (select auth.uid()))
+    )
+    and (
+      up.user_id = (select auth.uid())
+      or (
+        pr.username is not null
+        and pr.profile_visibility = 'public'
+        and pr.age_declined_at is null
+        and not exists (select 1 from public.user_suspensions s where s.user_id = up.user_id)
+        and not exists (
+          select 1 from public.user_blocks b
+           where (b.blocker_id = (select auth.uid()) and b.blocked_id = up.user_id)
+              or (b.blocker_id = up.user_id and b.blocked_id = (select auth.uid()))
+        )
+      )
+    )
+  limit 500;
+$$;
+
+comment on function public.get_pin_trader_ids(text) is
+  'Ids of collectors with this pin For Trade (117). Public, adult, unsuspended, unblocked collectors (plus the caller). No row details.';
+
+-- ── 1b. For Trade listings from other collectors ────────────────────────────
+
+create or replace function public.get_for_trade_inventory(
+  p_pinhunt_ids text[] default null,
+  p_limit integer default 500
+)
+returns table (
+  pinhunt_id      text,
+  title           text,
+  image_url       text,
+  collection      text,
+  trader_id       uuid,
+  trader_username text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select pin.pinhunt_id::text, pin.title::text, pin.image_url::text, pin.collection::text,
+         up.user_id, pr.username::text
+  from public.user_pins up
+  join public.pins pin
+    on pin.id = up.pin_id
+  join public.profiles pr
+    on pr.id = up.user_id
+  where (select auth.uid()) is not null
+    and up.status = 'for_trade'
+    and up.user_id <> (select auth.uid())
+    and (p_pinhunt_ids is null or pin.pinhunt_id = any (p_pinhunt_ids[1:1000]))
+    and (
+      (pin.verification_status = 'verified' and pin.is_searchable = true)
+      or exists (select 1 from public.user_pins mine
+                  where mine.pin_id = pin.id and mine.user_id = (select auth.uid()))
+    )
+    and pr.username is not null
+    and pr.profile_visibility = 'public'
+    and pr.age_declined_at is null
+    and not exists (select 1 from public.user_suspensions s where s.user_id = up.user_id)
+    and not exists (
+      select 1 from public.user_blocks b
+       where (b.blocker_id = (select auth.uid()) and b.blocked_id = up.user_id)
+          or (b.blocker_id = up.user_id and b.blocked_id = (select auth.uid()))
+    )
+  order by up.updated_at desc, up.user_id, pin.pinhunt_id
+  limit case
+    when p_pinhunt_ids is null then least(greatest(coalesce(p_limit, 500), 1), 500)
+    else 2000
+  end;
+$$;
+
+comment on function public.get_for_trade_inventory(text[], integer) is
+  'Other collectors'' For Trade listings: pin and username only (117). Public, adult, unsuspended, unblocked collectors.';
+
+-- ── 1c. One collector's For Trade pins ───────────────────────────────────────
+
+create or replace function public.get_collector_for_trade_pins(p_username text)
+returns table (
+  pinhunt_id text,
+  title      text,
+  image_url  text,
+  collection text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with owner as (
+    select pr.id
+    from public.profiles pr
+    where (select auth.uid()) is not null
+      and p_username is not null
+      and char_length(p_username) between 1 and 40
+      and pr.username is not null
+      and pr.username = lower(p_username)
+      and pr.profile_visibility = 'public'
+      and pr.age_declined_at is null
+      and not exists (select 1 from public.user_suspensions s where s.user_id = pr.id)
+      and not exists (
+        select 1 from public.user_blocks b
+         where (b.blocker_id = (select auth.uid()) and b.blocked_id = pr.id)
+            or (b.blocker_id = pr.id and b.blocked_id = (select auth.uid()))
+      )
+    limit 1
+  )
+  select pin.pinhunt_id::text, pin.title::text, pin.image_url::text, pin.collection::text
+  from owner o
+  join public.user_pins up
+    on up.user_id = o.id
+   and up.status = 'for_trade'
+  join public.pins pin
+    on pin.id = up.pin_id
+  where (pin.verification_status = 'verified' and pin.is_searchable = true)
+     or exists (select 1 from public.user_pins mine
+                 where mine.pin_id = pin.id and mine.user_id = (select auth.uid()))
+  order by up.updated_at desc, pin.pinhunt_id
+  limit 500;
+$$;
+
+comment on function public.get_collector_for_trade_pins(text) is
+  'One collector''s For Trade pins (117). Public, adult, unsuspended, unblocked collectors only. Pin fields only.';
+
+revoke all on function public.get_pin_trader_ids(text) from public, anon;
+revoke all on function public.get_for_trade_inventory(text[], integer) from public, anon;
+revoke all on function public.get_collector_for_trade_pins(text) from public, anon;
+grant execute on function public.get_pin_trader_ids(text) to authenticated;
+grant execute on function public.get_for_trade_inventory(text[], integer) to authenticated;
+grant execute on function public.get_collector_for_trade_pins(text) to authenticated;
+
+-- ── 2. Containment: private details stay off user_pins ──────────────────────
+
+create or replace function pinhunt_private.user_pins_private_fields_guard()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.notes is not null
+     or new.purchase_price_gbp is not null
+     or new.current_value_gbp is not null
+     or new.acquired_date is not null then
+    raise exception 'Private pin details can''t be saved on a collection row.'
+      using errcode = '22023',
+            hint = 'Notes, prices, values and dates belong in an owner-only table (migration 117).';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function pinhunt_private.user_pins_private_fields_guard() from public, anon, authenticated;
+
+drop trigger if exists user_pins_private_fields_guard on public.user_pins;
+create trigger user_pins_private_fields_guard
+  before insert or update on public.user_pins
+  for each row execute function pinhunt_private.user_pins_private_fields_guard();
+
+commit;
+
+notify pgrst, 'reload schema';
+
+-- Check (expect: 3 function rows, then 1 trigger row)
+select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public'
+   and p.proname in ('get_pin_trader_ids', 'get_for_trade_inventory', 'get_collector_for_trade_pins')
+ order by 1;
+select tgname from pg_trigger where tgname = 'user_pins_private_fields_guard';

@@ -15,6 +15,16 @@
  *   MARKET_VALUE_REFRESH_USER_DAILY  default 20 eBay calls per user per rolling 24 h
  *                                    (per server process); over it -> 429 daily_limit.
  *                                    Cached answers do not count.
+ *
+ * Pending licence clarification (11 Dec 2026, docs/market-data/RIGHTS.md §3a):
+ * these estimates are eBay asking prices from our own eBay Browse key, so
+ * they are shown only when MARKET_ASKING_RANGE_ENABLED is exactly "true" and
+ * the v1 source (ebay_browse:v1_estimate) is enabled for display and for
+ * valuation. Off, the
+ * GETs answer "no value" (empty estimates / values, which the app shows as
+ * nothing, not as an error) without reading the tables, and the refresh
+ * route is a 404 as if its own flag were off. It is also a 404 when the v1
+ * source is disabled for ingest. Stored rows are never changed by this.
  */
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { createClient } from "@supabase/supabase-js";
@@ -25,6 +35,13 @@ import {
   refreshMarketValueForPin,
 } from "../services/valuation";
 import { isFresh, refreshEnabled, takeUserRefresh } from "../services/market/refresh-limits";
+import { V1_EBAY_ESTIMATE_SOURCE_ID, v1EstimateDisplayEnabled } from "../services/market/asking";
+import { isSourceEnabled } from "../services/market/source-controls";
+
+/** "Check price" can run: its own flag, the v1 estimate shown, and its source open for ingest. */
+function v1RefreshAllowed(): boolean {
+  return refreshEnabled() && v1EstimateDisplayEnabled() && isSourceEnabled(V1_EBAY_ESTIMATE_SOURCE_ID, "ingest");
+}
 
 const router: IRouter = Router();
 
@@ -63,6 +80,10 @@ router.get("/pins/market-values", async (req, res) => {
       res.status(400).json({ error: "Provide ids as a comma-separated list" });
       return;
     }
+    if (!v1EstimateDisplayEnabled()) {
+      res.json({ values: {} });
+      return;
+    }
     res.json({ values: await getLatestValuesForPins(ids) });
   } catch (err) {
     req.log.error({ err }, "market-values batch read failed");
@@ -71,6 +92,11 @@ router.get("/pins/market-values", async (req, res) => {
 });
 
 router.get("/pins/:pinId/market-value", async (req, res) => {
+  if (!v1EstimateDisplayEnabled()) {
+    // Same shape as a pin with no saved value; nothing is read.
+    res.json({ pinId: String(req.params.pinId), estimates: [], comparables: [], ebayConfigured: ebayConfigured(), refreshEnabled: false });
+    return;
+  }
   try {
     const result = await getMarketValueForPin(String(req.params.pinId));
     if (!result) {
@@ -80,7 +106,7 @@ router.get("/pins/:pinId/market-value", async (req, res) => {
     const configured = ebayConfigured();
     // The app shows "Check price" only when this is true, so production looks
     // the same while the flag is off (#706).
-    res.json({ ...result, ebayConfigured: configured, refreshEnabled: refreshEnabled() && configured });
+    res.json({ ...result, ebayConfigured: configured, refreshEnabled: v1RefreshAllowed() && configured });
   } catch (err) {
     req.log.error({ err }, "market-value read failed");
     res.status(500).json({ error: "Failed to load market value" });
@@ -89,7 +115,7 @@ router.get("/pins/:pinId/market-value", async (req, res) => {
 
 /** Flag off: behave as if the route does not exist, before anything else. */
 function requireRefreshEnabled(_req: Request, res: Response, next: NextFunction) {
-  if (!refreshEnabled()) {
+  if (!v1RefreshAllowed()) {
     res.status(404).json({ error: "Not found" });
     return;
   }

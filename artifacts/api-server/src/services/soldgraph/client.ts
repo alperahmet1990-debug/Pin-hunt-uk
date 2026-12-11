@@ -38,12 +38,15 @@ export const SOLDGRAPH_DEFAULT_MONTHLY_LIMIT = 100;
 export type SoldgraphCallKind = "search" | "poll" | "cache_hit";
 
 /**
- * Counting rule for budget and usage: each billable HTTP call to a search or
- * listing route costs 1 credit; polls of an already-started job and cache hits
- * cost 0. Change here if Soldgraph's docs say otherwise.
+ * Counting rule for budget and usage: each accepted call to a search or
+ * listing route costs 1 request, including one answered from Soldgraph's
+ * cache (docs read 11 Dec 2026: a cache hit costs 1 request; the cache is
+ * shared for 15 minutes and cannot be bypassed). Polls of an already-started
+ * job cost 0. Soldgraph's allowance is a rolling 30 days; the ledger here
+ * (provider_usage.usage_month) counts UTC calendar months.
  */
 export function soldgraphCreditsForCall(kind: SoldgraphCallKind): number {
-  return kind === "search" ? 1 : 0;
+  return kind === "poll" ? 0 : 1;
 }
 
 /** Default budget when no row exists: SOLDGRAPH_MONTHLY_LIMIT (positive integer) or 100, always a hard stop. */
@@ -108,6 +111,12 @@ export interface SoldgraphClientOptions {
 
 export interface SoldgraphSearchOptions {
   pinId?: string;
+  /**
+   * Idempotency-Key for the first page (default: a new UUID). A caller that
+   * keeps its own crash-safe record passes the recorded key, so re-sending an
+   * unconfirmed request after a crash is deduplicated by Soldgraph.
+   */
+  idempotencyKey?: string;
   deadlineMs?: number;
   maxPages?: number;
   maxAttempts?: number;
@@ -390,9 +399,9 @@ export function createSoldgraphClient(options: SoldgraphClientOptions): Soldgrap
     route: string,
     query: URLSearchParams,
     key: string,
-    opts: { pinId?: string; deadlineAt: number; maxAttempts: number },
+    opts: { pinId?: string; deadlineAt: number; maxAttempts: number; idempotencyKey?: string },
   ): Promise<PageResult> {
-    const idempotencyKey = uuid();
+    const idempotencyKey = opts.idempotencyKey ?? uuid();
     await guardBudget(route, idempotencyKey, opts.pinId);
 
     const ctx: Ctx = {
@@ -508,7 +517,12 @@ export function createSoldgraphClient(options: SoldgraphClientOptions): Soldgrap
       let responseKeys: SoldgraphSearchResult["responseKeys"];
       let next: SoldgraphSearchResult["next"];
       for (;;) {
-        const page = await runPage(cleanRoute, query, key, { pinId: opts.pinId, deadlineAt, maxAttempts });
+        const page = await runPage(cleanRoute, query, key, {
+          pinId: opts.pinId,
+          deadlineAt,
+          maxAttempts,
+          ...(pages === 0 && opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+        });
         pages += 1;
         responseKeys ??= page.keys;
         rows.push(...(page.rows as T[]));

@@ -220,6 +220,22 @@ describe("GET /api/pins/:pinId/market-valuations", () => {
     expect((await get()).body).toMatchObject({ primaryMarket: null, valuations: [] });
   });
 
+  it("leaves out values whose recorded sources include a valuation-disabled source (pending licence clarification)", async () => {
+    sb.valuations = {
+      data: [
+        row(),
+        row({ market: "US", currency: "USD", active_count: 5,
+          sources: [{ source_id: "soldgraph:ebay_us_sold", count: 1, latest_date: "2026-12-01" }, { source_id: "ebay_browse:ebay_us_active", count: 5, latest_date: "2026-12-04" }] }),
+      ],
+      error: null,
+    };
+    expect((await get()).body.valuations.map((v: { market: string }) => v.market)).toEqual(["UK", "US"]);
+    vi.stubEnv("MARKET_SOURCES_DISABLED_VALUATION", "ebay_browse:*");
+    const res = await get();
+    expect(res.body.valuations.map((v: { market: string }) => v.market)).toEqual(["UK"]);
+    expect(sb.writes).toBe(0);
+  });
+
   it("never returns values built before region provenance (older method versions)", async () => {
     sb.valuations = {
       data: [row({ method_version: "v2.0" }), row({ market: "FR", currency: "EUR", method_version: "v2.1" }), row({ market: "US", currency: "USD", method_version: "" })],

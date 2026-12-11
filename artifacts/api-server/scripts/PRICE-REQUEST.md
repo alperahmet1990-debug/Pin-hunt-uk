@@ -250,8 +250,9 @@ SOLDGRAPH_ENABLED=true MARKET_VALUATION_V2_ENABLED=true MARKET_VALUATION_PUBLISH
 | | UK only | UK + US |
 |---|---|---|
 | Worst case | 18,608 credits | **37,216 credits** |
-| At $0.0045/credit (the $9 / 2,000 plan) | ≈ $84 | ≈ $167 |
-| Months at 2,000 credits/month | ≈ 9.3 | ≈ 18.6 |
+| At $0.0045/credit (Lite plan, $9 / 2,000) | ≈ $84 | ≈ $167 |
+| At $0.003/credit (PAYG top-up on a paid plan, $3 / 1,000) | ≈ $56 | ≈ $112 |
+| 30-day periods at 2,000 requests (Lite) | ≈ 9.3 | ≈ 18.6 |
 
 The worst case is also the likely case. A search that finds nothing still costs its credit, and many 2025–26 pins will have few or no sales yet. The dry run prints the exact numbers for your catalogue.
 
@@ -260,4 +261,4 @@ The worst case is also the likely case. A search that finds nothing still costs 
 2. the 500 pins most often in collections or on ISO lists, with `--ids-file` (about 1,000 credits);
 3. then decide on the rest.
 
-To reach all 18,608 pins in a month or two, a larger Soldgraph plan would be needed; check its per-credit price first. Re-pricing later works the same way: the batch only pays for pins whose answer is older than `--cache-days`.
+To reach all 18,608 pins in a month or two, a larger Soldgraph plan or PAYG top-ups would be needed. Soldgraph's prices (docs read 11 Dec 2026): Lite 2,000 / $9, Starter 5,000 / $19, Pro 20,000 / $49, Business 100,000 / $149, Scale 350,000 / $499, each a rolling 30-day allowance. PAYG top-ups never expire: $3 per 1,000 on any paid plan (minimum 5,000), $10 per 1,000 without one. A cache hit costs 1 request like any search. Re-pricing later works the same way: the batch only pays for pins whose answer is older than `--cache-days`.

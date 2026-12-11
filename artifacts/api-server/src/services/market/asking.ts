@@ -15,8 +15,40 @@
  *     null or 'active', no ended_at).
  * A market needs MIN_ASKING_LISTINGS (4) such listings, else it's left out.
  * Item price only: shipping isn't added (it's often unknown).
+ *
+ * Pending licence clarification (11 Dec 2026, docs/market-data/RIGHTS.md §3a):
+ * the range is shown only when MARKET_ASKING_RANGE_ENABLED is exactly "true"
+ * (default off), and then only for sources enabled at the 'display' stage
+ * (MARKET_SOURCES_DISABLED_DISPLAY). Off changes what is shown, never what
+ * is stored.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isSourceEnabled } from "./source-controls";
+
+export const ASKING_RANGE_FLAG_ENV = "MARKET_ASKING_RANGE_ENABLED";
+
+/**
+ * Source id the controls use for the v1 eBay estimate (pin_market_estimates
+ * and ebay_listing_snapshots, migration 016: our own eBay Browse key). It
+ * has no market_sources row; `ebay_browse:*` covers it.
+ */
+export const V1_EBAY_ESTIMATE_SOURCE_ID = "ebay_browse:v1_estimate";
+
+/**
+ * Whether the v1 eBay asking estimate ("Typical UK price", "UK asking ~£x")
+ * may be shown: the same flag as the asking range, and the v1 source enabled
+ * for display and for valuation (the estimate is a calculated value).
+ */
+export function v1EstimateDisplayEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return askingRangeEnabled(env)
+    && isSourceEnabled(V1_EBAY_ESTIMATE_SOURCE_ID, "display", env)
+    && isSourceEnabled(V1_EBAY_ESTIMATE_SOURCE_ID, "valuation", env);
+}
+
+/** Asking ranges are shown only when the flag is exactly "true". Default off. */
+export function askingRangeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env[ASKING_RANGE_FLAG_ENV] === "true";
+}
 
 export const MIN_ASKING_LISTINGS = 4;
 
@@ -72,10 +104,18 @@ export function isCurrentAsking(row: AskingRow, now: number): boolean {
   return true;
 }
 
-/** Ranges per market from stored rows. Pure; markets with too few listings are left out. */
-export function summariseAsking(rows: readonly AskingRow[], now: number): AskingRange[] {
+/** The asking sources that may be displayed under MARKET_SOURCES_DISABLED_DISPLAY. */
+export function displayableAskingSources(env: NodeJS.ProcessEnv = process.env) {
+  return ASKING_SOURCES.filter(s => isSourceEnabled(s.sourceId, "display", env));
+}
+
+/**
+ * Ranges per market from stored rows. Pure; markets with too few listings,
+ * and sources not enabled for display, are left out.
+ */
+export function summariseAsking(rows: readonly AskingRow[], now: number, env: NodeJS.ProcessEnv = process.env): AskingRange[] {
   const out: AskingRange[] = [];
-  for (const source of ASKING_SOURCES) {
+  for (const source of displayableAskingSources(env)) {
     const current = rows.filter((r) => r.source_id === source.sourceId && isCurrentAsking(r, now));
     if (current.length < MIN_ASKING_LISTINGS) continue;
     const prices = current.map((r) => Number(r.price)).sort((a, b) => a - b);
@@ -98,13 +138,24 @@ export function summariseAsking(rows: readonly AskingRow[], now: number): Asking
 /** Most rows read for one pin (one market rarely has more than a few dozen). */
 const READ_CAP = 500;
 
-/** Read one pin's current eBay asking rows (service role) and summarise them. */
-export async function askingRangesForPin(db: SupabaseClient, pinUuid: string, now = Date.now()): Promise<AskingRange[]> {
+/**
+ * Read one pin's current eBay asking rows (service role) and summarise them.
+ * Empty, with no read, when the flag is off or no asking source may be displayed.
+ */
+export async function askingRangesForPin(
+  db: SupabaseClient,
+  pinUuid: string,
+  now = Date.now(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<AskingRange[]> {
+  if (!askingRangeEnabled(env)) return [];
+  const sources = displayableAskingSources(env);
+  if (sources.length === 0) return [];
   const { data, error } = await db
     .from("market_listings")
     .select("source_id, price, currency, price_kind, accepted, expires_at, last_seen_at, end_state, ended_at")
     .eq("pin_id", pinUuid)
-    .in("source_id", ASKING_SOURCES.map((s) => s.sourceId))
+    .in("source_id", sources.map((s) => s.sourceId))
     .eq("price_kind", "active")
     .eq("accepted", true)
     .gt("expires_at", new Date(now).toISOString())
@@ -112,5 +163,5 @@ export async function askingRangesForPin(db: SupabaseClient, pinUuid: string, no
     .order("last_seen_at", { ascending: false })
     .limit(READ_CAP);
   if (error) throw new Error(error.message);
-  return summariseAsking((data ?? []) as AskingRow[], now);
+  return summariseAsking((data ?? []) as AskingRow[], now, env);
 }

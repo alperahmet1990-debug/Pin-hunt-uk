@@ -980,6 +980,12 @@ export interface StartConversationInput {
   contextPinId?: string;
   /** Opening message body (sent immediately after creating the conversation). */
   openingMessage: string;
+  /**
+   * What the message is about, e.g. 'Re: Stitch Aloha'. When the message goes
+   * into an existing conversation about something else, it is put on the
+   * line before the opening message so the context stays visible.
+   */
+  contextLabel?: string;
 }
 
 // ─── Duplicate detection ──────────────────────────────────────────────────────

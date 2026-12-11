@@ -251,3 +251,28 @@ test('flush sends a hydrated backlog as a batch', async () => {
   assert.deepEqual(calls.batch, [['A', 'B', 'C']]);
   assert.deepEqual(queue.entries(), []);
 });
+
+test('per-copy: an ISO change on an owned pin is a new value, not the one in flight (#1098)', async () => {
+  const sent = [];
+  let release;
+  const queue = new CollectionPushQueue({
+    send: async (_pinId, change) => {
+      sent.push(change);
+      if (sent.length === 1) await new Promise(resolve => { release = resolve; });
+      return { error: null };
+    },
+    onPendingChange: () => {},
+  });
+  const owned = { status: 'owned', quantity: 2, owned: 2, forTrade: 0, iso: false, isoNote: null };
+  const ownedIso = { ...owned, iso: true, isoNote: 'upgrade' };
+  queue.enqueue('PHUK-ISO', owned);
+  await sleep(0);
+  queue.enqueue('PHUK-ISO', ownedIso); // same status/quantity, different holding
+  release();
+  await queue.waitForIdle();
+  await sleep(0);
+  await queue.waitForIdle();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1], ownedIso);
+  assert.equal(queue.has('PHUK-ISO'), false);
+});

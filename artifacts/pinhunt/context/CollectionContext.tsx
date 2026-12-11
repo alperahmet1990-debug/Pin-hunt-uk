@@ -15,10 +15,20 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { demoCatalogueSize } from '@/lib/demoMode';
 import {
   CollectionPushQueue,
-  normalizeCollectionQuantities,
   reconcileCollectionEntry,
   type CollectionPushChange,
 } from '@/context/collection-push-queue';
+import {
+  EMPTY_HOLDING,
+  fromLegacy,
+  holdingOf,
+  holdsSomething,
+  isHeld as holdingIsHeld,
+  legacyQuantityOf,
+  legacyStatusOf,
+  normaliseHolding,
+  type Holding,
+} from '@/utils/holding';
 
 interface CollectionContextValue {
   collection: CollectionMap;
@@ -34,6 +44,13 @@ interface CollectionContextValue {
   /** restoreEntry for many pins at once (bulk Undo) — one state update, batched sync. */
   restoreEntries: (snapshots: Array<[pinId: string, snapshot: CollectionEntry | undefined]>) => void;
   setNotes: (pinId: string, notes: string) => void;
+  /**
+   * Per-copy write (#1098): set the whole holding for a pin (copies, For
+   * Trade copies, ISO, ISO note). `null` or an empty holding removes it.
+   */
+  setHolding: (pinId: string, holding: Holding | null) => void;
+  /** setHolding for many pins at once — one state update, batched sync. */
+  setHoldings: (items: Array<[pinId: string, holding: Holding | null]>) => void;
   getEntry: (pinId: string) => CollectionEntry | undefined;
   counts: { owned: number; wanted: number; forTrade: number };
   recentlyViewed: string[];
@@ -60,7 +77,100 @@ interface CollectionContextValue {
   flushPending: () => Promise<number>;
 }
 
-const isHeld = (status?: CollectionStatus) => status === 'owned' || status === 'for_trade';
+/** Builds an entry from a holding; status/quantity are derived from it. */
+export function entryFromHolding(
+  pinId: string,
+  h: Holding,
+  base?: Partial<CollectionEntry>,
+): CollectionEntry {
+  return {
+    pinId,
+    notes: base?.notes ?? '',
+    dateAdded: base?.dateAdded ?? new Date().toISOString(),
+    owned: h.owned,
+    forTrade: h.forTrade,
+    iso: h.iso,
+    isoNote: h.isoNote ?? null,
+    status: legacyStatusOf(h),
+    quantity: legacyQuantityOf(h),
+  };
+}
+
+/** The queued sync value for a holding (`null` = remove the pin). */
+function changeFor(h: Holding | null | undefined): PendingPush {
+  const v = h && holdsSomething(h) ? normaliseHolding(h) : EMPTY_HOLDING;
+  return {
+    owned: v.owned,
+    forTrade: v.forTrade,
+    iso: v.iso,
+    isoNote: v.isoNote ?? null,
+    status: legacyStatusOf(v),
+    quantity: legacyQuantityOf(v),
+  };
+}
+
+/** Normalises stored entries of any age (pre-quantity, pre-per-copy). */
+export function normaliseEntries(raw: Record<string, Partial<CollectionEntry>>): CollectionMap {
+  const out: CollectionMap = {};
+  for (const [pinId, entry] of Object.entries(raw ?? {})) {
+    const h = holdingOf(entry as CollectionEntry);
+    if (h) out[pinId] = entryFromHolding(pinId, h, entry);
+  }
+  return out;
+}
+
+/**
+ * A persisted pending write of any age, as a holding change. Oldest builds
+ * stored a bare status, then {status, quantity}; this build stores the
+ * holding. Legacy values are read against the cached entry, which already
+ * shows that change, so an Owned + ISO pin keeps its ISO.
+ */
+export function normalisePendingPush(
+  value: unknown,
+  cached: CollectionEntry | undefined,
+): PendingPush | null {
+  const legacy = typeof value === 'string' ? { status: value, quantity: 1 } : value;
+  if (!legacy || typeof legacy !== 'object') return null;
+  const v = legacy as Partial<CollectionEntry>;
+  if (typeof v.owned === 'number') return changeFor(holdingOf(v as CollectionEntry));
+  if (typeof v.status !== 'string') return null;
+  if (v.status === 'none') return changeFor(null);
+  const cachedHolding = holdingOf(cached);
+  const quantity = Math.max(1, Number(v.quantity) || 1);
+  if (cached && cached.status === v.status && cached.quantity === quantity) return changeFor(cachedHolding);
+  try {
+    return changeFor(fromLegacy(cachedHolding, v.status, quantity));
+  } catch {
+    return null;
+  }
+}
+
+const isMissingFunction = (error: { code?: string; message?: string } | null) =>
+  !!error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? ''));
+const isMissingColumn = (error: { code?: string; message?: string } | null) =>
+  !!error && (error.code === '42703' || error.code === 'PGRST204' || /column .* does not exist/i.test(error.message ?? ''));
+
+/** Columns for the pull; the legacy list works before migration 119. */
+const PULL_COLUMNS = 'status, quantity, total_owned_qty, for_trade_qty, iso, iso_note, notes, created_at, pins(pinhunt_id)';
+const PULL_COLUMNS_LEGACY = 'status, quantity, notes, created_at, pins(pinhunt_id)';
+
+/** A pulled user_pins row as a holding, or null to skip it. */
+export function holdingFromRow(row: Record<string, unknown>): Holding | null {
+  if (typeof row.total_owned_qty === 'number') {
+    const h = normaliseHolding({
+      owned: row.total_owned_qty as number,
+      forTrade: Number(row.for_trade_qty) || 0,
+      iso: row.iso === true,
+      isoNote: typeof row.iso_note === 'string' ? row.iso_note : null,
+    });
+    return holdsSomething(h) ? h : null;
+  }
+  const status = row.status as string;
+  // Only accept statuses the app understands; skip anything else
+  // (e.g. legacy values like 'traded' that may linger in old rows).
+  if (!['owned', 'wanted', 'for_trade'].includes(status)) return null;
+  return fromLegacy(null, status, Number(row.quantity) || 1);
+}
 
 const CollectionContext = createContext<CollectionContextValue | null>(null);
 
@@ -73,7 +183,7 @@ const OWNER_KEY = '@pinhunt_collection_owner_v1';
 // keyed by pinId. Flushed after the next successful pull or status change.
 const PENDING_KEY = '@pinhunt_collection_pending_v1';
 
-type PendingPush = CollectionPushChange & { status: CollectionStatus };
+type PendingPush = CollectionPushChange & { status: CollectionStatus; owned: number; forTrade: number; iso: boolean };
 type PendingPushes = Record<string, PendingPush>;
 type PendingEnvelope = { ownerId: string; pushes: PendingPushes };
 
@@ -105,13 +215,13 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         // Large-collection demo (UX-051): a fresh install holds most of the
         // generated catalogue. Demo mode only (lib/demoMode.ts).
         const { buildLargeCatalogue, buildLargeCollection } = await import('../mock-data/largeFixture');
-        const seeded = buildLargeCollection(buildLargeCatalogue(demoCatalogueSize));
+        const seeded = normaliseEntries(buildLargeCollection(buildLargeCatalogue(demoCatalogueSize)));
         latestCollectionRef.current = seeded;
         setCollection(seeded);
       } else if (colData) {
-        const saved = normalizeCollectionQuantities(
-          JSON.parse(colData) as Record<string, CollectionEntry>,
-        ) as CollectionMap;
+        // Any age of cache: pre-quantity and pre-per-copy entries are
+        // normalised here (collection-mutation-ordering).
+        const saved = normaliseEntries(JSON.parse(colData) as Record<string, CollectionEntry>);
         latestCollectionRef.current = saved;
         setCollection(saved);
         AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
@@ -130,17 +240,52 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   // Failed pushes are queued (per pin, last-write-wins) and retried after the
   // next successful pull or the next status change while signed in.
   const pushQueueRef = useRef<CollectionPushQueue | null>(null);
+  // Set once a holding function answers "not found" (migration 119 not
+  // applied on this server): later writes go straight to the legacy RPC.
+  const holdingRpcMissingRef = useRef(false);
   if (!pushQueueRef.current) {
+    const sendLegacy = (pinId: string, change: CollectionPushChange) =>
+      supabase.rpc('set_user_pin_status', {
+        p_pinhunt_id: pinId,
+        p_status: change.status,
+        p_quantity: change.quantity,
+      });
     pushQueueRef.current = new CollectionPushQueue({
-      send: (pinId, change) =>
-        supabase.rpc('set_user_pin_status', {
-          p_pinhunt_id: pinId,
-          p_status: change.status,
-          p_quantity: change.quantity,
-        }),
-      // Migration 044. Until it's applied the call fails as a whole and the
-      // queue falls back to per-pin `send`.
+      // Per-copy write (119), with the legacy write as a fallback. The
+      // server derives the same status/quantity either way.
+      send: async (pinId, change) => {
+        if (!holdingRpcMissingRef.current && typeof change.owned === 'number') {
+          const res = await supabase.rpc('set_user_pin_holding' as never, {
+            p_pinhunt_id: pinId,
+            p_total_owned_qty: change.owned,
+            p_for_trade_qty: change.forTrade ?? 0,
+            p_iso: change.iso ?? false,
+            p_iso_note: change.isoNote ?? null,
+          } as never);
+          if (!isMissingFunction(res.error)) return res;
+          holdingRpcMissingRef.current = true;
+        }
+        return sendLegacy(pinId, change);
+      },
+      // Migrations 119 / 044. If the batch call fails as a whole the queue
+      // falls back to per-pin `send`.
       sendBatch: async items => {
+        if (!holdingRpcMissingRef.current && items.every(([, c]) => typeof c.owned === 'number')) {
+          const { data, error } = await supabase.rpc('set_user_pin_holdings' as never, {
+            p_items: items.map(([pinId, change]) => ({
+              pinhunt_id: pinId,
+              total_owned_qty: change.owned,
+              for_trade_qty: change.forTrade ?? 0,
+              iso: change.iso ?? false,
+              iso_note: change.isoNote ?? null,
+            })),
+          } as never);
+          if (!isMissingFunction(error)) {
+            const failed = Array.isArray(data) ? (data as { pinhunt_id: string }[]) : [];
+            return { error, failedKeys: failed.map(f => f.pinhunt_id) };
+          }
+          holdingRpcMissingRef.current = true;
+        }
         const { data, error } = await supabase.rpc('set_user_pin_statuses' as never, {
           p_items: items.map(([pinId, change]) => ({
             pinhunt_id: pinId,
@@ -170,11 +315,6 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     });
   }
   const pushQueue = pushQueueRef.current;
-
-  const pushEntry = useCallback((pinId: string, change: PendingPush) => {
-    if (!userId || pendingOwnerRef.current !== userId) return;
-    pushQueue.enqueue(pinId, change);
-  }, [pushQueue, userId]);
 
   const flushPending = useCallback(() => {
     pushQueue.flush();
@@ -242,15 +382,12 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
               ? (parsed as PendingEnvelope).ownerId === user.id
                 ? (parsed as PendingEnvelope).pushes
                 : {}
-              : (parsed as Record<string, PendingPush | CollectionStatus>);
-          const normalised = Object.fromEntries(
-            Object.entries(rawPushes).map(([pinId, value]) => [
-              pinId,
-              typeof value === 'string'
-                ? { status: value, quantity: 1 }
-                : value,
-            ]),
-          ) as PendingPushes;
+              : (parsed as Record<string, unknown>);
+          const normalised: PendingPushes = {};
+          for (const [pinId, value] of Object.entries(rawPushes)) {
+            const change = normalisePendingPush(value, latestCollectionRef.current[pinId]);
+            if (change) normalised[pinId] = change;
+          }
           pushQueue.hydrate(normalised);
         } catch {
           pushQueue.clear();
@@ -264,10 +401,15 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         await AsyncStorage.multiRemove([STORAGE_KEY, PENDING_KEY]);
       }
 
-      const { data, error } = await supabase
-        .from('user_pins')
-        .select('status, quantity, notes, created_at, pins(pinhunt_id)')
-        .eq('user_id', user.id);
+      // Typed loosely: the generated types predate migration 119's columns.
+      type PullResult = { data: Record<string, any>[] | null; error: { code?: string; message: string } | null };
+      const pull = (columns: string) =>
+        supabase.from('user_pins').select(columns).eq('user_id', user.id) as unknown as PromiseLike<PullResult>;
+      let { data, error } = await pull(PULL_COLUMNS);
+      if (isMissingColumn(error)) {
+        // Before migration 119: legacy columns only.
+        ({ data, error } = await pull(PULL_COLUMNS_LEGACY));
+      }
       if (cancelled) return;
       if (error || !data) {
         console.warn('[collection] sync pull failed:', error?.message ?? 'no data');
@@ -279,23 +421,22 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
       setPulledUserId(user.id);
       AsyncStorage.setItem(OWNER_KEY, user.id);
       setCollectionOwnerId(user.id);
-      setCollection(prev => {
+      // Reconciled synchronously against the latest state, before the flush
+      // below: inside a state updater it ran at render time, after a fast
+      // flush had already cleared the pending write it should have kept.
+      {
+        const prev = latestCollectionRef.current;
         const next: CollectionMap = {};
         const serverIds = new Set<string>();
-        for (const row of data as any[]) {
+        for (const row of data) {
           const pinId = row.pins?.pinhunt_id;
-          const status = row.status as string;
-          // Only accept statuses the app understands; skip anything else
-          // (e.g. legacy values like 'traded' that may linger in old rows).
-          if (!pinId || !['owned', 'wanted', 'for_trade'].includes(status)) continue;
+          const holding = pinId ? holdingFromRow(row) : null;
+          if (!pinId || !holding) continue;
           serverIds.add(pinId);
-          const serverEntry: CollectionEntry = {
-            pinId,
-            status: status as CollectionStatus,
-            quantity: Math.max(1, Number(row.quantity) || 1),
+          const serverEntry = entryFromHolding(pinId, holding, {
             notes: row.notes ?? prev[pinId]?.notes ?? '',
             dateAdded: prev[pinId]?.dateAdded ?? row.created_at ?? new Date().toISOString(),
-          };
+          });
           next[pinId] = reconcileCollectionEntry(
             serverEntry,
             prev[pinId],
@@ -310,17 +451,14 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
           if (!returningUser || pushQueue.has(entry.pinId)) {
             next[entry.pinId] = entry;
             if (!returningUser) {
-              pushQueue.stage(entry.pinId, {
-                status: entry.status,
-                quantity: entry.quantity ?? 1,
-              });
+              pushQueue.stage(entry.pinId, changeFor(holdingOf(entry)));
             }
           }
         }
         AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
         latestCollectionRef.current = next;
-        return next;
-      });
+        setCollection(next);
+      }
       flushPending();
     };
 
@@ -341,68 +479,29 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     for (const listener of addedListenersRef.current) listener(pinIds);
   }, []);
 
-  const setStatus = useCallback((pinId: string, status: CollectionStatus) => {
-    const existing = collection[pinId];
-    const newlyHeld = isHeld(status) && !isHeld(latestCollectionRef.current[pinId]?.status);
-    const quantity = status === 'wanted' || status === 'none'
-      ? 1
-      : existing?.quantity ?? 1;
-    if (userId && isSupabaseConfigured) {
-      if (pendingOwnerRef.current !== userId) {
-        pendingOwnerRef.current = userId;
-        pushQueue.clear();
-      }
-      pushEntry(pinId, { status, quantity });
-      // Piggyback: retry anything that failed earlier.
-      pushQueue.flush();
-    }
-    setCollection(prev => {
-      const existing = prev[pinId];
-      let next: CollectionMap;
-      if (status === 'none') {
-        next = { ...prev };
-        delete next[pinId];
-      } else {
-        next = {
-          ...prev,
-          [pinId]: {
-            pinId,
-            status: status as CollectionStatus,
-            quantity,
-            notes: existing?.notes ?? '',
-            dateAdded: existing?.dateAdded ?? new Date().toISOString(),
-          },
-        };
-      }
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      latestCollectionRef.current = next;
-      return next;
-    });
-    if (newlyHeld) emitAdded([pinId]);
-  }, [collection, userId, pushEntry, pushQueue, emitAdded]);
-
-  const setStatuses = useCallback((pinIds: string[], status: CollectionStatus) => {
-    const ids = [...new Set(pinIds)];
-    if (ids.length === 0) return;
+  /**
+   * The one write path: applies holdings to the latest state synchronously
+   * (so repeated taps before a render compound), persists, queues the sync
+   * per pin (coalesced with anything in flight) and reports newly held pins.
+   * `base` keeps notes and date added, e.g. for Undo. Restores don't report
+   * pins as added (as before), so Undo never triggers a set-complete prompt.
+   */
+  const applyHoldings = useCallback((
+    items: Array<[pinId: string, holding: Holding | null, base?: Partial<CollectionEntry>]>,
+    { reportAdded = true }: { reportAdded?: boolean } = {},
+  ) => {
+    if (items.length === 0) return;
     const prev = latestCollectionRef.current;
     const next: CollectionMap = { ...prev };
     const changes: Array<[string, PendingPush]> = [];
-    const newlyHeld = isHeld(status) ? ids.filter(id => !isHeld(prev[id]?.status)) : [];
-    for (const pinId of ids) {
+    const newlyHeld: string[] = [];
+    for (const [pinId, raw, base] of items) {
       const existing = prev[pinId];
-      const quantity = status === 'wanted' || status === 'none' ? 1 : existing?.quantity ?? 1;
-      changes.push([pinId, { status, quantity }]);
-      if (status === 'none') {
-        delete next[pinId];
-      } else {
-        next[pinId] = {
-          pinId,
-          status,
-          quantity,
-          notes: existing?.notes ?? '',
-          dateAdded: existing?.dateAdded ?? new Date().toISOString(),
-        };
-      }
+      const h = raw && holdsSomething(raw) ? normaliseHolding(raw) : null;
+      if (reportAdded && h && holdingIsHeld(h) && !holdingIsHeld(holdingOf(existing))) newlyHeld.push(pinId);
+      changes.push([pinId, changeFor(h)]);
+      if (!h) delete next[pinId];
+      else next[pinId] = entryFromHolding(pinId, h, base ?? existing);
     }
     if (userId && isSupabaseConfigured) {
       if (pendingOwnerRef.current !== userId) {
@@ -410,6 +509,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         pushQueue.clear();
       }
       pushQueue.enqueueMany(changes);
+      // Piggyback: retry anything that failed earlier.
+      pushQueue.flush();
     }
     latestCollectionRef.current = next;
     setCollection(next);
@@ -417,70 +518,47 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     emitAdded(newlyHeld);
   }, [userId, pushQueue, emitAdded]);
 
+  const setHolding = useCallback((pinId: string, holding: Holding | null) => {
+    applyHoldings([[pinId, holding]]);
+  }, [applyHoldings]);
+
+  const setHoldings = useCallback((items: Array<[string, Holding | null]>) => {
+    const seen = new Map(items);
+    applyHoldings([...seen.entries()]);
+  }, [applyHoldings]);
+
+  // Legacy status writes, mapped exactly as the server maps them (119).
+  const statusHolding = (pinId: string, status: CollectionStatus) => {
+    const existing = latestCollectionRef.current[pinId];
+    return fromLegacy(holdingOf(existing), status, existing?.quantity ?? 1);
+  };
+
+  const setStatus = useCallback((pinId: string, status: CollectionStatus) => {
+    applyHoldings([[pinId, statusHolding(pinId, status)]]);
+  }, [applyHoldings]);
+
+  const setStatuses = useCallback((pinIds: string[], status: CollectionStatus) => {
+    const ids = [...new Set(pinIds)];
+    applyHoldings(ids.map(pinId => [pinId, statusHolding(pinId, status)]));
+  }, [applyHoldings]);
+
   const adjustQuantity = useCallback((pinId: string, delta: number) => {
     const existing = latestCollectionRef.current[pinId];
-    if (!existing || (existing.status !== 'owned' && existing.status !== 'for_trade')) return;
-    const quantity = Math.max(1, (existing.quantity ?? 1) + Math.trunc(delta));
-    if (quantity === existing.quantity) return;
-    const next = {
-      ...latestCollectionRef.current,
-      [pinId]: { ...existing, quantity },
-    };
-    latestCollectionRef.current = next;
-    setCollection(next);
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    const change = { status: existing.status, quantity };
-    if (userId && isSupabaseConfigured) pushEntry(pinId, change);
-  }, [userId, pushEntry]);
+    const h = holdingOf(existing);
+    if (!existing || !h || !holdingIsHeld(h)) return;
+    const quantity = Math.max(1, h.owned + Math.trunc(delta));
+    if (quantity === h.owned) return;
+    applyHoldings([[pinId, fromLegacy(h, legacyStatusOf(h), quantity)]]);
+  }, [applyHoldings]);
 
   const restoreEntry = useCallback((pinId: string, snapshot: CollectionEntry | undefined) => {
-    const status: CollectionStatus = snapshot?.status ?? 'none';
-    const kept = status === 'owned' || status === 'for_trade';
-    const quantity = kept ? Math.max(1, snapshot?.quantity ?? 1) : 1;
-    if (userId && isSupabaseConfigured) {
-      if (pendingOwnerRef.current !== userId) {
-        pendingOwnerRef.current = userId;
-        pushQueue.clear();
-      }
-      // Coalesced per pin with any in-flight change, so the restore wins (collection-mutation-ordering).
-      pushEntry(pinId, { status, quantity });
-      pushQueue.flush();
-    }
-    const next: CollectionMap = { ...latestCollectionRef.current };
-    if (status === 'none' || !snapshot) {
-      delete next[pinId];
-    } else {
-      next[pinId] = { ...snapshot, pinId, status, quantity };
-    }
-    latestCollectionRef.current = next;
-    setCollection(next);
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  }, [userId, pushEntry, pushQueue]);
+    // Coalesced per pin with any in-flight change, so the restore wins (collection-mutation-ordering).
+    applyHoldings([[pinId, holdingOf(snapshot), snapshot]], { reportAdded: false });
+  }, [applyHoldings]);
 
   const restoreEntries = useCallback((snapshots: Array<[string, CollectionEntry | undefined]>) => {
-    if (snapshots.length === 0) return;
-    const next: CollectionMap = { ...latestCollectionRef.current };
-    const changes: Array<[string, PendingPush]> = [];
-    for (const [pinId, snapshot] of snapshots) {
-      const status: CollectionStatus = snapshot?.status ?? 'none';
-      const kept = status === 'owned' || status === 'for_trade';
-      const quantity = kept ? Math.max(1, snapshot?.quantity ?? 1) : 1;
-      changes.push([pinId, { status, quantity }]);
-      if (status === 'none' || !snapshot) delete next[pinId];
-      else next[pinId] = { ...snapshot, pinId, status, quantity };
-    }
-    if (userId && isSupabaseConfigured) {
-      if (pendingOwnerRef.current !== userId) {
-        pendingOwnerRef.current = userId;
-        pushQueue.clear();
-      }
-      // Coalesced per pin with any in-flight change, so the restore wins (collection-mutation-ordering).
-      pushQueue.enqueueMany(changes);
-    }
-    latestCollectionRef.current = next;
-    setCollection(next);
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  }, [userId, pushQueue]);
+    applyHoldings(snapshots.map(([pinId, snapshot]) => [pinId, holdingOf(snapshot), snapshot]), { reportAdded: false });
+  }, [applyHoldings]);
 
   const setNotes = useCallback((pinId: string, notes: string) => {
     setCollection(prev => {
@@ -512,7 +590,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   const entries = Object.values(visibleCollection);
   const counts = {
     owned: entries.filter(e => e.status === 'owned').length,
-    wanted: entries.filter(e => e.status === 'wanted').length,
+    // ISO includes Owned + ISO pins (their status reads 'owned').
+    wanted: entries.filter(e => e.iso ?? e.status === 'wanted').length,
     forTrade: entries.filter(e => e.status === 'for_trade').length,
   };
 
@@ -531,6 +610,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         restoreEntry,
         restoreEntries,
         setNotes,
+        setHolding,
+        setHoldings,
         getEntry,
         counts,
         recentlyViewed,

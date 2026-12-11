@@ -2117,8 +2117,8 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     if (profileErr || !profile) return [];
 
     // Only for_trade rows: other collectors' owned and ISO pins stay private
-    // (RLS user_pins_for_trade_read allows exactly these rows until it is
-    // dropped after 117; see supabase/verify/DEFERRED_drop_for_trade_read_policy.sql).
+    // (RLS user_pins_for_trade_read allowed exactly these rows until
+    // migration 122 dropped it; this fallback only runs without 117's functions).
     const { data: rows, error } = await this.client
       .from('user_pins')
       .select('pin_id, pins(pinhunt_id, title, image_url, collection)')

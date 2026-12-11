@@ -9,7 +9,7 @@ Nothing here is shown in the app. The values go into `market_valuations` (the cu
 **Does:**
 - Searches only the pins you list (at most 50) and the sources you name. There is no "refresh everything" option.
 - Before any search, prints the **worst-case credit cost** and how many credits are **left this month**.
-- Reuses what it already has. If a pin already has listings from a source that were seen recently, it doesn't search that source again: **7 days** for sold listings, **2 days** for current listings (change with `--sold-ttl-days` / `--active-ttl-days`). Soldgraph charges for its own cached results too, so this is where the saving is.
+- Reuses what it already has. If a pin already has listings from a source that were seen recently, it doesn't search that source again: **7 days** for sold listings, **2 days** for current listings (change with `--sold-ttl-days` / `--active-ttl-days`). Soldgraph charges for its own cached results too (1 request per cache hit; its cache is shared for 15 minutes and has no bypass), so this is where the saving is.
 - Runs an identical search only once, even if two pins would make it.
 - Stores matched listings, plus "near misses" (same pin but a different variant, year or edition size) for catalogue research. Unrelated listings are not stored. No images, no seller details, no location text: for eBay sold listings only the **country** worked out from the location is kept.
 - Searches eBay sold listings for **domestic sellers only** (`item_location=domestic`) and only counts those as evidence for that market. See "Region" below.
@@ -37,7 +37,7 @@ Nothing here is shown in the app. The values go into `market_valuations` (the cu
 
 ### Set the month's budget (optional)
 
-Without a row, the budget is 100 credits a month (or `SOLDGRAPH_MONTHLY_LIMIT`), with a hard stop. To set it explicitly, run this in the staging SQL editor (change the month):
+Without a row, the budget is 100 credits a month (or `SOLDGRAPH_MONTHLY_LIMIT`), with a hard stop. This budget counts UTC calendar months; Soldgraph's own allowance is a rolling 30 days, so check the account too (`provider-balance.mjs`). To set it explicitly, run this in the staging SQL editor (change the month):
 
 ```sql
 insert into provider_budgets (provider, month, limit_credits, hard_stop)
@@ -51,7 +51,7 @@ All off by default; unset means today's behaviour. Defined in `src/services/mark
 
 | Setting | Values | Effect |
 |---|---|---|
-| `SOLDGRAPH_SOLD_COUNT` | `40`, `60`, `120`, `200` | Rows per eBay sold search page. Unset or anything else: no `count` is sent (Soldgraph returns 40). Same 1 credit at any size. Part of the search key, so 40- and 200-row results never share a cache entry. |
+| `SOLDGRAPH_SOLD_COUNT` | `40`, `60`, `120`, `200` | Rows per eBay sold search page. Unset or anything else: no `count` is sent (Soldgraph returns 40). Same 1 credit at any size (Soldgraph allows up to 200 per request). Part of the search key, so 40- and 200-row results never share a cache entry. |
 | `MARKET_NEAR_MISS_CAP` | whole number ≥ 0 | Most near-miss rows stored per pin and source in one refresh, highest score first. Unset: no cap with 40 rows, 20 when `SOLDGRAPH_SOLD_COUNT` is above 40. Accepted rows are never capped. |
 | `MARKET_QUERY_STRATEGY` | `title`, `enriched` | eBay sold (UK/US) query builder. `title` (default) is today's short title query. `enriched` (`queries.ts` `enrichedQuery`, launch-audit 19e §1.3) adds distinctive set words, the inferred maker (Loungefly, BoxLunch, Hot Topic, PALM, FiGPiN, Disneyland Paris, Disney Store), `LE n` up to 3000 and up to 3 minus-words (`-lot -jumbo -chaser`), never a year. When that search returns no rows, one fallback (the title query with the same minus-words) runs. Worst case 2 credits per pin and source, so `--confirm-credits` doubles; expect about 1.4. FR searches never change. |
 
@@ -135,7 +135,7 @@ node --env-file=.env.staging scripts/market-usage.mjs
 node --env-file=.env.staging scripts/market-usage.mjs --months 6 --usd-per-credit 0.0045
 ```
 
-Credits and calls per month and Soldgraph route, the budget, and what's left. `--usd-per-credit` adds a rough cost (0.0045 is the $9 / 2,000 plan).
+Credits and calls per month and Soldgraph route, the budget, and what's left. `--usd-per-credit` adds a rough cost (0.0045 is the Lite plan, $9 / 2,000; PAYG top-ups on a paid plan are 0.003, $3 per 1,000). Months here are calendar months; Soldgraph's allowance is a rolling 30 days.
 
 ## Retention
 
@@ -165,7 +165,7 @@ node --env-file=.env.staging scripts/market-refresh.mjs purge --apply
 ```
 `--source ebay_browse:ebay_gb_active` limits it to one source. It deletes rows past their expiry, or older than the source's current `retention_days`.
 
-To delete **every** stored listing from one source on purpose (for example if the Soldgraph plan ends, or a marketplace asks), run this in the SQL editor. This works for any source, including Soldgraph ones:
+To delete **every** stored listing from one source on purpose (for example if a marketplace asks; Soldgraph itself requires no deletion, RIGHTS.md §1), run this in the SQL editor. This works for any source, including Soldgraph ones:
 ```sql
 select purge_market_listings('soldgraph:ebay_gb_sold', true);
 ```

@@ -181,7 +181,7 @@ describe('Check price button', () => {
 
 describe('Add your price wording', () => {
   it('owners see plain "Add your price", also beside a community price', async () => {
-    mockCommunity = { pinId: 'p1', currency: 'GBP', collectorCount: 2, median: 10, low: 9, high: 11, entries: [9, 11], step: 'early' };
+    mockCommunity = { pinId: 'p1', currency: 'GBP', collectorCount: 3, median: 10, low: 10, high: 10, step: 'confident' };
     await render(<ValueDisplay pinId="p1" sold={soldOff} canPrice onAddPrice={() => {}} />);
     await card();
     expect(await screen.findByRole('button', { name: 'Add your price' })).toBeTruthy();

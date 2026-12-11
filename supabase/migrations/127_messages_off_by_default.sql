@@ -1,5 +1,5 @@
 -- ============================================================
--- Migration 124: "Allow messages" off by default for new accounts (#1164)
+-- Migration 127: "Allow messages" off by default for new accounts (#1164)
 --
 -- Never applied by an agent. Apply in the STAGING Supabase SQL editor, then
 -- the production copy under separate approval.

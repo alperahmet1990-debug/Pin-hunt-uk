@@ -25,7 +25,7 @@
 import type { CataloguePin } from "@workspace/pin-repository";
 import type { SoldgraphClient, SoldgraphParams } from "../../soldgraph/client";
 import type { AdapterRejectionReason, MarketplaceAdapter, NormalisedListing } from "../adapter";
-import { buildEnglishQueries, buildFrenchQueries } from "../queries";
+import { buildEnglishQueries, buildEnrichedEnglishQueries, buildFrenchQueries, enrichedFallbackQueries } from "../queries";
 import {
   cleanExternalId,
   cleanText,
@@ -48,7 +48,7 @@ import {
   type SoldgraphCountry,
 } from "./soldgraph-common";
 import { DEFAULT_EBAY_SOLD_ITEM_LOCATION, parseItemCountry, type ItemLocation } from "../region";
-import { soldgraphSoldCount, type SoldgraphSoldCount } from "../search-config";
+import { marketQueryStrategy, soldgraphSoldCount, type MarketQueryStrategy, type SoldgraphSoldCount } from "../search-config";
 
 /** Provisional route name; confirm against a recorded response (SG-08). */
 export const SOLDGRAPH_EBAY_SOLD_ROUTE = "ebay/sold";
@@ -142,6 +142,13 @@ export interface EbaySoldAdapterOptions {
    * the search key, so 40-row and 200-row results never share a cache entry.
    */
   soldCount?: SoldgraphSoldCount | null;
+  /**
+   * Query builder for English sites (#1118). Undefined = MARKET_QUERY_STRATEGY
+   * from process.env ("title" unless set). "enriched" adds set and maker
+   * words, LE n and minus-words, plus a title-query fallback search that runs
+   * only when the first search returns no rows. French queries never change.
+   */
+  queryStrategy?: MarketQueryStrategy;
   clock?: () => number;
 }
 
@@ -161,6 +168,7 @@ export function createSoldgraphEbaySoldAdapter(
 ): MarketplaceAdapter {
   const max = opts.maxQueries ?? SOLDGRAPH_DEFAULT_MAX_QUERIES;
   const lang = COUNTRY_MARKET[opts.country].lang;
+  const enriched = lang === "en" && (opts.queryStrategy ?? marketQueryStrategy(process.env)) === "enriched";
   return createSoldgraphAdapter(client, {
     sourceId: EBAY_SOLD_SOURCE_IDS[opts.country],
     route: SOLDGRAPH_EBAY_SOLD_ROUTE,
@@ -174,7 +182,9 @@ export function createSoldgraphEbaySoldAdapter(
     })(),
     maxPages: opts.maxPages,
     clock: opts.clock,
-    buildQueries: (pin: CataloguePin) => (lang === "fr" ? buildFrenchQueries(pin, max) : buildEnglishQueries(pin, max)),
+    buildQueries: (pin: CataloguePin) =>
+      lang === "fr" ? buildFrenchQueries(pin, max) : enriched ? buildEnrichedEnglishQueries(pin, max) : buildEnglishQueries(pin, max),
+    ...(enriched ? { fallbackQueries: enrichedFallbackQueries } : {}),
     mapRow: mapEbaySoldRow,
   });
 }

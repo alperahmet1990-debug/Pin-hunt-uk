@@ -53,7 +53,7 @@ All off by default; unset means today's behaviour. Defined in `src/services/mark
 |---|---|---|
 | `SOLDGRAPH_SOLD_COUNT` | `40`, `60`, `120`, `200` | Rows per eBay sold search page. Unset or anything else: no `count` is sent (Soldgraph returns 40). Same 1 credit at any size. Part of the search key, so 40- and 200-row results never share a cache entry. |
 | `MARKET_NEAR_MISS_CAP` | whole number ≥ 0 | Most near-miss rows stored per pin and source in one refresh, highest score first. Unset: no cap with 40 rows, 20 when `SOLDGRAPH_SOLD_COUNT` is above 40. Accepted rows are never capped. |
-| `MARKET_QUERY_STRATEGY` | `title`, `enriched` | eBay sold (UK/US) query builder. `title` is today's short title query. |
+| `MARKET_QUERY_STRATEGY` | `title`, `enriched` | eBay sold (UK/US) query builder. `title` (default) is today's short title query. `enriched` (`queries.ts` `enrichedQuery`, launch-audit 19e §1.3) adds distinctive set words, the inferred maker (Loungefly, BoxLunch, Hot Topic, PALM, FiGPiN, Disneyland Paris, Disney Store), `LE n` up to 3000 and up to 3 minus-words (`-lot -jumbo -chaser`), never a year. When that search returns no rows, one fallback (the title query with the same minus-words) runs. Worst case 2 credits per pin and source, so `--confirm-credits` doubles; expect about 1.4. FR searches never change. |
 
 ### Switch on the sources you want to try
 

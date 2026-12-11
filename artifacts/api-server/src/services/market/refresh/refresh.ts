@@ -489,7 +489,8 @@ async function prepare(opts: RefreshOptions, deps: RefreshDeps, now: number): Pr
     new Map(runnable.filter(id => refreshSource(id)?.route === SOLDGRAPH_EBAY_SOLD_ROUTE).map(id => [id, filters.get(id) ?? null])),
   );
   const adapters = buildRefreshAdapters(PLANNING_CLIENT, runnable, opts.queriesPerSource, undefined, marketSearchConfig(deps.env));
-  const perPinCreditLimit = adapters.reduce((n, a) => n + a.creditsPerSearch * opts.queriesPerSource, 0);
+  // An adapter with a fallback search (enriched strategy, #1118) may run one more.
+  const perPinCreditLimit = adapters.reduce((n, a) => n + a.creditsPerSearch * (opts.queriesPerSource + (a.fallbackQueries ? 1 : 0)), 0);
 
   const pinPlans: PinPlan[] = [];
   const costByKey = new Map<string, number>();

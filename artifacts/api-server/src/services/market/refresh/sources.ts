@@ -70,8 +70,8 @@ export function allFreeSources(ids: readonly string[]): boolean {
 }
 
 /** eBay sold adapter options from a search config; none (read process.env) when undefined. */
-function ebaySoldSearch(search: MarketSearchConfig | undefined): { soldCount?: MarketSearchConfig["soldCount"] } {
-  return search ? { soldCount: search.soldCount } : {};
+function ebaySoldSearch(search: MarketSearchConfig | undefined): Pick<Partial<MarketSearchConfig>, "soldCount" | "queryStrategy"> {
+  return search ? { soldCount: search.soldCount, queryStrategy: search.queryStrategy } : {};
 }
 
 export const REFRESH_SOURCES: readonly RefreshSourceSpec[] = [

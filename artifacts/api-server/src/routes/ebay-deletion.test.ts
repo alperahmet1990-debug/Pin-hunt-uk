@@ -9,6 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import realApp from "../app";
 import { createEbayDeletionIntake, createEbayDeletionRouter } from "./ebay-deletion";
 import {
+  KID_RE,
   KeyFetchBudgetError,
   UnknownKeyError,
   createPublicKeyCache,
@@ -16,7 +17,7 @@ import {
   type EbayPublicKey,
 } from "../services/ebayAccountDeletion/signature";
 import { createRateLimiter } from "../services/market/price-request/rate-limit";
-import { FORMER_SELLER_LABEL, anonymisedUsername, containsUsername, scrubText } from "../services/ebayAccountDeletion/purge";
+import { FORMER_SELLER_LABEL, anonymisedUsername, findSellers, mentionsUsername, planSellerDeletion, processEbaySellerDeletionById, scrubEbayToken } from "../services/ebayAccountDeletion/purge";
 
 // POST /api/ebay/account-deletion. eBay and Supabase are both faked: no network.
 
@@ -118,21 +119,26 @@ function seed(): Tables {
   return {
     authorised_sellers: [seller(SELLER_ID, USERNAME, USERNAME), seller(OTHER_SELLER_ID, "other_seller", "Other Pins Ltd")],
     seller_items: [
-      { id: "i1", seller_id: SELLER_ID, title: "Stitch LE 500", description_text: `Thanks for looking! ${USERNAME} ships daily.` },
+      { id: "i1", seller_id: SELLER_ID, title: "Stitch LE 500", description_text: `Sold by ebay:${USERNAME}, ships daily.` },
       { id: "i2", seller_id: SELLER_ID, title: "Mickey OE", description_text: "No seller name here" },
-      { id: "i3", seller_id: OTHER_SELLER_ID, title: "Goofy", description_text: `Bought from ${USERNAME}` },
+      { id: "i3", seller_id: OTHER_SELLER_ID, title: "Goofy", description_text: `Bought from ebay:${USERNAME}` },
+      { id: "i4", seller_id: SELLER_ID, title: USERNAME, description_text: null },
+      // Free text: left alone, counted as a residual mention.
+      { id: "i5", seller_id: SELLER_ID, title: "Donald", description_text: `Thanks for looking! ${USERNAME} ships daily.` },
     ],
     bulk_image_batches: [
       { id: "b1", title: `${USERNAME} · 2026-12-01 (3)`, supplier_name: USERNAME, permission_notes: `Authorised seller ebay:${USERNAME} (authorised_sellers ${SELLER_ID}). Evidence: x` },
       { id: "b2", title: "Other Pins Ltd · 2026-12-01", supplier_name: "Other Pins Ltd", permission_notes: `Authorised seller ebay:other_seller (authorised_sellers ${OTHER_SELLER_ID}). Evidence: y` },
     ],
     pin_submissions: [
-      { id: "s1", source: "authorised_seller", notes: `From authorised seller ${USERNAME} (ebay:${USERNAME}), listing 123: Stitch`, credit_text: USERNAME },
-      { id: "s2", source: "authorised_seller", notes: "From authorised seller Other Pins Ltd (ebay:other_seller), listing 9", credit_text: "Other Pins Ltd" },
+      { id: "s1", source: "authorised_seller", seller_item_id: "i1", seller_photo_id: null, notes: `From authorised seller ${USERNAME} (ebay:${USERNAME}), listing 123: Stitch`, credit_text: USERNAME },
+      { id: "s2", source: "authorised_seller", seller_item_id: "i3", seller_photo_id: null, notes: "From authorised seller Other Pins Ltd (ebay:other_seller), listing 9", credit_text: "Other Pins Ltd" },
+      // Another seller's draft that names this username and shares the credit: not this seller's, never touched.
+      { id: "s3", source: "authorised_seller", seller_item_id: "i3", seller_photo_id: null, notes: `From authorised seller ${USERNAME} (ebay:${USERNAME}), listing 7`, credit_text: USERNAME },
     ],
     seller_photos: [
       { id: "sp1", seller_id: SELLER_ID, bulk_item_id: null },
-      { id: "sp2", seller_id: SELLER_ID, bulk_item_id: "bi1" },
+      { id: "sp2", seller_id: SELLER_ID, bulk_item_id: "bi1", bulk_batch_id: "b1" },
       { id: "sp9", seller_id: OTHER_SELLER_ID, bulk_item_id: null },
     ],
     bulk_image_items: [
@@ -330,7 +336,10 @@ describe("POST /api/ebay/account-deletion", () => {
     expect(h.db.updates).toEqual([]);
     expect(JSON.stringify(h.tables)).toBe(before);
     const log = h.lines.map((l) => JSON.parse(l)).find((l) => l.notificationId === "n6" && l.counts);
-    expect(log).toMatchObject({ dryRun: true, matched: true, counts: { sellers: 1, sellerItems: 1, bulkBatches: 1, pinSubmissions: 1, pinImageCredits: 3 } });
+    expect(log).toMatchObject({
+      dryRun: true, matched: true, sellerIds: [SELLER_ID],
+      counts: { sellers: 1, sellerItems: 2, bulkBatches: 1, pinSubmissions: 1, pinImageCredits: 3, residualMentions: 2 },
+    });
     const all = h.lines.join("\n");
     expect(all).not.toContain(USERNAME);
     expect(all).not.toContain("ebay-user-id-abc");
@@ -341,8 +350,8 @@ describe("POST /api/ebay/account-deletion", () => {
     vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
     const h = harness(seed());
     const unrelated = () => JSON.stringify({
-      other: h.tables.authorised_sellers[1], i3: h.tables.seller_items[2], b2: h.tables.bulk_image_batches[1],
-      s2: h.tables.pin_submissions[1], pins: h.tables.pins,
+      other: h.tables.authorised_sellers[1], i2: h.tables.seller_items[1], i3: h.tables.seller_items[2], i5: h.tables.seller_items[4],
+      b2: h.tables.bulk_image_batches[1], s2: h.tables.pin_submissions[1], s3: h.tables.pin_submissions[2], pins: h.tables.pins,
       images: h.tables.pin_images.filter((i) => !["p1", "p4", "p6"].includes(i.id)),
     });
     const untouched = unrelated();
@@ -353,13 +362,16 @@ describe("POST /api/ebay/account-deletion", () => {
     expect(seller.platform_username).toBe(anonymisedUsername(SELLER_ID));
     expect(seller.display_name).toBe(FORMER_SELLER_LABEL);
     expect(seller).toMatchObject({ status: "suspended", sync_enabled: false, sold_sync_enabled: false });
-    expect(String(seller.permission_evidence)).not.toContain(USERNAME);
+    // Free text on the seller row is not rewritten (counted as a residual mention instead).
+    expect(seller.permission_evidence).toBe(`eBay message from ${USERNAME}, 2026-11-20`);
     expect(String(seller.notes)).toContain("eBay account deletion notice processed");
-    expect(h.tables.seller_items[0].description_text).not.toContain(USERNAME);
+    expect(h.tables.seller_items[0].description_text).toBe(`Sold by ${FORMER_SELLER_LABEL}, ships daily.`);
     expect(h.tables.seller_items[0].title).toBe("Stitch LE 500");
+    expect(h.tables.seller_items[3].title).toBe(FORMER_SELLER_LABEL); // whole value was the username
+    expect(h.tables.bulk_image_batches[0].title).toBe(`${FORMER_SELLER_LABEL} · 2026-12-01 (3)`);
     expect(h.tables.bulk_image_batches[0]).toMatchObject({ supplier_name: FORMER_SELLER_LABEL });
     expect(String(h.tables.bulk_image_batches[0].permission_notes)).toContain(`authorised_sellers ${SELLER_ID}`);
-    expect(String(h.tables.pin_submissions[0].notes)).not.toContain(USERNAME);
+    expect(h.tables.pin_submissions[0].notes).toBe(`From authorised seller ${FORMER_SELLER_LABEL} (${FORMER_SELLER_LABEL}), listing 123: Stitch`);
     expect(h.tables.pin_submissions[0].credit_text).toBe(FORMER_SELLER_LABEL);
     const image = (id: string) => h.tables.pin_images.find((i) => i.id === id)!;
     for (const id of ["p1", "p4", "p6"]) expect(image(id).attribution_text).toBe(FORMER_SELLER_LABEL);
@@ -367,10 +379,10 @@ describe("POST /api/ebay/account-deletion", () => {
     for (const id of ["p5", "p7", "p8"]) expect(image(id).attribution_text).toBe(USERNAME);
 
     // Rows were updated, never deleted; nothing outside the matched seller changed.
-    expect(h.tables.seller_items).toHaveLength(3);
+    expect(h.tables.seller_items).toHaveLength(5);
     expect(h.tables.pin_images).toHaveLength(8);
     expect(unrelated()).toBe(untouched);
-    expect(new Set(h.db.updates.map((u) => u.id))).toEqual(new Set([SELLER_ID, "i1", "b1", "s1", "p1", "p4", "p6"]));
+    expect(new Set(h.db.updates.map((u) => u.id))).toEqual(new Set([SELLER_ID, "i1", "i4", "b1", "s1", "p1", "p4", "p6"]));
     expect(h.lines.join("\n")).not.toContain(USERNAME);
   });
 
@@ -409,19 +421,108 @@ describe("POST /api/ebay/account-deletion", () => {
     tables.authorised_sellers[0].platform_username = odd;
     tables.authorised_sellers[0].display_name = "Odd Pins";
     tables.seller_items = [
-      { id: "o1", seller_id: SELLER_ID, title: "Stitch", description_text: `Ships from ${odd} daily` },
-      { id: "o2", seller_id: SELLER_ID, title: "Mickey", description_text: "Ships from pinAB,uk daily" },
-      { id: "o3", seller_id: SELLER_ID, title: "Goofy", description_text: "Ships from pin%_uk daily, or pin,uk" },
-      { id: "o4", seller_id: OTHER_SELLER_ID, title: "Donald", description_text: `Bought from ${odd}` },
+      { id: "o1", seller_id: SELLER_ID, title: "Stitch", description_text: `Ships via ebay:${odd} daily` },
+      { id: "o2", seller_id: SELLER_ID, title: "Mickey", description_text: "Ships via ebay:pinAB,uk daily" },
+      { id: "o3", seller_id: SELLER_ID, title: "Goofy", description_text: "Ships via ebay:pin%_uk daily, or ebay:pin,uk" },
+      { id: "o4", seller_id: OTHER_SELLER_ID, title: "Donald", description_text: `Bought from ebay:${odd}` },
       { id: "o5", seller_id: OTHER_SELLER_ID, title: odd, description_text: null },
     ];
     const before = JSON.stringify(tables.seller_items.filter((r) => r.id !== "o1"));
     const h = harness(tables);
     const raw = notification("n12", odd);
     expect((await h.post(raw, signatureHeader(raw))).status).toBe(204);
-    expect(h.tables.seller_items[0].description_text).toBe(`Ships from ${FORMER_SELLER_LABEL} daily`);
+    expect(h.tables.seller_items[0].description_text).toBe(`Ships via ${FORMER_SELLER_LABEL} daily`);
     expect(JSON.stringify(h.tables.seller_items.filter((r) => r.id !== "o1"))).toBe(before);
     expect(h.db.updates.filter((u) => u.table === "seller_items").map((u) => u.id)).toEqual(["o1"]);
+  });
+
+  it("seller `pin`: other sellers' `ebay:pin-uk` / `ebay:pin_trader` rows and look-alike text are untouched", async () => {
+    vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
+    const PIN = "aaaaaaaa-2222-4333-8444-555555555555";
+    const UK = "bbbbbbbb-2222-4333-8444-555555555555";
+    const TRADER = "cccccccc-2222-4333-8444-555555555555";
+    const base = seed().authorised_sellers[0];
+    const seller = (id: string, username: string) => ({ ...base, id, platform_username: username, display_name: username, permission_evidence: "eBay message" });
+    const tables: Tables = {
+      authorised_sellers: [seller(PIN, "pin"), seller(UK, "pin-uk"), seller(TRADER, "pin_trader")],
+      seller_items: [
+        { id: "x1", seller_id: PIN, title: "pin", description_text: "ebay:pin ships; also see ebay:pin-uk and ebay:pin_trader, ebay:pin.x, ebay:pin*" },
+        { id: "x2", seller_id: UK, title: "pin-uk", description_text: "ebay:pin-uk" },
+        { id: "x3", seller_id: TRADER, title: "pin_trader", description_text: "ebay:pin_trader" },
+      ],
+      seller_photos: [], bulk_image_items: [], pin_images: [],
+      bulk_image_batches: [
+        { id: "y2", title: "pin-uk · 2026-12-01 (2)", supplier_name: "pin-uk", permission_notes: `Authorised seller ebay:pin-uk (authorised_sellers ${UK}). Evidence: x` },
+        { id: "y3", title: "pin_trader · 2026-12-01 (2)", supplier_name: "pin_trader", permission_notes: `Authorised seller ebay:pin_trader (authorised_sellers ${TRADER}). Evidence: x` },
+      ],
+      pin_submissions: [
+        { id: "z1", source: "authorised_seller", seller_item_id: "x1", seller_photo_id: null, notes: "From authorised seller pin (ebay:pin), listing 1", credit_text: "pin" },
+        { id: "z2", source: "authorised_seller", seller_item_id: "x2", seller_photo_id: null, notes: "From authorised seller pin-uk (ebay:pin-uk), listing 2", credit_text: "pin-uk" },
+        { id: "z3", source: "authorised_seller", seller_item_id: "x3", seller_photo_id: null, notes: "From authorised seller pin_trader (ebay:pin_trader), listing 3", credit_text: "pin_trader" },
+      ],
+    };
+    const others = (t: Tables) => JSON.stringify({
+      sellers: t.authorised_sellers.slice(1), items: t.seller_items.slice(1), batches: t.bulk_image_batches, subs: t.pin_submissions.slice(1),
+    });
+    const before = others(tables);
+    const h = harness(tables);
+    const raw = notification("n13", "pin");
+    expect((await h.post(raw, signatureHeader(raw))).status).toBe(204);
+    expect(others(h.tables)).toBe(before);
+    const L = FORMER_SELLER_LABEL;
+    expect(h.tables.seller_items[0]).toMatchObject({
+      title: L,
+      description_text: `${L} ships; also see ebay:pin-uk and ebay:pin_trader, ebay:pin.x, ebay:pin*`,
+    });
+    expect(h.tables.pin_submissions[0]).toMatchObject({ notes: `From authorised seller ${L} (${L}), listing 1`, credit_text: L });
+    expect(new Set(h.db.updates.map((u) => u.id))).toEqual(new Set([PIN, "x1", "z1"]));
+  });
+
+  it("seller `pins`: ordinary words like \"Disney pins\" are never rewritten; exact-equal fields are", async () => {
+    vi.stubEnv("EBAY_ACCOUNT_DELETION_PURGE_ENABLED", "true");
+    const tables = seed();
+    tables.authorised_sellers[0].platform_username = "pins";
+    tables.authorised_sellers[0].display_name = "pins";
+    tables.authorised_sellers[0].attribution_text = "Pins";
+    tables.seller_items = [
+      { id: "w1", seller_id: SELLER_ID, title: "Disney pins", description_text: "Two pins, Disney pins set" },
+      { id: "w2", seller_id: SELLER_ID, title: "PINS", description_text: "pins" },
+    ];
+    tables.bulk_image_batches = [{ id: "b1", title: "pins · Disney pins (2)", supplier_name: "pins", permission_notes: `Authorised seller ebay:pins (authorised_sellers ${SELLER_ID}). Evidence: Disney pins` }];
+    tables.pin_submissions = [];
+    tables.pin_images = [{ id: "p1", pin_id: "pin-1", source: "authorised_seller", source_record_id: "sp1", attribution_text: "Pins" }];
+    const h = harness(tables);
+    const raw = notification("n14", "pins");
+    expect((await h.post(raw, signatureHeader(raw))).status).toBe(204);
+    const L = FORMER_SELLER_LABEL;
+    expect(h.tables.seller_items[0]).toMatchObject({ title: "Disney pins", description_text: "Two pins, Disney pins set" });
+    expect(h.tables.seller_items[1]).toMatchObject({ title: L, description_text: L });
+    expect(h.tables.bulk_image_batches[0]).toMatchObject({
+      title: `${L} · Disney pins (2)`, supplier_name: L,
+      permission_notes: `Authorised seller ${L} (authorised_sellers ${SELLER_ID}). Evidence: Disney pins`,
+    });
+    expect(h.tables.pin_images[0].attribution_text).toBe(L); // credit equal to the old credit
+    expect(h.tables.authorised_sellers[0]).toMatchObject({ display_name: L, attribution_text: L });
+  });
+
+  it("selection equals change: every planned row is changed, nothing else is updated", async () => {
+    const tables = seed();
+    const { client, updates } = fakeDb(tables);
+    const [seller] = await findSellers(client, USERNAME);
+    const plan = await planSellerDeletion(client, seller, USERNAME);
+    for (const c of plan.changes) {
+      const row = tables[c.table].find((r) => r.id === c.id)!;
+      // Each planned patch really changes the row.
+      expect(Object.entries(c.patch).some(([k, v]) => row[k] !== v)).toBe(true);
+    }
+    expect(updates).toEqual([]);
+    const result = await processEbaySellerDeletionById(client, SELLER_ID, { dryRun: false });
+    expect(result.sellerIds).toEqual([SELLER_ID]);
+    const changed = new Set(updates.filter((u) => u.table !== "authorised_sellers").map((u) => `${u.table}:${u.id}`));
+    expect(changed).toEqual(new Set(plan.changes.map((c) => `${c.table}:${c.id}`)));
+    // Replaying an anonymised seller does nothing.
+    const again = await processEbaySellerDeletionById(client, SELLER_ID, { dryRun: false });
+    expect(again.sellerIds).toEqual([]);
   });
 
   it("other topics are acknowledged and ignored", async () => {
@@ -449,28 +550,27 @@ describe("helpers", () => {
     expect(parseSignatureHeader(signatureHeader("{}"))).toMatchObject({ alg: "ecdsa", kid: KID, digest: "SHA1" });
   });
 
-  it("scrubText replaces the username as a whole token only", () => {
-    expect(scrubText("pins", "pins")).toBe(FORMER_SELLER_LABEL);
-    expect(scrubText("Disney pinsUK and pins.", "pins")).toBe(`Disney pinsUK and ${FORMER_SELLER_LABEL}.`);
+  it("scrubEbayToken: whole eBay-username tokens only (letters, digits, . _ - * are not boundaries)", () => {
+    const L = FORMER_SELLER_LABEL;
+    expect(scrubEbayToken("(ebay:pin), ebay:PIN; ebay:pin", "pin")).toBe(`(${L}), ${L}; ${L}`);
+    for (const t of ["ebay:pin-uk", "ebay:pin_trader", "ebay:pin.x", "ebay:pin*", "ebay:pinX", "xebay:pin", "pin"]) {
+      expect(scrubEbayToken(t, "pin")).toBe(t);
+    }
+    expect(scrubEbayToken("seller ebay:pin.trader-uk, ok", "pin.trader-uk")).toBe(`seller ${L}, ok`);
+    // "." can be part of a username, so a trailing full stop is not a boundary.
+    expect(scrubEbayToken("ebay:pin.trader-uk.", "pin.trader-uk")).toBe("ebay:pin.trader-uk.");
+    expect(scrubEbayToken("ebay:pinXtrader-uk", "pin.trader-uk")).toBe("ebay:pinXtrader-uk");
   });
 
-  it("scrubText treats -, _, ., brackets and text edges as boundaries", () => {
-    const L = FORMER_SELLER_LABEL;
-    expect(scrubText("name-suffix", "name")).toBe(`${L}-suffix`);
-    expect(scrubText("prefix_name", "name")).toBe(`prefix_${L}`);
-    expect(scrubText(".name", "name")).toBe(`.${L}`);
-    expect(scrubText("name.", "name")).toBe(`${L}.`);
-    expect(scrubText("(name)", "name")).toBe(`(${L})`);
-    expect(scrubText("NaMe and NAME", "name")).toBe(`${L} and ${L}`);
-    expect(scrubText("x nameX Xname Xnamex", "name")).toBe("x nameX Xname Xnamex");
-    expect(containsUsername("nameX Xname", "name")).toBe(false);
+  it("mentionsUsername uses the same eBay-username boundaries", () => {
+    expect(mentionsUsername("Disney pins", "pins")).toBe(true);
+    expect(mentionsUsername("pins-uk pins_x pins.x xpins", "pins")).toBe(false);
   });
 
-  it("scrubText escapes usernames that contain . and -", () => {
-    const L = FORMER_SELLER_LABEL;
-    expect(scrubText("from pin.trader-uk, again PIN.TRADER-UK.", "pin.trader-uk")).toBe(`from ${L}, again ${L}.`);
-    expect(scrubText("pinXtrader-uk pin.trader-ukX", "pin.trader-uk")).toBe("pinXtrader-uk pin.trader-ukX");
-    expect(scrubText("old-pin.trader-uk_2", "pin.trader-uk")).toBe(`old-${L}_2`);
+  it("KID_RE: UUID-like kids only", () => {
+    expect(KID_RE.test("1b2c3d4e-0000-4000-8000-123456789abc")).toBe(true);
+    expect(KID_RE.test(KID)).toBe(true);
+    for (const k of ["", "short", "../etc/passwd", "a".repeat(65), "-leading-dash", "has.dots.in.it", "has space here"]) expect(KID_RE.test(k)).toBe(false);
   });
 });
 
@@ -528,8 +628,8 @@ describe("createPublicKeyCache", () => {
     const raw = notification("b1");
     const post = (kid: string) =>
       request(app).post("/api/ebay/account-deletion").set("Content-Type", "application/json").set("X-EBAY-SIGNATURE", signatureHeader(raw, signer.privateKey, kid)).send(raw);
-    expect((await post("kid-a")).status).toBe(412);
-    expect((await post("kid-b")).status).toBe(500);
+    expect((await post("kid-aaaa1")).status).toBe(412);
+    expect((await post("kid-bbbb2")).status).toBe(500);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
@@ -568,9 +668,41 @@ describe("createPublicKeyCache", () => {
     expect(fetcher.mock.calls.map((c) => c[0])).toEqual(["real", "r1", "real"]);
   });
 
+  it("random kids from one IP can't block a first-seen real kid from another IP", async () => {
+    const fetcher = vi.fn(async (kid: string): Promise<EbayPublicKey> => {
+      if (kid === KID) return { algorithm: "ECDSA", digest: "SHA1", key: signer.pem };
+      throw new UnknownKeyError();
+    });
+    const getKey = createPublicKeyCache(fetcher, { maxFetchesPerWindow: 5, maxFetchesPerClientPerWindow: 3 });
+    const app = express();
+    app.use(pinoHttp({ logger: pino({ level: "silent" }) }));
+    app.use(createEbayDeletionIntake(createRateLimiter(1000, 60_000)));
+    app.use("/api", createEbayDeletionRouter({ getKey, db: () => null }));
+    const raw = notification("ip1", "");
+    const post = (ip: string, kid: string) =>
+      request(app).post("/api/ebay/account-deletion").set("Content-Type", "application/json").set("X-Forwarded-For", ip)
+        .set("X-EBAY-SIGNATURE", signatureHeader(raw, signer.privateKey, kid)).send(raw);
+    for (let i = 0; i < 10; i++) await post("203.0.113.7", `random-kid-${i}`);
+    expect(fetcher).toHaveBeenCalledTimes(3); // that IP's own sub-budget
+    expect((await post("198.51.100.2", KID)).status).toBe(204);
+    expect(fetcher).toHaveBeenLastCalledWith(KID);
+  });
+
+  it("configured known kids use the refresh budget, even with the unknown-kid budget spent", async () => {
+    const fetcher = vi.fn(async (kid: string): Promise<EbayPublicKey> => {
+      if (kid === KID) return good;
+      throw new UnknownKeyError();
+    });
+    const get = createPublicKeyCache(fetcher, { maxFetchesPerWindow: 2, maxFetchesPerClientPerWindow: 1, knownKids: [KID, "../bad"] });
+    for (const ip of ["a", "b"]) await expect(get(`random-kid-${ip}`, ip)).rejects.toBeInstanceOf(UnknownKeyError);
+    await expect(get("random-kid-c", "c")).rejects.toBeInstanceOf(KeyFetchBudgetError);
+    expect(await get(KID, "d")).toBe(good);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
   it("caps the number of cached kids", async () => {
     const fetcher = vi.fn(async (): Promise<EbayPublicKey> => good);
-    const get = createPublicKeyCache(fetcher, { maxEntries: 2, maxFetchesPerWindow: 100 });
+    const get = createPublicKeyCache(fetcher, { maxEntries: 2, maxFetchesPerWindow: 100, maxFetchesPerClientPerWindow: 100 });
     await get("a"); await get("b"); await get("c");
     await get("c"); await get("b");
     expect(fetcher).toHaveBeenCalledTimes(3);

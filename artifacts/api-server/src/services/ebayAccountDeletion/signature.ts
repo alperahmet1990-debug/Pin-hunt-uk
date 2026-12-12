@@ -31,6 +31,8 @@ export interface EbayPublicKey {
 }
 
 export type PublicKeyFetcher = (kid: string) => Promise<EbayPublicKey>;
+/** A cached lookup; `client` (the caller's IP key) is used for the per-client budget on unknown kids. */
+export type PublicKeyLookup = (kid: string, client?: string) => Promise<EbayPublicKey>;
 
 export type VerifyResult =
   | { ok: true; kid: string }
@@ -49,7 +51,12 @@ export type VerifyResult =
       kid?: string;
     };
 
-const KID_RE = /^[A-Za-z0-9._-]{1,200}$/;
+/**
+ * eBay does not document the kid format. Observed and SDK-handled kids are
+ * UUID-like; this accepts 8–64 characters of letters, digits, "-" and "_",
+ * starting with a letter or digit (UUIDs included), and nothing else.
+ */
+export const KID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 
 /** Decode the header. Returns null for anything that isn't the expected shape. */
 export function parseSignatureHeader(header: string | undefined | null): EbaySignatureHeader | null {
@@ -128,6 +135,10 @@ export interface PublicKeyCacheOptions {
   maxFetchesPerWindow?: number;
   /** Most refreshes per window for kids that were valid before (own budget). */
   maxRefreshesPerWindow?: number;
+  /** Most lookups of never-seen kids per window from one client (on top of the global cap). */
+  maxFetchesPerClientPerWindow?: number;
+  /** Kids known to be eBay's (e.g. EBAY_NOTIFICATION_KNOWN_KIDS): looked up with the refresh budget even before the first fetch. */
+  knownKids?: string[];
   windowMs?: number;
   now?: () => number;
 }
@@ -149,8 +160,9 @@ function slidingBudget(limit: number, windowMs: number, now: () => number) {
  * - A known kid past its TTL is served stale (up to maxStaleMs) while one
  *   background refresh runs.
  * - Lookups to eBay have two budgets per window: one for refreshing kids
- *   that were valid before, one for kids never seen. Random kids can only
- *   spend the second, so they can't push real notices into failures.
+ *   that were valid before or configured as known (knownKids), one for kids
+ *   never seen. The second is also limited per client, so one source sending
+ *   random kids can't use it up for eBay's own first-seen kid.
  * - Unknown kids (eBay 400/404) are cached as misses for negativeTtlMs.
  * - Past a budget, lookups fail with KeyFetchBudgetError without calling eBay
  *   (the route answers 500 so eBay retries). Other failures are not cached.
@@ -162,8 +174,23 @@ export function createPublicKeyCache(fetcher: PublicKeyFetcher, opts: PublicKeyC
   const maxEntries = opts.maxEntries ?? 50;
   const windowMs = opts.windowMs ?? 60 * 1000;
   const now = opts.now ?? Date.now;
-  const takeUnknown = slidingBudget(opts.maxFetchesPerWindow ?? 10, windowMs, now);
+  const takeUnknownGlobal = slidingBudget(opts.maxFetchesPerWindow ?? 10, windowMs, now);
   const takeKnown = slidingBudget(opts.maxRefreshesPerWindow ?? 10, windowMs, now);
+  const perClientLimit = opts.maxFetchesPerClientPerWindow ?? 3;
+  const clientBudgets = new Map<string, () => boolean>();
+  const MAX_CLIENTS = 10_000;
+  const takeUnknown = (client: string | undefined): boolean => {
+    const key = client ?? "unknown";
+    let take = clientBudgets.get(key);
+    if (!take) {
+      while (clientBudgets.size >= MAX_CLIENTS) clientBudgets.delete(clientBudgets.keys().next().value as string);
+      take = slidingBudget(perClientLimit, windowMs, now);
+      clientBudgets.set(key, take);
+    }
+    // Per-client first, so one client's spent budget doesn't use up the global one.
+    return take() && takeUnknownGlobal();
+  };
+  const configured = new Set((opts.knownKids ?? []).filter((k) => KID_RE.test(k)));
 
   const entries = new Map<string, { value: EbayPublicKey; expiresAt: number }>();
   const unknown = new Map<string, number>(); // kid -> expiresAt
@@ -196,11 +223,11 @@ export function createPublicKeyCache(fetcher: PublicKeyFetcher, opts: PublicKeyC
     return p;
   };
 
-  return async function get(kid: string): Promise<EbayPublicKey> {
+  return async function get(kid: string, client?: string): Promise<EbayPublicKey> {
     const t = now();
     const hit = entries.get(kid);
     if (hit && hit.expiresAt > t) return hit.value;
-    if (!hit) {
+    if (!hit && !configured.has(kid)) {
       const miss = unknown.get(kid);
       if (miss !== undefined && miss > t) throw new UnknownKeyError();
     }
@@ -212,7 +239,8 @@ export function createPublicKeyCache(fetcher: PublicKeyFetcher, opts: PublicKeyC
       return hit.value;
     }
     if (pending) return pending;
-    if (!(hit ? takeKnown() : takeUnknown())) throw new KeyFetchBudgetError();
+    const known = hit !== undefined || configured.has(kid);
+    if (!(known ? takeKnown() : takeUnknown(client))) throw new KeyFetchBudgetError();
     return fetchKey(kid);
   };
 }

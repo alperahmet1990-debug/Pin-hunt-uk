@@ -84,6 +84,11 @@ export function createEbayDeletionIntake(
   return intake;
 }
 
+/** EBAY_NOTIFICATION_KNOWN_KIDS: comma-separated kids already seen from eBay; they use the refresh budget from the first lookup after a restart. */
+export function knownKidsFromEnv(): string[] {
+  return (process.env.EBAY_NOTIFICATION_KNOWN_KIDS ?? "").split(",").map((k) => k.trim()).filter(Boolean);
+}
+
 export function purgeEnabled(): boolean {
   return process.env.EBAY_ACCOUNT_DELETION_PURGE_ENABLED === "true";
 }
@@ -99,7 +104,8 @@ function getServiceClient(): SupabaseClient | null {
 }
 
 export interface EbayDeletionDeps {
-  getKey: (kid: string) => Promise<EbayPublicKey>;
+  /** `client` is the caller's IP key, for the per-IP budget on unknown kids. */
+  getKey: (kid: string, client?: string) => Promise<EbayPublicKey>;
   db: () => SupabaseClient | null;
 }
 
@@ -111,7 +117,7 @@ function endpointUrl(req: Request): string {
 }
 
 export function createEbayDeletionRouter(deps?: Partial<EbayDeletionDeps>): IRouter {
-  const getKey = deps?.getKey ?? createPublicKeyCache(fetchEbayPublicKey);
+  const getKey = deps?.getKey ?? createPublicKeyCache(fetchEbayPublicKey, { knownKids: knownKidsFromEnv() });
   const db = deps?.db ?? getServiceClient;
   /** Notification ids handled by this process (bounded, oldest dropped first). */
   const seen = new Set<string>();
@@ -148,7 +154,7 @@ export function createEbayDeletionRouter(deps?: Partial<EbayDeletionDeps>): IRou
     const verified = await verifyEbayNotification({
       header: req.get("x-ebay-signature"),
       rawBody: (req as Request & { rawBody?: Buffer }).rawBody ?? null,
-      getKey,
+      getKey: (kid) => getKey(kid, clientKey(req)),
     });
     if (!verified.ok) {
       const unverified = { reason: verified.reason, kid: verified.kid };
@@ -200,9 +206,11 @@ export function createEbayDeletionRouter(deps?: Partial<EbayDeletionDeps>): IRou
     }
 
     try {
-      const counts = await processEbayUserDeletion(client, username, { dryRun });
+      const { counts, sellerIds } = await processEbayUserDeletion(client, username, { dryRun });
+      // sellerIds are PinHunt's own authorised_sellers ids (no eBay identifiers);
+      // a dry-run match can be replayed from them once the purge is enabled.
       req.log.info(
-        { ...meta, dryRun, matched: counts.sellers > 0, counts },
+        { ...meta, dryRun, matched: counts.sellers > 0, counts, sellerIds },
         dryRun ? "eBay account deletion: dry run (purge disabled), counts only" : "eBay account deletion: processed",
       );
       if (notificationId) remember(notificationId);

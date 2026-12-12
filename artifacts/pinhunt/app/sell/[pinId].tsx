@@ -323,9 +323,13 @@ function SellScreen() {
   );
 }
 
-// Hidden while FEATURES.marketplaceListings is off: direct links go back safely.
+// Selling is not in V1 (#1178): while FEATURES.marketplaceListings is off, direct
+// links go back, or to the pin's page on a cold deep link or web URL.
 export default function SellScreenRoute() {
-  if (!FEATURES.marketplaceListings) return <FeatureOffRedirect />;
+  const { pinId } = useLocalSearchParams<{ pinId?: string }>();
+  if (!FEATURES.marketplaceListings) {
+    return <FeatureOffRedirect fallback={pinId ? { pathname: '/pin/[id]', params: { id: pinId } } : '/'} />;
+  }
   return <SellScreen />;
 }
 

@@ -129,8 +129,9 @@ export default function PinDetailScreen() {
     if (pin) markViewed(pin.id);
   }, [pin?.id]);
 
+  // Selling is not in V1 (#1178): no For Sale lookup while the flag is off.
   useEffect(() => {
-    if (!pin || !marketplaceRepo) return;
+    if (!FEATURES.marketplaceListings || !pin || !marketplaceRepo) return;
     marketplaceRepo.getExternalListingsForPin(pin.id)
       .then(setMarketplaceListings)
       .catch(() => { /* non-fatal */ });

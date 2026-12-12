@@ -231,9 +231,10 @@ function MyListingsScreen() {
   );
 }
 
-// Hidden while FEATURES.marketplaceListings is off: direct links go back safely.
+// Selling is not in V1 (#1178): while FEATURES.marketplaceListings is off, direct
+// links go back, or to Profile on a cold deep link or web URL.
 export default function MyListingsScreenRoute() {
-  if (!FEATURES.marketplaceListings) return <FeatureOffRedirect />;
+  if (!FEATURES.marketplaceListings) return <FeatureOffRedirect fallback="/profile" />;
   return <MyListingsScreen />;
 }
 

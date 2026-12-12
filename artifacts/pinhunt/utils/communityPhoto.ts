@@ -108,7 +108,7 @@ export class PhotoPrepareError extends Error {
  * Compress `uri` and upload it to `path` in the `community-photos` bucket.
  * Throws on failure.
  */
-async function uploadToCommunityBucket(path: string, uri: string, index: number, bucket = 'community-photos'): Promise<void> {
+async function uploadToCommunityBucket(path: string, uri: string, bucket = 'community-photos'): Promise<void> {
   // Platform-specific compression + upload bodies:
   // - Web: expo-image-manipulator is unreliable — compress via canvas and
   //   upload a real Blob.
@@ -143,7 +143,7 @@ export async function uploadCommunityPhoto(
 ): Promise<string> {
   const path = `${userId}/${Date.now()}-${index}.jpg`;
   try {
-    await uploadToCommunityBucket(path, uri, index);
+    await uploadToCommunityBucket(path, uri);
   } catch (e) {
     // Community posts and chat keep their old error shape: a plain Error with
     // the message only (no storage status, which userErrorLine would read).
@@ -182,7 +182,7 @@ const SIGN_BATCH = 100;
 export async function uploadWallPhoto(userId: string, uri: string): Promise<string> {
   const suffix = Math.random().toString(36).slice(2, 8);
   const path = `${userId}/wall/${Date.now()}-${suffix}.jpg`;
-  await uploadToCommunityBucket(path, uri, 0, WALL_PHOTO_BUCKET);
+  await uploadToCommunityBucket(path, uri, WALL_PHOTO_BUCKET);
   return path;
 }
 

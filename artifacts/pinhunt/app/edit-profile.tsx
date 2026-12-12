@@ -150,16 +150,19 @@ export default function EditProfileScreen() {
       // FormData part is rejected by expo/fetch since Expo SDK 57 (issue #1185).
       // Web keeps the FormData it has always sent.
       let body: Uint8Array | FormData;
+      let options: { upsert: boolean; contentType?: string };
       if (Platform.OS === 'web') {
         body = new FormData();
         body.append('file', { uri, name: `avatar.${ext}`, type: mime } as unknown as Blob);
+        options = { upsert: true };
       } else {
         body = await readLocalFileBytes(uri);
+        options = { upsert: true, contentType: mime };
       }
 
       const { error } = await supabase.storage
         .from('avatars')
-        .upload(path, body, { upsert: true, contentType: mime });
+        .upload(path, body, options);
       if (error) throw new Error(error.message);
 
       // getPublicUrl is synchronous and never fails — bust cache with a timestamp

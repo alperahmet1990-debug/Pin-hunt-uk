@@ -2,7 +2,7 @@
 // (PGlite), with small stand-ins for the tables it needs and the user_pins
 // policies from 002 and 006. Runs the checks as signed-in test users (role
 // authenticated + JWT sub), then applies the deferred step-2 file
-// (DEFERRED_drop_for_trade_read_policy.sql) and checks again.
+// (migration 122, supabase/migrations/122_drop_for_trade_read_policy.sql) and checks again.
 // Nothing connects to Supabase.
 // Usage (from the repo root, after pnpm install): node supabase/verify/117_verify.mjs
 import fs from "node:fs";
@@ -13,7 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const require = createRequire(path.join(root, "scripts/package.json"));
 const { PGlite } = await import(require.resolve("@electric-sql/pglite"));
 const migration = fs.readFileSync(path.join(root, "supabase/migrations/117_for_trade_inventory_reads.sql"), "utf8");
-const deferred = fs.readFileSync(path.join(root, "supabase/verify/DEFERRED_drop_for_trade_read_policy.sql"), "utf8");
+const deferred = fs.readFileSync(path.join(root, "supabase/migrations/122_drop_for_trade_read_policy.sql"), "utf8");
 
 const A = "a1111111-1111-4111-8111-111111111111"; // lists pins For Trade
 const B = "b2222222-2222-4222-8222-222222222222"; // the second test user (viewer)

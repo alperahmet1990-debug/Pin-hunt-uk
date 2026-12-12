@@ -26,12 +26,24 @@ are missing, so rolling back breaks nothing.
 
 Local check (no database): `node supabase/verify/117_verify.mjs`.
 
-## Step 2: drop the old policy (later)
+## Step 2: drop the old policy (migration 122)
 
-`supabase/verify/DEFERRED_drop_for_trade_read_policy.sql`, only when:
+`supabase/migrations/122_drop_for_trade_read_policy.sql`, only when:
 
-- 117 is on staging and production;
-- the app build that reads through 117's functions is live (stores and
-  the preview channel) and is the enforced minimum version.
+- 117 is on staging and production (done);
+- production requires API level 2 (`client_requirements` 'all' = 2, set
+  11 Dec), whose builds read through 117's functions;
+- testers' phones have the latest over-the-air update.
 
-Its header says how to turn it into a numbered migration then.
+1. Staging: run the PRE-CHECK from the top of the migration, then the
+   migration (its guard refuses anything but staging).
+2. Staging: run `supabase/verify/122_verify.sql` with a second test
+   account's id filled in. It rolls back.
+3. In the app on staging, as that second account: a pin's "who has this For
+   Trade", a set's traders, a collector's page and Find Trades still list pins.
+4. Production: the PRE-CHECK, then
+   `supabase/verify/production-rollout/122_drop_for_trade_read_policy.PRODUCTION.sql`.
+
+Rollback (either project): the ROLLBACK block at the top of the migration.
+
+Local check (no database): `node supabase/verify/117_verify.mjs` (covers both steps).

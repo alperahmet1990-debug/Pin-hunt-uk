@@ -6,7 +6,7 @@
 --
 -- Apply ONLY after all of these, in both projects:
 --   1. Migration 117 is applied (For Trade reads through functions).
---   2. #1092 step 2 is applied (DEFERRED_drop_for_trade_read_policy.sql).
+--   2. #1092 step 2 is applied (migration 122).
 --   3. The minimum API level (migration 118, client_requirements) is at
 --      least 2, so builds still using the direct read path are retired.
 -- The per-copy app release (API level 3, #1098) is what starts writing

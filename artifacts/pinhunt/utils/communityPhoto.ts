@@ -150,7 +150,14 @@ export async function uploadCommunityPhoto(
   index: number,
 ): Promise<string> {
   const path = `${userId}/${Date.now()}-${index}.jpg`;
-  await uploadToCommunityBucket(path, uri, index);
+  try {
+    await uploadToCommunityBucket(path, uri, index);
+  } catch (e) {
+    // Community posts and chat keep their old error shape: a plain Error with
+    // the message only (no storage status, which userErrorLine would read).
+    // The status-carrying error is for wall posts (wallPostErrorLine).
+    throw new Error(e instanceof Error ? e.message : String(e));
+  }
   const { data } = supabase.storage.from('community-photos').getPublicUrl(path);
   return data.publicUrl;
 }

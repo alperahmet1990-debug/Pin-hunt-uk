@@ -52,6 +52,11 @@ describe('redactDetails', () => {
     expect(line).toBe("Couldn't save the photo to your wall. Details: denied for [token] ([email]) key [token]");
   });
 
+  it('redacts a Bearer token too', () => {
+    expect(wallPostErrorLine('upload', err(`bad header Bearer ${'Ab9_'.repeat(12)}`))).toBe(
+      "Couldn't upload the photo. Details: bad header [token]");
+  });
+
   it('leaves ordinary server text alone', () => {
     expect(wallPostErrorLine('upload', err('Bucket not found'))).toMatch(/Details: Bucket not found$/);
   });

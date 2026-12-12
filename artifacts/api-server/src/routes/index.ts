@@ -27,6 +27,7 @@ import boardScansRouter from "./board-scans";
 import collectorBoardScansRouter from "./collector-board-scans";
 import pinAndPopSyncRouter from "./pinandpop-sync";
 import pushTokensRouter from "./push-tokens";
+import aiPhotoProvidersRouter from "./ai-photo-providers";
 const router: IRouter = Router();
 
 router.use(healthRouter);
@@ -58,5 +59,6 @@ router.use(collectorBoardScansRouter);
 
 router.use(pinAndPopSyncRouter);
 router.use(pushTokensRouter);
+router.use(aiPhotoProvidersRouter);
 
 export default router;

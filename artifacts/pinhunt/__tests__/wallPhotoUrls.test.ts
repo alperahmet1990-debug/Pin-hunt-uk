@@ -85,7 +85,7 @@ it('always uploads the re-encoded copy (which drops EXIF, e.g. GPS), never the o
   expect(Array.from(body as Uint8Array)).toEqual([...'JPEG!'].map(c => c.charCodeAt(0)));
 });
 
-it('uploads bytes, never a React Native { uri } FormData part (expo/fetch rejects those, #1185)', async () => {
+it('uploads bytes, never a React Native { uri } FormData part (expo/fetch rejects those, #1187)', async () => {
   const append = jest.spyOn(FormData.prototype, 'append');
   try {
     await uploadWallPhoto('u1', 'file:///board.jpg');

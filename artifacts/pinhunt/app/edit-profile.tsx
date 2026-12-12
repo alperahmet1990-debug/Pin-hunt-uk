@@ -147,7 +147,7 @@ export default function EditProfileScreen() {
       const path = `${userId}/avatar.${ext}`;
 
       // Native: upload the file's bytes. React Native's { uri, name, type }
-      // FormData part is rejected by expo/fetch since Expo SDK 57 (issue #1185).
+      // FormData part is rejected by expo/fetch since Expo SDK 57 (issue #1187).
       // Web keeps the FormData it has always sent.
       let body: Uint8Array | FormData;
       let options: { upsert: boolean; contentType?: string };

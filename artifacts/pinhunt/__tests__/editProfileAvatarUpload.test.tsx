@@ -3,7 +3,7 @@ import { Alert, Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import EditProfileScreen from '../app/edit-profile';
 
-// Avatar upload (#1185 follow-up): native sends the file's bytes because expo/fetch
+// Avatar upload (#1187): native sends the file's bytes because expo/fetch
 // rejects React Native { uri } FormData parts; web keeps its FormData body.
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),

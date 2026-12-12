@@ -114,7 +114,7 @@ async function uploadToCommunityBucket(path: string, uri: string, bucket = 'comm
   //   upload a real Blob.
   // - Native: upload the re-encoded file's bytes. Not FormData: since Expo
   //   SDK 57 the global fetch (expo/fetch) rejects React Native's
-  //   { uri, name, type } file parts (issue #1185). Not fetch().blob(): it
+  //   { uri, name, type } file parts (issue #1187). Not fetch().blob(): it
   //   doesn't upload correctly to Supabase Storage.
   let body: Blob | Uint8Array;
   try {

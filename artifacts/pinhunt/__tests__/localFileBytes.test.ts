@@ -1,4 +1,4 @@
-// Native photo uploads send the file's bytes (expo/fetch rejects RN FormData file parts, #1185).
+// Native photo uploads send the file's bytes (expo/fetch rejects RN FormData file parts, #1187).
 import { readLocalFileBytes } from '../utils/localFileBytes';
 
 const mockRead = jest.fn((..._args: unknown[]) => Promise.resolve(''));

@@ -139,7 +139,7 @@ export default function CommunityModerationScreen() {
       const ids = [...new Set([
         ...userReportRows.flatMap(r => [r.reportedUserId, r.reporterId]),
         ...suspensionRows.map(x => x.userId),
-      ])];
+      ])].filter(Boolean); // '' = a deleted account (migration 128)
       const profiles = await Promise.all(ids.map(id => repo.getProfile(id).catch(() => null)));
       const names: ProfileNames = new Map();
       ids.forEach((id, i) => {
@@ -253,6 +253,7 @@ export default function CommunityModerationScreen() {
 
   /** Why this admin can't suspend an account, or null when they can (rules from migration 050). */
   const cannotSuspend = useCallback((userId: string): string | null => {
+    if (!userId) return 'This account has been deleted. The report is kept for 12 months.';
     if (userId === myId) return 'You can\u2019t suspend your own account.';
     if (reportNames.get(userId)?.isAdmin && !isAppCreator) return 'Only the App Creator can suspend an admin.';
     return null;
@@ -399,7 +400,7 @@ export default function CommunityModerationScreen() {
           <InlineConfirm
             message={confirmingThis.kind === 'remove'
               ? 'Permanently remove this post from the community feed?'
-              : 'Clear all reports on this post? It stays in the feed.'}
+              : 'Close all reports on this post? It stays in the feed. Closed reports are kept for 12 months.'}
             confirmLabel={confirmingThis.kind === 'remove' ? 'Remove' : 'Dismiss'}
             destructive={confirmingThis.kind === 'remove'}
             busy={removing || dismissing}
@@ -560,8 +561,8 @@ export default function CommunityModerationScreen() {
                       const reported = reportNames.get(report.reportedUserId);
                       const reporter = reportNames.get(report.reporterId);
                       const reportedUsername = reported?.username;
-                      const reportedName = reportedUsername ? `@${reportedUsername}` : 'Unknown collector';
-                      const reporterName = reporter?.username ? `@${reporter.username}` : 'a collector';
+                      const reportedName = reportedUsername ? `@${reportedUsername}` : report.reportedUserId ? 'Unknown collector' : 'Deleted account';
+                      const reporterName = reporter?.username ? `@${reporter.username}` : report.reporterId ? 'a collector' : 'a deleted account';
                       const againstCount = reportsPerUser.get(report.reportedUserId) ?? 1;
                       const dismissing = dismissingUserReportId === report.id;
                       const underAge = isUnderAgeReport(report);
@@ -661,7 +662,7 @@ export default function CommunityModerationScreen() {
                             />
                           ) : confirming?.kind === 'dismissUserReport' && confirming.id === report.id ? (
                             <InlineConfirm
-                              message="Dismiss this report? Nothing else changes."
+                              message="Dismiss this report? Nothing else changes. Closed reports are kept for 12 months."
                               confirmLabel="Dismiss"
                               busy={dismissing}
                               error={actionError}

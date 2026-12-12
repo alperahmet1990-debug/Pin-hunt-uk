@@ -148,4 +148,17 @@ describe('Moderation: close as under 18, and undo', () => {
     expect(mockRepo.setAgeDeclined).toHaveBeenCalledWith('u2', false);
     await waitFor(() => expect(screen.queryByText('Closed as under 18')).toBeNull());
   });
+
+  it('a report whose collector deleted their account: kept, named as deleted, with no actions on them (#1159)', async () => {
+    mockRepo.getUserReports.mockResolvedValue([
+      { ...report('r-gone', '', 'May be under 18', '2026-11-09T10:00:00Z'), reporterId: '' },
+    ]);
+    await render(<ModerationScreen />);
+    expect(await screen.findByText('Deleted account')).toBeTruthy();
+    expect(screen.getByText(/Reported by a deleted account/)).toBeTruthy();
+    expect(screen.getByText('This account has been deleted. The report is kept for 12 months.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Close .* as under 18/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Suspend / })).toBeNull();
+    expect(mockRepo.getProfile).not.toHaveBeenCalledWith('');
+  });
 });

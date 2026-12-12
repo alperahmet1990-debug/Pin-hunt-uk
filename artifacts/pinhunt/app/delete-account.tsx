@@ -29,13 +29,17 @@ import {
 const REMOVED_ITEMS = [
   'Your profile, username and avatar',
   'Your collection, ISO, For Trade list and boards',
-  'Your trades',
+  'Trade proposals still waiting, and trade messages',
   'Your photos on posts and messages',
   'Submissions and photos still waiting for review',
 ];
 
+// Periods decided 11 Dec 2026 (#1158–#1160, migration 128).
 const KEPT_ITEMS = [
-  'The text of your community posts, comments and messages stays visible to other people, without your name.',
+  'Messages you sent stay visible to the other collector for 90 days, without your name, then read “Message deleted”.',
+  'The text of your community posts and comments stays visible to other people, without your name.',
+  'Your trade partners keep a record of finished trades (the pins, dates and outcome, without your name) for 12 months.',
+  'Reports and moderation records are kept for 12 months, so a removed account can’t simply start again.',
   'Approved catalogue photos stay in the catalogue.',
 ];
 

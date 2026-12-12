@@ -21,7 +21,6 @@ import {
   agreementLine,
   EVIDENCE_BARS,
   EVIDENCE_LABEL,
-  formatEntries,
   formatPrice,
   formatPriceRange,
   type EvidenceStep,
@@ -161,9 +160,11 @@ function TwoPriceCard({
             kind="community"
             label="Community price"
             amount={formatPrice(community.median, currency)}
-            // One collector: the price is the entry, so it isn't repeated.
-            detail={community.entries
-              ? (community.entries.length > 1 ? formatEntries(community.entries, currency) : undefined)
+            // Below 5 collectors the server sends the median only (low = high
+            // = median, migration 126), so no range is repeated. Individual
+            // amounts (`entries`, sent by servers before 126) are never shown.
+            detail={Math.abs(community.low - community.high) < 0.005
+              ? undefined
               : formatPriceRange(community.low, community.high, currency)}
             step={community.step}
             basis={community.step === 'confident'
@@ -173,8 +174,10 @@ function TwoPriceCard({
         ) : (
           <EmptyTile
             kind="community"
-            title="No collector prices yet"
-            body={canPrice ? 'Be the first to price this pin.' : 'Collectors who own it can price it.'}
+            title="No community price yet"
+            body={canPrice
+              ? 'Shown once 3 collectors have priced this pin. Add yours to help.'
+              : 'Shown once 3 collectors who own it have priced it.'}
           />
         )}
       </View>
@@ -185,7 +188,7 @@ function TwoPriceCard({
       )}
       {!uk && !community && !usEmpty && (
         <Text style={[styles.note, { color: colors.homeMuted }]}>
-          {canPrice ? 'This pin hasn’t been priced yet. Your price starts its community price.' : 'This pin hasn’t been priced yet.'}
+          {canPrice ? 'No prices to show for this pin yet. Your price counts towards its community price.' : 'No prices to show for this pin yet.'}
         </Text>
       )}
       {currency === 'GBP' && catalogueEstimateGBP != null && (

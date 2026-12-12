@@ -4,10 +4,12 @@
  *
  * Other collectors' prices are seeded per demo pin so every state can be
  * shown; the demo collector's own prices live in memory. The totals follow
- * the same rules as migration 065's get_community_prices: median, confident
- * from 3 collectors, entries only for 1–2, outliers trimmed from 5.
+ * the same rules as get_community_prices (065, 126): nothing below 3
+ * collectors, the median only below 5, a 10th–90th percentile range from 5,
+ * outliers trimmed from 5, and never individual amounts.
  */
 import {
+  COMMUNITY_PRICE_MIN_COLLECTORS,
   normalisePriceAmount,
   type CommunityPrice,
   type MyPinPrice,
@@ -16,15 +18,14 @@ import {
 import type { CommunityPriceService } from '@/lib/communityPriceService';
 import { demoMyPricesOn } from '@/lib/demoMode';
 
-const CONFIDENT_MIN = 3;
+const CONFIDENT_MIN = COMMUNITY_PRICE_MIN_COLLECTORS;
 
 /** Other collectors' prices, by pin and currency. */
 const SEED: Record<string, Partial<Record<PriceCurrency, number[]>>> = {
   // Confident in both currencies.
   'dp-001': { GBP: [12, 13, 14, 14, 15, 16, 12, 18, 14, 13, 15], USD: [16, 18, 19, 20] },
-  // Early: two collectors.
+  // Below the threshold (two collectors, one collector): nothing shown.
   'dp-002': { GBP: [12, 15] },
-  // Early: one collector.
   'dp-003': { GBP: [9] },
   // dp-004: nobody yet.
   // Confident, far above the market.
@@ -47,22 +48,22 @@ function percentile(sorted: number[], p: number): number {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function summarise(pinId: string, currency: PriceCurrency, amounts: number[]): CommunityPrice | null {
-  if (amounts.length === 0) return null;
   let kept = [...amounts].sort((a, b) => a - b);
   if (kept.length >= 5) {
     const m = median(kept);
     kept = kept.filter(a => a <= m * 3 && a >= m / 3);
   }
   const n = kept.length;
+  if (n < CONFIDENT_MIN) return null;
+  const m = round2(median(kept));
   return {
     pinId,
     currency,
     collectorCount: n,
-    median: round2(median(kept)),
-    low: round2(n >= 5 ? percentile(kept, 0.1) : kept[0]),
-    high: round2(n >= 5 ? percentile(kept, 0.9) : kept[n - 1]),
-    ...(n <= 2 ? { entries: kept } : {}),
-    step: n >= CONFIDENT_MIN ? 'confident' : 'early',
+    median: m,
+    low: n >= 5 ? round2(percentile(kept, 0.1)) : m,
+    high: n >= 5 ? round2(percentile(kept, 0.9)) : m,
+    step: 'confident',
   };
 }
 

@@ -29,10 +29,15 @@ export interface CommunityPrice {
   median: number;
   low: number;
   high: number;
-  /** The individual amounts, lowest first, only when 1–2 collectors priced it. */
-  entries?: number[];
   step: CommunityPriceStep;
 }
+
+/**
+ * A community price is shown only from this many collectors (#1162,
+ * migration 126). The app applies it too, so a server without 126 never
+ * shows a price set by one or two collectors.
+ */
+export const COMMUNITY_PRICE_MIN_COLLECTORS = 3;
 
 export interface MyPinPrice {
   pinId: string;
@@ -95,16 +100,19 @@ export function normalisePriceAmount(amount: number): number {
 export function mapCommunityPriceRow(row: Record<string, unknown>, currency: PriceCurrency): CommunityPrice | null {
   const pinId = typeof row.pinhunt_id === 'string' ? row.pinhunt_id : null;
   const collectorCount = toNumber(row.collector_count);
-  if (!pinId || collectorCount < 1) return null;
-  const entries = Array.isArray(row.entries) ? row.entries.map(toNumber) : undefined;
+  if (!pinId || collectorCount < COMMUNITY_PRICE_MIN_COLLECTORS) return null;
+  const median = toNumber(row.median);
+  // Below 5 collectors only the median is shown: a min and max there would be
+  // individual amounts (a server before 126 still sends them). Individual
+  // `entries` are never read.
+  const range = collectorCount >= 5;
   return {
     pinId,
     currency,
     collectorCount,
-    median: toNumber(row.median),
-    low: toNumber(row.low),
-    high: toNumber(row.high),
-    ...(entries && entries.length > 0 && collectorCount <= 2 ? { entries } : {}),
+    median,
+    low: range ? toNumber(row.low) : median,
+    high: range ? toNumber(row.high) : median,
     step: row.step === 'confident' ? 'confident' : 'early',
   };
 }

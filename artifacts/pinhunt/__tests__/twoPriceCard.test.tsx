@@ -31,9 +31,9 @@ const ukMarket = (confidence: 'medium' | 'high', mid = 12) => ({
 });
 let mockMarket: unknown = { estimates: [], comparables: [], ebayConfigured: true };
 
-const early = (entries: number[]): CommunityPrice => ({
-  pinId: 'p1', currency: 'GBP', collectorCount: entries.length, median: entries.reduce((a, b) => a + b, 0) / entries.length,
-  low: Math.min(...entries), high: Math.max(...entries), entries, step: 'early',
+// 3–4 collectors: the median only (migration 126), low = high = median.
+const small = (median: number, n = 3): CommunityPrice => ({
+  pinId: 'p1', currency: 'GBP', collectorCount: n, median, low: median, high: median, step: 'confident',
 });
 const confident = (median: number, n = 11): CommunityPrice => ({
   pinId: 'p1', currency: 'GBP', collectorCount: n, median, low: median - 2, high: median + 2, step: 'confident',
@@ -75,25 +75,17 @@ describe('two-price value card (CV-04)', () => {
     expect(await screen.findByText('Collectors price this higher than the market')).toBeTruthy();
   });
 
-  it('early community price, no market: full-size price with the entries and no names', async () => {
-    mockPrices['p1|GBP'] = early([12, 15]);
+  it('3 collectors, no market: the median only, with no range and no individual amounts', async () => {
+    mockPrices['p1|GBP'] = small(13.5);
     await render(<ValueDisplay pinId="p1" />);
     await card();
     const community = screen.getByTestId('community-price-tile');
     const amount = within(community).getByText('£13.50');
-    expect(within(community).getByText('£12 and £15')).toBeTruthy();
-    expect(within(community).getByText(/priced by 2 collectors/)).toBeTruthy();
+    expect(within(community).getAllByText(/£/)).toHaveLength(1);
+    expect(within(community).getByText(/3 collectors/)).toBeTruthy();
     expect(screen.getByTestId('market-price-empty')).toBeTruthy();
-    // An early price is the same size as a confident one.
     expect(amount.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontSize: 28 })]));
     expect(screen.queryByText(/agree/)).toBeNull();
-  });
-
-  it('one collector reads "priced by 1 collector"', async () => {
-    mockPrices['p1|GBP'] = early([9]);
-    await render(<ValueDisplay pinId="p1" />);
-    await card();
-    expect(within(screen.getByTestId('community-price-tile')).getByText(/priced by 1 collector$/)).toBeTruthy();
   });
 
   it('market only: the community tile invites an owner to price it', async () => {
@@ -102,30 +94,30 @@ describe('two-price value card (CV-04)', () => {
     await render(<ValueDisplay pinId="p1" canPrice onAddPrice={onAddPrice} />);
     await card();
     expect(await screen.findByText(/Growing/)).toBeTruthy();
-    expect(screen.getByText('Be the first to price this pin.')).toBeTruthy();
+    expect(screen.getByText('Shown once 3 collectors have priced this pin. Add yours to help.')).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Add your price' }));
     expect(onAddPrice).toHaveBeenCalled();
   });
 
   it('only owners get "Add your price"', async () => {
-    mockPrices['p1|GBP'] = early([12]);
+    mockPrices['p1|GBP'] = small(12);
     await render(<ValueDisplay pinId="p1" canPrice={false} onAddPrice={jest.fn()} />);
     await card();
     expect(screen.queryByRole('button', { name: /Add your price/ })).toBeNull();
-    expect(screen.queryByText('Be the first to price this pin.')).toBeNull();
+    expect(screen.queryByText(/Add yours to help/)).toBeNull();
   });
 
-  it('neither price: says the pin hasn’t been priced yet', async () => {
+  it('neither price: says there are no prices to show yet', async () => {
     await render(<ValueDisplay pinId="p1" />);
     await card();
-    expect(screen.getByText('No collector prices yet')).toBeTruthy();
-    expect(screen.getByText('This pin hasn’t been priced yet.')).toBeTruthy();
+    expect(screen.getByText('No community price yet')).toBeTruthy();
+    expect(screen.getByText('No prices to show for this pin yet.')).toBeTruthy();
   });
 
   it('US: dollars for the community price, and no UK market figure', async () => {
     mockMarket = ukMarket('high', 12);
     mockPrices['p1|GBP'] = confident(14);
-    mockPrices['p1|USD'] = { ...early([20]), currency: 'USD' };
+    mockPrices['p1|USD'] = { ...small(20), currency: 'USD' };
     await render(<ValueDisplay pinId="p1" />);
     await card();
     await fireEvent.press(screen.getByRole('radio', { name: 'US prices, dollars' }));
@@ -150,7 +142,7 @@ describe('two-price value card (CV-04)', () => {
 
   it('peeking at the other market says so, with a way back (HM-04)', async () => {
     mockPrices['p1|GBP'] = confident(14);
-    mockPrices['p1|USD'] = { ...early([20]), currency: 'USD' };
+    mockPrices['p1|USD'] = { ...small(20), currency: 'USD' };
     await render(<ValueDisplay pinId="p1" />);
     await card();
     expect(screen.queryByText(/Comparing/)).toBeNull();

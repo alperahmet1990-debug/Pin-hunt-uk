@@ -55,6 +55,9 @@ jest.mock('@/utils/communityPhoto', () => ({
   uploadWallPhoto: (...args: unknown[]) => mockUpload(...args),
   removeWallPhotoFile: (...args: unknown[]) => mockRemoveFile(...args),
   useWallPhotoUrl: (p: string) => `https://cdn.test/${p}`,
+  PhotoPrepareError: class PhotoPrepareError extends Error {
+    constructor(cause: unknown) { super(String((cause as Error)?.message ?? cause)); this.name = 'PhotoPrepareError'; }
+  },
 }));
 
 beforeEach(() => {
@@ -92,6 +95,42 @@ describe('Add to your wall', () => {
     expect(mockRemoveFile).toHaveBeenCalledWith('me/wall/1.jpg');
     expect(screen.getByTestId('wall-post-error')).toHaveTextContent(/posted a lot today/);
     expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("says when the upload fails, and the server's reason", async () => {
+    mockUpload.mockRejectedValueOnce(Object.assign(new Error('Bucket not found'), { status: 400 }));
+    await render(<NewWallPhotoScreen />);
+    await fireEvent.press(screen.getByTestId('wall-pick-photo'));
+    await fireEvent.press(screen.getByTestId('wall-post-button'));
+    expect(screen.getByTestId('wall-post-error')).toHaveTextContent(
+      "Couldn't upload the photo: photo storage isn't set up on the server. Details: Bucket not found",
+    );
+    expect(mockRepo.addWallPhoto).not.toHaveBeenCalled();
+    expect(mockRemoveFile).not.toHaveBeenCalled();
+  });
+
+  it("says when saving to the wall fails after the upload, and the server's reason", async () => {
+    mockRepo.addWallPhoto.mockRejectedValueOnce(Object.assign(
+      new Error('new row violates row-level security policy for table "wall_photos"'), { code: '42501' },
+    ));
+    await render(<NewWallPhotoScreen />);
+    await fireEvent.press(screen.getByTestId('wall-pick-photo'));
+    await fireEvent.press(screen.getByTestId('wall-post-button'));
+    expect(screen.getByTestId('wall-post-error')).toHaveTextContent(
+      /^Couldn't save the photo to your wall: the server refused it\. Details: new row violates row-level security policy/,
+    );
+    expect(mockRemoveFile).toHaveBeenCalledWith('me/wall/1.jpg');
+  });
+
+  it("says when the phone couldn't read the photo", async () => {
+    const { PhotoPrepareError } = jest.requireMock('@/utils/communityPhoto') as { PhotoPrepareError: new (c: unknown) => Error };
+    mockUpload.mockRejectedValueOnce(new PhotoPrepareError(new Error('Could not decode image')));
+    await render(<NewWallPhotoScreen />);
+    await fireEvent.press(screen.getByTestId('wall-pick-photo'));
+    await fireEvent.press(screen.getByTestId('wall-post-button'));
+    expect(screen.getByTestId('wall-post-error')).toHaveTextContent(
+      "Couldn't read that photo on your phone. Try another photo. Details: Could not decode image",
+    );
   });
 });
 

@@ -1,6 +1,6 @@
 // Wall photos are in a private bucket (migration 123): images load through
 // signed URLs, signed in batches and cached until shortly before they expire.
-import { clearWallPhotoUrlCache, signWallPhotoUrl, uploadWallPhoto, removeWallPhotoFile, WALL_PHOTO_BUCKET } from '../utils/communityPhoto';
+import { clearWallPhotoUrlCache, PhotoPrepareError, signWallPhotoUrl, uploadCommunityPhoto, uploadWallPhoto, removeWallPhotoFile, WALL_PHOTO_BUCKET } from '../utils/communityPhoto';
 
 const mockCreateSignedUrls = jest.fn();
 const mockUpload = jest.fn((..._args: unknown[]) => Promise.resolve({ error: null }));
@@ -88,4 +88,27 @@ it('fails rather than uploading the original when re-encoding fails', async () =
   mockManipulate.mockRejectedValueOnce(new Error('decode failed'));
   await expect(uploadWallPhoto('u1', 'file:///original-with-gps.jpg')).rejects.toThrow('decode failed');
   expect(mockUpload).not.toHaveBeenCalled();
+});
+
+describe('upload errors', () => {
+  const storageError = () => Object.assign(new Error('new row violates row-level security policy'), { name: 'StorageApiError', status: 403 });
+
+  it('wall uploads keep the storage error, status included, for the wall post message', async () => {
+    mockUpload.mockResolvedValueOnce({ error: storageError() } as never);
+    await expect(uploadWallPhoto('u1', 'file:///board.jpg')).rejects.toMatchObject({ status: 403, message: 'new row violates row-level security policy' });
+  });
+
+  it('community post and chat uploads still throw a plain Error with only the message', async () => {
+    mockUpload.mockResolvedValueOnce({ error: storageError() } as never);
+    const e = await uploadCommunityPhoto('u1', 'file:///post.jpg', 0).catch(x => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(e.message).toBe('new row violates row-level security policy');
+    expect(e.status).toBeUndefined();
+    expect(e.name).toBe('Error');
+  });
+
+  it('a photo that cannot be re-encoded is a PhotoPrepareError', async () => {
+    mockManipulate.mockRejectedValueOnce(new Error('decode failed'));
+    await expect(uploadWallPhoto('u1', 'file:///broken.jpg')).rejects.toBeInstanceOf(PhotoPrepareError);
+  });
 });

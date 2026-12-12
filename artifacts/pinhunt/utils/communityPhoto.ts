@@ -95,6 +95,14 @@ export async function compressPhoto(uri: string): Promise<string> {
   return result.uri;
 }
 
+/** The photo couldn't be read or re-encoded on the device (before any upload). */
+export class PhotoPrepareError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause ?? ''));
+    this.name = 'PhotoPrepareError';
+  }
+}
+
 /**
  * Compress `uri` and upload it to `path` in the `community-photos` bucket.
  * Throws on failure.
@@ -106,11 +114,18 @@ async function uploadToCommunityBucket(path: string, uri: string, index: number,
   //   canvas and upload a real Blob.
   // - Native: fetch().blob() does not upload correctly to Supabase Storage;
   //   FormData with a typed file descriptor is the reliable pattern.
+  let webBlob: Blob | null = null;
+  let compressedUri = '';
+  try {
+    if (Platform.OS === 'web') webBlob = await compressPhotoWeb(uri);
+    else compressedUri = await compressPhoto(uri);
+  } catch (e) {
+    throw new PhotoPrepareError(e);
+  }
   let body: Blob | FormData;
-  if (Platform.OS === 'web') {
-    body = await compressPhotoWeb(uri);
+  if (webBlob) {
+    body = webBlob;
   } else {
-    const compressedUri = await compressPhoto(uri);
     const formData = new FormData();
     formData.append('file', { uri: compressedUri, name: `photo-${index}.jpg`, type: 'image/jpeg' } as unknown as Blob);
     body = formData;
@@ -120,7 +135,8 @@ async function uploadToCommunityBucket(path: string, uri: string, index: number,
     .from(bucket)
     .upload(path, body, { upsert: false, contentType: 'image/jpeg' });
 
-  if (error) throw new Error(error.message);
+  // The storage error itself (message and status), so callers can say why.
+  if (error) throw error;
 }
 
 /**
@@ -134,7 +150,14 @@ export async function uploadCommunityPhoto(
   index: number,
 ): Promise<string> {
   const path = `${userId}/${Date.now()}-${index}.jpg`;
-  await uploadToCommunityBucket(path, uri, index);
+  try {
+    await uploadToCommunityBucket(path, uri, index);
+  } catch (e) {
+    // Community posts and chat keep their old error shape: a plain Error with
+    // the message only (no storage status, which userErrorLine would read).
+    // The status-carrying error is for wall posts (wallPostErrorLine).
+    throw new Error(e instanceof Error ? e.message : String(e));
+  }
   const { data } = supabase.storage.from('community-photos').getPublicUrl(path);
   return data.publicUrl;
 }

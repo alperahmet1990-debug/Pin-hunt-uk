@@ -91,6 +91,7 @@ it('uploads bytes, never a React Native { uri } FormData part (expo/fetch reject
     await uploadWallPhoto('u1', 'file:///board.jpg');
     await uploadCommunityPhoto('u1', 'file:///post.jpg', 0).catch(() => null);
     expect(append).not.toHaveBeenCalled();
+    expect(mockUpload).toHaveBeenCalledTimes(2); // wall + community both reached the upload
     for (const call of mockUpload.mock.calls) {
       expect(call[1]).toBeInstanceOf(Uint8Array);
       expect(call[2]).toEqual(expect.objectContaining({ contentType: 'image/jpeg' }));

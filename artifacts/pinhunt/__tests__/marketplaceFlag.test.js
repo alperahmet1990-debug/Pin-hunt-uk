@@ -26,6 +26,26 @@ describe('marketplaceListings flag', () => {
     expect(src.indexOf('My Marketplace Listings')).toBeGreaterThan(gate);
   });
 
+  it('skips the For Sale lookup on Pin detail while off (#1178)', () => {
+    expect(read('app/pin/[id].tsx')).toMatch(
+      /if \(!FEATURES\.marketplaceListings \|\| !pin \|\| !marketplaceRepo\) return;\s*marketplaceRepo\.getExternalListingsForPin/,
+    );
+  });
+
+  it('no screen links to /sell or /my-listings outside the flag (#1178)', () => {
+    const { execSync } = require('node:child_process');
+    const hits = execSync(
+      "grep -rlE \"/sell/|/my-listings\" app components hooks context utils --include=*.ts --include=*.tsx || true",
+      { cwd: ROOT, encoding: 'utf8' },
+    ).split('\n').filter(Boolean);
+    // The routes themselves, plus the two gated entry points checked above and below.
+    const allowed = ['app/sell/[pinId].tsx', 'app/my-listings.tsx', 'app/pin/[id].tsx', 'app/(tabs)/profile.tsx'];
+    expect(hits.filter((f) => !allowed.includes(f))).toEqual([]);
+    const profile = read('app/(tabs)/profile.tsx');
+    const at = profile.indexOf("router.push('/my-listings')");
+    expect(at).toBeGreaterThan(profile.indexOf('FEATURES.marketplaceListings && ('));
+  });
+
   it('keeps the routes registered', () => {
     const src = read('app/_layout.tsx');
     expect(src).toContain('sell/[pinId]');

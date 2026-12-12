@@ -153,3 +153,11 @@ export function demoMinApiLevel(): number | null {
 export function demoMyPricesOn(): boolean {
   return demoQueryParam('demo_my_prices') === '1';
 }
+
+/**
+ * Screenshot demo only: `?demo_splits=1` shows the split For Trade controls
+ * (#1098 part 2b) before PER_COPY_SPLITS is on. Inert outside demo mode.
+ */
+export function demoSplits(): boolean {
+  return demoQueryParam('demo_splits') === '1';
+}

@@ -6,6 +6,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import type { CollectionEntry } from '../types/collection';
+jest.mock('@/constants/clientApi', () => ({ ...jest.requireActual('@/constants/clientApi'), PER_COPY_SPLITS: false })); // splits controlled per test
 
 let mockSplits = true;
 jest.mock('@/lib/demoMode', () => ({ ...jest.requireActual('@/lib/demoMode'), demoSplits: () => mockSplits }));

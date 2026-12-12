@@ -28,7 +28,7 @@
 --      TEMPORARY: user_pins_no_split_yet, for_trade_qty is 0 or all copies.
 --      Split rows wait for #1092 step 2 (design record, "Public outputs").
 --      Drop this CHECK only after that step, with
---      supabase/verify/DEFERRED_119_allow_split_rows.sql.
+--      supabase/migrations/131_allow_split_rows.sql.
 --   4. Sync trigger (BEFORE INSERT OR UPDATE): split columns win; a write
 --      that changes only status/quantity (an older build through
 --      set_user_pin_status, or a direct owner write) is mapped onto the

@@ -9,6 +9,7 @@ import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { CollectionEntry } from '../types/collection';
+jest.mock('@/constants/clientApi', () => ({ ...jest.requireActual('@/constants/clientApi'), PER_COPY_SPLITS: false })); // splits controlled per test
 
 const MOCK_USER = 'u-1';
 type RpcCall = [string, Record<string, unknown>];

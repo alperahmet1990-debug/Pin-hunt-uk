@@ -27,6 +27,7 @@ import { profileSaveErrorLine } from '@/utils/userError';
 import { useProfile } from '@/context/ProfileContext';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
+import { readLocalFileBytes } from '@/utils/localFileBytes';
 import { Avatar } from '@/components/Avatar';
 import { radius, spacing } from '@/constants/theme';
 import { FEATURES } from '@/constants/features';
@@ -145,14 +146,20 @@ export default function EditProfileScreen() {
       // Always overwrite the same path so old photos don't accumulate in storage.
       const path = `${userId}/avatar.${ext}`;
 
-      // React Native / Expo: fetch().blob() doesn't upload correctly to Supabase
-      // Storage. FormData with a typed file descriptor is the reliable approach.
-      const formData = new FormData();
-      formData.append('file', { uri, name: `avatar.${ext}`, type: mime } as unknown as Blob);
+      // Native: upload the file's bytes. React Native's { uri, name, type }
+      // FormData part is rejected by expo/fetch since Expo SDK 57 (issue #1185).
+      // Web keeps the FormData it has always sent.
+      let body: Uint8Array | FormData;
+      if (Platform.OS === 'web') {
+        body = new FormData();
+        body.append('file', { uri, name: `avatar.${ext}`, type: mime } as unknown as Blob);
+      } else {
+        body = await readLocalFileBytes(uri);
+      }
 
       const { error } = await supabase.storage
         .from('avatars')
-        .upload(path, formData, { upsert: true });
+        .upload(path, body, { upsert: true, contentType: mime });
       if (error) throw new Error(error.message);
 
       // getPublicUrl is synchronous and never fails — bust cache with a timestamp

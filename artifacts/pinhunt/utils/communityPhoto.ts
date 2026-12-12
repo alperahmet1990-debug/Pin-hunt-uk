@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { supabase } from '@/lib/supabase';
+import { readLocalFileBytes } from '@/utils/localFileBytes';
 
 /** Maximum pixel dimension for the longer edge of a community photo. */
 const MAX_DIMENSION = 1400;
@@ -109,26 +110,17 @@ export class PhotoPrepareError extends Error {
  */
 async function uploadToCommunityBucket(path: string, uri: string, index: number, bucket = 'community-photos'): Promise<void> {
   // Platform-specific compression + upload bodies:
-  // - Web: expo-image-manipulator is unreliable and the RN FormData
-  //   file-descriptor trick silently uploads a 0-byte file — compress via
-  //   canvas and upload a real Blob.
-  // - Native: fetch().blob() does not upload correctly to Supabase Storage;
-  //   FormData with a typed file descriptor is the reliable pattern.
-  let webBlob: Blob | null = null;
-  let compressedUri = '';
+  // - Web: expo-image-manipulator is unreliable — compress via canvas and
+  //   upload a real Blob.
+  // - Native: upload the re-encoded file's bytes. Not FormData: since Expo
+  //   SDK 57 the global fetch (expo/fetch) rejects React Native's
+  //   { uri, name, type } file parts (issue #1185). Not fetch().blob(): it
+  //   doesn't upload correctly to Supabase Storage.
+  let body: Blob | Uint8Array;
   try {
-    if (Platform.OS === 'web') webBlob = await compressPhotoWeb(uri);
-    else compressedUri = await compressPhoto(uri);
+    body = Platform.OS === 'web' ? await compressPhotoWeb(uri) : await readLocalFileBytes(await compressPhoto(uri));
   } catch (e) {
     throw new PhotoPrepareError(e);
-  }
-  let body: Blob | FormData;
-  if (webBlob) {
-    body = webBlob;
-  } else {
-    const formData = new FormData();
-    formData.append('file', { uri: compressedUri, name: `photo-${index}.jpg`, type: 'image/jpeg' } as unknown as Blob);
-    body = formData;
   }
 
   const { error } = await supabase.storage

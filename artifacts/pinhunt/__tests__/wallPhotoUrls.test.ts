@@ -13,6 +13,12 @@ const mockFrom = jest.fn((_bucket: string) => ({
 
 jest.mock('@/lib/supabase', () => ({ supabase: { storage: { from: (b: string) => mockFrom(b) } } }));
 const mockManipulate = jest.fn((..._args: unknown[]) => Promise.resolve({ uri: 'file:///small.jpg', width: 1000, height: 800 }));
+// The re-encoded file's bytes ("JPEG!" in base64).
+const mockReadAsString = jest.fn((..._args: unknown[]) => Promise.resolve('SlBFRyE='));
+jest.mock('expo-file-system/legacy', () => ({
+  readAsStringAsync: (...args: unknown[]) => mockReadAsString(...args),
+  EncodingType: { Base64: 'base64' },
+}));
 jest.mock('expo-image-manipulator', () => ({
   manipulateAsync: (...args: unknown[]) => mockManipulate(...args),
   SaveFormat: { JPEG: 'jpeg' },
@@ -71,14 +77,24 @@ it('uploads to and removes from the private wall-photos bucket', async () => {
 });
 
 it('always uploads the re-encoded copy (which drops EXIF, e.g. GPS), never the original', async () => {
-  // Native uploads append a file descriptor to FormData: it must point at the re-encoded copy.
+  await uploadWallPhoto('u1', 'file:///original-with-gps.jpg');
+  expect(mockManipulate).toHaveBeenCalledWith('file:///original-with-gps.jpg', [], expect.objectContaining({ format: 'jpeg' }));
+  expect(mockReadAsString).toHaveBeenCalledTimes(1);
+  expect(mockReadAsString).toHaveBeenCalledWith('file:///small.jpg', { encoding: 'base64' });
+  const body = mockUpload.mock.calls[0][1];
+  expect(Array.from(body as Uint8Array)).toEqual([...'JPEG!'].map(c => c.charCodeAt(0)));
+});
+
+it('uploads bytes, never a React Native { uri } FormData part (expo/fetch rejects those, #1185)', async () => {
   const append = jest.spyOn(FormData.prototype, 'append');
   try {
-    await uploadWallPhoto('u1', 'file:///original-with-gps.jpg');
-    expect(mockManipulate).toHaveBeenCalledWith('file:///original-with-gps.jpg', [], expect.objectContaining({ format: 'jpeg' }));
-    const files = append.mock.calls.map(([, v]) => (v as unknown as { uri?: string }).uri);
-    expect(files).toEqual(['file:///small.jpg']);
-    expect(mockUpload.mock.calls[0][1]).toBe(append.mock.contexts[0]);
+    await uploadWallPhoto('u1', 'file:///board.jpg');
+    await uploadCommunityPhoto('u1', 'file:///post.jpg', 0).catch(() => null);
+    expect(append).not.toHaveBeenCalled();
+    for (const call of mockUpload.mock.calls) {
+      expect(call[1]).toBeInstanceOf(Uint8Array);
+      expect(call[2]).toEqual(expect.objectContaining({ contentType: 'image/jpeg' }));
+    }
   } finally {
     append.mockRestore();
   }

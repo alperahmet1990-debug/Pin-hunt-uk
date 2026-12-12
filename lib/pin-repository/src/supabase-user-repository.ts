@@ -148,8 +148,8 @@ function rowToUserReport(row: Record<string, unknown>): UserReport {
   return {
     id: row.id as string,
     target: messageId ? 'message' : 'profile',
-    reporterId: row.reporter_id as string,
-    reportedUserId: row.reported_user_id as string,
+    reporterId: (row.reporter_id as string | null) ?? '',
+    reportedUserId: (row.reported_user_id as string | null) ?? '',
     messageId,
     reason: (row.reason as string | null) ?? undefined,
     createdAt: row.created_at as string,
@@ -391,8 +391,9 @@ function tradeItemsParam(items: TradeItemInput[]) {
 function rowToTrade(row: Record<string, unknown>): Trade {
   return {
     id: row.id as string,
-    initiatorId: row.initiator_id as string,
-    recipientId: row.recipient_id as string,
+    initiatorId: (row.initiator_id as string | null) ?? '',
+    recipientId: (row.recipient_id as string | null) ?? '',
+    ...(row.counterparty_deleted_at ? { counterpartyDeleted: true } : {}),
     status: row.status as Trade['status'],
     notes: (row.notes as string | null) ?? undefined,
     initiatorPostedAt: (row.initiator_posted_at as string | null) ?? undefined,
@@ -849,7 +850,8 @@ class SupabaseUserPinRepository implements IUserPinRepository {
     if (open.error) throw new Error(open.error.message);
     if (past.error) throw new Error(past.error.message);
     const trades = ([...(open.data ?? []), ...(past.data ?? [])] as Record<string, unknown>[]).map(rowToTrade);
-    const otherIds = [...new Set(trades.map(t => (t.initiatorId === userId ? t.recipientId : t.initiatorId)))];
+    // A deleted collector's id is '' (migration 128): nothing to look up.
+    const otherIds = [...new Set(trades.map(t => (t.initiatorId === userId ? t.recipientId : t.initiatorId)))].filter(Boolean);
     if (otherIds.length === 0) return trades;
 
     // Names are a nicety: a list without them still gets a collector to the trade.

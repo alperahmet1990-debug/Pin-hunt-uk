@@ -74,12 +74,12 @@ export default function MyTradesScreen() {
             <TouchableOpacity
               onPress={() => router.push(`/trade/${item.id}`)}
               accessibilityRole="link"
-              accessibilityLabel={turn ? `${item.otherUsername ? `@${item.otherUsername}` : 'Another collector'}. ${turn}` : undefined}
+              accessibilityLabel={turn ? `${item.otherUsername ? `@${item.otherUsername}` : item.counterpartyDeleted ? 'A deleted account' : 'Another collector'}. ${turn}` : undefined}
               style={[styles.row, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}
             >
               <View style={styles.rowText}>
                 <Text style={[styles.name, { color: colors.homeInk }]}>
-                  {item.otherUsername ? `@${item.otherUsername}` : 'Another collector'}
+                  {item.otherUsername ? `@${item.otherUsername}` : item.counterpartyDeleted ? 'A deleted account' : 'Another collector'}
                 </Text>
                 <Text style={[styles.meta, { color: colors.homeMuted }]}>
                   {tradeStatusLabel(item.status)} · {day(item.status === 'pending' ? item.createdAt : item.updatedAt, market)}

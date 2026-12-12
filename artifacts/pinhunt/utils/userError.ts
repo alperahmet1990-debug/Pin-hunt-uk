@@ -170,7 +170,8 @@ export function redactDetails(text: string): string {
     .replace(/[^\s@"'<>()[\]]+@[^\s@"'<>()[\]]+/g, '[email]')
     // Any run of 40+ token characters (letters, digits, _ - + / = .), e.g. API
     // keys, base64 or signed-URL tokens, with an optional "Bearer " in front.
-    .replace(/(?<![\w+/=.-])(?:bearer\s+)?[\w+/=.-]{40,}/gi, '[token]');
+    // No lookbehind: keep the regex to features every Hermes version supports.
+    .replace(/(^|[^\w+/=.-])(?:bearer\s+)?[\w+/=.-]{40,}/gi, '$1[token]');
 }
 
 /**

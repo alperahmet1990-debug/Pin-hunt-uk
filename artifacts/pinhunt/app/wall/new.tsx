@@ -25,7 +25,8 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import { radius, spacing } from '@/constants/theme';
-import { removeWallPhotoFile, uploadWallPhoto } from '@/utils/communityPhoto';
+import { PhotoPrepareError, removeWallPhotoFile, uploadWallPhoto } from '@/utils/communityPhoto';
+import { wallPostErrorLine } from '@/utils/userError';
 
 const WALL_CAPTION_MAX = 500;
 
@@ -78,8 +79,9 @@ export default function NewWallPhotoScreen() {
     } catch (e) {
       // The row wasn't saved (e.g. a posting limit): don't leave the file behind.
       if (uploadedPath) void removeWallPhotoFile(uploadedPath);
-      const message = e instanceof Error ? e.message : '';
-      setError(/wall is full|posted a lot/i.test(message) ? message : "Couldn't post your photo. Please try again.");
+      // Say which step failed and why (the server's reason included).
+      const step = e instanceof PhotoPrepareError ? 'read' : uploadedPath ? 'save' : 'upload';
+      setError(wallPostErrorLine(step, e));
     } finally {
       setPosting(false);
     }

@@ -2196,7 +2196,8 @@ class SupabaseUserPinRepository implements IUserPinRepository {
       .insert({ user_id: userId, image_path: input.imagePath, caption: caption ? caption : null })
       .select('id, image_path, caption, created_at')
       .single();
-    if (error) throw new Error(error.message);
+    // Keep the Postgres/PostgREST code so the app can say why it failed.
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
     return rowToWallPhoto(data as WallRow);
   }
 

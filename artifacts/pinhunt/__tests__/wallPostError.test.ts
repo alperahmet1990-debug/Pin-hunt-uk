@@ -1,0 +1,46 @@
+// Posting a wall photo says which step failed and the server's own reason.
+import { wallPostErrorLine } from '../utils/userError';
+
+const err = (message: string, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), extra);
+
+describe('wallPostErrorLine', () => {
+  it('shows collector-facing limits and refusals as they are', () => {
+    expect(wallPostErrorLine('save', err("You've posted a lot today. Try again tomorrow.", { code: 'P0001' })))
+      .toBe("You've posted a lot today. Try again tomorrow.");
+    expect(wallPostErrorLine('save', err('Your wall is full (500 photos). Remove some to add more.')))
+      .toBe('Your wall is full (500 photos). Remove some to add more.');
+    expect(wallPostErrorLine('save', err('This account cannot post photos.', { code: '42501' })))
+      .toBe('This account cannot post photos.');
+  });
+
+  it('names the upload problem and appends the server text', () => {
+    expect(wallPostErrorLine('upload', err('Bucket not found'))).toBe(
+      "Couldn't upload the photo: photo storage isn't set up on the server. Details: Bucket not found");
+    expect(wallPostErrorLine('upload', err('The object exceeded the maximum allowed size', { status: 413 }))).toMatch(
+      /^Couldn't upload the photo: it's too large \(5 MB at most\)\. Details: /);
+    expect(wallPostErrorLine('upload', err('mime type image/gif is not supported'))).toMatch(/file type isn't allowed/);
+    expect(wallPostErrorLine('upload', err('new row violates row-level security policy', { status: 403 }))).toMatch(
+      /^Couldn't upload the photo: the server refused it\. Details: new row violates/);
+    expect(wallPostErrorLine('upload', err('Something odd'))).toBe("Couldn't upload the photo. Details: Something odd");
+  });
+
+  it('names the save problem and appends the server text', () => {
+    expect(wallPostErrorLine('save', err("Could not find the table 'public.wall_photos' in the schema cache", { code: 'PGRST205' })))
+      .toMatch(/^Couldn't save the photo to your wall: walls aren't set up on the server\. Details: /);
+    expect(wallPostErrorLine('save', err('new row for relation "wall_photos" violates check constraint', { code: '23514' })))
+      .toMatch(/rejected the file name\. Details: /);
+    expect(wallPostErrorLine('save', err(''))).toBe("Couldn't save the photo to your wall.");
+  });
+
+  it('says offline or signed out in plain words, still with details', () => {
+    expect(wallPostErrorLine('upload', new TypeError('Network request failed'))).toBe(
+      "You're offline. Check your connection and try again. Details: Network request failed");
+    expect(wallPostErrorLine('save', err('JWT expired', { code: 'PGRST301' }))).toMatch(/^Please sign in again\./);
+  });
+
+  it('shortens very long server text', () => {
+    const line = wallPostErrorLine('save', err('x'.repeat(400)));
+    expect(line.length).toBeLessThan(220);
+    expect(line).toMatch(/\.\.\.$/);
+  });
+});

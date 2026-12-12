@@ -158,3 +158,43 @@ export function profileSaveErrorLine(err: unknown): string {
   if (friendly.kind === 'unknown') return 'Couldn’t save your profile. Please try again.';
   return `${friendly.title}. ${friendly.message}`;
 }
+
+/**
+ * Why posting a wall photo failed, in plain words plus the server's own reason
+ * (the maintainer asked for the real reason here, 12 Dec 2026: a generic
+ * "Couldn't post your photo" hid a TestFlight failure). `step` says which part
+ * failed: reading the photo on the phone, uploading the file, or saving it to
+ * the wall. Messages written for collectors (limits, a refused account) are
+ * shown as they are; anything else gets "Details: <server text>" appended.
+ */
+export function wallPostErrorLine(step: 'read' | 'upload' | 'save', err: unknown): string {
+  const { status, code, text } = details(err);
+  const t = text.toLowerCase();
+  if (__DEV__) console.warn(`[wall-post] ${step} failed:`, err);
+  const withDetails = (line: string) => {
+    const raw = text.trim().replace(/\s+/g, ' ');
+    return raw ? `${line} Details: ${raw.length > 160 ? `${raw.slice(0, 157)}...` : raw}` : line;
+  };
+
+  if (step === 'save' && /wall is full|posted a lot|cannot post photos/.test(t)) return text.trim();
+
+  const kind = classifyError(err);
+  const rls = code === '42501' || /row-level security|permission denied/.test(t);
+  if (kind === 'offline' || kind === 'timeout' || kind === 'unreachable') return withDetails(`${COPY[kind].title}. ${COPY[kind].message}`);
+  if (kind === 'auth' && !rls) return withDetails(`${COPY.auth.title}. ${COPY.auth.message}`);
+
+  if (step === 'read') return withDetails("Couldn't read that photo on your phone. Try another photo.");
+  if (step === 'upload') {
+    if (/bucket not found/.test(t)) return withDetails("Couldn't upload the photo: photo storage isn't set up on the server.");
+    if (status === 413 || /too large|maximum allowed size|payload/.test(t)) return withDetails("Couldn't upload the photo: it's too large (5 MB at most).");
+    if (/mime|content type|invalid_mime_type/.test(t)) return withDetails("Couldn't upload the photo: that file type isn't allowed.");
+    if (rls) return withDetails("Couldn't upload the photo: the server refused it.");
+    return withDetails("Couldn't upload the photo.");
+  }
+  if (code === 'PGRST205' || code === '42P01' || /schema cache|does not exist/.test(t)) {
+    return withDetails("Couldn't save the photo to your wall: walls aren't set up on the server.");
+  }
+  if (rls) return withDetails("Couldn't save the photo to your wall: the server refused it.");
+  if (code === '23514' || code === '23505') return withDetails("Couldn't save the photo to your wall: the server rejected the file name.");
+  return withDetails("Couldn't save the photo to your wall.");
+}

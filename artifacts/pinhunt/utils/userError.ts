@@ -5,6 +5,10 @@
  * so screens say the same thing for the same problem. The one exception is
  * the scan API's own limit and too-large answers (429, 413), whose words are
  * written for collectors; they're shown, with fixed copy as the fallback.
+ *
+ * One deliberate exception (issue #1185): a failed wall post
+ * (wallPostErrorLine) appends the server's own text as "Details: ...", with
+ * tokens and email addresses redacted, so a failing post can be diagnosed.
  */
 import { SCAN_NETWORK_MESSAGE, SCAN_SERVER_UNREACHABLE_MESSAGE, SCAN_TIMEOUT_MESSAGE } from './identifyPin';
 
@@ -159,10 +163,18 @@ export function profileSaveErrorLine(err: unknown): string {
   return `${friendly.title}. ${friendly.message}`;
 }
 
+/** Server text made safe to show: tokens (JWT-shaped or long secrets) and email addresses removed. */
+export function redactDetails(text: string): string {
+  return text
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]')
+    .replace(/[^\s@"'<>()[\]]+@[^\s@"'<>()[\]]+/g, '[email]')
+    .replace(/\b(?:bearer\s+)?[A-Za-z0-9_-]{40,}\b/gi, '[token]');
+}
+
 /**
  * Why posting a wall photo failed, in plain words plus the server's own reason
- * (the maintainer asked for the real reason here, 12 Dec 2026: a generic
- * "Couldn't post your photo" hid a TestFlight failure). `step` says which part
+ * (issue #1185: a generic "Couldn't post your photo" hid a TestFlight
+ * failure). The exception to this file's rule is noted at the top. `step` says which part
  * failed: reading the photo on the phone, uploading the file, or saving it to
  * the wall. Messages written for collectors (limits, a refused account) are
  * shown as they are; anything else gets "Details: <server text>" appended.
@@ -172,7 +184,7 @@ export function wallPostErrorLine(step: 'read' | 'upload' | 'save', err: unknown
   const t = text.toLowerCase();
   if (__DEV__) console.warn(`[wall-post] ${step} failed:`, err);
   const withDetails = (line: string) => {
-    const raw = text.trim().replace(/\s+/g, ' ');
+    const raw = redactDetails(text.trim().replace(/\s+/g, ' '));
     return raw ? `${line} Details: ${raw.length > 160 ? `${raw.slice(0, 157)}...` : raw}` : line;
   };
 

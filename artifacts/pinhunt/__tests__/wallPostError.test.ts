@@ -39,8 +39,20 @@ describe('wallPostErrorLine', () => {
   });
 
   it('shortens very long server text', () => {
-    const line = wallPostErrorLine('save', err('x'.repeat(400)));
+    const line = wallPostErrorLine('save', err('the server said no '.repeat(30)));
     expect(line.length).toBeLessThan(220);
     expect(line).toMatch(/\.\.\.$/);
+  });
+});
+
+describe('redactDetails', () => {
+  it('removes tokens and email addresses from the details shown', () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcDEF_123-xyz';
+    const line = wallPostErrorLine('save', err(`denied for ${jwt} (pat@example.com) key ${'a'.repeat(48)}`));
+    expect(line).toBe("Couldn't save the photo to your wall. Details: denied for [token] ([email]) key [token]");
+  });
+
+  it('leaves ordinary server text alone', () => {
+    expect(wallPostErrorLine('upload', err('Bucket not found'))).toMatch(/Details: Bucket not found$/);
   });
 });

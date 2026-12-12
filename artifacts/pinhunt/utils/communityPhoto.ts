@@ -95,6 +95,14 @@ export async function compressPhoto(uri: string): Promise<string> {
   return result.uri;
 }
 
+/** The photo couldn't be read or re-encoded on the device (before any upload). */
+export class PhotoPrepareError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause ?? ''));
+    this.name = 'PhotoPrepareError';
+  }
+}
+
 /**
  * Compress `uri` and upload it to `path` in the `community-photos` bucket.
  * Throws on failure.
@@ -129,14 +137,6 @@ async function uploadToCommunityBucket(path: string, uri: string, index: number,
 
   // The storage error itself (message and status), so callers can say why.
   if (error) throw error;
-}
-
-/** The photo couldn't be read or re-encoded on the device (before any upload). */
-export class PhotoPrepareError extends Error {
-  constructor(cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause ?? ''));
-    this.name = 'PhotoPrepareError';
-  }
 }
 
 /**

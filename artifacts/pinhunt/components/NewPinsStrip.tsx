@@ -1,6 +1,7 @@
 /**
- * Home "New in the catalogue" (#917): the newest catalogue pins, for every
- * collector, in one scrolling row. Pins with a photo show it; pins without
+ * Home "New in the catalogue" (#917): the pins collectors have just
+ * photographed (migration 131; the newest pins until it is applied), for
+ * every collector, in one scrolling row. Pins with a photo show it; pins without
  * one show an "Add photo" placeholder. Tapping a pin without a photo opens
  * the photo contribution flow for photo contributors
  * ('catalogue_contributions' flag) and the pin page for everyone else; See
@@ -26,7 +27,7 @@ export function NewPinsStrip() {
   const colors = useColors();
   const router = useRouter();
   const { enabled: canContribute } = useFeature('catalogue_contributions');
-  const { rows } = useNewestPins(STRIP_SIZE);
+  const { rows, kind } = useNewestPins(STRIP_SIZE);
   const open = useOpenNewPin(canContribute);
 
   if (rows.length === 0) return null;
@@ -37,7 +38,9 @@ export function NewPinsStrip() {
         <View style={styles.flex}>
           <Text accessibilityRole="header" style={[styles.title, { color: colors.homeInk }]}>New in the catalogue</Text>
           <Text style={[styles.sub, { color: colors.homeMuted }]} numberOfLines={1}>
-            {canContribute ? 'Just added. No photo yet? Add the first one' : 'The latest pins added'}
+            {kind === 'photos'
+              ? 'Freshly photographed by collectors'
+              : canContribute ? 'Just added. No photo yet? Add the first one' : 'The latest pins added'}
           </Text>
         </View>
         <Button variant="text" label="See all" accessibilityLabel="See all new pins" onPress={() => router.push('/new-pins')} style={styles.seeAll} />

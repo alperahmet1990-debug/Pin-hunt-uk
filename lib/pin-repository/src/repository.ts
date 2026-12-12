@@ -101,6 +101,15 @@ export interface PinRepository {
    */
   getCatalogueBrowseFacets(q: CatalogueBrowseFacetsQuery): Promise<CatalogueBrowseFacets | null>;
 
+  /**
+   * Pins whose current photo is an approved contributed photo, most recently
+   * approved first (Home "New in the catalogue", migration 131). Same
+   * visibility as getCatalogueBrowsePage. Resolves null when the server does
+   * not offer it yet (131 not applied); callers then show the newest pins.
+   * Optional so other implementations need not offer it.
+   */
+  getRecentlyPhotographedPins?(q: { offset: number; limit: number }): Promise<CatalogueBrowsePin[] | null>;
+
   /** Fetch multiple pins by their PinHunt IDs (order not guaranteed). */
   getPinsByIds(pinhuntIds: string[]): Promise<CataloguePin[]>;
 

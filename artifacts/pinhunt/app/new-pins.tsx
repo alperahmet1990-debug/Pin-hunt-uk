@@ -1,6 +1,7 @@
 /**
- * New in the catalogue — See all (#917): every catalogue pin, newest first,
- * 30 at a time as the list scrolls. Opened from Home's "New in the
+ * New in the catalogue — See all (#917): the pins collectors have just
+ * photographed, most recent first (migration 131; every catalogue pin,
+ * newest first, until it is applied), 30 at a time as the list scrolls. Opened from Home's "New in the
  * catalogue" row. Same tiles and taps as the row (components/NewPinTile).
  */
 import React from 'react';
@@ -21,7 +22,7 @@ export default function NewPinsScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { enabled: canContribute } = useFeature('catalogue_contributions');
-  const { rows, loading, loadingMore, refreshing, hasMore, error, loadMore, refresh } = useNewestPins(PAGE);
+  const { rows, kind, loading, loadingMore, refreshing, hasMore, error, loadMore, refresh } = useNewestPins(PAGE);
   const open = useOpenNewPin(canContribute);
   const size = Math.floor((Math.min(width, 640) - SIDE * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
 
@@ -40,7 +41,9 @@ export default function NewPinsScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.homeCoral} />}
       ListHeaderComponent={
         <Text style={[styles.intro, { color: colors.homeMuted }]}>
-          {canContribute
+          {kind === 'photos'
+            ? 'Pins with new photos from collectors, most recent first.'
+            : canContribute
             ? 'The latest pins added to the catalogue, newest first. Have one without a photo? Tap it to add the first photo.'
             : 'The latest pins added to the catalogue, newest first.'}
         </Text>

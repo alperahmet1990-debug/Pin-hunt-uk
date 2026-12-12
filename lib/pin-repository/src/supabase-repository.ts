@@ -279,6 +279,8 @@ class SupabasePinRepository implements PinRepository {
   private browseSearchRpcAvailable = true;
   /** False once catalogue_browse_facets (109) turned out to be missing. */
   private browseFacetsRpcAvailable = true;
+  /** False once get_recently_photographed_pins (131) turned out to be missing. */
+  private recentPhotosRpcAvailable = true;
   /** True until the database says search_catalogue_pins_bounded (migration 102) doesn't exist. */
   private boundedRpcAvailable = true;
   /** True until the database says search_pins_similar_title (migration 105) is missing or not for this client. */
@@ -694,6 +696,32 @@ class SupabasePinRepository implements PinRepository {
       throw new PinRepositoryError('UPSTREAM_ERROR', error.message, error);
     }
     return parseCatalogueBrowseFacets(data);
+  }
+
+  // ── getRecentlyPhotographedPins ────────────────────────────────────────
+
+  async getRecentlyPhotographedPins(q: { offset: number; limit: number }): Promise<CatalogueBrowsePin[] | null> {
+    if (!this.recentPhotosRpcAvailable) return null;
+    const { data, error, status } = await this.client.rpc('get_recently_photographed_pins' as never, {
+      p_offset: Math.max(0, Math.floor(q.offset)),
+      p_limit: Math.min(61, Math.max(1, Math.floor(q.limit))),
+    } as never);
+    if (error) {
+      // Not applied yet (PGRST202 / 42883 / 404): Home keeps the newest pins.
+      if (isMissingFunction(error) || status === 404) {
+        this.recentPhotosRpcAvailable = false;
+        return null;
+      }
+      throw new PinRepositoryError('UPSTREAM_ERROR', error.message, error);
+    }
+    type Row = { pinhunt_id: string; title: string; collection: string | null; brand: string | null; image_url: string | null };
+    return ((data ?? []) as unknown as Row[]).map(r => ({
+      id: r.pinhunt_id,
+      title: r.title,
+      setName: r.collection || 'Uncategorised',
+      brand: r.brand ?? undefined,
+      imageUrl: r.image_url ?? undefined,
+    }));
   }
 
   // ── getSetSummaries ────────────────────────────────────────────────────

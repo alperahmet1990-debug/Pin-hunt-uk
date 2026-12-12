@@ -1,10 +1,15 @@
 /**
  * useNewestPins — the newest pins in the catalogue, newest first (#917).
  *
- * For Home "New in the catalogue" and its See all screen. Reads the same
- * public rows as Browse Catalogue (getCatalogueBrowsePage: verified,
- * searchable, not archived), so it works for every collector, not only
- * photo contributors. Pins with and without a photo are both included.
+ * For Home "New in the catalogue" and its See all screen. Since migration
+ * 131 it lists the pins collectors have just photographed: pins whose
+ * current photo is an approved contributed photo, most recently approved
+ * first (getRecentlyPhotographedPins), so the row shows clean, freshly
+ * approved photos rather than whatever was imported last. Until 131 is
+ * applied (the method resolves null) it falls back to the newest pins by id,
+ * with and without a photo. `kind` says which list it is, for the copy.
+ * Both read the same public rows as Browse Catalogue (verified, searchable,
+ * not archived), so it works for every collector.
  *
  * pins.image_url only ever holds PinHunt's own catalogue photos; Pin & Pop's
  * reference images live in a separate admin-only table and never come
@@ -25,7 +30,10 @@ import { usePinCatalogue } from '@/context/PinCatalogueContext';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
 /** The first page, per page size, so Home and See all don't replace each other's. */
-const firstPages = new Map<number, { rows: CatalogueBrowsePin[]; more: boolean; at: number }>();
+const firstPages = new Map<number, { rows: CatalogueBrowsePin[]; more: boolean; kind: NewPinsKind; at: number }>();
+
+/** 'photos': recently photographed (131); 'newest': newest pins by id (fallback, mock mode). */
+export type NewPinsKind = 'photos' | 'newest';
 
 /** Tests only. */
 export function resetNewestPinsCacheForTests() {
@@ -50,6 +58,7 @@ export function useNewestPins(pageSize: number) {
   const fresh = repository && cachedFirst && Date.now() - cachedFirst.at < CACHE_TTL_MS ? cachedFirst : null;
   const [rows, setRows] = useState<CatalogueBrowsePin[]>(fresh?.rows ?? []);
   const [hasMore, setHasMore] = useState(fresh?.more ?? false);
+  const [kind, setKind] = useState<NewPinsKind>(fresh?.kind ?? 'newest');
   const [loading, setLoading] = useState(!fresh);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -66,6 +75,16 @@ export function useNewestPins(pageSize: number) {
     [],
   );
 
+  /** One page (plus one row, to tell whether there's another), and which list it came from. */
+  const fetchPage = useCallback(async (offset: number): Promise<{ rows: CatalogueBrowsePin[]; kind: NewPinsKind }> => {
+    if (!repository) throw new Error('no repository');
+    const limit = pageSize + 1;
+    const photographed = await repository.getRecentlyPhotographedPins?.({ offset, limit });
+    if (photographed) return { rows: photographed, kind: 'photos' };
+    const page = await repository.getCatalogueBrowsePage({ sort: 'newest', offset, limit });
+    return { rows: page.rows, kind: 'newest' };
+  }, [repository, pageSize]);
+
   const load = useCallback(async (force = false) => {
     if (!repository) {
       const all = mockRows();
@@ -78,6 +97,7 @@ export function useNewestPins(pageSize: number) {
     if (!force && cached && Date.now() - cached.at < CACHE_TTL_MS) {
       setRows(cached.rows);
       setHasMore(cached.more);
+      setKind(cached.kind);
       setLoading(false);
       return;
     }
@@ -85,12 +105,13 @@ export function useNewestPins(pageSize: number) {
     setError(null);
     try {
       // One extra row says whether there is a next page, without counting the catalogue.
-      const page = await repository.getCatalogueBrowsePage({ sort: 'newest', offset: 0, limit: pageSize + 1 });
+      const page = await fetchPage(0);
       const next = page.rows.slice(0, pageSize);
       const more = page.rows.length > pageSize;
-      firstPages.set(pageSize, { rows: next, more, at: Date.now() });
+      firstPages.set(pageSize, { rows: next, more, kind: page.kind, at: Date.now() });
       setRows(next);
       setHasMore(more);
+      setKind(page.kind);
     } catch (e) {
       // A fixed message: the backend's own text isn't for collectors.
       if (__DEV__) console.warn('[useNewestPins] load failed', e);
@@ -98,7 +119,7 @@ export function useNewestPins(pageSize: number) {
     } finally {
       setLoading(false);
     }
-  }, [repository, pageSize, mockRows]);
+  }, [repository, pageSize, mockRows, fetchPage]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -114,7 +135,7 @@ export function useNewestPins(pageSize: number) {
         setHasMore(all.length > offset + pageSize);
         return;
       }
-      const page = await repository.getCatalogueBrowsePage({ sort: 'newest', offset, limit: pageSize + 1 });
+      const page = await fetchPage(offset);
       const seen = new Set(rowsRef.current.map(r => r.id));
       setRows(prev => [...prev, ...page.rows.slice(0, pageSize).filter(r => !seen.has(r.id))]);
       setHasMore(page.rows.length > pageSize);
@@ -125,12 +146,12 @@ export function useNewestPins(pageSize: number) {
       busy.current = false;
       setLoadingMore(false);
     }
-  }, [repository, pageSize, hasMore, mockRows]);
+  }, [repository, pageSize, hasMore, mockRows, fetchPage]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try { await load(true); } finally { setRefreshing(false); }
   }, [load]);
 
-  return { rows, loading, loadingMore, refreshing, hasMore, error, loadMore, refresh };
+  return { rows, kind, loading, loadingMore, refreshing, hasMore, error, loadMore, refresh };
 }

@@ -163,12 +163,14 @@ export function profileSaveErrorLine(err: unknown): string {
   return `${friendly.title}. ${friendly.message}`;
 }
 
-/** Server text made safe to show: tokens (JWT-shaped or long secrets) and email addresses removed. */
+/** Server text made safe to show: JWT-shaped tokens, any 40+ character token-like run, and email addresses removed. */
 export function redactDetails(text: string): string {
   return text
     .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]')
     .replace(/[^\s@"'<>()[\]]+@[^\s@"'<>()[\]]+/g, '[email]')
-    .replace(/\b(?:bearer\s+)?[A-Za-z0-9_-]{40,}\b/gi, '[token]');
+    // Any run of 40+ token characters (letters, digits, _ - + / = .), e.g. API
+    // keys, base64 or signed-URL tokens, with an optional "Bearer " in front.
+    .replace(/(?<![\w+/=.-])(?:bearer\s+)?[\w+/=.-]{40,}/gi, '[token]');
 }
 
 /**

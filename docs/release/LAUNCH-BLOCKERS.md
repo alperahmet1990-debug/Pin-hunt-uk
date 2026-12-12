@@ -26,6 +26,10 @@ Priorities come from the issue labels. "Human" means only the maintainer can do 
 | L4 | **Collectible PinTrader rights evidence**: [#23](https://github.com/alperahmet1990-debug/Pin-hunt-uk/issues/23), P0 | Public use of that catalogue data and imagery | Human |
 | L5 | **Pin & Pop written terms**: epic [#431](https://github.com/alperahmet1990-debug/Pin-hunt-uk/issues/431) | Only the Pin & Pop integration. Not a launch blocker while no Pin & Pop data is shown publicly. | Human, with Pin & Pop |
 
+Before publishing (L3):
+
+- [ ] Before publishing the privacy policy, keep the push-notification lines if `PUSH_NOTIFICATIONS_ENABLED` is on at launch, otherwise remove them ([#1176](https://github.com/alperahmet1990-debug/Pin-hunt-uk/issues/1176)).
+
 ## 3. Technical defects or unfinished work
 
 ### Valuation (market data)

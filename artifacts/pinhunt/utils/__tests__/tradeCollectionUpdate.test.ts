@@ -7,6 +7,7 @@ import type { CollectionEntry, CollectionMap } from '@/types/collection';
 import { collectionUpdateRows, planCollectionUpdate } from '../tradeCollectionUpdate';
 import { buildSetGroups, indexBySet, partitionByStatus } from '../collectionDerive';
 import { ukAskingLine } from '@/hooks/useMarketValue';
+jest.mock('@/constants/clientApi', () => ({ ...jest.requireActual('@/constants/clientApi'), PER_COPY_SPLITS: false })); // splits controlled per test
 
 const entry = (pinId: string, status: CollectionEntry['status'], quantity = 1): CollectionEntry =>
   ({ pinId, status, quantity, notes: 'kept', dateAdded: '2026-01-01T00:00:00Z' });

@@ -19,7 +19,7 @@ const require = createRequire(path.join(root, "scripts/package.json"));
 const { PGlite } = await import(require.resolve("@electric-sql/pglite"));
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const migration = read("supabase/migrations/119_per_copy_inventory_expand.sql");
-const deferred = read("supabase/verify/DEFERRED_119_allow_split_rows.sql");
+const deferred = read("supabase/migrations/131_allow_split_rows.sql"); // the deferred step, now migration 131
 
 const A = "a1111111-1111-4111-8111-111111111111";
 const B = "b2222222-2222-4222-8222-222222222222";
@@ -210,11 +210,18 @@ check("location kept on Owned + ISO", (await db.query(`select count(*)::int as n
 await legacy(A, 4, "wanted");
 check("location cleared by an old build's 'wanted'", (await db.query(`select count(*)::int as n from public.user_pin_locations where pin_id = '${pin(4)}'`)).rows[0].n === 0);
 
-// ── Deferred step: allow split rows (only after #1092 step 2) ────────────────
+// ── Migration 131: allow split rows (only after 122 and minimum level 2) ────
 try { await db.exec(deferred); check("deferred step refuses while the 006 read policy exists", false); }
 catch (e) { check("deferred step refuses while the 006 read policy exists", /not applied yet/.test(e.message), e.message); await db.exec("rollback"); }
-await db.exec(`drop policy "user_pins_for_trade_read" on public.user_pins`); // #1092 step 2
+await db.exec(`drop policy "user_pins_for_trade_read" on public.user_pins`); // #1092 step 2 (migration 122)
+await db.exec(`create table public.client_requirements (platform text primary key, min_api_level integer not null default 1);
+  insert into public.client_requirements values ('all', 1)`); // 118 stand-in
+try { await db.exec(deferred); check("131 refuses while the minimum API level is below 2", false); }
+catch (e) { check("131 refuses while the minimum API level is below 2", /minimum API level is below 2/.test(e.message), e.message); }
+await db.exec(`update public.client_requirements set min_api_level = 2 where platform = 'all'`);
 await db.exec(deferred);
+await db.exec(deferred); // re-run is safe
+check("131 drops the no-split CHECK", (await db.query(`select count(*)::int as n from pg_constraint where conname = 'user_pins_no_split_yet'`)).rows[0].n === 0);
 await holding(A, 30, 3, 1, false);
 check("after deferred step: keep 2, trade 1", same(await row(A, 30), { t: 3, f: 1, status: "for_trade", quantity: 3 }));
 await legacy(A, 30, "for_trade", 2);

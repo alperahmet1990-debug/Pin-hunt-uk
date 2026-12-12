@@ -65,7 +65,7 @@ interface CollectionContextValue {
   /**
    * Sets how many of a held pin's copies are For Trade (0..copies); the rest
    * are kept. Taking copies For Trade takes the pin off the ISO. While
-   * splits are off (PER_COPY_SPLITS) any count above 0 means all copies.
+   * splits are off (PER_COPY_SPLITS, on from API level 3) any count above 0 means all copies.
    */
   setForTrade: (pinId: string, forTrade: number) => void;
   /**

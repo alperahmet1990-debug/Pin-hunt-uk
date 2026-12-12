@@ -1,0 +1,2 @@
+-- Moved: this deferred step of migration 119 is now
+-- supabase/migrations/131_allow_split_rows.sql (#1098 part 2b release).

@@ -64,3 +64,12 @@ jest.mock('expo-notifications', () => {
     __tap: (data) => listeners.forEach((fn) => fn({ notification: { request: { content: { data } } } })),
   };
 });
+// The AI photo consent asks the server which AI services are live (#1174).
+// Tests answer with the full list without a network call, so screens' own
+// fetch mocks see only their requests. utils/__tests__/aiPhotoProviders.test.ts
+// tests the real loader.
+jest.mock('./utils/aiPhotoProviders', () => {
+  const actual = jest.requireActual('./utils/aiPhotoProviders');
+  const { AI_PHOTO_PROVIDER_IDS } = jest.requireActual('./utils/aiPhotoConsent');
+  return { ...actual, loadAiPhotoProviders: jest.fn(() => Promise.resolve([...AI_PHOTO_PROVIDER_IDS])) };
+});

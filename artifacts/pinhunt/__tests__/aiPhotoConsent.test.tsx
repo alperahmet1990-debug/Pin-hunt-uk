@@ -5,7 +5,8 @@ import ScanScreen from '../app/(tabs)/scan';
 import AddPinScreen from '../app/add-pin';
 import ContributeImageScreen from '../app/contribute-image/[pinId]';
 import {
-  AI_PHOTO_CONSENT_COPY, AI_PHOTO_CONSENT_VERSION, aiPhotoConsentKey, hasAiPhotoConsent, saveAiPhotoConsent,
+  AI_PHOTO_CONSENT_COPY, AI_PHOTO_CONSENT_VERSION, AI_PHOTO_PROVIDER_IDS, aiPhotoConsentBody, aiPhotoConsentKey,
+  aiPhotoConsentVersion, hasAiPhotoConsent, saveAiPhotoConsent,
 } from '../utils/aiPhotoConsent';
 import { shootPinCamera } from './helpers/pinCamera';
 
@@ -60,6 +61,7 @@ jest.mock('@/components/KeyboardAwareScrollViewCompat', () => ({ KeyboardAwareSc
 const fetchMock = jest.fn();
 beforeEach(async () => {
   jest.clearAllMocks();
+  jest.requireMock('@/utils/aiPhotoProviders').loadAiPhotoProviders.mockResolvedValue([...AI_PHOTO_PROVIDER_IDS]);
   await AsyncStorage.clear();
   mockUserId = 'u1';
   mockParams = {};
@@ -142,6 +144,38 @@ describe('Scan', () => {
     await pick();
     await sheetShown();
     expect(mockIdentify).not.toHaveBeenCalled();
+  });
+});
+
+describe('providers from the server (#1174)', () => {
+  const load = () => jest.requireMock('@/utils/aiPhotoProviders').loadAiPhotoProviders as jest.Mock;
+  const pick = async () => {
+    await render(<ScanScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose a photo from your library' }));
+  };
+
+  it('names only the services the server has on, and asks again after a full-list permission', async () => {
+    load().mockResolvedValue(['openai', 'google_vision']);
+    await saveAiPhotoConsent('u1'); // agreed when all four were named
+    await pick();
+    await sheetShown();
+    expect(screen.getByText(aiPhotoConsentBody(['openai', 'google_vision']))).toBeTruthy();
+    expect(screen.queryByText(/Vertex/)).toBeNull();
+    expect(screen.queryByText(/Pixian/)).toBeNull();
+    expect(mockIdentify).not.toHaveBeenCalled();
+    await allow();
+    await waitFor(() => expect(mockIdentify).toHaveBeenCalledTimes(1));
+    expect(await AsyncStorage.getItem(aiPhotoConsentKey('u1'))).toBe(aiPhotoConsentVersion(['openai', 'google_vision']));
+    // Same list later: straight through. A different list: asked again.
+    expect(await hasAiPhotoConsent('u1', ['openai', 'google_vision'])).toBe(true);
+    expect(await hasAiPhotoConsent('u1', ['openai'])).toBe(false);
+  });
+
+  it('server unreachable: the loader gives the full list, so every service is named', async () => {
+    load().mockResolvedValue([...AI_PHOTO_PROVIDER_IDS]);
+    await pick();
+    await sheetShown();
+    expect(screen.getByText(AI_PHOTO_CONSENT_COPY.body)).toBeTruthy();
   });
 });
 

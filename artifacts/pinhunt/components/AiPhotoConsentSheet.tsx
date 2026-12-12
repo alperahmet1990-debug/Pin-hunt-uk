@@ -7,15 +7,17 @@ import React from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
-import { AI_PHOTO_CONSENT_COPY as COPY } from '@/utils/aiPhotoConsent';
+import { AI_PHOTO_CONSENT_COPY as COPY, AI_PHOTO_PROVIDER_IDS, aiPhotoConsentBody, type AiPhotoProviderId } from '@/utils/aiPhotoConsent';
 
 interface Props {
   visible: boolean;
+  /** The services named (#1174); defaults to the full list. */
+  providers?: readonly AiPhotoProviderId[];
   onAllow: () => void;
   onDecline: () => void;
 }
 
-export function AiPhotoConsentSheet({ visible, onAllow, onDecline }: Props) {
+export function AiPhotoConsentSheet({ visible, providers = AI_PHOTO_PROVIDER_IDS, onAllow, onDecline }: Props) {
   const colors = useColors();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDecline} statusBarTranslucent>
@@ -30,7 +32,7 @@ export function AiPhotoConsentSheet({ visible, onAllow, onDecline }: Props) {
               <Feather name="shield" size={24} color={colors.homeCoralDeep} />
             </View>
             <Text accessibilityRole="header" style={[styles.title, { color: colors.homeInk }]}>{COPY.title}</Text>
-            <Text style={[styles.body, { color: colors.homeInk }]}>{COPY.body}</Text>
+            <Text style={[styles.body, { color: colors.homeInk }]}>{aiPhotoConsentBody(providers)}</Text>
             <Text style={[styles.body, { color: colors.homeMuted }]}>{COPY.storage}</Text>
             <TouchableOpacity
               onPress={onAllow}

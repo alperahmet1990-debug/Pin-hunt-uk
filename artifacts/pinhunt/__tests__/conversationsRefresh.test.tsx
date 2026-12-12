@@ -23,6 +23,7 @@ jest.mock('expo-router', () => {
 jest.mock('@/hooks/useCommunity', () => ({ useCommunity: () => ({ repo: mockRepo, userId: 'u1' }) }));
 jest.mock('@/context/BlockedUsersContext', () => ({ useBlockedUsers: () => ({ blockedIds: new Set<string>() }) }));
 jest.mock('@/context/UnreadMessagesContext', () => ({ useUnreadMessages: () => ({ unreadByConversation: mockUnread }) }));
+jest.mock('@/context/ProfileContext', () => ({ useProfile: () => ({ profile: { allowMessages: true } }) }));
 
 const conv = (id: string, body: string) => ({
   id, participantAId: 'u1', participantBId: 'u2', createdAt: '2026-11-01T10:00:00Z',

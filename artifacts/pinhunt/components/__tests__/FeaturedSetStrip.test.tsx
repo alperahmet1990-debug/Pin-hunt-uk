@@ -16,9 +16,9 @@ jest.mock('@/components/NewPinsStrip', () => {
   return { NewPinsStrip: () => <Text>Newest pins fallback</Text> };
 });
 
-import { FeaturedSetStrip, HOME_FEATURED_SET } from '../FeaturedSetStrip';
+import { FeaturedSetStrip, HOME_FEATURED_SET, setNameSpellings } from '../FeaturedSetStrip';
 
-const SET = 'The Muppet Show Selfridges Exclusive';
+const SET = 'The Muppets Collection - Selfridges';
 const muppet = (id: string, title: string, imageUrl?: string) => ({ id, title, collection: SET, brand: 'Disney Store', imageUrl });
 
 describe('FeaturedSetStrip (Home featured set)', () => {
@@ -33,13 +33,33 @@ describe('FeaturedSetStrip (Home featured set)', () => {
     ];
   });
 
-  it('features the Selfridges Muppet Show set', () => {
+  it('features the Selfridges Muppets set, named as on its pin pages', () => {
     expect(HOME_FEATURED_SET).toBe(SET);
+  });
+
+  it('tries the name with each kind of dash', () => {
+    expect(setNameSpellings(SET)).toEqual([
+      'The Muppets Collection - Selfridges',
+      'The Muppets Collection \u2013 Selfridges',
+      'The Muppets Collection \u2014 Selfridges',
+    ]);
+    expect(setNameSpellings('Classics')).toEqual(['Classics']);
+  });
+
+  it('shows the set when the catalogue spells it with an en dash, under that spelling', async () => {
+    const EN = 'The Muppets Collection \u2013 Selfridges';
+    mockPins = [{ id: 'PHUK-00000301', title: 'Fozzie Bear - Yellow', collection: EN, imageUrl: 'https://x/f.png' }];
+    await render(<FeaturedSetStrip />);
+    expect(mockEnsure).toHaveBeenCalledWith(setNameSpellings(SET));
+    expect(screen.getByText('Fozzie Bear - Yellow')).toBeTruthy();
+    expect(screen.getByText(EN)).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByLabelText(`See all of ${EN}`)); });
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/set/[collection]', params: { collection: EN } });
   });
 
   it('loads the set and shows only its pins, under the set name', async () => {
     await render(<FeaturedSetStrip />);
-    expect(mockEnsure).toHaveBeenCalledWith([SET]);
+    expect(mockEnsure).toHaveBeenCalledWith(setNameSpellings(SET));
     expect(screen.getByTestId('home-featured-set')).toBeTruthy();
     expect(screen.getByText(SET)).toBeTruthy();
     expect(screen.getByText('Kermit')).toBeTruthy();

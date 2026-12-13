@@ -312,6 +312,14 @@ describe("admin review queue: seller photos are eBay pipeline photos for pins wi
     expect(summary.body.lanes.find((l: { key: string }) => l.key === "seller_matches").count).toBe(3);
   });
 
+  it("an item linked from several seller photos is listed once", async () => {
+    const w = queueWorld();
+    (w.seller_photos as Record<string, unknown>[]).push({ id: "sp-dup", bulk_item_id: "ebay-no-photo" });
+    state.db = createReviewDb(w);
+    const res = await get("/api/admin/review/seller_matches", "creator-token");
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["b-1", "ebay-no-match", "ebay-no-photo"]);
+  });
+
   it("the batch grid follows the same rule", async () => {
     state.db = createReviewDb(queueWorld());
     const res = await get("/api/admin/review/seller_matches/confident", "creator-token");

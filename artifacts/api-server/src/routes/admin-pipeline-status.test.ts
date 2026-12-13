@@ -35,8 +35,8 @@ function world() {
       { id: USER, is_admin: false, is_app_creator: false },
     ],
     seller_photos: [
-      { id: "p1", created_at: hoursAgo(3), updated_at: hoursAgo(3), error: null },
-      { id: "p2", created_at: hoursAgo(5), updated_at: hoursAgo(5), error: null },
+      { id: "p1", created_at: hoursAgo(3), updated_at: hoursAgo(3), error: null, bulk_item_id: "b-1" },
+      { id: "p2", created_at: hoursAgo(5), updated_at: hoursAgo(5), error: null, bulk_item_id: "b-2" },
       { id: "p3", created_at: hoursAgo(80), updated_at: hoursAgo(2), error: "download failed" },
       { id: "p4", created_at: hoursAgo(90), updated_at: hoursAgo(90), error: null },
     ],
@@ -102,7 +102,8 @@ describe("GET /api/admin/pipeline/status", () => {
     const res = await get("creator-token");
     expect(res.status).toBe(200);
     expect(res.body.sellerNightly).toBeNull();
-    expect(res.body.matchesWaiting).toBe(2);
+    // The seller queue reads seller_photos too, so it is left out as well.
+    expect(res.body.matchesWaiting).toBeNull();
     expect(res.body.pinAndPop).not.toBeNull();
   });
 });

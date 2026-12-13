@@ -22,8 +22,16 @@ import { Button } from '@/components/ui/Button';
 import { NewPinTile, useOpenNewPin } from '@/components/NewPinTile';
 import { NewPinsStrip } from '@/components/NewPinsStrip';
 
-/** The catalogue set shown on Home: its exact pins.collection name. */
-export const HOME_FEATURED_SET = 'The Muppet Show Selfridges Exclusive';
+/** The catalogue set shown on Home: its pins.collection name, as on the pin page. */
+export const HOME_FEATURED_SET = 'The Muppets Collection - Selfridges';
+
+/**
+ * The name as typed plus its dash spellings (-, – and —): a set name is
+ * matched exactly, and a pin page doesn't show which dash the catalogue uses.
+ */
+export function setNameSpellings(name: string): string[] {
+  return [...new Set([name, ...['-', '\u2013', '\u2014'].map(d => name.replace(/\s[-\u2013\u2014]\s/g, ` ${d} `))])];
+}
 
 const STRIP_SIZE = 12;
 
@@ -35,20 +43,24 @@ export function FeaturedSetStrip({ setName = HOME_FEATURED_SET }: { setName?: st
   const open = useOpenNewPin(canContribute);
   const [settled, setSettled] = useState(false);
 
+  const spellings = useMemo(() => setNameSpellings(setName), [setName]);
+
   useEffect(() => {
     let cancelled = false;
-    ensureCollections([setName])
+    ensureCollections(spellings)
       .catch(() => {})
       .finally(() => { if (!cancelled) setSettled(true); });
     return () => { cancelled = true; };
-  }, [ensureCollections, setName]);
+  }, [ensureCollections, spellings]);
 
+  // The spelling the catalogue actually uses: the first one with pins.
+  const shownName = useMemo(() => spellings.find(n => pins.some(p => p.collection === n)) ?? setName, [spellings, pins, setName]);
   const rows = useMemo<CatalogueBrowsePin[]>(
     () => pins
-      .filter(p => p.collection === setName)
+      .filter(p => p.collection === shownName)
       .slice(0, STRIP_SIZE)
       .map(p => ({ id: p.id, title: p.title, setName: p.collection, brand: p.brand, imageUrl: p.imageUrl })),
-    [pins, setName],
+    [pins, shownName],
   );
 
   if (rows.length === 0) return settled ? <NewPinsStrip /> : null;
@@ -57,14 +69,14 @@ export function FeaturedSetStrip({ setName = HOME_FEATURED_SET }: { setName?: st
     <View testID="home-featured-set" style={styles.section}>
       <View style={styles.head}>
         <View style={styles.flex}>
-          <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, { color: colors.homeInk }]}>{setName}</Text>
+          <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, { color: colors.homeInk }]}>{shownName}</Text>
           <Text style={[styles.sub, { color: colors.homeMuted }]} numberOfLines={1}>Featured set</Text>
         </View>
         <Button
           variant="text"
           label="See all"
-          accessibilityLabel={`See all of ${setName}`}
-          onPress={() => router.push({ pathname: '/set/[collection]', params: { collection: setName } })}
+          accessibilityLabel={`See all of ${shownName}`}
+          onPress={() => router.push({ pathname: '/set/[collection]', params: { collection: shownName } })}
           style={styles.seeAll}
         />
       </View>

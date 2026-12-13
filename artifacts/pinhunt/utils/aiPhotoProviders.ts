@@ -16,14 +16,12 @@ export const PROVIDERS_TIMEOUT_MS = 4_000;
 let cached: Promise<AiPhotoProviderId[]> | null = null;
 
 async function fetchProviders(): Promise<AiPhotoProviderId[] | null> {
-  const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = setTimeout(() => controller?.abort(), PROVIDERS_TIMEOUT_MS);
+  // One timeout: aborting rejects the fetch, which falls back below.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PROVIDERS_TIMEOUT_MS);
   try {
-    const res = await Promise.race([
-      fetch(`${API_BASE}/ai-photo-providers`, controller ? { signal: controller.signal } : undefined),
-      new Promise<null>(resolve => setTimeout(() => resolve(null), PROVIDERS_TIMEOUT_MS)),
-    ]);
-    if (!res || !res.ok) return null;
+    const res = await fetch(`${API_BASE}/ai-photo-providers`, { signal: ctrl.signal });
+    if (!res.ok) return null;
     const body = (await res.json()) as { providers?: unknown };
     if (!Array.isArray(body?.providers)) return null;
     return normalizeAiPhotoProviders(body.providers);

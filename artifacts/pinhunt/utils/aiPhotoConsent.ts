@@ -17,7 +17,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
  */
 export const AI_PHOTO_CONSENT_VERSION = '2026-11-28';
 
-/** Stable ids from GET /ai-photo-providers, in the order the sheet names them. */
+/**
+ * Stable ids from GET /ai-photo-providers, in the order the sheet names them.
+ * Keep in sync with AI_PHOTO_PROVIDER_IDS in
+ * artifacts/api-server/src/services/aiPhotoProviders.ts (no shared lib holds it).
+ */
 export const AI_PHOTO_PROVIDER_IDS = ['openai', 'google_vision', 'google_vertex_ai', 'pixian'] as const;
 export type AiPhotoProviderId = (typeof AI_PHOTO_PROVIDER_IDS)[number];
 

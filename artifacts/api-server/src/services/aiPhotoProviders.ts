@@ -24,7 +24,11 @@
 import { pictureIndexConfigured } from "./pictureIndex/vertex";
 import { collectorEnabled } from "./boardScan/collectorLimits";
 
-/** Display order in the consent; also the full list the app falls back to. */
+/**
+ * Display order in the consent; also the full list the app falls back to.
+ * Keep in sync with AI_PHOTO_PROVIDER_IDS in
+ * artifacts/pinhunt/utils/aiPhotoConsent.ts (no shared lib holds it).
+ */
 export const AI_PHOTO_PROVIDER_IDS = ["openai", "google_vision", "google_vertex_ai", "pixian"] as const;
 export type AiPhotoProviderId = (typeof AI_PHOTO_PROVIDER_IDS)[number];
 

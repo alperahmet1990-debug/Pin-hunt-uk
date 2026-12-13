@@ -4,7 +4,7 @@ import {
 } from '../aiPhotoConsent';
 
 // The real loader (jest.setup.js mocks it for every other test).
-const { loadAiPhotoProviders, resetAiPhotoProvidersCache } = jest.requireActual('../aiPhotoProviders') as typeof import('../aiPhotoProviders');
+const { loadAiPhotoProviders, resetAiPhotoProvidersCache, PROVIDERS_TIMEOUT_MS } = jest.requireActual('../aiPhotoProviders') as typeof import('../aiPhotoProviders');
 
 const ALL = [...AI_PHOTO_PROVIDER_IDS];
 
@@ -75,13 +75,35 @@ describe('loadAiPhotoProviders', () => {
     expect(await loadAiPhotoProviders()).toEqual(ALL);
   });
 
-  it('falls back to the full list when the server takes too long', async () => {
+  it('aborts the request after the timeout and falls back to the full list', async () => {
     jest.useFakeTimers();
     try {
-      fetchMock.mockReturnValueOnce(new Promise(() => {}));
+      let signal: AbortSignal | undefined;
+      // Like a real fetch: never answers, rejects only when aborted.
+      fetchMock.mockImplementationOnce((_url: string, init?: { signal?: AbortSignal }) => {
+        signal = init?.signal;
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      });
       const pending = loadAiPhotoProviders();
-      jest.advanceTimersByTime(5_000);
+      expect(signal?.aborted).toBe(false);
+      jest.advanceTimersByTime(PROVIDERS_TIMEOUT_MS - 1);
+      expect(signal?.aborted).toBe(false);
+      jest.advanceTimersByTime(1);
+      expect(signal?.aborted).toBe(true);
       expect(await pending).toEqual(ALL);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('clears the timeout once the server answers', async () => {
+    jest.useFakeTimers();
+    try {
+      answer({ providers: ['openai'] });
+      expect(await loadAiPhotoProviders()).toEqual(['openai']);
+      expect(jest.getTimerCount()).toBe(0);
     } finally {
       jest.useRealTimers();
     }

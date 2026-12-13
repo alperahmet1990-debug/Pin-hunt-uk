@@ -25,7 +25,8 @@ export function useOpenNewPin(canContribute: boolean) {
   };
 }
 
-export function NewPinTile({ pin, size, onPress }: { pin: CatalogueBrowsePin; size: number; onPress: () => void }) {
+/** showSet: false drops the set line, for a row that is all one set (FeaturedSetStrip). */
+export function NewPinTile({ pin, size, onPress, showSet = true }: { pin: CatalogueBrowsePin; size: number; onPress: () => void; showSet?: boolean }) {
   const colors = useColors();
   const hasPhoto = Boolean(pin.imageUrl);
   return (
@@ -50,7 +51,7 @@ export function NewPinTile({ pin, size, onPress }: { pin: CatalogueBrowsePin; si
         </View>
       )}
       <Text numberOfLines={2} maxFontSizeMultiplier={fontScale.dense} style={[styles.pinTitle, { color: colors.homeInk }]}>{pin.title}</Text>
-      <Text numberOfLines={1} maxFontSizeMultiplier={fontScale.dense} style={[styles.pinSet, { color: colors.homeMuted }]}>{pin.setName}</Text>
+      {showSet && <Text numberOfLines={1} maxFontSizeMultiplier={fontScale.dense} style={[styles.pinSet, { color: colors.homeMuted }]}>{pin.setName}</Text>}
     </TouchableOpacity>
   );
 }

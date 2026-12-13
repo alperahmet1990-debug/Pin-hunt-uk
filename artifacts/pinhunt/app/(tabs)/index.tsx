@@ -6,7 +6,9 @@
  * pin and Submit a new pin side by side; one slim "needs you" line when
  * something is waiting; two compact upcoming events; and "New in the
  * catalogue" (NewPinsStrip): the newest catalogue pins, for everyone, with
- * "Add photo" on those without one (#917).
+ * "Add photo" on those without one (#917). That row now shows one featured
+ * set the maintainer picks (FeaturedSetStrip), and falls back to the newest
+ * pins when the set has none.
  *
  * Removed from Home with the maintainer's approval (#604): Recently added,
  * the Find Trades tile, Continue Collecting, the large Events
@@ -26,7 +28,7 @@ import { useColors } from '@/hooks/useColors';
 import { fontScale } from '@/constants/theme';
 import { useCollection } from '@/context/CollectionContext';
 import { AddPinsWelcomeSheet } from '@/components/AddPinsWelcomeSheet';
-import { NewPinsStrip } from '@/components/NewPinsStrip';
+import { FeaturedSetStrip } from '@/components/FeaturedSetStrip';
 import { useProfile } from '@/context/ProfileContext';
 import { useUnreadMessages } from '@/context/UnreadMessagesContext';
 import { useTradesWaiting } from '@/hooks/useTradesWaiting';
@@ -244,7 +246,7 @@ export default function HomeScreen() {
         )}
       </View>
 
-      <NewPinsStrip />
+      <FeaturedSetStrip />
     </ScrollView>
     <AddPinsWelcomeSheet />
   </View>;

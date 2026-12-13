@@ -58,6 +58,8 @@ function world() {
       { id: "b-2", batch_id: "batch-1", status: "published", original_path: "batch-1/b.jpg", created_at: at(2) },
     ],
     bulk_image_batches: [{ id: "batch-1", title: "Dream499 Nov", supplier_name: "Dream499" }],
+    // Items the eBay seller pipeline pulled through the API.
+    seller_photos: [{ id: "sp-1", bulk_item_id: "b-1" }, { id: "sp-2", bulk_item_id: "b-2" }],
     pin_images: [
       { id: "img-1", pin_id: "pin-2", image_url: "user/x.jpg", uploaded_by: USER, status: "pending", source: null, created_at: at(4) },
       { id: "img-2", pin_id: "pin-1", image_url: "board/y.jpg", uploaded_by: CREATOR, status: "pending", source: "pinhunt_board_scan", created_at: at(5) },
@@ -279,6 +281,54 @@ describe("admin review queue: cards", () => {
   });
 });
 
+describe("admin review queue: seller photos are eBay pipeline photos for pins without a photo", () => {
+  const item = (id: string, pinhuntId: string | null, over: Record<string, unknown> = {}) => ({
+    id, batch_id: "batch-1", status: "suggested", original_path: `batch-1/${id}.jpg`, match_band: "confident", match_verified: true,
+    candidates: pinhuntId ? [{ pinhuntId, title: "x", confidence: 0.96 }] : [], top_confidence: 0.96, description: { pinCount: 1 },
+    matched_pinhunt_id: null, created_at: at(20), ...over,
+  });
+
+  function queueWorld() {
+    const w = world();
+    (w.bulk_image_items as Record<string, unknown>[]).push(
+      item("ebay-no-photo", "PHUK-1"),
+      item("ebay-has-photo", "PHUK-2"),
+      item("ebay-matched-has-photo", "PHUK-1", { matched_pinhunt_id: "PHUK-2", status: "flagged" }),
+      item("ebay-no-match", null, { status: "unmatched" }),
+      item("hand-upload", "PHUK-1"),
+    );
+    (w.seller_photos as Record<string, unknown>[]).push(
+      ...["ebay-no-photo", "ebay-has-photo", "ebay-matched-has-photo", "ebay-no-match"].map((id) => ({ id: `sp-${id}`, bulk_item_id: id })),
+    );
+    return w;
+  }
+
+  it("lists only eBay photos whose pin has no photo yet, and unmatched ones", async () => {
+    state.db = createReviewDb(queueWorld());
+    const res = await get("/api/admin/review/seller_matches", "creator-token");
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["b-1", "ebay-no-match", "ebay-no-photo"]);
+    expect(res.body.total).toBe(3);
+    const summary = await get("/api/admin/review/summary", "creator-token");
+    expect(summary.body.lanes.find((l: { key: string }) => l.key === "seller_matches").count).toBe(3);
+  });
+
+  it("the batch grid follows the same rule", async () => {
+    state.db = createReviewDb(queueWorld());
+    const res = await get("/api/admin/review/seller_matches/confident", "creator-token");
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["ebay-no-photo"]);
+  });
+
+  it("pages through the whole queue", async () => {
+    const w = world();
+    const many = Array.from({ length: 1203 }, (_, i) => item(`e-${String(i).padStart(4, "0")}`, "PHUK-1"));
+    (w.bulk_image_items as Record<string, unknown>[]).push(...many);
+    (w.seller_photos as Record<string, unknown>[]).push(...many.map((m) => ({ id: `sp-${m.id}`, bulk_item_id: m.id })));
+    state.db = createReviewDb(w);
+    const summary = await get("/api/admin/review/summary", "creator-token");
+    expect(summary.body.lanes.find((l: { key: string }) => l.key === "seller_matches").count).toBe(1204);
+  });
+});
+
 describe("admin review queue: confident matches for a batch (#928)", () => {
   const conf = (id: string, over: Record<string, unknown> = {}) => ({
     id, batch_id: "batch-1", status: "suggested", original_path: `batch-1/${id}.jpg`, match_band: "confident", match_verified: true,
@@ -299,6 +349,9 @@ describe("admin review queue: confident matches for a batch (#928)", () => {
       conf("group", { description: { pinCount: 3 } }),
       conf("flagged", { status: "flagged" }),
       conf("no-top", { candidates: [] }),
+    );
+    (w.seller_photos as Record<string, unknown>[]).push(
+      ...(w.bulk_image_items as Array<{ id: string }>).map((i) => ({ id: `sp-${i.id}`, bulk_item_id: i.id })),
     );
     state.db = createReviewDb(w);
     const res = await get("/api/admin/review/seller_matches/confident", "creator-token");

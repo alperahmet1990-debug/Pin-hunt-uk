@@ -224,7 +224,7 @@ export const LANE_SPECS: Record<LaneKey, LaneSpec> = {
 
   seller_matches: {
     noun: 'Seller photo',
-    blurb: 'Bulk Image Matcher',
+    blurb: 'eBay sellers, pins without a photo',
     urgent: false,
     approve: {
       label: 'Approve',

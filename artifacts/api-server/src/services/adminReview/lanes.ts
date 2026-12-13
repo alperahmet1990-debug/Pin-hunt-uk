@@ -299,7 +299,7 @@ const tradeProblems: Lane = {
   },
 };
 
-// ─── 3. Seller photo matches (Bulk Image Matcher) ───────────────────────────
+// ─── 3. Seller photo matches (eBay seller pipeline) ─────────────────────────
 
 const AWAITING_MATCH_REVIEW = ["suggested", "unmatched", "flagged"];
 const BULK_BUCKET = "bulk-image-matcher";
@@ -346,30 +346,61 @@ export function sellerConfident(r: Row): boolean {
   return r.status === "suggested" && r.match_band === "confident" && r.match_verified === true && !!top && pinCount <= 1;
 }
 
+/** Rows per read while gathering the seller queue; ids per `in()` lookup. */
+export const SELLER_READ_PAGE = 500;
+const IN_CHUNK = 200;
+
+async function chunked<T>(ids: string[], run: (part: string[]) => Promise<T[]>): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += IN_CHUNK) out.push(...await run(ids.slice(i, i + IN_CHUNK)));
+  return out;
+}
+
+/**
+ * The seller photo queue, oldest first. Only photos the eBay seller
+ * pipeline pulled through the API (a seller_photos row links to the item):
+ * photos uploaded by hand into a Bulk Image Matcher batch are reviewed in
+ * that batch instead. And only photos whose pin has no catalogue photo yet:
+ * a pin that already has one doesn't need a seller photo. Photos with no
+ * match yet stay, so they can still be matched with Different pin.
+ * Nothing is changed or rejected: the rest stay in their batches.
+ */
+export async function sellerQueue(db: SupabaseClient, status: readonly string[] = AWAITING_MATCH_REVIEW): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let from = 0; ; from += SELLER_READ_PAGE) {
+    const page = check<Row[]>(await db.from("bulk_image_items").select(SELLER_COLUMNS)
+      .in("status", [...status])
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + SELLER_READ_PAGE - 1)) ?? [];
+    rows.push(...page);
+    if (page.length < SELLER_READ_PAGE) break;
+  }
+  if (!rows.length) return rows;
+  const links = await chunked(rows.map((r) => String(r.id)), async (part) =>
+    check<Row[]>(await db.from("seller_photos").select("bulk_item_id").in("bulk_item_id", part)) ?? []);
+  const fromEbay = new Set(links.map((l) => String(l.bulk_item_id)));
+  const ebay = rows.filter((r) => fromEbay.has(String(r.id)));
+  const topId = (r: Row) => str(r.matched_pinhunt_id) ?? (Array.isArray(r.candidates) ? str((r.candidates[0] as Row)?.pinhuntId) : null);
+  const pinIds = [...new Set(ebay.map(topId).filter((i): i is string => !!i))];
+  const pins = await chunked(pinIds, async (part) =>
+    check<Row[]>(await db.from("pins").select("pinhunt_id, image_url").in("pinhunt_id", part)) ?? []);
+  const hasPhoto = new Set(pins.filter((p) => str(p.image_url)).map((p) => String(p.pinhunt_id)));
+  return ebay.filter((r) => { const id = topId(r); return !id || !hasPhoto.has(id); });
+}
+
 const sellerMatches: Lane = {
   key: "seller_matches",
   label: "Seller photo matches",
   creatorOnly: true,
   enabled: (env) => env.BULK_IMAGE_MATCHER_ENABLED === "true",
-  count: (db) => headCount(db.from("bulk_image_items").select("id", { count: "exact", head: true }).in("status", AWAITING_MATCH_REVIEW)),
+  count: async (db) => (await sellerQueue(db)).length,
   list: async (db, offset, limit) => {
-    const res = await db.from("bulk_image_items")
-      .select(SELLER_COLUMNS, { count: "exact" })
-      .in("status", AWAITING_MATCH_REVIEW)
-      .order("created_at", { ascending: true })
-      .order("id", { ascending: true })
-      .range(offset, offset + limit - 1);
-    const rows = check<Row[]>(res) ?? [];
-    return { total: res.count ?? rows.length, items: await sellerCards(db, rows) };
+    const rows = await sellerQueue(db);
+    return { total: rows.length, items: await sellerCards(db, rows.slice(offset, offset + limit)) };
   },
   confident: async (db, limit) => {
-    const res = await db.from("bulk_image_items")
-      .select(SELLER_COLUMNS)
-      .eq("status", "suggested").eq("match_band", "confident").eq("match_verified", true)
-      .order("created_at", { ascending: true })
-      .order("id", { ascending: true })
-      .limit(limit * 4);
-    const rows = (check<Row[]>(res) ?? []).filter(sellerConfident).slice(0, limit);
+    const rows = (await sellerQueue(db, ["suggested"])).filter(sellerConfident).slice(0, limit);
     return sellerCards(db, rows);
   },
 };

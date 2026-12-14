@@ -44,7 +44,7 @@ beforeEach(async () => {
   resetMyPinPriceCacheForTests();
   resetPriceCurrencyForTests();
   mine = [];
-  community = { pinId: 'p1', currency: 'GBP', collectorCount: 2, median: 11, low: 10, high: 12, entries: [10, 12], step: 'early' };
+  community = { pinId: 'p1', currency: 'GBP', collectorCount: 3, median: 11, low: 11, high: 11, step: 'confident' };
   mockService = makeService();
 });
 

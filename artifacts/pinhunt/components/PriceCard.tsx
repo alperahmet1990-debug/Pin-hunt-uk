@@ -161,6 +161,10 @@ export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, y
   const currencies: PriceCurrency[] = home === 'US' ? ['USD', 'GBP'] : ['GBP', 'USD'];
   const byCurrency = { GBP: gbp.status === 'ready' ? gbp.price : null, USD: usd.status === 'ready' ? usd.price : null };
   const communityRows = currencies.map(c => byCurrency[c]).filter((p): p is CommunityPrice => !!p);
+  // Both currencies answered and neither has a figure: say when one appears
+  // (126: 3 collectors other than the viewer). Not while loading or when the
+  // feature is off.
+  const communityBelowThreshold = gbp.status === 'ready' && usd.status === 'ready' && communityRows.length === 0;
 
   const hasSold = soldRows.length > 0 || soldPending;
   const hasPersonal = !!personal && Number.isFinite(personal.amount) && personal.amount > 0;
@@ -284,6 +288,11 @@ export function PriceCard({ pinId, catalogueEstimateGBP, canPrice, onAddPrice, y
         {catalogueEstimateGBP != null && !nothing && (
           <Text style={[styles.note, { color: colors.homeMuted }]}>
             PinHunt catalogue estimate: {money(catalogueEstimateGBP, 'GBP')}
+          </Text>
+        )}
+        {communityBelowThreshold && (
+          <Text testID="community-threshold-note" style={[styles.note, { color: colors.homeMuted }]}>
+            A community price shows once 3 other collectors have priced this pin.
           </Text>
         )}
         {yourPrice}

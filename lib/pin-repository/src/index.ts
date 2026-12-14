@@ -166,6 +166,7 @@ export type {
 export {
   clearMyPinPrice,
   COMMUNITY_PRICE_BATCH,
+  COMMUNITY_PRICE_MIN_COLLECTORS,
   getCommunityPrice,
   getCommunityPrices,
   getMyCommunityPriceSetting,

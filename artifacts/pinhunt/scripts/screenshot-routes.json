@@ -167,6 +167,16 @@
     "path": "/pin/dp-001"
   },
   {
+    "name": "pin-community-below-threshold",
+    "path": "/pin/dp-002",
+    "scrollTo": "PRICES"
+  },
+  {
+    "name": "pin-community-three-collectors",
+    "path": "/pin/dp-010",
+    "scrollTo": "PRICES"
+  },
+  {
     "name": "pin-sold-priced",
     "path": "/pin/dp-001",
     "api": {

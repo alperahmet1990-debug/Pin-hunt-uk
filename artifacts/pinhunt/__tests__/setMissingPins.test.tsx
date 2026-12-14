@@ -43,6 +43,7 @@ jest.mock('@/context/CollectionContext', () => ({
 jest.mock('@/context/PinCatalogueContext', () => ({
   usePinCatalogue: () => ({ pins: mockPins, loading: false, repository: null, ensureCollections: mockEnsure }),
 }));
+jest.mock('@/context/ProfileContext', () => ({ useProfile: () => ({ profile: null }) }));
 
 const inv = (pinId: string, traderId: string) => ({ pinId, title: pinId, traderId, traderUsername: traderId });
 

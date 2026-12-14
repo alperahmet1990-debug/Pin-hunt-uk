@@ -76,7 +76,8 @@ export const DEMO_PROFILE: Profile = {
   bio: 'Screenshot demo account (mock data only).',
   internationalTradingEnabled: false,
   allowTradeRequests: true,
-  allowMessages: true,
+  // `?demo_messages=off`: a new account's default (#1164), for screenshots.
+  allowMessages: demoQueryParam('demo_messages') !== 'off',
   profileVisibility: 'public',
   isAdmin: isDemoAdmin,
   createdAt: EPOCH,

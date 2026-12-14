@@ -26,6 +26,8 @@ import type { Conversation } from '@workspace/pin-repository';
 import { formatDate, type HomeMarket } from '@/utils/format';
 import { useNow } from '@/hooks/useNow';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
+import { useProfile } from '@/context/ProfileContext';
+import { MessagesOffNote } from '@/components/MessagesOffNote';
 
 function timeAgo(iso: string, market: HomeMarket, now: number): string {
   const diff = now - new Date(iso).getTime();
@@ -101,6 +103,7 @@ export default function ConversationsScreen() {
   const insets  = useSafeAreaInsets();
   const router  = useRouter();
   const { repo, userId } = useCommunity();
+  const { profile } = useProfile();
   const { unreadByConversation } = useUnreadMessages();
 
   const [allConvs,   setConvs]      = useState<Conversation[]>([]);
@@ -152,6 +155,9 @@ export default function ConversationsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.homeCoral} />
         }
       >
+        {profile && !profile.allowMessages && (
+          <MessagesOffNote body="Other collectors can't start a chat with you. Your chats and trades carry on." />
+        )}
         {loading ? (
           <View style={styles.center}>
             <ActivityIndicator color={colors.homeCoral} />

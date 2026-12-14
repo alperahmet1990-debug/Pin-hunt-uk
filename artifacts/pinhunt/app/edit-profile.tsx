@@ -118,14 +118,19 @@ export default function EditProfileScreen() {
   // Scroll-to-section support (e.g. Profile tab location banner → "location")
   const scrollRef = useRef<ScrollView>(null);
   const locationSectionY = useRef<number | null>(null);
+  // Messages → "Turn on messages" opens Trading Preferences (#1164).
+  const tradingSectionY = useRef<number | null>(null);
   const didAutoScroll = useRef(false);
 
   const maybeScrollToSection = useCallback(() => {
-    if (section === 'location' && !didAutoScroll.current && locationSectionY.current != null) {
+    const y = section === 'location' ? locationSectionY.current
+      : section === 'messages' ? tradingSectionY.current
+      : null;
+    if (y != null && !didAutoScroll.current) {
       didAutoScroll.current = true;
       // Small delay so layout settles before scrolling
       setTimeout(() => {
-        scrollRef.current?.scrollTo({ y: Math.max(locationSectionY.current! - 12, 0), animated: true });
+        scrollRef.current?.scrollTo({ y: Math.max(y - 12, 0), animated: true });
       }, 250);
     }
   }, [section]);
@@ -496,7 +501,14 @@ export default function EditProfileScreen() {
           </Field>
 
           {/* Trading Preferences */}
-          <SectionHeader title="Trading Preferences" />
+          <View
+            onLayout={(e) => {
+              tradingSectionY.current = e.nativeEvent.layout.y;
+              maybeScrollToSection();
+            }}
+          >
+            <SectionHeader title="Trading Preferences" />
+          </View>
 
           <View style={[styles.card, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]}>
             {FEATURES.internationalTrading && (
@@ -519,7 +531,7 @@ export default function EditProfileScreen() {
             <View style={[styles.divider, { backgroundColor: colors.homeLine }]} />
             <ToggleRow
               label="Allow Messages"
-              description="Let collectors start new chats with you. Existing chats carry on."
+              description="Let collectors start new chats with you. Off for new accounts. Existing chats and trades carry on."
               value={allowMsgs}
               onValueChange={setAllowMsgs}
             />

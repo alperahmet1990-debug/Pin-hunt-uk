@@ -38,6 +38,7 @@ jest.mock('@/hooks/useCommunity', () => ({ useCommunity: () => mockCommunity }))
 jest.mock('@/context/CollectionContext', () => ({
   useCollection: () => ({ collection: { 'PHUK-3': { pinId: 'PHUK-3', status: 'for_trade', quantity: 1 } } }),
 }));
+jest.mock('@/context/ProfileContext', () => ({ useProfile: () => ({ profile: null }) }));
 
 describe('Start conversation from a trade match', () => {
   beforeEach(() => {

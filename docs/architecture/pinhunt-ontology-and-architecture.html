@@ -61,6 +61,8 @@ section.alt .panel{background:var(--bg)}
 section.alt .row{background:var(--bg)}
 .row b{font-weight:800}.row p{margin:0;font-size:15px;color:var(--mut)}
 @media(max-width:700px){.row{grid-template-columns:1fr}}
+.g4{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}.thing p{margin:6px 0 0;font-size:15px}
+summary{cursor:pointer;list-style:none;padding:6px 0}summary::-webkit-details-marker{display:none}summary h2::after{content:" +";color:var(--peri)}details[open] summary h2::after{content:" \2212"}summary:focus-visible{outline:2px solid var(--peri);border-radius:8px}
 ul.pr{padding-left:20px;margin:10px 0 0}ul.pr li{margin:6px 0;max-width:75ch}
 dl.gl{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:8px 18px;margin-top:18px}
 dl.gl dt{font-weight:800}dl.gl dd{margin:0;color:var(--mut)}
@@ -77,67 +79,27 @@ a{color:var(--peri2)}
 <div class="kpi">
 <div><b>~85</b><span>tables in Postgres</span></div>
 <div><b>133</b><span>hand-written migrations</span></div>
-<div><b>8</b><span>data domains</span></div>
+<div><b>8</b><span>core concepts</span></div>
 <div><b>6</b><span>storage buckets</span></div>
 </div>
 </div>
 </header>
 <nav><div class="w scroll">
-<a href="#map">Ontology map</a><a href="#domains">Domains</a><a href="#life">Lifecycles</a><a href="#today">Architecture today</a><a href="#end">End state</a><a href="#rules">Trust rules</a><a href="#words">Glossary</a>
+<a href="#map">Ontology</a><a href="#life">Lifecycles</a><a href="#domains">Tables</a><a href="#today">Architecture today</a><a href="#end">End state</a><a href="#rules">Trust rules</a><a href="#words">Glossary</a>
 </div></nav>
 
 <section id="map"><div class="w">
-<h2>The Pin sits at the centre; seven domains hang off it</h2>
-<p class="lede">Read each arrow as a sentence: a Collector <em>holds copies</em> in a Collection, a Trade <em>names</em> Pins, the Market <em>values</em> Pins.</p>
-<figure class="panel">
-<svg class="d" viewBox="0 0 960 560" role="img" aria-label="Ontology map: the catalogue Pin at the centre, linked to collector and access, collection, trading, community, market value, AI scan, catalogue supply chain and sets/characters/sources.">
+<h2>Eight things, one hub: everything in PinHunt points at a Pin</h2>
+<p class="lede">Read each arrow as a sentence: a Collector <em>holds</em> a copy, the copy <em>is a copy of</em> a Pin, a Price <em>values</em> a Pin.</p>
+<figure class="panel"><svg class="d" viewBox="0 0 1020 450" role="img" aria-label="Simple ontology: a Collector holds Collection copies of Pins, proposes Trades that swap copies, and talks in chats and posts about Pins. A Pin belongs to a Set, is valued by a Price and identified by a Photo scan.">
 <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
-<g stroke="currentColor" stroke-width="1.6" fill="none" opacity=".55" marker-end="url(#a1)">
-<line x1="480" y1="88" x2="480" y2="226"/>
-<line x1="700" y1="150" x2="560" y2="240"/>
-<line x1="770" y1="300" x2="572" y2="285"/>
-<line x1="690" y1="460" x2="560" y2="320"/>
-<line x1="480" y1="482" x2="480" y2="340"/>
-<line x1="260" y1="460" x2="400" y2="320"/>
-<line x1="190" y1="300" x2="388" y2="285"/>
-<line x1="260" y1="150" x2="400" y2="240"/>
-<path d="M570 60 Q690 60 712 100"/>
-<path d="M820 150 Q850 210 850 270"/>
-<path d="M850 330 Q850 400 810 432"/>
-</g>
-<g font-size="12.5" font-weight="700" fill="currentColor" text-anchor="middle">
-<text x="490" y="160" text-anchor="start">is identified as</text>
-<text x="640" y="182">collects</text>
-<text x="672" y="282">names</text>
-<text x="640" y="402">mentions</text>
-<text x="490" y="420" text-anchor="start">values</text>
-<text x="320" y="402">identifies</text>
-<text x="290" y="282">creates &amp; corrects</text>
-<text x="318" y="182">classifies</text>
-<text x="660" y="48">holds copies in</text>
-<text x="900" y="214">offers</text>
-<text x="900" y="400">negotiated in</text>
-</g>
-<g font-weight="800" fill="currentColor" text-anchor="middle">
-<g><rect x="390" y="30" width="180" height="58" rx="14" fill="var(--lav)"/><text x="480" y="55" font-size="15">Collector &amp; access</text><text x="480" y="75" font-size="12" font-weight="600">profiles, roles, safety</text></g>
-<g><rect x="700" y="100" width="200" height="58" rx="14" fill="var(--lav)"/><text x="800" y="125" font-size="15">Collection</text><text x="800" y="145" font-size="12" font-weight="600">owned · ISO · for trade · boards</text></g>
-<g><rect x="770" y="272" width="170" height="58" rx="14" fill="var(--lav)"/><text x="855" y="297" font-size="15">Trading</text><text x="855" y="317" font-size="12" font-weight="600">trades, items, ratings</text></g>
-<g><rect x="650" y="432" width="220" height="58" rx="14" fill="var(--lav)"/><text x="760" y="457" font-size="15">Community &amp; messaging</text><text x="760" y="477" font-size="12" font-weight="600">posts, chats, walls, events</text></g>
-<g><rect x="390" y="482" width="180" height="58" rx="14" fill="var(--lav)"/><text x="480" y="507" font-size="15">Market value</text><text x="480" y="527" font-size="12" font-weight="600">listings → valuations</text></g>
-<g><rect x="110" y="432" width="210" height="58" rx="14" fill="var(--lav)"/><text x="215" y="457" font-size="15">AI scan &amp; recognition</text><text x="215" y="477" font-size="12" font-weight="600">vision, embeddings, board scans</text></g>
-<g><rect x="20" y="272" width="170" height="58" rx="14" fill="var(--lav)"/><text x="105" y="297" font-size="15">Catalogue supply</text><text x="105" y="317" font-size="12" font-weight="600">import, research, review</text></g>
-<g><rect x="60" y="100" width="200" height="58" rx="14" fill="var(--lav)"/><text x="160" y="125" font-size="15">Sets, characters, sources</text><text x="160" y="145" font-size="12" font-weight="600">first-class classification</text></g>
-<g><rect x="388" y="226" width="184" height="114" rx="22" fill="var(--plum)"/><text x="480" y="270" font-size="24" fill="#fff" font-weight="900">Pin</text><text x="480" y="293" font-size="12.5" fill="#fff" font-weight="700">Master Catalogue record</text><text x="480" y="313" font-size="12.5" fill="#fff" font-weight="700">PHUK-00000001</text></g>
-</g>
+<g stroke="currentColor" stroke-width="1.8" fill="none" opacity=".55" marker-end="url(#a1)"><path d="M210 205 L330 95"/><path d="M210 225 H330"/><path d="M210 245 L330 365"/><path d="M550 85 L630 190"/><path d="M440 185 V120"/><path d="M440 330 V265"/><path d="M550 365 L630 265"/><path d="M790 190 L850 85"/><path d="M850 225 H790"/><path d="M850 360 L790 265"/></g>
+<g text-anchor="middle"><g><rect x="40" y="185" width="170" height="80" rx="16" fill="var(--lav)"/><text x="125.0" y="223.0" font-size="17" font-weight="900" fill="currentColor">Collector</text><text x="125.0" y="243.0" font-size="12.5" font-weight="600" fill="currentColor">a PinHunt member</text></g><g><rect x="330" y="40" width="220" height="80" rx="16" fill="var(--lav)"/><text x="440.0" y="78.0" font-size="17" font-weight="900" fill="currentColor">Collection copy</text><text x="440.0" y="98.0" font-size="12.5" font-weight="600" fill="currentColor">owned · ISO · for trade</text></g><g><rect x="330" y="185" width="220" height="80" rx="16" fill="var(--lav)"/><text x="440.0" y="223.0" font-size="17" font-weight="900" fill="currentColor">Trade</text><text x="440.0" y="243.0" font-size="12.5" font-weight="600" fill="currentColor">pin-for-pin swap</text></g><g><rect x="330" y="330" width="220" height="80" rx="16" fill="var(--lav)"/><text x="440.0" y="368.0" font-size="17" font-weight="900" fill="currentColor">Chat &amp; posts</text><text x="440.0" y="388.0" font-size="12.5" font-weight="600" fill="currentColor">messages, feed, walls</text></g><g><rect x="850" y="40" width="150" height="70" rx="16" fill="var(--lav)"/><text x="925.0" y="73.0" font-size="17" font-weight="900" fill="currentColor">Set</text><text x="925.0" y="93.0" font-size="12.5" font-weight="600" fill="currentColor">e.g. a monthly series</text></g><g><rect x="850" y="190" width="150" height="70" rx="16" fill="var(--lav)"/><text x="925.0" y="223.0" font-size="17" font-weight="900" fill="currentColor">Price</text><text x="925.0" y="243.0" font-size="12.5" font-weight="600" fill="currentColor">from sold listings</text></g><g><rect x="850" y="330" width="150" height="70" rx="16" fill="var(--lav)"/><text x="925.0" y="363.0" font-size="17" font-weight="900" fill="currentColor">Photo scan</text><text x="925.0" y="383.0" font-size="12.5" font-weight="600" fill="currentColor">AI recognition</text></g><g><rect x="630" y="165" width="160" height="120" rx="22" fill="var(--plum)"/><text x="710" y="215" font-size="26" font-weight="900" fill="#fff">Pin</text><text x="710" y="238" font-size="12.5" font-weight="700" fill="#fff">one catalogue entry</text><text x="710" y="257" font-size="12.5" font-weight="700" fill="#fff">PHUK-00000001</text></g></g>
+<g font-size="13" font-weight="800" fill="var(--peri2)" text-anchor="middle"><text x="252" y="138">holds</text><text x="270" y="216">proposes</text><text x="252" y="322">talks in</text><text x="616" y="124">is a copy of</text><text x="450" y="158" text-anchor="start">swaps</text><text x="450" y="303" text-anchor="start">arranges</text><text x="604" y="330">about</text><text x="800" y="122">belongs to</text><text x="820" y="215">values</text><text x="808" y="336">identifies</text></g>
 </svg>
-<figcaption>The Master Catalogue <code>pins</code> table is the hub. Each domain owns its own tables and refers to a Pin by its internal UUID; <code>pinhunt_id</code> (PHUK-…) is the stable public ID people see and share.</figcaption>
+<figcaption>Collectors act (hold, trade, talk); everything they act on leads back to a catalogue Pin.</figcaption>
 </figure>
-</div></section>
-
-<section id="domains" class="alt"><div class="w">
-<h2>Eight domains, each with a clear job</h2>
-<p class="lede">Core objects are in plum. Faded rows are early tables that newer ones superseded; they are kept, not deleted.</p>
-<div class="grid" id="dg"></div>
+<div class="grid g4"><div class="panel thing"><h3>Pin</h3><p>One catalogue entry: name, year, edition, characters, photo. Has a permanent ID like PHUK-00000001.</p><p class="side">Lives in the trusted Master Catalogue.</p></div><div class="panel thing"><h3>Set</h3><p>A group of pins collected together, with progress such as "7 of 12 released".</p><p class="side">Sets are catalogue objects in their own right.</p></div><div class="panel thing"><h3>Collector</h3><p>A member: username, rough town, role (collector, contributor or admin).</p><p class="side">Exact location is never shown to anyone.</p></div><div class="panel thing"><h3>Collection copy</h3><p>A collector's link to a pin: how many they own, how many are for trade, or that they want it (ISO).</p><p class="side">ISO and For Trade are separate states.</p></div><div class="panel thing"><h3>Trade</h3><p>Two collectors agree to swap specific copies, post them, confirm receipt and rate each other.</p><p class="side">No money moves through PinHunt.</p></div><div class="panel thing"><h3>Chat &amp; posts</h3><p>Direct messages (often arranging a trade), the community feed and photo walls.</p><p class="side">Reports and blocks protect members.</p></div><div class="panel thing"><h3>Price</h3><p>What a pin sells for, built from eBay and other sold listings, with history kept.</p><p class="side">Members' prices are shown alongside, not mixed in.</p></div><div class="panel thing"><h3>Photo scan</h3><p>Point the camera at a pin; AI suggests which catalogue pin it is.</p><p class="side">Also used to build the catalogue from photographed boards.</p></div></div>
 </div></section>
 
 <section id="life"><div class="w">
@@ -157,6 +119,11 @@ a{color:var(--peri2)}
 <div class="flow"><span class="st">Provider listing</span><span class="ar">→</span><span class="st">Matched to pin</span><span class="ar">→</span><span class="st">Valuation</span><span class="ar">→</span><span class="st end">History snapshot</span></div>
 <p class="side">eBay and sold-data listings land in <code>market_listings</code> with region and source, are matched to a pin, rolled into <code>market_valuations</code>, and frozen into append-only <code>market_valuation_history</code>. Provider spend is capped by <code>provider_budgets</code>. The members' price is shown beside, not blended in.</p></div>
 </div>
+</div></section>
+
+<section id="domains" ><div class="w">
+<details><summary><h2>The tables behind it</h2><span class="side">For technical readers: about 85 Postgres tables grouped by area. Core tables in plum; faded rows are early tables, kept but superseded.</span></summary>
+<div class="grid" id="dg"></div></details>
 </div></section>
 
 <section id="today" class="alt"><div class="w">

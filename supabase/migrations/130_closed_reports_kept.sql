@@ -237,6 +237,9 @@ declare
   v_closed   integer;
   v_failures integer;
 begin
+  if pinhunt_private.is_client_request() then
+    raise exception 'Service role only' using errcode = '42501';
+  end if;
   -- Messages from deleted accounts, 90 days on.
   update conversation_messages
      set body = 'Message deleted',

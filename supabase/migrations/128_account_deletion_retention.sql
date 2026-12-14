@@ -112,6 +112,10 @@ begin
       new.sender_deleted_at := old.sender_deleted_at;
       new.text_cleared_at := old.text_cleared_at;
     end if;
+  elsif tg_op = 'UPDATE' and old.sender_id is not null and new.sender_id is null then
+    -- The sender's account was actually removed (the foreign key cleared the
+    -- id): the 90 days start now, if prepare_account_deletion hasn't already.
+    new.sender_deleted_at := coalesce(old.sender_deleted_at, now());
   end if;
   return new;
 end;
@@ -282,6 +286,73 @@ set search_path = pg_catalog as $$
     'problem_reported_at', 'problem_resolved_at', 'items_version', 'counterparty_deleted_at']::text[]
 $$;
 revoke all on function pinhunt_private.trade_keep_columns() from public, anon, authenticated;
+
+-- ── 4b. Clocks follow the actual removal ─────────────────────────────────────
+-- prepare_account_deletion starts the clocks before the auth account goes.
+-- These triggers also start them when the foreign key clears a collector's
+-- id, so a trade or report created between the two is covered too. The purge
+-- only removes rows whose collector's id is actually gone, so a deletion that
+-- stops before the account is removed never leads to a purge. Only a null
+-- party with its clock set is allowed (checks below).
+
+-- The trade columns to clear: nullable and not on the keep-list. pg_attribute,
+-- so the answer doesn't depend on the caller's column privileges.
+create or replace function pinhunt_private.trade_clear_patch()
+returns jsonb language sql stable
+set search_path = pg_catalog as $$
+  select coalesce(jsonb_object_agg(a.attname, null), '{}'::jsonb)
+    from pg_attribute a
+   where a.attrelid = 'public.trades'::regclass and a.attnum > 0
+     and not a.attisdropped and not a.attnotnull
+     and a.attname <> all (pinhunt_private.trade_keep_columns())
+$$;
+revoke all on function pinhunt_private.trade_clear_patch() from public, anon, authenticated;
+
+create or replace function public.trades_party_removed()
+returns trigger language plpgsql security definer
+set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null
+     and ((old.initiator_id is not null and new.initiator_id is null)
+       or (old.recipient_id is not null and new.recipient_id is null)) then
+    new := jsonb_populate_record(new, pinhunt_private.trade_clear_patch());
+    new.counterparty_deleted_at := coalesce(old.counterparty_deleted_at, now());
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.trades_party_removed() from public, anon, authenticated;
+drop trigger if exists trades_party_removed_trigger on public.trades;
+create trigger trades_party_removed_trigger
+  before update of initiator_id, recipient_id on public.trades
+  for each row execute function public.trades_party_removed();
+
+create or replace function public.user_reports_party_removed()
+returns trigger language plpgsql security definer
+set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null
+     and ((old.reporter_id is not null and new.reporter_id is null)
+       or (old.reported_user_id is not null and new.reported_user_id is null)) then
+    new.account_deleted_at := coalesce(old.account_deleted_at, now());
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.user_reports_party_removed() from public, anon, authenticated;
+drop trigger if exists user_reports_party_removed_trigger on public.user_reports;
+create trigger user_reports_party_removed_trigger
+  before update of reporter_id, reported_user_id on public.user_reports
+  for each row execute function public.user_reports_party_removed();
+
+-- A missing collector only once their deletion has started the clock. Every
+-- row today has both ids (they were NOT NULL), so these validate at once.
+alter table public.trades drop constraint if exists trades_parties_present;
+alter table public.trades add constraint trades_parties_present
+  check ((initiator_id is not null and recipient_id is not null) or counterparty_deleted_at is not null);
+alter table public.user_reports drop constraint if exists user_reports_parties_present;
+alter table public.user_reports add constraint user_reports_parties_present
+  check ((reporter_id is not null and reported_user_id is not null) or account_deleted_at is not null);
 
 -- ── 5. prepare_account_deletion ──────────────────────────────────────────────
 
@@ -521,6 +592,7 @@ begin
    where id in (
      select id from trades
       where counterparty_deleted_at < now() - interval '12 months'
+        and (initiator_id is null or recipient_id is null)
       limit v_batch);
   get diagnostics v_trades = row_count;
 
@@ -529,6 +601,7 @@ begin
    where id in (
      select id from user_reports
       where account_deleted_at < now() - interval '12 months'
+        and (reporter_id is null or reported_user_id is null)
       limit v_batch);
   get diagnostics v_reports = row_count;
 
@@ -565,6 +638,10 @@ commit;
 -- alter table public.trades alter column initiator_id set not null, alter column recipient_id set not null;
 -- alter table public.trades add constraint trades_initiator_id_fkey foreign key (initiator_id) references auth.users(id) on delete cascade,
 --   add constraint trades_recipient_id_fkey foreign key (recipient_id) references auth.users(id) on delete cascade;
+-- drop trigger if exists trades_party_removed_trigger on public.trades;
+-- drop function if exists public.trades_party_removed();
+-- drop function if exists pinhunt_private.trade_clear_patch();
+-- alter table public.trades drop constraint if exists trades_parties_present;
 -- alter table public.trades drop column if exists counterparty_deleted_at;
 -- drop trigger if exists profiles_apply_moderation_holds on public.profiles;
 -- drop function if exists pinhunt_private.apply_moderation_holds();
@@ -578,6 +655,9 @@ commit;
 -- alter table public.user_reports alter column reporter_id set not null, alter column reported_user_id set not null;
 -- alter table public.user_reports add constraint user_reports_reporter_id_fkey foreign key (reporter_id) references public.profiles(id) on delete cascade,
 --   add constraint user_reports_reported_user_id_fkey foreign key (reported_user_id) references public.profiles(id) on delete cascade;
+-- drop trigger if exists user_reports_party_removed_trigger on public.user_reports;
+-- drop function if exists public.user_reports_party_removed();
+-- alter table public.user_reports drop constraint if exists user_reports_parties_present;
 -- alter table public.user_reports drop column if exists account_deleted_at;
 -- drop trigger if exists guard_conversation_message_retention_trigger on public.conversation_messages;
 -- drop function if exists public.guard_conversation_message_retention();

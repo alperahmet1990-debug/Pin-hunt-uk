@@ -266,6 +266,71 @@ check("run_retention_purge: the service role can run it",
 check("moderation_holds: no access for signed-in users",
   (await one("select has_table_privilege('authenticated', 'public.moderation_holds', 'select') as s")).s === false);
 
+// ── Clocks follow the actual removal (security review, 14 Dec) ─────────────
+const [IVY, GUS, HAL] = [26, 27, 28].map(id);
+for (const [u, e] of [[IVY, "ivy@example.test"], [GUS, "gus@example.test"], [HAL, "hal@example.test"]]) {
+  await db.query("insert into auth.users (id, email) values ($1, $2)", [u, e]);
+}
+// Ivy starts a deletion that stops before her account is removed.
+await db.exec(`
+insert into public.trades (id, initiator_id, recipient_id, status, notes) values ('${id(420)}', '${IVY}', '${GUS}', 'completed', 'kept?');
+insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(520)}', '${GUS}', '${IVY}', 'rude');`);
+await one("select public.prepare_account_deletion($1) as r", [IVY]);
+await db.exec(`
+update public.trades set counterparty_deleted_at = now() - interval '13 months' where id = '${id(420)}';
+update public.user_reports set account_deleted_at = now() - interval '13 months' where id = '${id(520)}';`);
+p = await purge();
+check("a deletion that stops before the account goes: nothing is purged, however old the clock",
+  p.trades_removed === 0 && p.reports_removed === 0
+  && await n(`select count(*) n from public.trades where id = '${id(420)}'`) === 1
+  && await n(`select count(*) n from public.user_reports where id = '${id(520)}'`) === 1, p);
+
+// Hal: a trade and a report created after prepare, before the account goes.
+await one("select public.prepare_account_deletion($1) as r", [HAL]);
+await db.exec(`
+insert into public.trades (id, initiator_id, recipient_id, status, notes, initiator_tracking) values ('${id(421)}', '${GUS}', '${HAL}', 'pending', 'Late offer', 'TRK');
+insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(521)}', '${HAL}', '${GUS}', 'late report');`);
+await db.query("delete from auth.users where id = $1", [HAL]);
+const t421 = await one(`select * from public.trades where id = '${id(421)}'`);
+const r521 = await one(`select * from public.user_reports where id = '${id(521)}'`);
+check("a trade made between prepare and the account going gets its clock, minimised",
+  t421 && t421.recipient_id === null && t421.counterparty_deleted_at !== null && t421.notes === null && t421.initiator_tracking === null, t421);
+check("a report made between prepare and the account going gets its clock",
+  r521 && r521.reporter_id === null && r521.account_deleted_at !== null, r521);
+
+// A missing collector only once a deletion has started the clock.
+await db.exec(`insert into public.trades (id, initiator_id, recipient_id, status) values ('${id(422)}', '${GUS}', '${IVY}', 'completed')`);
+for (const [name, sql] of [
+  ["a trade with no recipient", `insert into public.trades (initiator_id, recipient_id, status) values ('${GUS}', null, 'pending')`],
+  ["a report with no reported collector", `insert into public.user_reports (reporter_id, reported_user_id, reason) values ('${GUS}', null, 'x')`],
+  ["clearing a trade's collector", `update public.trades set initiator_id = null where id = '${id(422)}'`],
+]) {
+  await db.exec("begin");
+  await db.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${GUS}"}', true)`);
+  let refused = false;
+  try { await db.query(sql); } catch (e) { refused = /parties_present/.test(e.message); if (!refused) console.log("     ", name, "->", e.message); }
+  await db.exec("rollback");
+  check(`signed in: ${name} is refused`, refused);
+}
+
+// An accepted or problem trade still blocks deletion (#1160).
+for (const status of ["accepted", "problem"]) {
+  await db.exec(`insert into public.trades (id, initiator_id, recipient_id, status) values ('${id(430)}', '${GUS}', '${IVY}', '${status}')`);
+  const r = await one("select public.prepare_account_deletion($1) as r", [GUS]);
+  check(`an ${status} trade refuses deletion (open_trade)`, r.r.status === "refused" && r.r.reason === "open_trade", r.r);
+  await db.exec(`delete from public.trades where id = '${id(430)}'`);
+}
+
+// The 90-day line for a deleted sender's messages: 89 days kept, 91 cleared.
+await db.exec(`insert into public.conversations (id, participant_a_id, participant_b_id) values ('${id(210)}', '${GUS}', null);
+insert into public.conversation_messages (id, conversation_id, sender_id, body, sender_deleted_at) values
+  ('${id(310)}', '${id(210)}', null, 'day 89', now() - interval '89 days'),
+  ('${id(311)}', '${id(210)}', null, 'day 91', now() - interval '91 days');`);
+await purge();
+check("messages: 89 days kept, 91 days cleared",
+  (await one(`select body from public.conversation_messages where id = '${id(310)}'`)).body === "day 89"
+  && (await one(`select body from public.conversation_messages where id = '${id(311)}'`)).body === "Message deleted");
+
 // ── Both collectors deleted: nothing is kept ────────────────────────────────
 await db.exec(`
 insert into public.trades (id, initiator_id, recipient_id, status, notes, recipient_tracking) values ('${id(410)}', '${BEN}', '${EVE}', 'completed', 'Eve''s note', 'TRK-EVE');

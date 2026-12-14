@@ -40,8 +40,17 @@ const KEYS: (keyof RetentionPurgeCounts)[] = [
 ];
 
 /** One purge call. Returns null when the function isn't there yet (128 not applied). */
-export async function runRetentionPurge(db: SupabaseClient): Promise<RetentionPurgeCounts | null> {
-  const { data, error } = await db.rpc("run_retention_purge");
+/** A run longer than this is abandoned (the database finishes or rolls back on its own). */
+export const RETENTION_PURGE_TIMEOUT_MS = 10 * 60 * 1000;
+
+export async function runRetentionPurge(db: SupabaseClient, timeoutMs: number = RETENTION_PURGE_TIMEOUT_MS): Promise<RetentionPurgeCounts | null> {
+  // Give up after RETENTION_PURGE_TIMEOUT_MS so a slow run can't hold the
+  // daily lock; it runs again tomorrow and picks up where it stopped.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("run_retention_purge failed (timeout)")), timeoutMs);
+  });
+  const { data, error } = await Promise.race([db.rpc("run_retention_purge"), timeout]).finally(() => clearTimeout(timer));
   if (error) {
     if ((error as { code?: string }).code === "PGRST202") return null;
     throw new Error(`run_retention_purge failed (${(error as { code?: string }).code ?? "unknown"})`);

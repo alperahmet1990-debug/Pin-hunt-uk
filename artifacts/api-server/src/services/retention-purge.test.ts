@@ -35,6 +35,11 @@ describe("retention purge (#1158–#1160)", () => {
     stop();
   });
 
+  it("gives up on a run that takes too long, with a timeout code", async () => {
+    const db = client(() => new Promise(() => {}));
+    await expect(runRetentionPurge(db, 20)).rejects.toThrow("run_retention_purge failed (timeout)");
+  });
+
   it("logs a failure through the logger with the error code only", async () => {
     const log = { info: vi.fn(), error: vi.fn() };
     const make = vi.fn(() => ({ rpc: vi.fn(async () => ({ data: null, error: { code: "57014", message: "secret row text" } })) }) as never);

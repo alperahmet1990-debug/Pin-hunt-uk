@@ -23,7 +23,8 @@
 --     visible until it is resolved.
 --
 -- run_retention_purge is redefined here in full: 128's steps plus these
--- two. 129 supersedes 128's definition; 130 supersedes this one.
+-- two, replacing 128's definition. A later migration that changes the
+-- purge must carry every step.
 --
 -- Indexes: two new ones, nothing dropped. The retention-date guards that
 -- were here are in 128 now. The contributor_ai_usage index is
@@ -72,6 +73,9 @@ declare
   v_scans    integer;
   v_deletions integer;
 begin
+  if pinhunt_private.is_client_request() then
+    raise exception 'Service role only' using errcode = '42501';
+  end if;
   -- Messages from deleted accounts, 90 days on.
   update conversation_messages
      set body = 'Message deleted',

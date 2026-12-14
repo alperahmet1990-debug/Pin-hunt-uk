@@ -87,9 +87,17 @@ const as = async (user, sql) => {
 
 
 const m132 = read("supabase/migrations/132_account_deletion_followups.sql");
+const p132 = read("supabase/verify/production-rollout/132_account_deletion_followups.PRODUCTION.sql");
+try { await db.exec(p132); check("production copy: stops without the project marker", false); }
+catch (e) { check("production copy: stops without the project marker", /pinhunt_environment\(\) is missing/.test(e.message), e.message); }
+await db.exec("create function public.pinhunt_environment() returns text language sql as $$ select 'staging' $$");
+try { await db.exec(p132); check("production copy: stops on a project that isn't production", false); }
+catch (e) { check("production copy: stops on a project that isn't production", /not production/.test(e.message), e.message); }
 try { await db.exec(m132); check("stops off staging", false); }
 catch (e) { check("stops off staging", /Not the staging project/.test(e.message), e.message); }
 await db.exec("insert into storage.buckets values ('pinhunt-staging-marker')");
+try { await db.exec(p132); check("production copy: stops on staging", false); }
+catch (e) { check("production copy: stops on staging", /This is the staging project/.test(e.message), e.message); }
 try { await db.exec(m132); check("needs 128–130", false); }
 catch (e) { check("needs 128–130", /128–130 are not applied/.test(e.message), e.message); }
 await db.exec(`
@@ -104,7 +112,7 @@ for (const m of ["128_account_deletion_retention", "129_retention_scan_and_delet
 const snapshot = async () => JSON.stringify((await db.query(`
   select p.oid::regprocedure::text as fn, pg_get_functiondef(p.oid) as def, p.proacl::text as acl
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname in ('public', 'pinhunt_private')
+   where n.nspname in ('public', 'pinhunt_private') and p.proname <> 'pinhunt_environment' -- the test's project marker
   union all
   select 'trigger ' || tgname || ' on ' || tgrelid::regclass::text, tgenabled::text, null
     from pg_trigger where not tgisinternal
@@ -112,6 +120,7 @@ const snapshot = async () => JSON.stringify((await db.query(`
 const before132 = await snapshot();
 await db.exec(m132);
 await db.exec(m132); // re-run is safe
+const after132 = await snapshot();
 check("the hold trigger is on auth.users, not profiles",
   await n("select count(*) n from pg_trigger where tgname = 'pinhunt_apply_moderation_holds'") === 1
   && await n("select count(*) n from pg_trigger where tgname = 'profiles_apply_moderation_holds'") === 0);
@@ -122,8 +131,9 @@ insert into public.moderation_holds (email_hash, kind, reason, held_since, expir
   (pinhunt_private.moderation_email_hash('cat@example.test'), 'suspension', 'scam attempts', now(), now() + interval '1 year'),
   (pinhunt_private.moderation_email_hash('dan@example.test'), 'under_18', null, now(), now() + interval '1 year');`);
 const signUp = async (u, email, confirmed) => {
+  // The profile comes from the sign-up trigger (on_auth_user_created, as in
+  // 056), not from this helper: holds need it, so this checks trigger order.
   await db.query("insert into auth.users (id, email, email_confirmed_at) values ($1, $2, $3)", [u, email, confirmed ? new Date().toISOString() : null]);
-  await db.query("insert into public.profiles (id) values ($1) on conflict do nothing", [u]);
 };
 const [C1, C2, D1, J1, F1] = [21, 22, 23, 24, 25].map(id);
 await signUp(C1, " Cat@Example.test ", false);
@@ -133,6 +143,12 @@ await db.query("update auth.users set email_confirmed_at = now() where id = $1",
 const s1 = await one(`select reason from public.user_suspensions where user_id = '${C1}'`);
 check("confirming the address applies the hold, with a fixed reason", s1?.reason === "Carried over from a deleted account.", s1);
 await db.query("insert into auth.users (id, email, email_confirmed_at) values ($1, 'cat@example.test', now())", [C2]);
+check("the hold trigger runs after the sign-up trigger (name order, as in Postgres)",
+  (await db.query("select tgname from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal order by tgname")).rows.map((r) => r.tgname).join() === "on_auth_user_created,pinhunt_apply_moderation_holds");
+const DAN0 = id(26);
+await signUp(DAN0, "dan@example.test", true);
+check("an under-18 hold on a sign-up confirmed at once closes the profile the sign-up trigger made",
+  (await one(`select age_declined_at is not null as d from public.profiles where id = '${DAN0}'`)).d === true);
 check("a sign-up confirmed at once gets the hold",
   await n(`select count(*) n from public.user_suspensions where user_id = '${C2}'`) === 1);
 await signUp(J1, "jo@example.test", true);
@@ -189,6 +205,28 @@ for (const [who, claims, role] of [["anon", '{"role":"anon"}', "anon"], ["signed
       await db.exec("reset role; select set_config('request.jwt.claims', '', true)");
       refused = (await one(`select bool_and(account_deleted_at is null and reported_user_id is not null) as ok from public.user_reports where id in ('${id(650)}', '${id(651)}')`)).ok;
     } catch (e) { refused = /keeps both collectors|parties_present/.test(e.message); }
+    await db.exec("rollback");
+    check(`${who}: can't ${what}`, refused === true);
+  }
+}
+
+// The message guard (now SECURITY DEFINER), for app requests signed in or not.
+await db.exec(`insert into public.conversation_messages (id, sender_id, body) values ('${id(660)}', '${ANA}', 'hi')`);
+await db.exec(`grant select, insert, update on public.conversation_messages to anon, authenticated`);
+for (const [who, claims, role] of [["anon", '{"role":"anon"}', "anon"], ["signed in", `{"sub":"${ANA}","role":"authenticated"}`, "authenticated"]]) {
+  for (const [what, sql] of [
+    ["start a message's 90 days", `update public.conversation_messages set sender_deleted_at = now() - interval '1 year' where id = '${id(660)}'`],
+    ["mark a message cleared", `update public.conversation_messages set text_cleared_at = now() where id = '${id(660)}'`],
+    ["send a message with its clock already started", `insert into public.conversation_messages (id, sender_id, body, sender_deleted_at) values ('${id(661)}', '${ANA}', 'x', now() - interval '1 year')`],
+  ]) {
+    await db.exec("begin");
+    await db.exec(`set local role ${role}; select set_config('request.jwt.claims', '${claims}', true)`);
+    let refused;
+    try {
+      await db.query(sql);
+      await db.exec("reset role; select set_config('request.jwt.claims', '', true)");
+      refused = (await one(`select bool_and(sender_deleted_at is null and text_cleared_at is null) as ok from public.conversation_messages where id in ('${id(660)}', '${id(661)}')`)).ok;
+    } catch (e) { refused = false; }
     await db.exec("rollback");
     check(`${who}: can't ${what}`, refused === true);
   }
@@ -274,6 +312,11 @@ await db.exec(read("supabase/verify/132_rollback.sql"));
 check("the rollback restores every function, grant and trigger as 128–130 left them", (await snapshot()) === before132);
 try { await db.exec(read("supabase/verify/132_rollback.sql")); check("the rollback stops if 132 isn't applied", false); }
 catch (e) { check("the rollback stops if 132 isn't applied", /132 is not applied/.test(e.message), e.message); }
+
+// The production copy, on a production project, gives exactly what 132 gave on staging.
+await db.exec("delete from storage.buckets where id = 'pinhunt-staging-marker'; create or replace function public.pinhunt_environment() returns text language sql as $$ select 'production' $$");
+await db.exec(p132);
+check("production copy: on production it applies, with the same result as on staging", (await snapshot()) === after132);
 
 console.log(fails ? `${fails} check(s) failed` : "All checks passed");
 process.exit(fails ? 1 : 0);

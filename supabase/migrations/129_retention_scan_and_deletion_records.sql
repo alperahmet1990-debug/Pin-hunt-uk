@@ -26,6 +26,13 @@
 -- 128 put on conversation_messages. Only account deletion and the purge
 -- (no signed-in user) change them.
 --
+-- run_retention_purge is redefined here in full: 128's steps plus these
+-- two. 129 supersedes 128's definition; 130 supersedes this one.
+--
+-- Indexes: two new ones, nothing dropped. The contributor_ai_usage index is
+-- built inside the transaction, which briefly holds back scan inserts on a
+-- large table: apply at a quiet time.
+--
 -- Rollback at the bottom.
 -- ============================================================
 
@@ -49,7 +56,6 @@ begin;
 create index if not exists contributor_ai_usage_created_at_idx on public.contributor_ai_usage (created_at);
 create index if not exists account_deletions_completed_at_idx
   on public.account_deletions (completed_at) where status = 'completed';
-drop index if exists public.account_deletions_requested_at_idx;
 
 -- 128's retention dates: only account deletion and the purge set them.
 create or replace function public.guard_trade_retention()

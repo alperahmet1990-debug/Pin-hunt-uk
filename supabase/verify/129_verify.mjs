@@ -83,13 +83,18 @@ insert into public.account_deletions (user_id, status, requested_at, completed_a
   (gen_random_uuid(), 'failed',    now() - interval '30 months', null),
   (gen_random_uuid(), 'started',   now() - interval '30 months', null),
   (gen_random_uuid(), 'completed', now() - interval '26 months', now() - interval '20 months'),
-  (gen_random_uuid(), 'completed', now(), now());`);
+  (gen_random_uuid(), 'completed', now(), now()),
+  -- Finished but with no completed_at: falls back to requested_at.
+  (gen_random_uuid(), 'completed', now() - interval '25 months', null),
+  (gen_random_uuid(), 'completed', now() - interval '10 months', null);`);
 
 const p = (await one("select public.run_retention_purge() as r")).r;
 check("scan records older than 90 days go; newer ones stay",
   p.scan_records_removed === 2 && Number((await one("select count(*) n from public.contributor_ai_usage")).n) === 2, p);
 check("finished deletion records go 24 months after they finished",
-  p.deletion_records_removed === 1 && Number((await one("select count(*) n from public.account_deletions")).n) === 4, p);
+  p.deletion_records_removed === 2 && Number((await one("select count(*) n from public.account_deletions")).n) === 5, p);
+check("a finished record with no completed_at counts from when it was requested",
+  Number((await one("select count(*) n from public.account_deletions where completed_at is null and status = 'completed'")).n) === 1);
 check("started and failed deletions stay, however old",
   Number((await one("select count(*) n from public.account_deletions where status in ('started','failed')")).n) === 2);
 check("128's counts are still returned",

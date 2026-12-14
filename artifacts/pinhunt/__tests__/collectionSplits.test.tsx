@@ -110,6 +110,16 @@ describe('split counts (PER_COPY_SPLITS on)', () => {
     expect(entry('P3')).toBeUndefined();
   });
 
+  it('removeCopy asked for a kind the pin has none of removes the other kind', async () => {
+    await mount();
+    await act(async () => api.setHolding('P4', { owned: 3, forTrade: 3, iso: false }));
+    await act(async () => api.removeCopy('P4', 'kept'));
+    expect(entry('P4')).toMatchObject({ owned: 2, forTrade: 2, status: 'for_trade' });
+    await act(async () => api.setHolding('P5', { owned: 2, forTrade: 0, iso: false }));
+    await act(async () => api.removeCopy('P5', 'for_trade'));
+    expect(entry('P5')).toMatchObject({ owned: 1, forTrade: 0, status: 'owned' });
+  });
+
   it('a legacy −1 on a split removes a kept copy (maintainer decision 5)', async () => {
     await mount();
     await act(async () => api.setHolding('P1', { owned: 3, forTrade: 1, iso: false }));

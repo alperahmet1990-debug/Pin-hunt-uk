@@ -112,7 +112,7 @@ a{color:var(--peri2)}
 <div class="two">
 <div class="panel"><h3>A pin enters the catalogue</h3>
 <div class="flow"><span class="st">Candidate / submission</span><span class="ar">→</span><span class="st">Evidence &amp; review</span><span class="ar">→</span><span class="st">active</span><span class="ar">→</span><span class="st end">trusted</span></div>
-<p class="side">Sources: spreadsheet import, research runs, collector submissions, board scans. Every decision is written to the append-only <code>catalogue_review_events</code>. Retired pins become <code>archived</code> and unsearchable, never deleted; owners still see the ones they hold. Only <code>verified</code> + searchable pins are public.</p></div>
+<p class="side">Sources: the licensed Pin &amp; Pop catalogue (synced daily), spreadsheet imports, research runs, collector submissions, board scans. Every decision is written to the append-only <code>catalogue_review_events</code>. Retired pins become <code>archived</code> and unsearchable, never deleted; owners still see the ones they hold. Only <code>verified</code> + searchable pins are public.</p></div>
 <div class="panel"><h3>A pin in a collection</h3>
 <div class="flow"><span class="st">wanted (ISO)</span><span class="ar">→</span><span class="st">owned</span><span class="ar">⇄</span><span class="st">for_trade</span><span class="ar">→</span><span class="st end">traded</span></div>
 <p class="side">One <code>user_pins</code> row per collector and pin. Per-copy inventory (migration 119) adds <code>total_owned_qty</code>, <code>for_trade_qty</code> and an <code>iso</code> flag, so "3 copies, keep 2, trade 1" and "owned + still hunting" can be stored. ISO and For Trade stay separate states.</p></div>
@@ -181,10 +181,10 @@ a{color:var(--peri2)}
 </div></section>
 
 <section id="end"><div class="w">
-<h2>End state: on the App Store, all catalogue work in production, Pin &amp; Pop plugged in at the seam, and smarter trading</h2>
+<h2>End state: on the App Store, all catalogue work in production, every Pin &amp; Pop pin photographed, and smarter trading</h2>
 <p class="lede">Assembled from the plans, ADRs and roadmap in the repo. Plum marks what changes; everything else stays as built.</p>
 <figure class="panel">
-<svg class="d" viewBox="0 0 1000 520" role="img" aria-label="End-state architecture: production Supabase holds the canonical Master Catalogue and copies it one way to staging; the app adds Apple and Google sign-in and shareable ISO and For Trade pages; the API gains a trade-matching service and a single headline price; Pin and Pop joins through the PinRepository seam and external IDs.">
+<svg class="d" viewBox="0 0 1000 520" role="img" aria-label="End-state architecture: production Supabase holds the canonical Master Catalogue and copies it one way to staging; the app adds Apple and Google sign-in and shareable ISO and For Trade pages; the API gains a trade-matching service and a single headline price; Pin and Pop stays the licensed source, synced daily, with photos from authorised sellers and collectors filling the gap.">
 <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
 <g font-weight="800" fill="currentColor" font-size="14">
 <text x="20" y="28">Clients</text><text x="285" y="28">Server</text><text x="560" y="28">Supabase environments</text><text x="830" y="28">Outside</text>
@@ -215,7 +215,7 @@ a{color:var(--peri2)}
 <text x="588" y="321" font-weight="800" fill="var(--plum)">Tested backups + restore</text>
 <text x="588" y="420" font-weight="800">Staging</text><text x="588" y="440">tests code, accounts, trading</text><text x="588" y="460">gets catalogue copies only</text><text x="588" y="480">never sends data back</text>
 <text x="842" y="95">eBay · sold data</text>
-<text x="842" y="144" font-weight="800" fill="var(--plum)">Pin &amp; Pop</text><text x="842" y="164">via the PinRepository</text><text x="842" y="182">seam + external IDs</text><text x="842" y="200">(pin_external_ids)</text><text x="842" y="226">links, not a copy</text>
+<text x="842" y="144" font-weight="800" fill="var(--plum)">Pin &amp; Pop</text><text x="842" y="164">licensed catalogue,</text><text x="842" y="182">daily sync, IDs kept</text><text x="842" y="200">(pin_external_ids)</text><text x="842" y="226">+ photos we source</text>
 <text x="842" y="285">OpenAI · Vision</text><text x="842" y="335">Pixian · postcodes</text>
 </g>
 <g stroke="currentColor" stroke-width="1.6" fill="none" opacity=".7" marker-end="url(#a3)">
@@ -232,7 +232,7 @@ a{color:var(--peri2)}
 <text x="230" y="92" fill="currentColor">JWT</text>
 </g>
 </svg>
-<figcaption>The shape barely changes. Production already serves the app; what changes is that catalogue work moves there too, staging only ever receives copies, and external catalogues attach through IDs and the repository seam rather than as a second catalogue.</figcaption>
+<figcaption>The shape barely changes. Production already serves the app; what changes is that catalogue work moves there too, staging only ever receives copies, and the licensed Pin &amp; Pop catalogue (live today, synced daily) gains real photos from authorised sellers and collectors, since its own images are for reference only.</figcaption>
 </figure>
 <div class="rows" id="rm"></div>
 </div></section>
@@ -354,12 +354,12 @@ const R=[
 ['All catalogue work in production','The November plan moves approvals, board scans and bulk photos to production and copies the catalogue one way to staging.','Proposal'],
 ['Per-copy inventory','Split quantities on user_pins (expand migration written); readers switch next.','In rollout'],
 ['One headline price','Sold → live listings → members\' price beside; valuation v2 tables already exist.','Designed'],
-['Pin & Pop integration','Through the PinRepository seam and pin_external_ids; sync route and pilot exist.','Exploring'],
+['Pin & Pop catalogue','Licensed catalogue of 118,000+ pins and ~13,000 sets, imported into pins with pin_external_ids and synced daily. Its images are reference only, so photos come from authorised sellers and collectors.','Live'],
 ['Shareable ISO / For Trade pages','Shared list pages exist (migrations 103–104); public web pages next.','Part built'],
 ['Trade Circle, set trade values, better matching','Repeat trusted traders, collector-set values, ISO ↔ For Trade matching.','Roadmap'],
 ['Trade-only shipping','Each collector buys their own postage. No payments or escrow.','Roadmap'],
 ['Apple / Google sign-in','Email and password only today.','Not started']];
-const hot={'In rollout':1,'Part built':1};
+const hot={'Live':1,'In rollout':1,'Part built':1};
 document.getElementById('rm').innerHTML=R.map(([a,b,s])=>`<div class="row"><b>${esc(a)}</b><p>${esc(b)}</p><span class="tag${hot[s]?' p':''}">${esc(s)}</span></div>`).join('');
 
 const G=[

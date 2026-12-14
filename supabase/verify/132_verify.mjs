@@ -232,6 +232,14 @@ for (const [who, claims, role] of [["anon", '{"role":"anon"}', "anon"], ["signed
   }
 }
 
+// A service-role request (the API's) is not a client: the purge runs.
+await db.exec("begin");
+await db.exec(`set local role service_role; select set_config('request.jwt.claims', '{"role":"service_role"}', true)`);
+let svc = null;
+try { svc = (await one("select public.run_retention_purge() as r")).r; } catch (e) { svc = e.message; }
+await db.exec("rollback");
+check("a service-role request runs the purge", typeof svc === "object" && svc !== null && "trades_removed" in svc, svc);
+
 // ── Service-role functions check the caller ─────────────────────────────────
 for (const [fn, sig, call] of [
   ["prepare_account_deletion", "uuid", `select public.prepare_account_deletion('${BEN}')`],

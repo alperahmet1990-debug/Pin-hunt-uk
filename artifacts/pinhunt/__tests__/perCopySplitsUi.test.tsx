@@ -135,6 +135,15 @@ describe('BulkSelectBar per-copy', () => {
     ]);
   });
 
+  it('"All copies" marks every copy of every pin For Trade', async () => {
+    mockEntries = { a: e('a', 3, 0), b: e('b', 1, 0) };
+    await render(<BulkSelectBar ids={['a', 'b']} onDone={() => {}} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'For Trade, 2 pins' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'All copies' }));
+    expect(mockFns.setStatuses).toHaveBeenCalledWith(['a', 'b'], 'for_trade');
+    expect(mockFns.setHoldings).not.toHaveBeenCalled();
+  });
+
   it('without splits, For Trade marks all copies straight away', async () => {
     mockSplits = false;
     mockEntries = { a: e('a', 3, 0) };

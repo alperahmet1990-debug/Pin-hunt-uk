@@ -110,6 +110,13 @@ describe('per-copy trade completion (#1098)', () => {
     expect(planCollectionUpdate(rows, all(rows), collection, NOW).apply[0][1]).toMatchObject({ owned: 2, forTrade: 2 });
   });
 
+  it('sent from a split pin (×3, 1 For Trade): the For Trade copy leaves first, ×2 kept, 0 For Trade (#1098)', () => {
+    const collection: CollectionMap = { P: held('P', 3, 1) };
+    const rows = collectionUpdateRows([item('1', 'offered', 'P')], true, collection);
+    expect(rows[0].action).toBe('Keep 2 copies');
+    expect(planCollectionUpdate(rows, all(rows), collection, NOW).apply[0][1]).toMatchObject({ owned: 2, forTrade: 0 });
+  });
+
   it('received onto an all-For-Trade pin: stays all For Trade while splits are off', () => {
     const collection: CollectionMap = { P: held('P', 1, 1) };
     const rows = collectionUpdateRows([item('1', 'requested', 'P', 2)], true, collection);

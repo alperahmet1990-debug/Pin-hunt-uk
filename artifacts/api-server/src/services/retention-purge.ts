@@ -39,10 +39,10 @@ const KEYS: (keyof RetentionPurgeCounts)[] = [
   "trades_removed", "reports_removed", "holds_removed",
 ];
 
-/** One purge call. Returns null when the function isn't there yet (128 not applied). */
 /** A run longer than this is abandoned (the database finishes or rolls back on its own). */
 export const RETENTION_PURGE_TIMEOUT_MS = 10 * 60 * 1000;
 
+/** One purge call. Returns null when the function isn't there yet (128 not applied). */
 export async function runRetentionPurge(db: SupabaseClient, timeoutMs: number = RETENTION_PURGE_TIMEOUT_MS): Promise<RetentionPurgeCounts | null> {
   // Give up after RETENTION_PURGE_TIMEOUT_MS so a slow run can't hold the
   // daily lock; it runs again tomorrow and picks up where it stopped.

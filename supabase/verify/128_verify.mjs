@@ -289,6 +289,7 @@ check("a deletion that stops before the account goes: nothing is purged, however
 await one("select public.prepare_account_deletion($1) as r", [HAL]);
 await db.exec(`
 insert into public.trades (id, initiator_id, recipient_id, status, notes, initiator_tracking) values ('${id(421)}', '${GUS}', '${HAL}', 'pending', 'Late offer', 'TRK');
+insert into public.trade_messages (trade_id, sender_id, message) values ('${id(421)}', '${GUS}', 'Still keen?');
 insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(521)}', '${HAL}', '${GUS}', 'late report');`);
 await db.query("delete from auth.users where id = $1", [HAL]);
 const t421 = await one(`select * from public.trades where id = '${id(421)}'`);
@@ -304,13 +305,32 @@ for (const [name, sql] of [
   ["a trade with no recipient", `insert into public.trades (initiator_id, recipient_id, status) values ('${GUS}', null, 'pending')`],
   ["a report with no reported collector", `insert into public.user_reports (reporter_id, reported_user_id, reason) values ('${GUS}', null, 'x')`],
   ["clearing a trade's collector", `update public.trades set initiator_id = null where id = '${id(422)}'`],
+  ["clearing a collector while setting a backdated clock", `update public.trades set recipient_id = null, counterparty_deleted_at = now() - interval '2 years' where id = '${id(422)}'`],
+  ["clearing a report's collector", `update public.user_reports set reported_user_id = null where id = '${id(520)}'`],
+  ["a report with no target and a clock", `insert into public.user_reports (reporter_id, reported_user_id, reason, account_deleted_at) values ('${GUS}', null, 'x', now())`],
 ]) {
   await db.exec("begin");
   await db.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${GUS}"}', true)`);
   let refused = false;
-  try { await db.query(sql); } catch (e) { refused = /parties_present/.test(e.message); if (!refused) console.log("     ", name, "->", e.message); }
+  try { await db.query(sql); } catch (e) { refused = /parties_present|keeps both collectors/.test(e.message); if (!refused) console.log("     ", name, "->", e.message); }
   await db.exec("rollback");
   check(`signed in: ${name} is refused`, refused);
+}
+
+// A signed-in collector can't start or move a clock on their own.
+for (const [name, sql, read] of [
+  ["start a trade's clock", `update public.trades set counterparty_deleted_at = now() - interval '2 years' where id = '${id(422)}'`,
+    `select counterparty_deleted_at is null as ok from public.trades where id = '${id(422)}'`],
+  ["start a report's clock", `insert into public.user_reports (id, reporter_id, reported_user_id, reason, account_deleted_at) values ('${id(523)}', '${GUS}', '${IVY}', 'x', now() - interval '2 years')`,
+    `select account_deleted_at is null as ok from public.user_reports where id = '${id(523)}'`],
+]) {
+  await db.exec("begin");
+  await db.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${GUS}"}', true)`);
+  await db.query(sql);
+  await db.exec("reset role; select set_config('request.jwt.claims', '', true)");
+  const ok = (await one(read)).ok;
+  await db.exec("rollback");
+  check(`signed in: can't ${name}`, ok === true);
 }
 
 // An accepted or problem trade still blocks deletion (#1160).
@@ -327,6 +347,8 @@ insert into public.conversation_messages (id, conversation_id, sender_id, body, 
   ('${id(310)}', '${id(210)}', null, 'day 89', now() - interval '89 days'),
   ('${id(311)}', '${id(210)}', null, 'day 91', now() - interval '91 days');`);
 await purge();
+check("a waiting proposal made mid-deletion is removed by the purge, with its messages",
+  await n(`select count(*) n from public.trades where id = '${id(421)}'`) === 0);
 check("messages: 89 days kept, 91 days cleared",
   (await one(`select body from public.conversation_messages where id = '${id(310)}'`)).body === "day 89"
   && (await one(`select body from public.conversation_messages where id = '${id(311)}'`)).body === "Message deleted");

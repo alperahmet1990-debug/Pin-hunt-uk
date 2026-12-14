@@ -354,6 +354,57 @@ alter table public.user_reports drop constraint if exists user_reports_parties_p
 alter table public.user_reports add constraint user_reports_parties_present
   check ((reporter_id is not null and reported_user_id is not null) or account_deleted_at is not null);
 
+-- Signed-in collectors can't start, move or clear these clocks, and can't
+-- remove a collector from a trade or report. Only account deletion (the
+-- service role and the foreign key, no signed-in user) does.
+create or replace function public.guard_trade_retention()
+returns trigger language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is not null then
+    if tg_op = 'INSERT' then
+      new.counterparty_deleted_at := null;
+    else
+      new.counterparty_deleted_at := old.counterparty_deleted_at;
+      if (old.initiator_id is not null and new.initiator_id is null)
+         or (old.recipient_id is not null and new.recipient_id is null) then
+        raise exception 'A trade keeps both collectors' using errcode = '42501';
+      end if;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guard_trade_retention() from public, anon, authenticated;
+drop trigger if exists guard_trade_retention_trigger on public.trades;
+create trigger guard_trade_retention_trigger
+  before insert or update on public.trades
+  for each row execute function public.guard_trade_retention();
+
+create or replace function public.guard_report_retention()
+returns trigger language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is not null then
+    if tg_op = 'INSERT' then
+      new.account_deleted_at := null;
+    else
+      new.account_deleted_at := old.account_deleted_at;
+      if (old.reporter_id is not null and new.reporter_id is null)
+         or (old.reported_user_id is not null and new.reported_user_id is null) then
+        raise exception 'A report keeps both collectors' using errcode = '42501';
+      end if;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guard_report_retention() from public, anon, authenticated;
+drop trigger if exists guard_report_retention_trigger on public.user_reports;
+create trigger guard_report_retention_trigger
+  before insert or update on public.user_reports
+  for each row execute function public.guard_report_retention();
+
 -- ── 5. prepare_account_deletion ──────────────────────────────────────────────
 
 create or replace function public.prepare_account_deletion(p_user uuid)
@@ -542,6 +593,7 @@ declare
   v_holds    integer;
   v_removed  integer;
   v_events   integer;
+  v_pending  integer;
 begin
   -- Messages from deleted accounts, 90 days on.
   update conversation_messages
@@ -587,6 +639,23 @@ begin
       limit v_batch);
   get diagnostics v_events = row_count;
 
+  -- A waiting proposal whose collector's account went mid-deletion (made
+  -- after prepare_account_deletion): removed at once, like every other
+  -- waiting proposal. Counted with trades_removed.
+  delete from trades
+   where id in (
+     select id from trades
+      where status = 'pending' and (initiator_id is null or recipient_id is null)
+      limit v_batch);
+  get diagnostics v_pending = row_count;
+  -- Trade messages on kept trades (only made mid-deletion; prepare removes
+  -- the rest).
+  delete from trade_messages
+   where id in (
+     select tm.id from trade_messages tm join trades t on t.id = tm.trade_id
+      where t.initiator_id is null or t.recipient_id is null
+      limit v_batch);
+
   -- Minimal trade records, 12 months on.
   delete from trades
    where id in (
@@ -595,6 +664,7 @@ begin
         and (initiator_id is null or recipient_id is null)
       limit v_batch);
   get diagnostics v_trades = row_count;
+  v_trades := v_trades + v_pending;
 
   -- Reports involving a deleted account, 12 months on.
   delete from user_reports
@@ -638,6 +708,8 @@ commit;
 -- alter table public.trades alter column initiator_id set not null, alter column recipient_id set not null;
 -- alter table public.trades add constraint trades_initiator_id_fkey foreign key (initiator_id) references auth.users(id) on delete cascade,
 --   add constraint trades_recipient_id_fkey foreign key (recipient_id) references auth.users(id) on delete cascade;
+-- drop trigger if exists guard_trade_retention_trigger on public.trades;
+-- drop function if exists public.guard_trade_retention();
 -- drop trigger if exists trades_party_removed_trigger on public.trades;
 -- drop function if exists public.trades_party_removed();
 -- drop function if exists pinhunt_private.trade_clear_patch();
@@ -655,6 +727,8 @@ commit;
 -- alter table public.user_reports alter column reporter_id set not null, alter column reported_user_id set not null;
 -- alter table public.user_reports add constraint user_reports_reporter_id_fkey foreign key (reporter_id) references public.profiles(id) on delete cascade,
 --   add constraint user_reports_reported_user_id_fkey foreign key (reported_user_id) references public.profiles(id) on delete cascade;
+-- drop trigger if exists guard_report_retention_trigger on public.user_reports;
+-- drop function if exists public.guard_report_retention();
 -- drop trigger if exists user_reports_party_removed_trigger on public.user_reports;
 -- drop function if exists public.user_reports_party_removed();
 -- alter table public.user_reports drop constraint if exists user_reports_parties_present;

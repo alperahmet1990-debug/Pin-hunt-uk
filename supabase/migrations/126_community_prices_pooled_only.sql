@@ -24,7 +24,10 @@
 -- unchanged. collector_pin_prices itself is untouched; a collector still sees
 -- their own price through get_my_pin_prices.
 --
--- Rollback: re-run the get_community_prices section of 065.
+-- Rollback: re-run the get_community_prices section of 065. Rolling back
+-- shows individual amounts again (entries for 1–2 collectors, min and max
+-- for 3–4), which the launch legal review ruled out: it needs the same
+-- sign-off. Prefer fixing forward with a new migration.
 -- ============================================================
 
 do $$

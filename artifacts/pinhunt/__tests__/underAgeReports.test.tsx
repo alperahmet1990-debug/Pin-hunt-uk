@@ -149,14 +149,43 @@ describe('Moderation: close as under 18, and undo', () => {
     await waitFor(() => expect(screen.queryByText('Closed as under 18')).toBeNull());
   });
 
-  it('a report whose collector deleted their account: kept, named as deleted, with no actions on them (#1159)', async () => {
+  it('a report whose reported collector deleted their account: named as deleted, kept 12 months, no Suspend or Close (#1159)', async () => {
     mockRepo.getUserReports.mockResolvedValue([
-      { ...report('r-gone', '', 'May be under 18', '2026-11-09T10:00:00Z'), reporterId: '' },
+      report('r-gone', '', 'May be under 18', '2026-11-09T10:00:00Z'),
+      report('r-gone-spam', '', 'Spam', '2026-11-08T10:00:00Z'),
     ]);
     await render(<ModerationScreen />);
-    expect(await screen.findByText('Deleted account')).toBeTruthy();
-    expect(screen.getByText(/Reported by a deleted account/)).toBeTruthy();
-    expect(screen.getByText('This account has been deleted. The report is kept for 12 months.')).toBeTruthy();
+    expect(await screen.findAllByText('Deleted account')).toHaveLength(2);
+    expect(screen.getAllByText(/Reported by @sam/)).toHaveLength(2);
+    expect(screen.getAllByText('This account has been deleted. The report is kept for 12 months.')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /Close .* as under 18/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Suspend / })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Dismiss/ })).toHaveLength(2);
+    expect(mockRepo.getProfile).not.toHaveBeenCalledWith('');
+  });
+
+  it('a report whose reporter deleted their account: the reported collector can still be acted on (#1159)', async () => {
+    mockRepo.getUserReports.mockResolvedValue([
+      { ...report('r-reporter-gone', 'u2', 'May be under 18', '2026-11-09T10:00:00Z'), reporterId: '' },
+      { ...report('r-reporter-gone-spam', 'u3', 'Spam', '2026-11-08T10:00:00Z'), reporterId: '' },
+    ]);
+    await render(<ModerationScreen />);
+    expect(await screen.findByText('@bea')).toBeTruthy();
+    expect(screen.getAllByText(/Reported by a deleted account/)).toHaveLength(2);
+    expect(screen.queryByText('This account has been deleted. The report is kept for 12 months.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Close @bea as under 18' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Suspend @cal' })).toBeTruthy();
+    expect(mockRepo.getProfile).not.toHaveBeenCalledWith('');
+  });
+
+  it('a report where both collectors deleted their accounts: no names, no actions on them (#1159)', async () => {
+    mockRepo.getUserReports.mockResolvedValue([
+      { ...report('r-both-gone', '', 'May be under 18', '2026-11-09T10:00:00Z'), reporterId: '' },
+      { ...report('r-both-gone-spam', '', 'Spam', '2026-11-08T10:00:00Z'), reporterId: '' },
+    ]);
+    await render(<ModerationScreen />);
+    expect(await screen.findAllByText('Deleted account')).toHaveLength(2);
+    expect(screen.getAllByText(/Reported by a deleted account/)).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /Close .* as under 18/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Suspend / })).toBeNull();
     expect(mockRepo.getProfile).not.toHaveBeenCalledWith('');

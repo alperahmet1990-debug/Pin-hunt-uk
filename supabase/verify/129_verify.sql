@@ -14,5 +14,3 @@ select
   (select count(*) from public.contributor_ai_usage where created_at < now() - interval '90 days')   as scan_records_due,
   (select count(*) from public.account_deletions  where status = 'completed' and coalesce(completed_at, requested_at) < now() - interval '24 months') as deletion_records_due;  -- 0 (none that old yet)
 
--- Signed-in users can't change the retention dates (2 rows).
-select tgname from pg_trigger where tgname in ('guard_trade_retention_trigger', 'guard_report_retention_trigger');

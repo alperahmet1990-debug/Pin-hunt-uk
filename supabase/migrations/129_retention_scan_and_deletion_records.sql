@@ -21,15 +21,12 @@
 --   - Deletion records: only finished ones (status 'completed') go, 24
 --     months after they finished. A started or failed deletion stays
 --     visible until it is resolved.
--- Also: signed-in users can't set or clear 128's retention dates on trades
--- (counterparty_deleted_at) or reports (account_deleted_at), the same guard
--- 128 put on conversation_messages. Only account deletion and the purge
--- (no signed-in user) change them.
 --
 -- run_retention_purge is redefined here in full: 128's steps plus these
 -- two. 129 supersedes 128's definition; 130 supersedes this one.
 --
--- Indexes: two new ones, nothing dropped. The contributor_ai_usage index is
+-- Indexes: two new ones, nothing dropped. The retention-date guards that
+-- were here are in 128 now. The contributor_ai_usage index is
 -- built inside the transaction, which briefly holds back scan inserts on a
 -- large table: apply at a quiet time.
 --
@@ -57,47 +54,6 @@ create index if not exists contributor_ai_usage_created_at_idx on public.contrib
 create index if not exists account_deletions_completed_at_idx
   on public.account_deletions (completed_at) where status = 'completed';
 
--- 128's retention dates: only account deletion and the purge set them.
-create or replace function public.guard_trade_retention()
-returns trigger language plpgsql
-set search_path = public, pg_temp as $$
-begin
-  if auth.uid() is not null then
-    if tg_op = 'INSERT' then
-      new.counterparty_deleted_at := null;
-    else
-      new.counterparty_deleted_at := old.counterparty_deleted_at;
-    end if;
-  end if;
-  return new;
-end;
-$$;
-revoke all on function public.guard_trade_retention() from public, anon, authenticated;
-drop trigger if exists guard_trade_retention_trigger on public.trades;
-create trigger guard_trade_retention_trigger
-  before insert or update on public.trades
-  for each row execute function public.guard_trade_retention();
-
-create or replace function public.guard_report_retention()
-returns trigger language plpgsql
-set search_path = public, pg_temp as $$
-begin
-  if auth.uid() is not null then
-    if tg_op = 'INSERT' then
-      new.account_deleted_at := null;
-    else
-      new.account_deleted_at := old.account_deleted_at;
-    end if;
-  end if;
-  return new;
-end;
-$$;
-revoke all on function public.guard_report_retention() from public, anon, authenticated;
-drop trigger if exists guard_report_retention_trigger on public.user_reports;
-create trigger guard_report_retention_trigger
-  before insert or update on public.user_reports
-  for each row execute function public.guard_report_retention();
-
 create or replace function public.run_retention_purge(p_batch integer default 5000)
 returns jsonb
 language plpgsql
@@ -108,6 +64,7 @@ declare
   v_batch    integer := least(greatest(coalesce(p_batch, 5000), 1), 50000);
   v_messages integer;
   v_trades   integer;
+  v_pending  integer;
   v_reports  integer;
   v_holds    integer;
   v_removed  integer;
@@ -159,6 +116,23 @@ begin
       limit v_batch);
   get diagnostics v_events = row_count;
 
+  -- A waiting proposal whose collector's account went mid-deletion (made
+  -- after prepare_account_deletion): removed at once, like every other
+  -- waiting proposal. Counted with trades_removed.
+  delete from trades
+   where id in (
+     select id from trades
+      where status = 'pending' and (initiator_id is null or recipient_id is null)
+      limit v_batch);
+  get diagnostics v_pending = row_count;
+  -- Trade messages on kept trades (only made mid-deletion; prepare removes
+  -- the rest).
+  delete from trade_messages
+   where id in (
+     select tm.id from trade_messages tm join trades t on t.id = tm.trade_id
+      where t.initiator_id is null or t.recipient_id is null
+      limit v_batch);
+
   -- Minimal trade records, 12 months on.
   delete from trades
    where id in (
@@ -167,6 +141,7 @@ begin
         and (initiator_id is null or recipient_id is null)
       limit v_batch);
   get diagnostics v_trades = row_count;
+  v_trades := v_trades + v_pending;
 
   -- Reports involving a deleted account, 12 months on.
   delete from user_reports
@@ -222,9 +197,5 @@ commit;
 -- Rollback (staging): re-run the run_retention_purge section of 128, then
 -- drop index if exists public.contributor_ai_usage_created_at_idx;
 -- drop index if exists public.account_deletions_completed_at_idx;
--- drop trigger if exists guard_trade_retention_trigger on public.trades;
--- drop trigger if exists guard_report_retention_trigger on public.user_reports;
--- drop function if exists public.guard_trade_retention();
--- drop function if exists public.guard_report_retention();
 -- notify pgrst, 'reload schema';
 -- ============================================================

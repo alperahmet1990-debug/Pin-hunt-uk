@@ -110,38 +110,5 @@ const priv = await one(`select has_function_privilege('authenticated', 'public.r
                                has_function_privilege('service_role', 'public.run_retention_purge(integer)', 'execute') as s`);
 check("still service role only", priv.a === false && priv.s === true, priv);
 
-// ── Signed-in users can't set or clear the retention dates ──────────────────
-const V = "a0000000-0000-4000-8000-000000000002";
-await db.exec(`
-insert into auth.users (id) values ('${V}'); insert into public.profiles (id) values ('${V}');
-insert into public.trades (id, initiator_id, recipient_id, status) values
-  ('b0000000-0000-4000-8000-000000000001', '${U}', '${V}', 'completed'),
-  ('b0000000-0000-4000-8000-000000000002', '${U}', '${V}', 'completed');
-update public.trades set counterparty_deleted_at = now() where id = 'b0000000-0000-4000-8000-000000000002';
-insert into public.user_reports (id, reporter_id, reported_user_id, reason) values
-  ('c0000000-0000-4000-8000-000000000001', '${U}', '${V}', 'x'), ('c0000000-0000-4000-8000-000000000002', '${V}', '${U}', 'y');
-update public.user_reports set account_deleted_at = now() where id = 'c0000000-0000-4000-8000-000000000002';`);
-await db.exec("begin");
-await db.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${U}"}', true)`);
-await db.exec(`
-update public.trades set counterparty_deleted_at = now() - interval '2 years' where id = 'b0000000-0000-4000-8000-000000000001';
-update public.trades set counterparty_deleted_at = null where id = 'b0000000-0000-4000-8000-000000000002';
-update public.user_reports set account_deleted_at = now() - interval '2 years' where id = 'c0000000-0000-4000-8000-000000000001';
-update public.user_reports set account_deleted_at = null where id = 'c0000000-0000-4000-8000-000000000002';
-insert into public.trades (id, initiator_id, recipient_id, status, counterparty_deleted_at) values
-  ('b0000000-0000-4000-8000-000000000003', '${U}', '${V}', 'pending', now() - interval '2 years');
-insert into public.user_reports (id, reporter_id, reported_user_id, reason, account_deleted_at) values
-  ('c0000000-0000-4000-8000-000000000003', '${U}', '${V}', 'z', now() - interval '2 years');`);
-await db.exec("reset role");
-const t = (await db.query("select id, counterparty_deleted_at is not null as set from public.trades order by id")).rows;
-const r = (await db.query("select id, account_deleted_at is not null as set from public.user_reports order by id")).rows;
-await db.exec("rollback");
-check("a signed-in collector can't start, clear or pre-set a trade's 12 months",
-  t.map((x) => x.set).join() === "false,true,false", t);
-check("a signed-in collector can't start, clear or pre-set a report's 12 months",
-  r.map((x) => x.set).join() === "false,true,false", r);
-const purgeAsService = (await one("select public.run_retention_purge() as r")).r;
-check("the purge (no signed-in user) still works", typeof purgeAsService.trades_removed === "number", purgeAsService);
-
 console.log(fails ? `${fails} check(s) failed` : "All checks passed");
 process.exit(fails ? 1 : 0);

@@ -18,6 +18,7 @@ import { usageClient } from "./usage-caps";
 export type ScanOutcome = "confirmed" | "picked_alternative" | "none";
 
 /** How long after a scan its outcome can be recorded. */
+// Must stay under 90 days: migration 129 deletes contributor_ai_usage rows then.
 export const OUTCOME_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

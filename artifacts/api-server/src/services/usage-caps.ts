@@ -26,6 +26,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export type UsageKind = "scan" | "photo_cleanup";
 
+// Every read of contributor_ai_usage looks back at most this far. Migration
+// 129 deletes rows after 90 days, so keep any new window under 90 days.
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type CapKind = UsageKind | "submission" | "photo";

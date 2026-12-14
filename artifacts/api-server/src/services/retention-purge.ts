@@ -5,7 +5,12 @@
  *   - messages from deleted accounts read "Message deleted" after 90 days;
  *   - minimal trade records kept for the other collector go after 12 months;
  *   - reports involving a deleted account go after 12 months;
- *   - moderation holds go when they expire (12 months).
+ *   - moderation holds go when they expire (12 months);
+ *   - scan and photo clean-up records go after 90 days (#1161, migration 129);
+ *   - account deletion records go after 24 months (#1161, migration 129).
+ *
+ * Server logs (30 days) and support email (24 months) are set outside the
+ * database: docs/release/DATA-RETENTION.md.
  *
  * Off unless RETENTION_PURGE_ENABLED=true: turning it on deletes data, so it
  * is a separate decision from applying 128. It can also be run by hand in
@@ -28,6 +33,10 @@ export interface RetentionPurgeCounts {
   trades_removed: number;
   reports_removed: number;
   holds_removed: number;
+  /** 0 until migration 129 is applied. */
+  scan_records_removed: number;
+  /** 0 until migration 129 is applied. */
+  deletion_records_removed: number;
 }
 
 export function retentionPurgeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -37,6 +46,7 @@ export function retentionPurgeEnabled(env: NodeJS.ProcessEnv = process.env): boo
 const KEYS: (keyof RetentionPurgeCounts)[] = [
   "messages_cleared", "removed_messages_cleared", "moderation_events_removed",
   "trades_removed", "reports_removed", "holds_removed",
+  "scan_records_removed", "deletion_records_removed",
 ];
 
 /** A run longer than this is abandoned (the database finishes or rolls back on its own). */

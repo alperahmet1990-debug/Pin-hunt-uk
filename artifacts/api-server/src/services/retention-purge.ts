@@ -22,6 +22,9 @@ export const RETENTION_PURGE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export interface RetentionPurgeCounts {
   messages_cleared: number;
+  /** Moderator-removed messages from deleted accounts, 12 months on. */
+  removed_messages_cleared: number;
+  moderation_events_removed: number;
   trades_removed: number;
   reports_removed: number;
   holds_removed: number;
@@ -31,7 +34,10 @@ export function retentionPurgeEnabled(env: NodeJS.ProcessEnv = process.env): boo
   return env.RETENTION_PURGE_ENABLED === "true";
 }
 
-const KEYS: (keyof RetentionPurgeCounts)[] = ["messages_cleared", "trades_removed", "reports_removed", "holds_removed"];
+const KEYS: (keyof RetentionPurgeCounts)[] = [
+  "messages_cleared", "removed_messages_cleared", "moderation_events_removed",
+  "trades_removed", "reports_removed", "holds_removed",
+];
 
 /** One purge call. Returns null when the function isn't there yet (128 not applied). */
 export async function runRetentionPurge(db: SupabaseClient): Promise<RetentionPurgeCounts | null> {

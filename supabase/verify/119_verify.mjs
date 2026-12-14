@@ -232,5 +232,29 @@ await holding(A, 31, 3, 1, false);
 await legacy(A, 31, "owned", 3);
 check("old build 'owned' on a split row → all kept", same(await row(A, 31), { t: 3, f: 0, status: "owned" }));
 
+// ── 131 rollback ─────────────────────────────────────────────────────────────
+const rollback131 = read("supabase/verify/131_rollback.sql");
+await holding(A, 33, 3, 1, false); // a split row: keep 2, trade 1
+try { await db.exec(rollback131); check("131 rollback refuses while a split row exists", false); }
+catch (e) { check("131 rollback refuses while a split row exists", /split rows exist/.test(e.message), e.message); }
+check("…and leaves the split row as it was", same(await row(A, 33), { t: 3, f: 1 }) && (await db.query(`select count(*)::int as n from pg_constraint where conname = 'user_pins_no_split_yet'`)).rows[0].n === 0);
+await db.exec(`update public.user_pins set for_trade_qty = 0 where for_trade_qty > 0 and for_trade_qty < total_owned_qty`);
+await db.exec(rollback131);
+check("131 rollback puts the no-split CHECK back when no split row exists", (await db.query(`select count(*)::int as n from pg_constraint where conname = 'user_pins_no_split_yet'`)).rows[0].n === 1);
+let blocked = false;
+try { await holding(A, 32, 3, 1, false); } catch (e) { blocked = /PH_SPLIT_NOT_ENABLED|no_split/.test(e.message); }
+check("…and splits are refused again", blocked);
+
+// ── 131 production copy ──────────────────────────────────────────────────────
+const prod131 = read("supabase/verify/production-rollout/131_allow_split_rows.PRODUCTION.sql");
+try { await db.exec(prod131); check("131 production copy refuses staging", false); }
+catch (e) { check("131 production copy refuses staging", /This is the staging project/.test(e.message), e.message); }
+await db.exec("delete from storage.buckets where id = 'pinhunt-staging-marker'");
+try { await db.exec(prod131); check("131 production copy refuses without the project marker", false); }
+catch (e) { check("131 production copy refuses without the project marker", /pinhunt_environment\(\) is missing/.test(e.message), e.message); }
+await db.exec("create function public.pinhunt_environment() returns text language sql as $$ select 'production' $$");
+await db.exec(prod131);
+check("131 production copy on production drops the CHECK", (await db.query(`select count(*)::int as n from pg_constraint where conname = 'user_pins_no_split_yet'`)).rows[0].n === 0);
+
 console.log(fails ? `\n${fails} check(s) FAILED` : "\nAll checks passed");
 process.exit(fails ? 1 : 0);

@@ -13,15 +13,17 @@
  *   2  has the update-required gate (ClientRequirementsGate)
  *   3  per-copy inventory: writes split quantities (#1097 / #1098)
  */
-export const CLIENT_API_LEVEL = 3;
+export const CLIENT_API_LEVEL = 2;
 
 export const CLIENT_API_LEVEL_HEADER = 'x-pinhunt-api-level';
 
 /**
  * Whether this build may write split rows (some copies For Trade, some kept).
- * On from CLIENT_API_LEVEL 3. The server accepts split rows once migration
- * 131 is applied (after 122). Before that it refuses them
- * (PH_SPLIT_NOT_ENABLED): the split stays queued on the phone and syncs once
- * 131 is applied, so apply 131 before this build ships.
+ * Off: the app keeps a pin all For Trade or none, which every server state
+ * accepts. Turned on in a separate one-line release, together with
+ * CLIENT_API_LEVEL 3, once migration 131 is applied on production. The
+ * server refuses split rows until then (PH_SPLIT_NOT_ENABLED). After that
+ * release reaches phones, raise the minimum API level to 3: a level-2 build
+ * that saves a split pin writes all its copies For Trade.
  */
-export const PER_COPY_SPLITS = true;
+export const PER_COPY_SPLITS = false;

@@ -16,26 +16,23 @@
 -- set_user_pin_holding (119) stops answering PH_SPLIT_NOT_ENABLED once the
 -- CHECK is gone; nothing else changes.
 --
--- When (the guard checks 1–3):
+-- When (the guard checks 1–3; as of 14 Dec 2026 all three hold on staging
+-- and production: 117–120, 122, 126–130 and 132 are applied, minimum level 2):
 --   1. 119 is applied (set_user_pin_holding, the per-copy columns).
 --   2. #1092 step 2 is applied: migration 122 (no user_pins_for_trade_read).
 --   3. The minimum API level is at least 2 (client_requirements 'all', 118).
---   4. The app release that writes split rows (API level 3, PER_COPY_SPLITS
---      on) can ship before or after this. Until this runs it shows "not
---      available yet".
--- After the level-3 release is on testers' phones, raise the minimum to 3
--- (client_requirements 'all' = 3): level-2 builds read a split row as all
--- copies For Trade, and saving from one would undo the split.
+-- Apply this before the release that writes split rows (API level 3,
+-- PER_COPY_SPLITS on). Until then today's builds (level 2) never write a
+-- split row, so this changes nothing they do. After the level-3 release is
+-- on testers' phones, raise the minimum to 3 (client_requirements 'all' = 3):
+-- a level-2 build that saves a split pin writes all its copies For Trade.
 --
 -- PRE-CHECK (read only):
 --   select count(*) from pg_constraint
 --    where conrelid = 'public.user_pins'::regclass and conname = 'user_pins_no_split_yet';  -- 1
 --
--- ROLLBACK, only while no split row exists:
---   select count(*) from public.user_pins
---    where for_trade_qty > 0 and for_trade_qty < total_owned_qty;   -- must be 0
---   alter table public.user_pins add constraint user_pins_no_split_yet
---     check (for_trade_qty = 0 or for_trade_qty = total_owned_qty);
+-- ROLLBACK: supabase/verify/131_rollback.sql (puts the CHECK back; refuses
+-- while any split row exists).
 -- ============================================================
 
 do $$

@@ -89,8 +89,28 @@ a{color:var(--peri2)}
 </div>
 </header>
 <nav><div class="w scroll">
-<a href="#map">Ontology</a><a href="#life">Lifecycles</a><a href="#domains">Tables</a><a href="#today">Architecture today</a><a href="#end">End state</a><a href="#rules">Trust rules</a><a href="#build">How it's built</a><a href="#words">Glossary</a>
+<a href="#sum">Short version</a><a href="#map">How data fits</a><a href="#life">Lifecycles</a><a href="#domains">Tables</a><a href="#today">Architecture today</a><a href="#end">End state</a><a href="#rules">Trust rules</a><a href="#build">How it's built</a><a href="#words">Glossary</a>
 </div></nav>
+
+<section id="sum" class="alt"><div class="w">
+<h2>The short version</h2>
+<p class="side" style="font-size:16px;margin:0 0 6px">Five points in plain English. Use the jump list below when a question needs the detail.</p>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))">
+<div class="panel thing"><h3>Everything points at one Pin</h3><p>Collections, trades, prices, scans and posts all link to the same checked catalogue record, so the app never disagrees with itself.</p></div>
+<div class="panel thing"><h3>A licensed catalogue</h3><p>118,000+ pins from Pin &amp; Pop, refreshed daily. Photos come from authorised sellers and collectors.</p></div>
+<div class="panel thing"><h3>Live on a real setup</h3><p>The TestFlight app runs on a production server and database, with a separate staging copy for testing.</p></div>
+<div class="panel thing"><h3>Trust is in the data</h3><p>Database rules decide who sees what, pins are never deleted, catalogue decisions are logged, and no money changes hands.</p></div>
+<div class="panel thing"><h3>Built with supervised AI</h3><p>About 93% of the 503 merged changes were written by AI agents and checked by automated tests and AI reviews. I decide and approve what gets built.</p></div>
+</div>
+<h3 style="margin:30px 0 10px">If the question is…</h3>
+<div style="display:grid;gap:10px">
+<div class="row"><b>"How does the data hang together?"</b><p>Eight concepts around one Pin, then how pins, collections and trades move through their life.</p><a class="tag p" href="#map">How data fits</a></div>
+<div class="row"><b>"What's the tech stack?"</b><p>iPhone app, API server on Render, Supabase database, outside services; production and staging.</p><a class="tag p" href="#today">Architecture today</a></div>
+<div class="row"><b>"Where is it going?"</b><p>App Store launch, catalogue work in production, photos for every pin, smarter trading; roadmap with status.</p><a class="tag p" href="#end">End state</a></div>
+<div class="row"><b>"How do you keep it safe?"</b><p>Row-level security, archive-not-delete, audit logs, server-held keys, no payments.</p><a class="tag p" href="#rules">Trust rules</a></div>
+<div class="row"><b>"How did you build it so fast?"</b><p>Lines of code, changes per month, the AI roles from ticket to deploy, and the guardrails.</p><a class="tag p" href="#build">How it's built</a></div>
+</div>
+</div></section>
 
 <section id="map"><div class="w">
 <h2>Eight things, one hub: everything in PinHunt points at a Pin</h2>

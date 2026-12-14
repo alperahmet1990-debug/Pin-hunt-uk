@@ -6,7 +6,8 @@
  * shown; the demo collector's own prices live in memory. The totals follow
  * the same rules as get_community_prices (065, 126): nothing below 3
  * collectors, the median only below 5, a 10th–90th percentile range from 5,
- * outliers trimmed from 5, and never individual amounts.
+ * outliers trimmed from 5, whole pounds or dollars, never individual
+ * amounts, and never the viewer's own price.
  */
 import {
   COMMUNITY_PRICE_MIN_COLLECTORS,
@@ -45,7 +46,7 @@ function percentile(sorted: number[], p: number): number {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+const whole = (n: number) => Math.round(n);
 
 export function summarise(pinId: string, currency: PriceCurrency, amounts: number[]): CommunityPrice | null {
   let kept = [...amounts].sort((a, b) => a - b);
@@ -55,14 +56,14 @@ export function summarise(pinId: string, currency: PriceCurrency, amounts: numbe
   }
   const n = kept.length;
   if (n < CONFIDENT_MIN) return null;
-  const m = round2(median(kept));
+  const m = whole(median(kept));
   return {
     pinId,
     currency,
     collectorCount: n,
     median: m,
-    low: n >= 5 ? round2(percentile(kept, 0.1)) : m,
-    high: n >= 5 ? round2(percentile(kept, 0.9)) : m,
+    low: n >= 5 ? whole(percentile(kept, 0.1)) : m,
+    high: n >= 5 ? whole(percentile(kept, 0.9)) : m,
     step: 'confident',
   };
 }
@@ -78,10 +79,9 @@ export function createDemoCommunityPrices(): CommunityPriceService {
     }
   }
 
-  const amountsFor = (pinId: string, currency: PriceCurrency) => {
-    const own = include ? mine.get(key(pinId, currency)) : undefined;
-    return [...(SEED[pinId]?.[currency] ?? []), ...(own ? [own.amount] : [])];
-  };
+  // Other collectors only: the viewer's own price never counts toward what
+  // they see (126).
+  const amountsFor = (pinId: string, currency: PriceCurrency) => SEED[pinId]?.[currency] ?? [];
 
   return {
     async setMyPinPrice(pinId, currency, amount) {

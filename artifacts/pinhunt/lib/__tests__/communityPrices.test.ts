@@ -97,6 +97,14 @@ describe('community prices (CV-02)', () => {
     expect(JSON.stringify(prices)).not.toMatch(/entries/);
   });
 
+  it('shows whole pounds even when a server sends pence (126)', async () => {
+    const rows = [{ pinhunt_id: 'P5', collector_count: 6, median: '13.49', low: '10.5', high: 16.51, entries: null, step: 'confident' }];
+    const { client } = fakeClient(() => ({ data: rows }));
+    expect(await repoWith(client).getCommunityPrices(['P5'], 'GBP')).toEqual([
+      { pinId: 'P5', currency: 'GBP', collectorCount: 6, median: 13, low: 11, high: 17, step: 'confident' },
+    ]);
+  });
+
   it('returns null for a pin nobody has priced', async () => {
     const { client } = fakeClient(() => ({ data: [] }));
     await expect(repoWith(client).getCommunityPrice('PHUK-9', 'USD')).resolves.toBeNull();
@@ -138,26 +146,31 @@ describe('demo community prices (CV-02)', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { createDemoCommunityPrices, summarise } = require('../../mock-data/communityPrices');
 
-  it('follows the server rules: nothing below 3, the median only below 5, outliers from 5', () => {
+  it('follows the server rules: nothing below 3, the median only below 5, outliers from 5, whole units', () => {
     expect(summarise('x', 'GBP', [9])).toBeNull();
     expect(summarise('x', 'GBP', [15, 12])).toBeNull();
     expect(summarise('x', 'GBP', [20, 22, 30])).toEqual({ pinId: 'x', currency: 'GBP', collectorCount: 3, median: 22, low: 22, high: 22, step: 'confident' });
-    expect(summarise('x', 'GBP', [10, 11, 12, 13, 14, 200])).toMatchObject({ collectorCount: 5, median: 12, low: 10.4, high: 13.6 });
+    expect(summarise('x', 'GBP', [10, 11, 12, 13, 14, 200])).toMatchObject({ collectorCount: 5, median: 12, low: 10, high: 14 });
+    // Rounded to whole pounds: 12.5 → 13, 12.4 → 12.
+    expect(summarise('x', 'GBP', [12, 13, 12.4, 13])).toMatchObject({ median: 13 });
+    expect(summarise('x', 'GBP', [12, 12.4, 12.4])).toMatchObject({ median: 12 });
     expect(summarise('x', 'GBP', [])).toBeNull();
   });
 
-  it('seeds every state and counts the demo collector\'s own price', async () => {
+  it('seeds every state and never counts the demo collector\'s own price', async () => {
     const demo = createDemoCommunityPrices();
     const steps = Object.fromEntries((await demo.getCommunityPrices(['dp-001', 'dp-002', 'dp-003', 'dp-004'], 'GBP'))
       .map((p: { pinId: string; step: string; collectorCount: number }) => [p.pinId, `${p.step}:${p.collectorCount}`]));
     // dp-002 (2 collectors) and dp-003 (1) are below the threshold.
     expect(steps).toEqual({ 'dp-001': 'confident:11' });
 
-    // The demo collector's price makes dp-002 the third: now shown.
+    // The viewer's own price doesn't count toward what they see (126): dp-002
+    // stays hidden with 2 other collectors, and dp-001's figure doesn't move.
+    const before = await demo.getCommunityPrice('dp-001', 'GBP');
     await demo.setMyPinPrice('dp-002', 'GBP', 14);
-    expect(await demo.getCommunityPrice('dp-002', 'GBP')).toMatchObject({ collectorCount: 3, median: 14, low: 14, high: 14 });
-    await demo.setMyCommunityPriceSetting(false);
+    await demo.setMyPinPrice('dp-001', 'GBP', 500);
     expect(await demo.getCommunityPrice('dp-002', 'GBP')).toBeNull();
+    expect(await demo.getCommunityPrice('dp-001', 'GBP')).toEqual(before);
     expect(await demo.getMyPinPrices(['dp-002'])).toHaveLength(1);
   });
 });

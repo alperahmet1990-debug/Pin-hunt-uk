@@ -8,10 +8,17 @@
 -- shown only once enough collectors have priced a pin, and individual amounts
 -- are never returned.
 --
+-- Rule (maintainer decision, 14 Dec 2026, after the security review):
+--   - The viewer's own price is left out of the figure they see, so changing
+--     it can't reveal anyone else's amount.
+--   - A figure appears only when at least 3 OTHER collectors have an
+--     eligible price; the viewer doesn't count toward the 3.
+--   - The median, and the range from 5 collectors, are rounded to whole
+--     pounds or dollars.
 -- Changes to get_community_prices (065), same signature and columns, so
 -- current and older apps keep working:
 --   - No row for a pin with fewer than community_price_confident_min()
---     eligible collectors (3 today). The app already treats "no row" as
+--     eligible collectors other than the viewer (3 today). The app already treats "no row" as
 --     "no community price yet".
 --   - `entries` is always NULL (it held the amounts for 1–2 collectors).
 --   - Below 5 collectors, low and high equal the median. With 3 or 4
@@ -85,6 +92,8 @@ begin
       and pr.created_at <= now() - interval '7 days'
       and coalesce(s.include_in_community, true)
       and not exists (select 1 from user_suspensions us where us.user_id = cpp.user_id)
+      -- The viewer's own price never counts toward what they see.
+      and cpp.user_id <> auth.uid()
   ),
   first_pass as (
     select e.pid, count(*) as n,
@@ -102,9 +111,10 @@ begin
     select
       k.pid,
       count(*)::integer as n,
-      round((percentile_cont(0.5) within group (order by k.amount))::numeric, 2) as m,
-      round((percentile_cont(0.1) within group (order by k.amount))::numeric, 2) as p10,
-      round((percentile_cont(0.9) within group (order by k.amount))::numeric, 2) as p90
+      -- Whole pounds or dollars.
+      round((percentile_cont(0.5) within group (order by k.amount))::numeric, 0) as m,
+      round((percentile_cont(0.1) within group (order by k.amount))::numeric, 0) as p10,
+      round((percentile_cont(0.9) within group (order by k.amount))::numeric, 0) as p90
     from kept k
     group by k.pid
   )

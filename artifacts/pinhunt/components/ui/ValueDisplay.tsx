@@ -176,7 +176,7 @@ function TwoPriceCard({
             kind="community"
             title="No community price yet"
             body={canPrice
-              ? 'Shown once 3 collectors have priced this pin. Add yours to help.'
+              ? 'Shown once 3 other collectors have priced this pin. Your price helps them see one.'
               : 'Shown once 3 collectors who own it have priced it.'}
           />
         )}

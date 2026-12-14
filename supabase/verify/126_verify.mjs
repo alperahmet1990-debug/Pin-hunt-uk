@@ -46,13 +46,24 @@ for (let n = 1; n <= 6; n++) {
   }
 }
 
-const prices = async () => {
+const prices = async (viewer = VIEWER) => {
   await db.exec("begin");
-  await db.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${VIEWER}"}', true)`);
-  const r = (await db.query(`select * from public.get_community_prices(array['PH-1','PH-2','PH-3','PH-4','PH-5','PH-6'], 'GBP') order by pinhunt_id`)).rows;
+  await db.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${viewer}"}', true)`);
+  const r = (await db.query(`select * from public.get_community_prices(array['PH-1','PH-2','PH-3','PH-4','PH-5','PH-6','PH-R'], 'GBP') order by pinhunt_id`)).rows;
   await db.exec("rollback");
   return Object.fromEntries(r.map((x) => [x.pinhunt_id, x]));
 };
+
+// PH-R: three collectors with pence, for rounding.
+await db.exec(`insert into public.pins (pinhunt_id) values ('PH-R')`);
+for (const [i, amount] of [[1, 10.4], [2, 12.6], [3, 13.1]]) {
+  const u = user(700 + i);
+  await db.exec(`
+    insert into public.profiles (id) values ('${u}');
+    insert into public.user_pins values ('${u}', (select id from public.pins where pinhunt_id = 'PH-R'), 'owned');
+    insert into public.collector_pin_prices (user_id, pin_id, currency, amount)
+      values ('${u}', (select id from public.pins where pinhunt_id = 'PH-R'), 'GBP', ${amount});`);
+}
 
 const before = await prices();
 check("before 126: 1 collector's amount is returned (what 126 removes)", before["PH-1"]?.entries?.length === 1, before["PH-1"]);
@@ -75,9 +86,30 @@ check("4 collectors: median only (no min or max)", after["PH-4"] && num(after["P
   && num(after["PH-4"].low) === 25 && num(after["PH-4"].high) === 25, after["PH-4"]);
 check("5 collectors: 10th–90th percentile range, as before", after["PH-5"] && num(after["PH-5"].low) === 14
   && num(after["PH-5"].high) === 46 && num(after["PH-5"].low) === num(before["PH-5"].low), after["PH-5"]);
-check("6 collectors: unchanged from before", JSON.stringify(after["PH-6"]) === JSON.stringify(before["PH-6"]), [before["PH-6"], after["PH-6"]]);
+check("6 collectors: same figures as before (already whole pounds)",
+  ["median", "low", "high"].every((k) => num(after["PH-6"][k]) === num(before["PH-6"][k])), [before["PH-6"], after["PH-6"]]);
+check("rounded to whole pounds (12.60 → 13)", num(after["PH-R"]?.median) === 13 && num(before["PH-R"]?.median) === 12.6, [before["PH-R"], after["PH-R"]]);
 check("entries are never returned", Object.values(after).every((r) => r.entries === null), after);
 check("every row is 'confident'", Object.values(after).every((r) => r.step === "confident"), after);
+
+// The viewer's own price never counts toward what they see.
+// user(31) is one of PH-3's three collectors: for them only 2 others remain.
+check("a collector who priced a 3-collector pin sees nothing (2 others)", !(await prices(user(31)))["PH-3"]);
+// user(41) is one of PH-4's four: 3 others remain, and the figure is theirs only.
+const own4 = (await prices(user(41)))["PH-4"];
+check("with 3 others, the figure leaves the viewer's own price out",
+  own4 && own4.collector_count === 3 && num(own4.median) === 30, own4);
+// Moving one's own price can't move the figure one sees.
+const ph4 = async () => num((await prices(user(41)))["PH-4"]?.median);
+const seen = [];
+for (const amount of [1, 25, 35, 999]) {
+  await db.exec(`update public.collector_pin_prices set amount = ${amount}
+    where user_id = '${user(41)}' and pin_id = (select id from public.pins where pinhunt_id = 'PH-4')`);
+  seen.push(await ph4());
+}
+check("changing your own price never changes the figure you see", seen.every((m) => m === 30), seen);
+await db.exec(`update public.collector_pin_prices set amount = 10
+  where user_id = '${user(41)}' and pin_id = (select id from public.pins where pinhunt_id = 'PH-4')`);
 
 // Opt-outs and suspensions still count against the threshold.
 await db.exec(`insert into public.collector_price_settings (user_id, include_in_community) values ('${user(31)}', false)`);

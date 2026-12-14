@@ -94,7 +94,7 @@ describe('two-price value card (CV-04)', () => {
     await render(<ValueDisplay pinId="p1" canPrice onAddPrice={onAddPrice} />);
     await card();
     expect(await screen.findByText(/Growing/)).toBeTruthy();
-    expect(screen.getByText('Shown once 3 collectors have priced this pin. Add yours to help.')).toBeTruthy();
+    expect(screen.getByText('Shown once 3 other collectors have priced this pin. Your price helps them see one.')).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Add your price' }));
     expect(onAddPrice).toHaveBeenCalled();
   });
@@ -104,7 +104,7 @@ describe('two-price value card (CV-04)', () => {
     await render(<ValueDisplay pinId="p1" canPrice={false} onAddPrice={jest.fn()} />);
     await card();
     expect(screen.queryByRole('button', { name: /Add your price/ })).toBeNull();
-    expect(screen.queryByText(/Add yours to help/)).toBeNull();
+    expect(screen.queryByText(/Your price helps/)).toBeNull();
   });
 
   it('neither price: says there are no prices to show yet', async () => {

@@ -101,18 +101,20 @@ export function mapCommunityPriceRow(row: Record<string, unknown>, currency: Pri
   const pinId = typeof row.pinhunt_id === 'string' ? row.pinhunt_id : null;
   const collectorCount = toNumber(row.collector_count);
   if (!pinId || collectorCount < COMMUNITY_PRICE_MIN_COLLECTORS) return null;
-  const median = toNumber(row.median);
+  // Whole pounds or dollars (126), even from a server that sends pence.
+  const median = Math.round(toNumber(row.median));
   // Below 5 collectors only the median is shown: a min and max there would be
   // individual amounts (a server before 126 still sends them). Individual
-  // `entries` are never read.
+  // `entries` are never read. The server leaves the viewer's own price out
+  // (126), so the count is of other collectors.
   const range = collectorCount >= 5;
   return {
     pinId,
     currency,
     collectorCount,
     median,
-    low: range ? toNumber(row.low) : median,
-    high: range ? toNumber(row.high) : median,
+    low: range ? Math.round(toNumber(row.low)) : median,
+    high: range ? Math.round(toNumber(row.high)) : median,
     step: row.step === 'confident' ? 'confident' : 'early',
   };
 }

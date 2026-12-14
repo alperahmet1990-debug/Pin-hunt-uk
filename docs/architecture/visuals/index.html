@@ -79,48 +79,6 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <figure><img class="wide" src="pinhunt-0-one-app.png" alt="Five real iOS screens: identify a pin by scanning it, see prices from real sales, track a set, find a two-way trade match, and agree a trade in chat."><figcaption><b>The whole hobby in one place.</b> Real iOS screens, December 2026. Pins and photos are from the catalogue; collectors, messages and prices are example data.</figcaption>
 <div class="say"><p><q>Disney pin collectors in the UK run their hobby across spreadsheets, Facebook groups and price guides, and trading means posting pins to strangers. PinHunt puts it in one place: identify a pin, know what it's worth, track your collection, and trade safely. The twist is how it's built: it's a side project, and Claude agents do most of the building while I make the decisions. I'll show you the app quickly, then how the agents work.</q></p></div></figure>
 
-<h3 class="sub">Walk through it<small class="lead">Three core stops: identify, value, trade safely. The rest if there is time.</small></h3>
-
-<div class="step"><div class="ph two"><img src="screens/ios/05-scan-match.jpg" alt="Find a Pin: the collector's photo beside the catalogue match, asking Is this your pin?"><img src="screens/ios/06-scan-manage.jpg" alt="After a match: mark it Owned, ISO or For Trade, set copies and your own price."></div>
-<div><span class="n">1</span><h3>Identify it</h3><span class="stop core">Core stop</span><dl>
-<dt>Show</dt><dd>Point the camera at a pin. The app shows the catalogue match beside your photo and asks "Is this your pin?" One tap files it as owned, wanted (ISO) or for trade.</dd>
-<dt>Say</dt><dd><q>Most collectors don't know a pin's exact name or edition. AI vision plus an image search over the catalogue finds it, and the person always confirms.</q></dd>
-<dt>Behind it</dt><dd>The phone never calls the AI directly; the server does, with usage capped per member.</dd>
-</dl></div></div>
-
-<div class="step"><div class="ph two"><img src="screens/ios/13-prices.jpg" alt="Pin prices: recent eBay UK sold prices (low, fair, high), asking price and community price, with a note when they agree."><img src="screens/ios/23-ebay-tap.jpg" alt="Live eBay UK listings for the pin, collectors offering it for trade, and progress on the set it belongs to."></div>
-<div><span class="n">2</span><h3>Know what it's worth</h3><span class="stop core">Core stop</span><dl>
-<dt>Show</dt><dd>Sold prices from real eBay sales (low, fair, high), asking prices, and what other members value it at, each labelled with how confident it is. Below: live listings, who has it for trade, and the rest of its set.</dd>
-<dt>Say</dt><dd><q>Value is the question everyone asks. I show sold prices first, because that's what something is actually worth, and keep members' prices beside it, not blended in.</q></dd>
-<dd class="amex" style="grid-column:1/-1">Amex link: helping members see the real value of what they have, like card benefits.</dd>
-</dl></div></div>
-
-<div class="step"><div class="ph two"><img src="screens/ios/26-collection-boards.jpg" alt="My Collection: boards, sets, For Trade and ISO tabs, with total pins, boards and pins for trade."><img src="screens/ios/32-set-detail.jpg" alt="A set: 3 of 4 collected, the missing pin marked, and Find the 1 missing from collectors."></div>
-<div><span class="n">3</span><h3>Collect it</h3><span class="stop opt">If time</span><dl>
-<dt>Show</dt><dd>Boards arranged my way, sets with progress and the missing pin highlighted, and separate tabs for pins I want (ISO) and pins I'll trade.</dd>
-<dt>Say</dt><dd><q>Collectors think in sets and in "want" versus "will trade". I kept those as separate states because that's how people actually behave.</q></dd>
-</dl></div></div>
-
-<div class="step"><div class="ph two"><img src="screens/ios/30-find-trades.jpg" alt="Find Trades: pins on my ISO that are available, two-way matches with collectors, and sets I could complete."><img src="screens/ios/18-chat.jpg" alt="Chat: agreeing a trade, with the other collector's pins and UK asking values shared in the message, and Propose Trade."></div>
-<div><span class="n">4</span><h3>Find a trade</h3><span class="stop opt">If time</span><dl>
-<dt>Show</dt><dd>Two-way matches: someone who has what I want and wants what I have. Agree it in chat, with pins and values right in the conversation, then Propose Trade.</dd>
-<dt>Say</dt><dd><q>Matching wants to offers is the hard bit of trading. Showing both sides' values makes it feel fair before anyone commits.</q></dd>
-</dl></div></div>
-
-<div class="step"><div class="ph"><img src="screens/trade-completed-rated.png" alt="Completed trade: agreed pins and a timeline of proposed, accepted, posted, received and complete."></div>
-<div><span class="n">5</span><h3>Trade safely by post</h3><span class="stop core">Core stop</span><dl>
-<dt>Show</dt><dd>Every step is tracked: proposed, accepted, each side posted, each side received, then both rate each other. (This screen is from the web preview.)</dd>
-<dt>Say</dt><dd><q>Trading by post means trusting a stranger. I made each step visible, added ratings, blocks and reports, and deliberately never handle money: each collector buys their own postage.</q></dd>
-<dd class="amex" style="grid-column:1/-1">Amex link: trust between people who don't know each other, which is Amex's brand.</dd>
-</dl></div></div>
-
-<div class="step"><div class="ph two"><img src="screens/ios/15-community-feed.jpg" alt="Community feed: pickups, ISO requests and trades, each linked to catalogue pins."><img src="screens/ios/02-events.jpg" alt="Events: pin drops, trading events and meet-ups in the UK, Paris and the US."></div>
-<div><span class="n">6</span><h3>Be part of the community</h3><span class="stop opt">If time</span><dl>
-<dt>Show</dt><dd>A feed of pickups, ISO requests and trades, each linked to the catalogue pin, plus direct messages and a calendar of pin drops and trading events.</dd>
-<dt>Say</dt><dd><q>The hobby is social. People come for the catalogue and stay for each other, and events bring them together in person.</q></dd>
-<dd class="amex" style="grid-column:1/-1">Amex link: a passionate community that values access and experiences, like Amex events.</dd>
-</dl></div></div>
-
 <h2 id="build">How I built it<small>The most important part. PinHunt is a side project, so Claude agents do the work and I hold the gates.</small></h2>
 <div class="say"><p><b>The 20-second version</b></p><p><q>PinHunt is a side project on top of a full-time job, so I built it to run without me. Claude agents propose work, build it and review it in GitHub around the clock. I spend my time on the decisions: what gets built, and signing off anything risky. That's about nine changes a day, each tested and reviewed.</q></p></div>
 

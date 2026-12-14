@@ -1,0 +1,194 @@
+// Migration 132 (account-deletion retention follow-ups) checked in a
+// throwaway Postgres (PGlite): applies the real 128, 129 and 130 (as applied
+// on 14 Dec) on stand-ins, then 132, and checks what 132 changes.
+// Nothing connects to Supabase.
+// Usage (from the repo root, after pnpm install): node supabase/verify/132_verify.mjs
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const require = createRequire(path.join(root, "scripts/package.json"));
+const { PGlite } = await import(require.resolve("@electric-sql/pglite"));
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+
+const db = new PGlite();
+await db.exec(`
+create role anon; create role authenticated; create role service_role;
+create schema auth; create table auth.users (id uuid primary key, email text);
+create function auth.uid() returns uuid language sql stable as $$
+  select nullif(nullif(current_setting('request.jwt.claims', true), '')::json->>'sub', '')::uuid $$;
+create schema storage; create table storage.buckets (id text primary key);
+create table public.profiles (id uuid primary key references auth.users(id) on delete cascade,
+  username text, is_app_creator boolean not null default false, is_admin boolean not null default false, age_declined_at timestamptz);
+create function public.is_admin() returns boolean language sql stable security definer as $$ select coalesce((select is_admin from public.profiles where id = auth.uid()), false) $$;
+create table public.user_pins (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete cascade);
+create table public.pin_images (id uuid primary key default gen_random_uuid(), uploaded_by uuid, status text);
+create table public.community_posts (id uuid primary key default gen_random_uuid(), author_id uuid references public.profiles(id) on delete set null, photos jsonb not null default '[]');
+create table public.post_comments (id uuid primary key default gen_random_uuid(), post_id uuid references public.community_posts(id) on delete cascade, author_id uuid references public.profiles(id) on delete set null);
+create table public.post_reports (id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.community_posts(id) on delete cascade,
+  reporter_id uuid not null references public.profiles(id) on delete cascade,
+  reason text, created_at timestamptz not null default now(), unique (post_id, reporter_id));
+create table public.comment_reports (id uuid primary key default gen_random_uuid(),
+  comment_id uuid not null references public.post_comments(id) on delete cascade,
+  reporter_id uuid not null references public.profiles(id) on delete cascade,
+  reason text, created_at timestamptz not null default now(), unique (comment_id, reporter_id));
+create table public.conversations (id uuid primary key default gen_random_uuid(), participant_a_id uuid, participant_b_id uuid);
+create table public.conversation_messages (id uuid primary key default gen_random_uuid(), conversation_id uuid,
+  sender_id uuid references public.profiles(id) on delete set null, body text not null,
+  message_type text not null default 'text', pin_ids jsonb not null default '[]',
+  for_trade_pin_ids jsonb not null default '[]', photo_urls jsonb not null default '[]',
+  removed_at timestamptz, created_at timestamptz not null default now());
+create table public.message_moderation_events (id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.conversation_messages(id) on delete cascade, action text not null);
+create table public.trades (id uuid primary key default gen_random_uuid(),
+  initiator_id uuid not null references auth.users(id) on delete cascade,
+  recipient_id uuid not null references auth.users(id) on delete cascade, status text not null default 'pending',
+  notes text, initiator_carrier text, recipient_carrier text, initiator_tracking text, recipient_tracking text,
+  problem_reason text, problem_resolution_note text, updated_at timestamptz not null default now());
+create table public.trade_items (id uuid primary key default gen_random_uuid(), trade_id uuid references public.trades(id) on delete cascade,
+  user_pin_id uuid, pin_id uuid);
+create table public.trade_messages (id uuid primary key default gen_random_uuid(), trade_id uuid references public.trades(id) on delete cascade, sender_id uuid);
+create table public.user_reports (id uuid primary key default gen_random_uuid(),
+  reporter_id uuid not null references public.profiles(id) on delete cascade,
+  reported_user_id uuid not null references public.profiles(id) on delete cascade,
+  message_id uuid references public.conversation_messages(id) on delete cascade, reason text, created_at timestamptz not null default now());
+create table public.user_suspensions (user_id uuid primary key references public.profiles(id) on delete cascade, reason text,
+  created_at timestamptz not null default now());
+create table public.account_deletions (id uuid primary key default gen_random_uuid(), user_id uuid not null,
+  status text not null default 'started', details jsonb not null default '{}',
+  requested_at timestamptz not null default now(), completed_at timestamptz);
+create table public.contributor_ai_usage (id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade, kind text not null,
+  image_sha256 text, result jsonb, created_at timestamptz not null default now());
+grant usage on schema public, auth to authenticated, service_role;
+grant select, insert, delete on public.post_reports, public.comment_reports, public.user_reports to authenticated;
+grant select, delete on public.community_posts, public.post_comments to authenticated;
+grant execute on function auth.uid(), public.is_admin() to authenticated;
+create function public.prepare_account_deletion(p_user uuid) returns jsonb language sql as $$ select '{}'::jsonb $$;
+`);
+
+let fails = 0;
+const check = (name, ok, detail) => { if (!ok) fails++; console.log(ok ? "ok  " : "FAIL", name, ok ? "" : JSON.stringify(detail)); };
+const one = async (sql, p) => (await db.query(sql, p)).rows[0];
+const n = async (sql, p) => Number((await one(sql, p)).n);
+const id = (k) => `a0000000-0000-4000-8000-${String(k).padStart(12, "0")}`;
+const [ADMIN, ANA, BEN, CAT] = [1, 2, 3, 4].map(id);
+const as = async (user, sql) => {
+  await db.exec("begin");
+  try {
+    await db.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${user}"}', true)`);
+    const r = await db.query(sql);
+    await db.exec("commit");
+    return r;
+  } catch (e) { await db.exec("rollback"); throw e; }
+};
+
+
+const m132 = read("supabase/migrations/132_account_deletion_followups.sql");
+try { await db.exec(m132); check("stops off staging", false); }
+catch (e) { check("stops off staging", /Not the staging project/.test(e.message), e.message); }
+await db.exec("insert into storage.buckets values ('pinhunt-staging-marker')");
+try { await db.exec(m132); check("needs 128–130", false); }
+catch (e) { check("needs 128–130", /128–130 are not applied/.test(e.message), e.message); }
+await db.exec(`
+alter table auth.users add column email_confirmed_at timestamptz;
+alter table public.user_suspensions add column suspended_by uuid;
+create function public.handle_new_user() returns trigger language plpgsql security definer as $f$
+begin insert into public.profiles (id) values (new.id) on conflict do nothing; return new; end $f$;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();`);
+for (const m of ["128_account_deletion_retention", "129_retention_scan_and_deletion_records", "130_closed_reports_kept"]) {
+  await db.exec(read(`supabase/migrations/${m}.sql`));
+}
+await db.exec(m132);
+await db.exec(m132); // re-run is safe
+check("the hold trigger is on auth.users, not profiles",
+  await n("select count(*) n from pg_trigger where tgname = 'pinhunt_apply_moderation_holds'") === 1
+  && await n("select count(*) n from pg_trigger where tgname = 'profiles_apply_moderation_holds'") === 0);
+
+// ── Holds wait for a confirmed address ──────────────────────────────────────
+await db.exec(`
+insert into public.moderation_holds (email_hash, kind, reason, held_since, expires_at) values
+  (pinhunt_private.moderation_email_hash('cat@example.test'), 'suspension', 'scam attempts', now(), now() + interval '1 year'),
+  (pinhunt_private.moderation_email_hash('dan@example.test'), 'under_18', null, now(), now() + interval '1 year');`);
+const signUp = async (u, email, confirmed) => {
+  await db.query("insert into auth.users (id, email, email_confirmed_at) values ($1, $2, $3)", [u, email, confirmed ? new Date().toISOString() : null]);
+  await db.query("insert into public.profiles (id) values ($1) on conflict do nothing", [u]);
+};
+const [C1, C2, D1, J1, F1] = [21, 22, 23, 24, 25].map(id);
+await signUp(C1, " Cat@Example.test ", false);
+check("an unconfirmed sign-up with a held address gets nothing",
+  await n(`select count(*) n from public.user_suspensions where user_id = '${C1}'`) === 0);
+await db.query("update auth.users set email_confirmed_at = now() where id = $1", [C1]);
+const s1 = await one(`select reason from public.user_suspensions where user_id = '${C1}'`);
+check("confirming the address applies the hold, with a fixed reason", s1?.reason === "Carried over from a deleted account.", s1);
+await db.query("insert into auth.users (id, email, email_confirmed_at) values ($1, 'cat@example.test', now())", [C2]);
+check("a sign-up confirmed at once gets the hold",
+  await n(`select count(*) n from public.user_suspensions where user_id = '${C2}'`) === 1);
+await signUp(J1, "jo@example.test", true);
+await db.query("update auth.users set email = 'dan@example.test' where id = $1", [J1]);
+check("changing a confirmed address to a held one applies the hold",
+  (await one(`select age_declined_at is not null as d from public.profiles where id = '${J1}'`)).d === true);
+await signUp(F1, "fay@example.test", true);
+check("a new address is not affected",
+  await n(`select count(*) n from public.user_suspensions where user_id = '${F1}'`) === 0);
+await db.exec("alter table public.moderation_holds rename to moderation_holds_x");
+await signUp(D1, "dan@example.test", true);
+check("sign-up still works if the hold check errors", await n(`select count(*) n from public.profiles where id = '${D1}'`) === 1);
+await db.exec("alter table public.moderation_holds_x rename to moderation_holds");
+
+// ── App requests are clients, signed in or not ─────────────────────────────
+for (const u of [ANA, BEN]) {
+  await db.query("insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now()) on conflict do nothing", [u, `${u}@example.test`]);
+  await db.query("insert into public.profiles (id) values ($1) on conflict do nothing", [u]);
+}
+await db.exec(`insert into public.trades (id, initiator_id, recipient_id, status) values ('${id(600)}', '${ANA}', '${BEN}', 'completed')`);
+await db.exec(`grant select, insert, update on public.trades to anon, authenticated`);
+for (const [who, claims, role] of [["anon", '{"role":"anon"}', "anon"], ["signed in", `{"sub":"${ANA}","role":"authenticated"}`, "authenticated"]]) {
+  for (const [what, sql] of [
+    ["remove a collector", `update public.trades set initiator_id = null where id = '${id(600)}'`],
+    ["start a trade's clock", `update public.trades set counterparty_deleted_at = now() - interval '2 years' where id = '${id(600)}'`],
+  ]) {
+    await db.exec("begin");
+    await db.exec(`set local role ${role}; select set_config('request.jwt.claims', '${claims}', true)`);
+    let refused;
+    try {
+      await db.query(sql);
+      await db.exec("reset role; select set_config('request.jwt.claims', '', true)");
+      refused = (await one(`select counterparty_deleted_at is null and initiator_id is not null as ok from public.trades where id = '${id(600)}'`)).ok;
+    } catch (e) { refused = /keeps both collectors|parties_present/.test(e.message); }
+    await db.exec("rollback");
+    check(`${who}: can't ${what}`, refused === true);
+  }
+}
+
+// ── Service-role functions check the caller ─────────────────────────────────
+for (const [fn, sig, call] of [
+  ["prepare_account_deletion", "uuid", `select public.prepare_account_deletion('${BEN}')`],
+  ["run_retention_purge", "integer", "select public.run_retention_purge()"],
+]) {
+  await db.exec("begin");
+  await db.exec(`grant execute on function public.${fn}(${sig}) to authenticated; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${ANA}","role":"authenticated"}', true)`);
+  let refused = false;
+  try { await db.query(call); } catch (e) { refused = /Service role only/.test(e.message); }
+  await db.exec("rollback");
+  check(`${fn} refuses an app request even if it were granted`, refused);
+}
+
+// The purge (no app request) still runs every step from 130.
+const p = (await one("select public.run_retention_purge() as r")).r;
+const keys = ["messages_cleared", "removed_messages_cleared", "moderation_events_removed", "trades_removed", "reports_removed",
+  "holds_removed", "scan_records_removed", "deletion_records_removed", "closed_reports_removed", "archive_failures"];
+check("the purge still returns every count from 130", keys.every((k) => typeof p[k] === "number"), p);
+
+// Account deletion (service role, then the foreign key) still minimises a kept trade.
+await db.exec(`insert into public.trades (id, initiator_id, recipient_id, status, notes) values ('${id(601)}', '${ANA}', '${BEN}', 'completed', 'note')`);
+const r = (await one("select public.prepare_account_deletion($1) as r", [BEN])).r;
+await db.query("delete from auth.users where id = $1", [BEN]);
+const t = await one(`select * from public.trades where id = '${id(601)}'`);
+check("account deletion still works and keeps a minimal trade",
+  r.status === "ready" && t && t.recipient_id === null && t.counterparty_deleted_at !== null && t.notes === null, [r, t]);
+
+console.log(fails ? `${fails} check(s) failed` : "All checks passed");
+process.exit(fails ? 1 : 0);

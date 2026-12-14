@@ -54,6 +54,7 @@ describe('DeleteAccountScreen', () => {
     expect(getByText(/Messages you sent stay visible to the other collector for 90 days, without your name, then read “Message deleted”/)).toBeTruthy();
     expect(getByText(/keep a record of finished trades \(the pins, dates and outcome, without your name\) for 12 months/)).toBeTruthy();
     expect(getByText(/Reports and moderation records are kept for 12 months/)).toBeTruthy();
+    expect(getByText(/A report that has been closed is kept for 12 months after it was closed/)).toBeTruthy();
   });
 
   it('disables confirm until DELETE is typed', async () => {

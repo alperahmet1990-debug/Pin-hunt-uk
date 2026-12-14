@@ -39,7 +39,7 @@ const KEPT_ITEMS = [
   'Messages you sent stay visible to the other collector for 90 days, without your name, then read “Message deleted”.',
   'The text of your community posts and comments stays visible to other people, without your name.',
   'Your trade partners keep a record of finished trades (the pins, dates and outcome, without your name) for 12 months.',
-  'Reports and moderation records are kept for 12 months, so a removed account can’t simply start again.',
+  'Reports and moderation records are kept for 12 months, so a removed account can’t simply start again. A report that has been closed is kept for 12 months after it was closed.',
   'Approved catalogue photos stay in the catalogue.',
 ];
 

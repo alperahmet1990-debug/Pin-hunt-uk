@@ -243,7 +243,7 @@ describe('Admin moderation shows user and message reports', () => {
     expect(screen.getByText('Profile reported')).toBeTruthy();
     expect(screen.getAllByText('2 open reports against @bea')).toHaveLength(2);
     await fireEvent.press(screen.getAllByRole('button', { name: 'Dismiss report about @bea' })[0]);
-    expect(screen.getByText('Dismiss this report? Nothing else changes.')).toBeTruthy();
+    expect(screen.getByText('Dismiss this report? Nothing else changes. Closed reports are kept for 12 months.')).toBeTruthy();
     // The first card's button became its confirm bar, so its Dismiss comes first.
     await fireEvent.press(screen.getAllByText('Dismiss')[0]);
     expect(mockRepo.dismissUserReport).toHaveBeenCalledWith('r1');

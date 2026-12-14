@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isScanId, outcomeFor } from "./scan-outcomes";
+import { isScanId, OUTCOME_WINDOW_MS, outcomeFor } from "./scan-outcomes";
 
 describe("outcomeFor (#113)", () => {
   const matches = [{ pinId: "a" }, { pinId: "b" }, { pinId: "c" }];
@@ -21,5 +21,11 @@ describe("isScanId", () => {
     expect(isScanId("0f8fad5b-d9cb-469f-a165-70867728950e")).toBe(true);
     expect(isScanId("1")).toBe(false);
     expect(isScanId(null)).toBe(false);
+  });
+});
+
+describe("retention (#1161)", () => {
+  it("looks back less than the 90 days scan records are kept (migration 129)", () => {
+    expect(OUTCOME_WINDOW_MS).toBeLessThan(90 * 24 * 60 * 60 * 1000);
   });
 });

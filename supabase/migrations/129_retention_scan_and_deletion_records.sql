@@ -16,6 +16,15 @@
 -- run_retention_purge() (128) gains these two steps, with the same batch
 -- size, and returns two more counts. Nothing runs on a schedule unless
 -- RETENTION_PURGE_ENABLED=true on the API server.
+--   - Scan records: every reader looks back 24 hours at most (usage caps,
+--     repeat-photo reuse, scan outcomes), so 90 days removes nothing in use.
+--   - Deletion records: only finished ones (status 'completed') go, 24
+--     months after they finished. A started or failed deletion stays
+--     visible until it is resolved.
+-- Also: signed-in users can't set or clear 128's retention dates on trades
+-- (counterparty_deleted_at) or reports (account_deleted_at), the same guard
+-- 128 put on conversation_messages. Only account deletion and the purge
+-- (no signed-in user) change them.
 --
 -- Rollback at the bottom.
 -- ============================================================
@@ -25,7 +34,8 @@ begin
   if not exists (select 1 from storage.buckets where id = 'pinhunt-staging-marker') then
     raise exception 'Not the staging project (no pinhunt-staging-marker bucket). Nothing was changed.';
   end if;
-  if to_regprocedure('public.run_retention_purge(integer)') is null then
+  if to_regprocedure('public.run_retention_purge(integer)') is null
+     or to_regprocedure('pinhunt_private.trade_keep_columns()') is null then
     raise exception 'Migration 128 is not applied. Nothing was changed.';
   end if;
   if to_regclass('public.contributor_ai_usage') is null or to_regclass('public.account_deletions') is null then
@@ -37,7 +47,50 @@ begin;
 
 -- The purge looks these up by date.
 create index if not exists contributor_ai_usage_created_at_idx on public.contributor_ai_usage (created_at);
-create index if not exists account_deletions_requested_at_idx on public.account_deletions (requested_at);
+create index if not exists account_deletions_completed_at_idx
+  on public.account_deletions (completed_at) where status = 'completed';
+drop index if exists public.account_deletions_requested_at_idx;
+
+-- 128's retention dates: only account deletion and the purge set them.
+create or replace function public.guard_trade_retention()
+returns trigger language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is not null then
+    if tg_op = 'INSERT' then
+      new.counterparty_deleted_at := null;
+    else
+      new.counterparty_deleted_at := old.counterparty_deleted_at;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guard_trade_retention() from public, anon, authenticated;
+drop trigger if exists guard_trade_retention_trigger on public.trades;
+create trigger guard_trade_retention_trigger
+  before insert or update on public.trades
+  for each row execute function public.guard_trade_retention();
+
+create or replace function public.guard_report_retention()
+returns trigger language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is not null then
+    if tg_op = 'INSERT' then
+      new.account_deleted_at := null;
+    else
+      new.account_deleted_at := old.account_deleted_at;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guard_report_retention() from public, anon, authenticated;
+drop trigger if exists guard_report_retention_trigger on public.user_reports;
+create trigger guard_report_retention_trigger
+  before insert or update on public.user_reports
+  for each row execute function public.guard_report_retention();
 
 create or replace function public.run_retention_purge(p_batch integer default 5000)
 returns jsonb
@@ -51,6 +104,8 @@ declare
   v_trades   integer;
   v_reports  integer;
   v_holds    integer;
+  v_removed  integer;
+  v_events   integer;
   v_scans    integer;
   v_deletions integer;
 begin
@@ -70,6 +125,33 @@ begin
         and removed_at is null
       limit v_batch);
   get diagnostics v_messages = row_count;
+
+  -- Messages a moderator removed are evidence: 12 months on.
+  update conversation_messages
+     set body = 'Message deleted',
+         message_type = 'text',
+         pin_ids = '[]'::jsonb,
+         for_trade_pin_ids = '[]'::jsonb,
+         photo_urls = '[]'::jsonb,
+         text_cleared_at = now()
+   where id in (
+     select id from conversation_messages
+      where sender_deleted_at < now() - interval '12 months'
+        and text_cleared_at is null
+        and sender_id is null
+        and removed_at is not null
+      limit v_batch);
+  get diagnostics v_removed = row_count;
+
+  -- Moderation records of those messages, 12 months on.
+  delete from message_moderation_events
+   where id in (
+     select e.id from message_moderation_events e
+       join conversation_messages m on m.id = e.message_id
+      where m.sender_id is null
+        and m.sender_deleted_at < now() - interval '12 months'
+      limit v_batch);
+  get diagnostics v_events = row_count;
 
   -- Minimal trade records, 12 months on.
   delete from trades
@@ -101,16 +183,20 @@ begin
       limit v_batch);
   get diagnostics v_scans = row_count;
 
-  -- Account deletion records (051), 24 months on.
+  -- Finished account deletion records (051), 24 months on. Started or
+  -- failed ones stay until resolved.
   delete from account_deletions
    where id in (
      select id from account_deletions
-      where requested_at < now() - interval '24 months'
+      where status = 'completed'
+        and coalesce(completed_at, requested_at) < now() - interval '24 months'
       limit v_batch);
   get diagnostics v_deletions = row_count;
 
   return jsonb_build_object(
     'messages_cleared', v_messages,
+    'removed_messages_cleared', v_removed,
+    'moderation_events_removed', v_events,
     'trades_removed', v_trades,
     'reports_removed', v_reports,
     'holds_removed', v_holds,
@@ -127,6 +213,10 @@ commit;
 -- ============================================================
 -- Rollback (staging): re-run the run_retention_purge section of 128, then
 -- drop index if exists public.contributor_ai_usage_created_at_idx;
--- drop index if exists public.account_deletions_requested_at_idx;
+-- drop index if exists public.account_deletions_completed_at_idx;
+-- drop trigger if exists guard_trade_retention_trigger on public.trades;
+-- drop trigger if exists guard_report_retention_trigger on public.user_reports;
+-- drop function if exists public.guard_trade_retention();
+-- drop function if exists public.guard_report_retention();
 -- notify pgrst, 'reload schema';
 -- ============================================================

@@ -9,11 +9,12 @@ together.
 | Data | Kept for | Applied by |
 |---|---|---|
 | Messages sent by a deleted account | 90 days after deletion, then "Message deleted" | Database purge (128) |
+| Those messages a moderator had removed, and their moderation records | 12 months after deletion | Database purge (128) |
 | Minimal trade record kept for the other collector | 12 months after deletion | Database purge (128) |
 | Reports involving a deleted account | 12 months after deletion | Database purge (128) |
 | Suspension and under-18 holds (hashed email only) | 12 months after deletion | Database purge (128) |
 | Scan and photo clean-up records (`contributor_ai_usage`) | 90 days | Database purge (129) |
-| Account deletion records (`account_deletions`) | 24 months | Database purge (129) |
+| Account deletion records (`account_deletions`) | 24 months after the deletion finished; started or failed ones stay until resolved | Database purge (129) |
 | Server logs | 30 days | Hosting setting (below) |
 | Support email | 24 months | Manual, quarterly (below) |
 
@@ -24,8 +25,9 @@ period above. It can be re-run safely, works through at most `p_batch` rows
 of each kind per call, and returns counts only, for example:
 
 ```json
-{"messages_cleared": 0, "trades_removed": 0, "reports_removed": 0,
- "holds_removed": 0, "scan_records_removed": 120, "deletion_records_removed": 0}
+{"messages_cleared": 0, "removed_messages_cleared": 0, "moderation_events_removed": 0,
+ "trades_removed": 0, "reports_removed": 0, "holds_removed": 0,
+ "scan_records_removed": 120, "deletion_records_removed": 0}
 ```
 
 Only the service role can run it.

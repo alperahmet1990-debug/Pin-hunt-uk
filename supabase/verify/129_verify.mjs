@@ -15,7 +15,8 @@ const db = new PGlite();
 await db.exec(`
 create role anon; create role authenticated; create role service_role;
 create schema auth; create table auth.users (id uuid primary key, email text);
-create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+create function auth.uid() returns uuid language sql stable as $$
+  select nullif(nullif(current_setting('request.jwt.claims', true), '')::json->>'sub', '')::uuid $$;
 create schema storage; create table storage.buckets (id text primary key);
 create table public.profiles (id uuid primary key references auth.users(id) on delete cascade,
   username text, is_app_creator boolean not null default false, age_declined_at timestamptz);
@@ -29,6 +30,8 @@ create table public.conversation_messages (id uuid primary key default gen_rando
   message_type text not null default 'text', pin_ids jsonb not null default '[]',
   for_trade_pin_ids jsonb not null default '[]', photo_urls jsonb not null default '[]',
   removed_at timestamptz, created_at timestamptz not null default now());
+create table public.message_moderation_events (id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.conversation_messages(id) on delete cascade, action text not null);
 create table public.trades (id uuid primary key default gen_random_uuid(),
   initiator_id uuid not null references auth.users(id) on delete cascade,
   recipient_id uuid not null references auth.users(id) on delete cascade, status text not null default 'pending',
@@ -49,6 +52,9 @@ create table public.contributor_ai_usage (id bigint generated always as identity
   user_id uuid not null references public.profiles(id) on delete cascade, kind text not null,
   image_sha256 text, result jsonb, created_at timestamptz not null default now());
 create function public.prepare_account_deletion(p_user uuid) returns jsonb language sql as $$ select '{}'::jsonb $$;
+grant usage on schema public, auth to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant execute on function auth.uid() to anon, authenticated;
 `);
 
 let fails = 0;
@@ -72,18 +78,22 @@ insert into auth.users (id) values ('${U}'); insert into public.profiles (id) va
 insert into public.contributor_ai_usage (user_id, kind, created_at) values
   ('${U}', 'scan', now() - interval '91 days'), ('${U}', 'scan', now() - interval '200 days'),
   ('${U}', 'scan', now() - interval '89 days'), ('${U}', 'photo_cleanup', now());
-insert into public.account_deletions (user_id, status, requested_at) values
-  (gen_random_uuid(), 'completed', now() - interval '25 months'),
-  (gen_random_uuid(), 'failed', now() - interval '23 months'),
-  (gen_random_uuid(), 'completed', now());`);
+insert into public.account_deletions (user_id, status, requested_at, completed_at) values
+  (gen_random_uuid(), 'completed', now() - interval '25 months', now() - interval '25 months'),
+  (gen_random_uuid(), 'failed',    now() - interval '30 months', null),
+  (gen_random_uuid(), 'started',   now() - interval '30 months', null),
+  (gen_random_uuid(), 'completed', now() - interval '26 months', now() - interval '20 months'),
+  (gen_random_uuid(), 'completed', now(), now());`);
 
 const p = (await one("select public.run_retention_purge() as r")).r;
 check("scan records older than 90 days go; newer ones stay",
   p.scan_records_removed === 2 && Number((await one("select count(*) n from public.contributor_ai_usage")).n) === 2, p);
-check("deletion records older than 24 months go; newer ones stay",
-  p.deletion_records_removed === 1 && Number((await one("select count(*) n from public.account_deletions")).n) === 2, p);
+check("finished deletion records go 24 months after they finished",
+  p.deletion_records_removed === 1 && Number((await one("select count(*) n from public.account_deletions")).n) === 4, p);
+check("started and failed deletions stay, however old",
+  Number((await one("select count(*) n from public.account_deletions where status in ('started','failed')")).n) === 2);
 check("128's counts are still returned",
-  ["messages_cleared", "trades_removed", "reports_removed", "holds_removed"].every((k) => p[k] === 0), p);
+  ["messages_cleared", "removed_messages_cleared", "moderation_events_removed", "trades_removed", "reports_removed", "holds_removed"].every((k) => p[k] === 0), p);
 const again = (await one("select public.run_retention_purge() as r")).r;
 check("a re-run removes nothing more", again.scan_records_removed === 0 && again.deletion_records_removed === 0, again);
 await db.exec(`insert into public.contributor_ai_usage (user_id, kind, created_at)
@@ -94,6 +104,39 @@ check("batch size is honoured, and the next run carries on",
 const priv = await one(`select has_function_privilege('authenticated', 'public.run_retention_purge(integer)', 'execute') as a,
                                has_function_privilege('service_role', 'public.run_retention_purge(integer)', 'execute') as s`);
 check("still service role only", priv.a === false && priv.s === true, priv);
+
+// ── Signed-in users can't set or clear the retention dates ──────────────────
+const V = "a0000000-0000-4000-8000-000000000002";
+await db.exec(`
+insert into auth.users (id) values ('${V}'); insert into public.profiles (id) values ('${V}');
+insert into public.trades (id, initiator_id, recipient_id, status) values
+  ('b0000000-0000-4000-8000-000000000001', '${U}', '${V}', 'completed'),
+  ('b0000000-0000-4000-8000-000000000002', '${U}', '${V}', 'completed');
+update public.trades set counterparty_deleted_at = now() where id = 'b0000000-0000-4000-8000-000000000002';
+insert into public.user_reports (id, reporter_id, reported_user_id, reason) values
+  ('c0000000-0000-4000-8000-000000000001', '${U}', '${V}', 'x'), ('c0000000-0000-4000-8000-000000000002', '${V}', '${U}', 'y');
+update public.user_reports set account_deleted_at = now() where id = 'c0000000-0000-4000-8000-000000000002';`);
+await db.exec("begin");
+await db.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${U}"}', true)`);
+await db.exec(`
+update public.trades set counterparty_deleted_at = now() - interval '2 years' where id = 'b0000000-0000-4000-8000-000000000001';
+update public.trades set counterparty_deleted_at = null where id = 'b0000000-0000-4000-8000-000000000002';
+update public.user_reports set account_deleted_at = now() - interval '2 years' where id = 'c0000000-0000-4000-8000-000000000001';
+update public.user_reports set account_deleted_at = null where id = 'c0000000-0000-4000-8000-000000000002';
+insert into public.trades (id, initiator_id, recipient_id, status, counterparty_deleted_at) values
+  ('b0000000-0000-4000-8000-000000000003', '${U}', '${V}', 'pending', now() - interval '2 years');
+insert into public.user_reports (id, reporter_id, reported_user_id, reason, account_deleted_at) values
+  ('c0000000-0000-4000-8000-000000000003', '${U}', '${V}', 'z', now() - interval '2 years');`);
+await db.exec("reset role");
+const t = (await db.query("select id, counterparty_deleted_at is not null as set from public.trades order by id")).rows;
+const r = (await db.query("select id, account_deleted_at is not null as set from public.user_reports order by id")).rows;
+await db.exec("rollback");
+check("a signed-in collector can't start, clear or pre-set a trade's 12 months",
+  t.map((x) => x.set).join() === "false,true,false", t);
+check("a signed-in collector can't start, clear or pre-set a report's 12 months",
+  r.map((x) => x.set).join() === "false,true,false", r);
+const purgeAsService = (await one("select public.run_retention_purge() as r")).r;
+check("the purge (no signed-in user) still works", typeof purgeAsService.trades_removed === "number", purgeAsService);
 
 console.log(fails ? `${fails} check(s) failed` : "All checks passed");
 process.exit(fails ? 1 : 0);

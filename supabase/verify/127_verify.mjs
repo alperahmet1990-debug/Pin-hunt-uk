@@ -69,7 +69,10 @@ const startChat = async (other) => {
     return "ok";
   } catch (e) { await db.exec("rollback"); return e.message; }
 };
-check("a chat can't be started with the new account (066)", /isn't taking new messages/.test(await startChat(NEW)), await startChat(NEW));
+// The refusal must be 066's own message, not any other failure.
+const refused = await startChat(NEW);
+console.log("     066 says:", JSON.stringify(refused));
+check("a chat can't be started with the new account (066)", refused !== "ok" && /isn't taking new messages/.test(refused), refused);
 check("a chat can still be started with the existing account", (await startChat(OLD)) === "ok", await startChat(OLD));
 await db.exec(`update public.profiles set allow_messages = true where id = '${NEW}'`);
 check("once the new collector turns messages on, a chat can start", (await startChat(NEW)) === "ok", await startChat(NEW));

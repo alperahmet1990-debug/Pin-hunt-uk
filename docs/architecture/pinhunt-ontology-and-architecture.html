@@ -380,12 +380,12 @@ const LOC=[['iOS app',123],['API server',92],['Database (SQL)',36],['Docs & rese
 const PRM=[['Aug',4],['Sep',0],['Oct',181],['Nov',163],['Dec (to 14th)',155]];
 const bars=(id,a,u,hi)=>{const m=Math.max(...a.map(x=>x[1]));document.getElementById(id).innerHTML=a.map(([n,v],i)=>`<div class="bar"><span>${esc(n)}</span><i class="${i===hi?'hi':''}" style="width:${Math.max(v/m*100,1)}%"></i><em>${v}${u}</em></div>`).join('')};
 bars('loc',LOC,'k',0);bars('prm',PRM,'',4);
-const T=[['Genie','Agent operations: ranks the queue, assigns ready work, releases stale claims, removes gate labels a bot added. Plain GitHub Action, no AI.','Every label change + hourly'],
-['Edna Mode','UI/UX developer for the iOS app, with screenshots.','184 UI issues'],
-['Fix-It Felix','Backend developer: API, shared libraries, migration files.','63 backend issues'],
-['Roz','QA: checks every agent PR against the issue, runs tests.','325 passed · 139 sent back'],
-['Baymax','Security and privacy: RLS, auth, personal data, secrets, cost abuse.','270 reviewed · 242 passed'],
-['Scrooge','Infrastructure and launch readiness, only alongside the maintainer.','Interactive only']];
+const T=[['Queue manager (automation)','Ranks the queue, assigns ready work, releases stale claims, removes gate labels a bot added. Plain GitHub Action, no AI.','Every label change + hourly'],
+['App developer (AI agent)','Builds iOS screens and UI changes, with before/after screenshots.','184 UI issues'],
+['Backend developer (AI agent)','Builds the API, shared libraries and migration files.','63 backend issues'],
+['Quality reviewer (AI agent)','QA: checks every agent PR against the issue, runs tests.','325 passed · 139 sent back'],
+['Security reviewer (AI agent)','Security and privacy: RLS, auth, personal data, secrets, cost abuse.','270 reviewed · 242 passed'],
+['Infrastructure and launch (AI)','Environments and launch readiness, only in sessions with the maintainer.','Interactive only']];
 document.getElementById('team').innerHTML=T.map(([n,d,s])=>`<div class="row"><b>${esc(n)}</b><p>${esc(d)}</p><span class="tag p">${esc(s)}</span></div>`).join('');
 }
 </script>

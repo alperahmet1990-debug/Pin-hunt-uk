@@ -184,11 +184,59 @@ check("the purge still returns every count from 130", keys.every((k) => typeof p
 
 // Account deletion (service role, then the foreign key) still minimises a kept trade.
 await db.exec(`insert into public.trades (id, initiator_id, recipient_id, status, notes) values ('${id(601)}', '${ANA}', '${BEN}', 'completed', 'note')`);
+await db.exec(`insert into public.trade_messages (trade_id, sender_id) values ('${id(601)}', '${ANA}'), ('${id(601)}', '${BEN}')`);
+check("the kept trade has its chat before deletion", await n(`select count(*) n from public.trade_messages where trade_id = '${id(601)}'`) === 2);
 const r = (await one("select public.prepare_account_deletion($1) as r", [BEN])).r;
 await db.query("delete from auth.users where id = $1", [BEN]);
 const t = await one(`select * from public.trades where id = '${id(601)}'`);
 check("account deletion still works and keeps a minimal trade",
   r.status === "ready" && t && t.recipient_id === null && t.counterparty_deleted_at !== null && t.notes === null, [r, t]);
+
+check("account deletion removes the chat on a kept trade (both sides)",
+  await n(`select count(*) n from public.trade_messages where trade_id = '${id(601)}'`) === 0);
+
+// ── Report archive: the deletion clock only when a collector is gone ───────
+const [KAI, LEO, MIA, NED] = [31, 32, 33, 34].map(id);
+for (const u of [KAI, LEO, MIA, NED]) await db.query("insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())", [u, `${u}@example.test`]);
+const archived = async (src) => one(`select closed_at, outcome, reporter_id, reported_user_id, closed_by from public.report_archive where source_id = '${src}'`);
+const recent = (t) => t && Date.now() - new Date(t).getTime() < 60_000;
+// A deletion that stopped before the account went: clock set, both collectors still there.
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(700)}', '${KAI}', '${LEO}', 'spam')`);
+await db.exec(`update public.user_reports set account_deleted_at = now() - interval '2 years' where id = '${id(700)}'`);
+await db.exec(`delete from public.user_reports where id = '${id(700)}'`);
+const a700 = await archived(id(700));
+check("a stale clock with both collectors present: archived, closed today", a700 && recent(a700.closed_at), a700);
+// Reported collector gone 11 months ago: the archive keeps the deletion clock.
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(701)}', '${KAI}', '${MIA}', 'spam')`);
+await db.query("delete from auth.users where id = $1", [MIA]);
+await db.exec(`update public.user_reports set account_deleted_at = now() - interval '11 months' where id = '${id(701)}'`);
+await db.exec(`delete from public.user_reports where id = '${id(701)}'`);
+const a701 = await archived(id(701));
+check("reported collector deleted: the copy keeps the deletion clock (12 months from deletion)",
+  a701 && !recent(a701.closed_at) && new Date(a701.closed_at) < new Date(Date.now() - 300 * 864e5) && a701.reported_user_id === null, a701);
+// Only the reporter gone: kept 12 months from closing.
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(702)}', '${NED}', '${KAI}', 'spam')`);
+await db.exec(`insert into public.community_posts (id, author_id) values ('${id(710)}', '${KAI}')`);
+await db.exec(`insert into public.post_reports (id, post_id, reporter_id, reason) values ('${id(711)}', '${id(710)}', '${NED}', 'spam')`);
+await db.query("delete from auth.users where id = $1", [NED]);
+await db.exec(`update public.user_reports set account_deleted_at = now() - interval '11 months' where id = '${id(702)}'`);
+await db.exec(`delete from public.user_reports where id = '${id(702)}'`);
+const a702 = await archived(id(702));
+check("only the reporter deleted: the copy is kept 12 months from closing", a702 && recent(a702.closed_at) && a702.reporter_id === null, a702);
+// The account-deletion cascade: a deleted reporter's post report.
+const a711 = await archived(id(711));
+check("deleting a reporter's account archives their post report as reporter_deleted, with no ids of theirs",
+  a711 && a711.outcome === "reporter_deleted" && a711.reporter_id === null && a711.closed_by === null && recent(a711.closed_at), a711);
+check("the post itself is kept", await n(`select count(*) n from public.community_posts where id = '${id(710)}'`) === 1);
+// The purge leaves the fresh copies alone and still skips a report at the end of its 12 months.
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(703)}', '${KAI}', '${LEO}', 'spam')`);
+await db.query("delete from auth.users where id = $1", [LEO]);
+await db.exec(`update public.user_reports set account_deleted_at = now() - interval '13 months' where id = '${id(703)}'`);
+await db.exec("select public.run_retention_purge()");
+check("the purge removes a report 12 months after its collector's deletion without archiving it",
+  await n(`select count(*) n from public.user_reports where id = '${id(703)}'`) === 0 && !(await archived(id(703))));
+check("the purge keeps the copies closed today",
+  !!(await archived(id(700))) && !!(await archived(id(702))) && !!(await archived(id(711))));
 
 console.log(fails ? `${fails} check(s) failed` : "All checks passed");
 process.exit(fails ? 1 : 0);

@@ -24,6 +24,15 @@
 --   3. prepare_account_deletion and run_retention_purge refuse an app
 --      request inside the function as well as through their grants.
 --      run_retention_purge is redefined in full from 130 (every step kept).
+--   4. The report archive (130) uses a report's account-deletion clock only
+--      when a collector on it is actually gone. A deletion that stopped
+--      before the account went leaves the clock set with both collectors
+--      still there; such a report is now archived like any other, with its
+--      real closing date. The archive keeps the deletion clock only when the
+--      reported collector is gone (the record is about a deleted account,
+--      kept 12 months from the deletion, as the delete-account page says);
+--      otherwise closed_at is the closing date, so the copy is kept 12
+--      months from then.
 --
 -- Rollback at the bottom.
 -- ============================================================
@@ -544,6 +553,80 @@ $$;
 revoke all on function public.run_retention_purge(integer) from public, anon, authenticated;
 grant execute on function public.run_retention_purge(integer) to service_role;
 
+-- ── 5. Report archive: the deletion clock only when a collector is gone ──────
+create or replace function pinhunt_private.archive_report()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_kind     text;
+  v_target   uuid;
+  v_reported uuid;
+  v_outcome  text;
+  v_closer   uuid := auth.uid();
+  v_deleted_at timestamptz;
+  v_closed_at  timestamptz := now();
+begin
+  if tg_table_name = 'user_reports' then
+    -- The deletion clock counts only once a collector's account is gone.
+    if old.reporter_id is null or old.reported_user_id is null then
+      v_deleted_at := old.account_deleted_at;  -- only user_reports has it (128)
+    end if;
+    -- Being purged at the end of its 12 months (128), not closed: don't
+    -- keep it again. Decided from the row, so nothing a caller sets can
+    -- skip the archive.
+    if v_deleted_at < now() - interval '12 months' then
+      return old;
+    end if;
+    -- A report about a deleted account keeps the deletion clock: 12 months
+    -- from the deletion. Every other report: 12 months from closing.
+    if old.reported_user_id is null then
+      v_closed_at := least(now(), coalesce(v_deleted_at, now()));
+    end if;
+  end if;
+
+  if tg_table_name = 'post_reports' then
+    v_kind := 'post'; v_target := old.post_id; v_reported := old.author_id;
+    v_outcome := case when not exists (select 1 from community_posts where id = old.post_id) then 'content_removed' end;
+  elsif tg_table_name = 'comment_reports' then
+    v_kind := 'comment'; v_target := old.comment_id; v_reported := old.author_id;
+    v_outcome := case when not exists (select 1 from post_comments where id = old.comment_id) then 'content_removed' end;
+  else
+    v_kind := case when old.message_id is null then 'user' else 'message' end;
+    v_target := old.message_id; v_reported := old.reported_user_id;
+    v_outcome := case when old.message_id is not null
+                       and not exists (select 1 from conversation_messages where id = old.message_id)
+                      then 'content_removed' end;
+  end if;
+
+  if old.reporter_id is not null and not exists (select 1 from profiles where id = old.reporter_id) then
+    v_outcome := coalesce(v_outcome, 'reporter_deleted');
+  end if;
+
+  -- Never let archiving block a deletion: profiles being deleted in the same
+  -- statement can't be referenced.
+  begin
+    insert into report_archive (source_id, kind, target_id, reported_user_id, reporter_id, reason,
+                                reported_at, closed_at, closed_by, outcome)
+    values (old.id, v_kind, v_target,
+            (select id from profiles where id = v_reported),
+            (select id from profiles where id = old.reporter_id),
+            left(old.reason, 500), old.created_at,
+            v_closed_at,
+            (select id from profiles where id = v_closer),
+            coalesce(v_outcome, 'dismissed'));
+  exception when others then
+    -- Counted, so the daily purge logs it (archive_failures).
+    update pinhunt_private.report_archive_failures set n = n + 1, last_at = now() where id;
+    raise warning 'report_archive: could not keep report % (%)', old.id, sqlstate;
+  end;
+  return old;
+end;
+$$;
+revoke all on function pinhunt_private.archive_report() from public, anon, authenticated;
+
 commit;
 
 -- ============================================================
@@ -551,7 +634,8 @@ commit;
 -- guard_conversation_message_retention, apply_moderation_holds (with its
 -- profiles trigger), trades_party_removed, user_reports_party_removed,
 -- guard_trade_retention, guard_report_retention and prepare_account_deletion
--- sections of 128, and the run_retention_purge section of 130; then
+-- sections of 128, and the run_retention_purge and archive_report sections
+-- of 130; then
 -- drop trigger if exists pinhunt_apply_moderation_holds on auth.users;
 -- drop function if exists pinhunt_private.is_client_request();
 -- ============================================================

@@ -17,7 +17,7 @@ select conrelid::regclass, conname, confdeltype from pg_constraint
                    'user_reports_reporter_id_fkey','user_reports_reported_user_id_fkey');
                                                     -- 4 rows, confdeltype = 'n' (set null)
 
-select tgname from pg_trigger where tgname in ('profiles_apply_moderation_holds','guard_conversation_message_retention_trigger');
+select tgname from pg_trigger where tgname in ('pinhunt_apply_moderation_holds','guard_conversation_message_retention_trigger');
                                                     -- 2 rows
 
 -- 2. Nobody but the service role runs the functions or reads the holds.

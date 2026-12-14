@@ -91,9 +91,9 @@ const fixtures: Record<string, (...args: never[]) => Promise<unknown>> = {
   getReportedComments: async () => [],
   // A trade with pinpal and one whose other collector deleted their account (128).
   getUserTrades: async () => [{ ...TRADE, otherUsername: OTHER_NAME }, TRADE_DELETED],
-  // A report kept after its reporter deleted their account (128).
+  // A report kept after the reported collector deleted their account (128).
   getUserReports: async () => [
-    { id: 'demo-report-deleted', target: 'profile', reporterId: '', reportedUserId: OTHER, reason: 'Rude in chat', createdAt: T },
+    { id: 'demo-report-deleted', target: 'profile', reporterId: OTHER, reportedUserId: '', reason: 'Rude in chat', createdAt: T },
   ],
   getSuspensions: async () => [],
   // `?demo_walls=1`: wall screens (lib/demoWalls.ts).

@@ -18,7 +18,7 @@ const db = new PGlite();
 await db.exec(`
 create role anon; create role authenticated; create role service_role;
 create schema auth;
-create table auth.users (id uuid primary key, email text);
+create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz default now());
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(nullif(current_setting('request.jwt.claims', true), '')::json->>'sub', '')::uuid $$;
 create schema storage; create table storage.buckets (id text primary key);
@@ -202,13 +202,27 @@ check("the suspension reason is kept", holds.find((h) => h.kind === "suspension"
 const CAT2 = id(13), DAN2 = id(14), FAY = id(16);
 await db.query("insert into auth.users (id, email) values ($1, $2), ($3, $4), ($5, $6)",
   [CAT2, " cat@example.TEST ", DAN2, "dan@example.test", FAY, "fay@example.test"]);
-check("a returning suspended collector is suspended again",
-  (await one(`select reason from public.user_suspensions where user_id = '${CAT2}'`))?.reason?.startsWith("Carried over from a deleted account."));
+check("a returning suspended collector is suspended again, without the old reason",
+  (await one(`select reason from public.user_suspensions where user_id = '${CAT2}'`))?.reason === "Carried over from a deleted account.");
 check("a returning under-18 collector is closed again",
   (await one(`select age_declined_at is not null as d from public.profiles where id = '${DAN2}'`)).d === true);
 check("a new address is not affected",
   await n(`select count(*) n from public.user_suspensions where user_id = '${FAY}'`) === 0
   && (await one(`select age_declined_at from public.profiles where id = '${FAY}'`)).age_declined_at === null);
+
+// Holds wait for the address to be confirmed.
+const HUE = id(18);
+await db.query("insert into auth.users (id, email, email_confirmed_at) values ($1, 'cat@example.test', null)", [HUE]);
+check("an unconfirmed sign-up with a held address gets nothing yet",
+  await n(`select count(*) n from public.user_suspensions where user_id = '${HUE}'`) === 0);
+await db.query("update auth.users set email_confirmed_at = now() where id = $1", [HUE]);
+check("confirming the address applies the hold",
+  await n(`select count(*) n from public.user_suspensions where user_id = '${HUE}'`) === 1);
+const JO = id(19);
+await db.query("insert into auth.users (id, email) values ($1, 'jo@example.test')", [JO]);
+await db.query("update auth.users set email = 'dan@example.test', email_confirmed_at = now() where id = $1", [JO]);
+check("changing a confirmed address to a held one applies the hold",
+  (await one(`select age_declined_at is not null as d from public.profiles where id = '${JO}'`)).d === true);
 
 // A sign-up is never blocked, even if the hold check fails.
 await db.exec("alter table public.moderation_holds rename to moderation_holds_x");
@@ -347,6 +361,32 @@ for (const [name, sql, read] of [
   const ok = (await one(read)).ok;
   await db.exec("rollback");
   check(`signed in: can't ${name}`, ok === true);
+}
+
+// Requests without a signed-in user (anon) are clients too.
+for (const [name, sql] of [
+  ["clear a trade's collector", `update public.trades set initiator_id = null where id = '${id(422)}'`],
+  ["start a trade's clock", `update public.trades set counterparty_deleted_at = now() - interval '2 years' where id = '${id(422)}'`],
+]) {
+  await db.exec("begin");
+  await db.exec(`grant select, insert, update on public.trades to anon; set local role anon; select set_config('request.jwt.claims', '{"role":"anon"}', true)`);
+  let refused = false;
+  try {
+    await db.query(sql);
+    await db.exec("reset role; select set_config('request.jwt.claims', '', true)");
+    const r = await one(`select counterparty_deleted_at is null and initiator_id is not null as ok from public.trades where id = '${id(422)}'`);
+    refused = r.ok;
+  } catch (e) { refused = /keeps both collectors|parties_present/.test(e.message); }
+  await db.exec("rollback");
+  check(`anon: can't ${name}`, refused);
+}
+for (const [fn, call] of [["prepare_account_deletion", `select public.prepare_account_deletion('${GUS}')`], ["run_retention_purge", "select public.run_retention_purge()"]]) {
+  await db.exec("begin");
+  await db.exec(`grant execute on function public.${fn === "run_retention_purge" ? "run_retention_purge(integer)" : "prepare_account_deletion(uuid)"} to authenticated; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${GUS}","role":"authenticated"}', true)`);
+  let refused = false;
+  try { await db.query(call); } catch (e) { refused = /Service role only/.test(e.message); }
+  await db.exec("rollback");
+  check(`${fn} refuses an app request even if it were granted`, refused);
 }
 
 // An accepted or problem trade still blocks deletion (#1160).

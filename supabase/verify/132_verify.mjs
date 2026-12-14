@@ -300,6 +300,14 @@ await db.exec(`update public.user_reports set account_deleted_at = now() - inter
 await db.exec(`delete from public.user_reports where id = '${id(702)}'`);
 const a702 = await archived(id(702));
 check("only the reporter deleted: the copy is kept 12 months from closing", a702 && recent(a702.closed_at) && a702.reporter_id === null, a702);
+// Only the reporter gone, more than 12 months ago: 128's rule (reports with a
+// deleted collector go 12 months after the deletion) applies, open or closed.
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(704)}', '${KAI}', '${KAI}', 'spam')`);
+await db.exec(`update public.user_reports set reporter_id = null where id = '${id(704)}'`);
+await db.exec(`update public.user_reports set account_deleted_at = now() - interval '13 months' where id = '${id(704)}'`);
+await db.exec(`delete from public.user_reports where id = '${id(704)}'`);
+check("only the reporter gone, 13 months ago: removed without a copy (128's 12 months from deletion)", !(await archived(id(704))));
+
 // The account-deletion cascade: a deleted reporter's post report.
 const a711 = await archived(id(711));
 check("deleting a reporter's account archives their post report as reporter_deleted, with no ids of theirs",

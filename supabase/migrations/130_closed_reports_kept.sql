@@ -32,6 +32,10 @@
 -- clients can't change it afterwards.
 --
 -- report_archive: admins can read it; nobody can write it from the app.
+-- author_id on post_reports and comment_reports: reporters can read their own
+-- report rows (013, 015), so they can read author_id. It's the author of the
+-- post or comment they reported, which they saw when reporting; the app
+-- reads these rows with select('*'), so the column isn't hidden.
 -- run_retention_purge() (128, 129) removes archived reports 12 months after
 -- closure and returns closed_reports_removed. Reports that the purge itself
 -- deletes (user reports 12 months after an account deletion, 128) are not
@@ -101,7 +105,11 @@ create trigger comment_reports_set_author before insert on public.comment_report
 
 -- ── 2. The archive ───────────────────────────────────────────────────────────
 create table if not exists public.report_archive (
-  id               uuid        primary key,
+  -- The archive's own id. source_id is the live report's id, kept for
+  -- reference only: a caller can't pick a value that stops a report being
+  -- archived.
+  id               uuid        primary key default gen_random_uuid(),
+  source_id        uuid        not null,
   kind             text        not null check (kind in ('post', 'comment', 'user', 'message')),
   target_id        uuid,
   reported_user_id uuid        references public.profiles(id) on delete set null,
@@ -177,18 +185,17 @@ begin
   -- Never let archiving block a deletion: profiles being deleted in the same
   -- statement can't be referenced.
   begin
-    insert into report_archive (id, kind, target_id, reported_user_id, reporter_id, reason,
+    insert into report_archive (source_id, kind, target_id, reported_user_id, reporter_id, reason,
                                 reported_at, closed_at, closed_by, outcome)
     values (old.id, v_kind, v_target,
             (select id from profiles where id = v_reported),
             (select id from profiles where id = old.reporter_id),
-            old.reason, old.created_at,
+            left(old.reason, 500), old.created_at,
             -- A report already counting down after an account deletion (128)
             -- keeps that clock: 12 months from the deletion, not from closing.
             least(now(), coalesce(v_deleted_at, now())),
             (select id from profiles where id = v_closer),
-            coalesce(v_outcome, 'dismissed'))
-    on conflict (id) do nothing;
+            coalesce(v_outcome, 'dismissed'));
   exception when others then
     -- Counted, so the daily purge logs it (archive_failures).
     update pinhunt_private.report_archive_failures set n = n + 1, last_at = now() where id;
@@ -278,6 +285,7 @@ begin
    where id in (
      select id from trades
       where counterparty_deleted_at < now() - interval '12 months'
+        and (initiator_id is null or recipient_id is null)
       limit v_batch);
   get diagnostics v_trades = row_count;
 
@@ -286,6 +294,7 @@ begin
    where id in (
      select id from user_reports
       where account_deleted_at < now() - interval '12 months'
+        and (reporter_id is null or reported_user_id is null)
       limit v_batch);
   get diagnostics v_reports = row_count;
 

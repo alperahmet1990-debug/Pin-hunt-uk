@@ -114,11 +114,11 @@ check("…and from the comment", (await one(`select author_id from public.commen
 // 1. An admin dismisses (deletes, as every app build does).
 await as(ADMIN, `delete from public.post_reports where post_id = '${id(10)}'`);
 await as(ADMIN, `delete from public.user_reports where id = '${id(103)}'`);
-const d1 = await one(`select * from public.report_archive where id = '${id(100)}'`);
+const d1 = await one(`select * from public.report_archive where source_id = '${id(100)}'`);
 check("a dismissed post report is kept, with author, reporter, reason and who closed it",
   d1 && d1.kind === "post" && d1.target_id === id(10) && d1.reported_user_id === ANA && d1.reporter_id === BEN
   && d1.reason === "spam" && d1.closed_by === ADMIN && d1.outcome === "dismissed", d1);
-const d2 = await one(`select * from public.report_archive where id = '${id(103)}'`);
+const d2 = await one(`select * from public.report_archive where source_id = '${id(103)}'`);
 check("a dismissed profile report is kept", d2 && d2.kind === "user" && d2.reported_user_id === ANA && d2.outcome === "dismissed", d2);
 check("it leaves the open list", await n(`select count(*) n from public.post_reports where id = '${id(100)}'`) === 0);
 
@@ -128,11 +128,11 @@ check("re-reporting after a dismissal still works", await n(`select count(*) n f
 
 // 3. Removing the content closes its reports as content_removed.
 await as(ADMIN, `delete from public.community_posts where id = '${id(11)}'`);
-const d3 = await one(`select * from public.report_archive where id = '${id(101)}'`);
+const d3 = await one(`select * from public.report_archive where source_id = '${id(101)}'`);
 check("removing a post keeps its report as content_removed, still naming the author",
   d3 && d3.outcome === "content_removed" && d3.reported_user_id === ANA && d3.closed_by === ADMIN, d3);
 await as(ADMIN, `delete from public.community_posts where id = '${id(12)}'`);
-const d4 = await one(`select * from public.report_archive where id = '${id(102)}'`);
+const d4 = await one(`select * from public.report_archive where source_id = '${id(102)}'`);
 check("removing a post with a reported comment keeps the comment report", d4 && d4.kind === "comment" && d4.outcome === "content_removed", d4);
 
 // 4. Clients can't read or write the archive, and only admins read it.
@@ -142,14 +142,14 @@ let refused = false;
 try { await as(ADMIN, `delete from public.report_archive`); } catch { refused = true; }
 check("nobody can delete from the archive in the app, admins included", refused);
 refused = false;
-try { await as(ADMIN, `insert into public.report_archive (id, kind, reported_at, outcome) values (gen_random_uuid(), 'post', now(), 'dismissed')`); } catch { refused = true; }
+try { await as(ADMIN, `insert into public.report_archive (source_id, kind, reported_at, outcome) values (gen_random_uuid(), 'post', now(), 'dismissed')`); } catch { refused = true; }
 check("…or write to it", refused);
 
 // 5. A reporter deleting their account: open post reports are kept as reporter_deleted.
 await db.exec(`insert into public.post_reports (id, post_id, reporter_id) values ('${id(104)}', '${id(10)}', '${CAT}')`);
 await db.query("select public.prepare_account_deletion($1)", [CAT]);
 await db.query("delete from auth.users where id = $1", [CAT]);
-const d5 = await one(`select * from public.report_archive where id = '${id(104)}'`);
+const d5 = await one(`select * from public.report_archive where source_id = '${id(104)}'`);
 check("a deleted reporter's open report is kept, without them", d5 && d5.outcome === "reporter_deleted" && d5.reporter_id === null && d5.reported_user_id === ANA, d5);
 
 // 6. Archiving never blocks a deletion.
@@ -164,14 +164,22 @@ await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_i
 await as(ADMIN, `delete from public.user_reports
   where id = '${id(106)}' and set_config('pinhunt.retention_purge', 'on', true) = 'on'`);
 check("a dismissal with the old purge flag set is still archived",
-  await n(`select count(*) n from public.report_archive where id = '${id(106)}'`) === 1);
+  await n(`select count(*) n from public.report_archive where source_id = '${id(106)}'`) === 1);
 
 // 6c. A report already counting down after an account deletion keeps its clock.
 await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(107)}', '${BEN}', '${ANA}', 'rude');
 update public.user_reports set account_deleted_at = now() - interval '5 months' where id = '${id(107)}';`);
 await as(ADMIN, `delete from public.user_reports where id = '${id(107)}'`);
-const d7 = await one(`select closed_at < now() - interval '4 months' as early from public.report_archive where id = '${id(107)}'`);
+const d7 = await one(`select closed_at < now() - interval '4 months' as early from public.report_archive where source_id = '${id(107)}'`);
 check("closing it keeps the 12 months from the deletion, not from closing", d7?.early === true, d7);
+
+// A report id used again after its report was archived is archived again
+// (the archive has its own id; a caller can't pick one that skips it).
+await as(BEN, `insert into public.post_reports (id, post_id, reporter_id, reason) values ('${id(100)}', '${id(10)}', '${BEN}', 'again')`);
+await as(ADMIN, `delete from public.post_reports where id = '${id(100)}'`);
+check("a re-used report id is archived again",
+  await n(`select count(*) n from public.report_archive where source_id = '${id(100)}'`) === 2);
+await db.exec(`delete from public.report_archive where source_id = '${id(100)}' and reason = 'again'`);
 
 // 7. Purge: 12 months after closure; the purge's own deletions aren't archived again.
 const purge = async () => (await one("select public.run_retention_purge() as r")).r;
@@ -180,14 +188,15 @@ check("nothing is due at once", p.closed_reports_removed === 0 && p.scan_records
 check("the purge reports archive failures since the last run, then starts again",
   p.archive_failures >= 1 && (await purge()).archive_failures === 0, p);
 const kept = await n("select count(*) n from public.report_archive");
-await db.exec(`update public.report_archive set closed_at = closed_at - interval '13 months' where id in ('${id(100)}', '${id(101)}')`);
+await db.exec(`update public.report_archive set closed_at = closed_at - interval '13 months' where source_id in ('${id(100)}', '${id(101)}')`);
 p = await purge();
 check("after 12 months, closed reports go", p.closed_reports_removed === 2 && await n("select count(*) n from public.report_archive") === kept - 2, p);
-await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id) values ('${id(105)}', '${BEN}', '${ANA}');
-update public.user_reports set account_deleted_at = now() - interval '13 months' where id = '${id(105)}';`);
+// The reporter's account went 13 months ago (128 purges only once a collector is gone).
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, account_deleted_at)
+  values ('${id(105)}', null, '${ANA}', now() - interval '13 months');`);
 p = await purge();
 check("a report the purge removes (128) is not archived for another 12 months",
-  p.reports_removed === 1 && await n(`select count(*) n from public.report_archive where id = '${id(105)}'`) === 0, p);
+  p.reports_removed === 1 && await n(`select count(*) n from public.report_archive where source_id = '${id(105)}'`) === 0, p);
 check("128's and 129's counts are still returned",
   ["messages_cleared", "removed_messages_cleared", "moderation_events_removed", "trades_removed", "holds_removed", "deletion_records_removed"].every((k) => k in p), p);
 const priv = await one(`select has_function_privilege('authenticated', 'public.run_retention_purge(integer)', 'execute') as a,

@@ -56,7 +56,8 @@ details.steps{margin-top:18px}details.steps summary{cursor:pointer;font-weight:9
 ol.ros{list-style:none;display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:22px 0 0}
 ol.ros a{display:block;text-decoration:none;color:var(--ink);background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:8px 14px}
 ol.ros b{display:block;font-weight:900}ol.ros span{font-size:14px;color:var(--mut)}
-ol.ros li.hi a{background:var(--plum);border-color:var(--plum);color:#fff}ol.ros li.hi span{color:#f5eaf0}
+ol.ros a:hover,ol.ros a.on{background:var(--plum);border-color:var(--plum);color:#fff}ol.ros a:hover span,ol.ros a.on span{color:#f5eaf0}
+nav a.on{background:var(--lav)}
 .stop{display:inline-block;font-size:12px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;padding:3px 9px;border-radius:99px;margin:4px 0 0}
 .stop.core{background:var(--plum);color:#fff}.stop.opt{background:var(--lav);color:var(--mut)}
 .panel.ex{margin-top:14px}.exg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
@@ -71,7 +72,7 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <nav><div class="w r"><a href="#open">The problem</a><a href="#walk">The app</a><a href="#build">How I build it</a><a href="#example">A real problem</a><a href="#next">Where next</a><a href="#qa">Quick answers</a><a href="#deep">Going deeper</a></div></nav>
 <main class="w">
 
-<ol class="ros"><li><a href="#open"><b>1 · The problem</b><span>30 sec</span></a></li><li><a href="#walk"><b>2 · The app</b><span>3 min, 3 stops</span></a></li><li class="hi"><a href="#build"><b>3 · How I build it</b><span>4 min, the core</span></a></li><li><a href="#example"><b>4 · A real problem solved</b><span>2 min</span></a></li><li><a href="#next"><b>5 · Where next + Amex</b><span>1 min</span></a></li></ol>
+<ol class="ros"><li><a href="#open"><b>1 · The problem</b><span>30 sec</span></a></li><li><a href="#walk"><b>2 · The app</b><span>3 min, 3 stops</span></a></li><li><a href="#build"><b>3 · How I build it</b><span>4 min, the core</span></a></li><li><a href="#example"><b>4 · A real problem solved</b><span>2 min</span></a></li><li><a href="#next"><b>5 · Where next + Amex</b><span>1 min</span></a></li></ol>
 <h2 id="open">The problem<small>About 30 seconds. Set up the problem and the twist: a side project built by agents.</small></h2>
 <figure><img class="wide" src="pinhunt-0-one-app.png" alt="Five real iOS screens: identify a pin by scanning it, see prices from real sales, track a set, find a two-way trade match, and agree a trade in chat."><figcaption><b>One app for the whole hobby.</b> Real iOS screens, December 2026. Pins and photos are from the catalogue; collectors, messages and prices are example data.</figcaption>
 <div class="say"><p><q>Disney pin collectors in the UK run their hobby across spreadsheets, Facebook groups and price guides, and trading means posting pins to strangers. PinHunt puts it in one place: identify a pin, know what it's worth, track your collection, and trade safely. The twist is how it's built: it's a side project, and Claude agents do most of the building while I make the decisions. I'll show you the app quickly, then how the agents work.</q></p></div></figure>
@@ -215,4 +216,11 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <p class="amex">Amex link: George gave AI tools to all 1,400 staff at Justworks. This shows how to do that with control, which matters in a regulated business.</p></div></figure>
 </main>
 <footer><div class="w">App screens are from the PinHunt iOS app; collectors, messages and prices are example data. The completed-trade screen is from the web preview. Figures from PinHunt's code and GitHub on 14 Dec 2026.</div></footer>
+<script>
+(()=>{const ids=['open','walk','build','example','next','qa','deep'];
+const links=[...document.querySelectorAll('nav a, ol.ros a')];
+const set=id=>links.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+id));
+const pick=()=>{let cur=null;for(const id of ids){const el=document.getElementById(id);if(el&&el.getBoundingClientRect().top<160)cur=id;}set(cur);};
+addEventListener('scroll',pick,{passive:true});addEventListener('resize',pick);pick();})();
+</script>
 </body></html>

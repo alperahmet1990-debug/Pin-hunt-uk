@@ -14,7 +14,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const db = new PGlite();
 await db.exec(`
 create role anon; create role authenticated; create role service_role;
-create schema auth; create table auth.users (id uuid primary key, email text);
+create schema auth; create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz default now());
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(nullif(current_setting('request.jwt.claims', true), '')::json->>'sub', '')::uuid $$;
 create schema storage; create table storage.buckets (id text primary key);

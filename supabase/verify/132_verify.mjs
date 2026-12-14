@@ -101,6 +101,15 @@ create trigger on_auth_user_created after insert on auth.users for each row exec
 for (const m of ["128_account_deletion_retention", "129_retention_scan_and_deletion_records", "130_closed_reports_kept"]) {
   await db.exec(read(`supabase/migrations/${m}.sql`));
 }
+const snapshot = async () => JSON.stringify((await db.query(`
+  select p.oid::regprocedure::text as fn, pg_get_functiondef(p.oid) as def, p.proacl::text as acl
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname in ('public', 'pinhunt_private')
+  union all
+  select 'trigger ' || tgname || ' on ' || tgrelid::regclass::text, tgenabled::text, null
+    from pg_trigger where not tgisinternal
+   order by 1`)).rows);
+const before132 = await snapshot();
 await db.exec(m132);
 await db.exec(m132); // re-run is safe
 check("the hold trigger is on auth.users, not profiles",
@@ -157,6 +166,28 @@ for (const [who, claims, role] of [["anon", '{"role":"anon"}', "anon"], ["signed
       await db.query(sql);
       await db.exec("reset role; select set_config('request.jwt.claims', '', true)");
       refused = (await one(`select counterparty_deleted_at is null and initiator_id is not null as ok from public.trades where id = '${id(600)}'`)).ok;
+    } catch (e) { refused = /keeps both collectors|parties_present/.test(e.message); }
+    await db.exec("rollback");
+    check(`${who}: can't ${what}`, refused === true);
+  }
+}
+
+// The report guard (now SECURITY DEFINER), for app requests signed in or not.
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(650)}', '${ANA}', '${BEN}', 'spam')`);
+await db.exec(`grant select, insert, update on public.user_reports to anon, authenticated`);
+for (const [who, claims, role] of [["anon", '{"role":"anon"}', "anon"], ["signed in", `{"sub":"${ANA}","role":"authenticated"}`, "authenticated"]]) {
+  for (const [what, sql] of [
+    ["remove a collector from a report", `update public.user_reports set reported_user_id = null where id = '${id(650)}'`],
+    ["start a report's clock", `update public.user_reports set account_deleted_at = now() - interval '2 years' where id = '${id(650)}'`],
+    ["file a report with its clock already started", `insert into public.user_reports (id, reporter_id, reported_user_id, reason, account_deleted_at) values ('${id(651)}', '${ANA}', '${BEN}', 'spam', now() - interval '2 years')`],
+  ]) {
+    await db.exec("begin");
+    await db.exec(`set local role ${role}; select set_config('request.jwt.claims', '${claims}', true)`);
+    let refused;
+    try {
+      await db.query(sql);
+      await db.exec("reset role; select set_config('request.jwt.claims', '', true)");
+      refused = (await one(`select bool_and(account_deleted_at is null and reported_user_id is not null) as ok from public.user_reports where id in ('${id(650)}', '${id(651)}')`)).ok;
     } catch (e) { refused = /keeps both collectors|parties_present/.test(e.message); }
     await db.exec("rollback");
     check(`${who}: can't ${what}`, refused === true);
@@ -237,6 +268,12 @@ check("the purge removes a report 12 months after its collector's deletion witho
   await n(`select count(*) n from public.user_reports where id = '${id(703)}'`) === 0 && !(await archived(id(703))));
 check("the purge keeps the copies closed today",
   !!(await archived(id(700))) && !!(await archived(id(702))) && !!(await archived(id(711))));
+
+// ── Rollback ────────────────────────────────────────────────────────────────
+await db.exec(read("supabase/verify/132_rollback.sql"));
+check("the rollback restores every function, grant and trigger as 128–130 left them", (await snapshot()) === before132);
+try { await db.exec(read("supabase/verify/132_rollback.sql")); check("the rollback stops if 132 isn't applied", false); }
+catch (e) { check("the rollback stops if 132 isn't applied", /132 is not applied/.test(e.message), e.message); }
 
 console.log(fails ? `${fails} check(s) failed` : "All checks passed");
 process.exit(fails ? 1 : 0);

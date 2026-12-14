@@ -630,12 +630,6 @@ revoke all on function pinhunt_private.archive_report() from public, anon, authe
 commit;
 
 -- ============================================================
--- Rollback (staging): re-run, from the applied migrations, the
--- guard_conversation_message_retention, apply_moderation_holds (with its
--- profiles trigger), trades_party_removed, user_reports_party_removed,
--- guard_trade_retention, guard_report_retention and prepare_account_deletion
--- sections of 128, and the run_retention_purge and archive_report sections
--- of 130; then
--- drop trigger if exists pinhunt_apply_moderation_holds on auth.users;
--- drop function if exists pinhunt_private.is_client_request();
+-- Rollback: supabase/verify/132_rollback.sql (restores 128–130's definitions
+-- exactly, then drops 132's trigger and helper).
 -- ============================================================

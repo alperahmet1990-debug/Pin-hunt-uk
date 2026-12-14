@@ -27,12 +27,8 @@
 --          under-18-closed account is deleted, a hold keyed by a keyed hash
 --          of the account's email address (never the address itself) is kept
 --          for 12 months. A new account signing up with the same address in
---          that time is suspended or closed as under 18 again, once it has
---          confirmed that address (not at sign-up, so an unconfirmed address
---          reveals nothing). The new account's suspension reason is a fixed
---          "Carried over from a deleted account."; the original reason stays
---          in the hold, for admins only. The hold stores the kind, the
---          suspension reason and dates only.
+--          that time is suspended or closed as under 18 again. The hold
+--          stores the kind, the suspension reason and dates only.
 --        - Messages a moderator removed (072 keeps their text as evidence)
 --          keep it for 12 months after the sender's deletion instead of 90
 --          days, then read "Message deleted" like the rest.
@@ -93,20 +89,6 @@ end $$;
 
 begin;
 
--- ── 0. Who is calling ────────────────────────────────────────────────────────
--- A request from the app, signed in or not. Account deletion, the purge and
--- the foreign keys run without one (service role, database owner).
-create schema if not exists pinhunt_private;
-revoke all on schema pinhunt_private from public, anon, authenticated;
-create or replace function pinhunt_private.is_client_request()
-returns boolean language sql stable
-set search_path = '' as $$
-  select auth.uid() is not null
-      or coalesce(nullif(current_setting('request.jwt.claims', true), '')::json->>'role', '') in ('anon', 'authenticated')
-      or current_user in ('anon', 'authenticated')
-$$;
-revoke all on function pinhunt_private.is_client_request() from public, anon, authenticated;
-
 -- ── 1. Messages ──────────────────────────────────────────────────────────────
 
 alter table public.conversation_messages
@@ -119,10 +101,10 @@ create index if not exists conversation_messages_sender_deleted_idx
 
 -- Only account deletion and the purge (no signed-in user) set these.
 create or replace function public.guard_conversation_message_retention()
-returns trigger language plpgsql security definer
+returns trigger language plpgsql
 set search_path = public, pg_temp as $$
 begin
-  if pinhunt_private.is_client_request() then
+  if auth.uid() is not null then
     if tg_op = 'INSERT' then
       new.sender_deleted_at := null;
       new.text_cleared_at := null;
@@ -249,8 +231,6 @@ revoke all on public.moderation_holds from public, anon, authenticated;
 
 -- A new account whose email matches a live hold gets the same state back.
 -- Never blocks a sign-up: any error here is reported as a warning only.
--- Runs when an address is confirmed (at sign-up if confirmation is
--- automatic, or later), and when a confirmed address changes.
 create or replace function pinhunt_private.apply_moderation_holds()
 returns trigger language plpgsql security definer
 set search_path = '' as $$
@@ -258,25 +238,20 @@ declare
   v_hash text;
   h record;
 begin
-  if new.email_confirmed_at is null then
-    return new;
-  end if;
-  if tg_op = 'UPDATE' and old.email_confirmed_at is not null
-     and old.email is not distinct from new.email then
-    return new;
-  end if;
   begin
-    v_hash := pinhunt_private.moderation_email_hash(new.email);
+    select pinhunt_private.moderation_email_hash(u.email) into v_hash
+      from auth.users u where u.id = new.id;
     if v_hash is null then
       return new;
     end if;
     for h in
-      select kind from public.moderation_holds
+      select kind, reason from public.moderation_holds
        where email_hash = v_hash and expires_at > now()
     loop
       if h.kind = 'suspension' then
         insert into public.user_suspensions (user_id, suspended_by, reason)
-        values (new.id, null, 'Carried over from a deleted account.')
+        values (new.id, null, left(coalesce('Carried over from a deleted account. ' || h.reason,
+                                            'Carried over from a deleted account.'), 500))
         on conflict (user_id) do nothing;
       elsif h.kind = 'under_18' then
         update public.profiles set age_declined_at = coalesce(age_declined_at, now()) where id = new.id;
@@ -290,11 +265,8 @@ end;
 $$;
 revoke all on function pinhunt_private.apply_moderation_holds() from public, anon, authenticated;
 drop trigger if exists profiles_apply_moderation_holds on public.profiles;
--- After on_auth_user_created (056), which makes the profile: triggers fire
--- in name order.
-drop trigger if exists pinhunt_apply_moderation_holds on auth.users;
-create trigger pinhunt_apply_moderation_holds
-  after insert or update of email_confirmed_at, email on auth.users
+create trigger profiles_apply_moderation_holds
+  after insert on public.profiles
   for each row execute function pinhunt_private.apply_moderation_holds();
 
 -- ── 4. Trades ────────────────────────────────────────────────────────────────
@@ -367,7 +339,7 @@ create or replace function public.trades_party_removed()
 returns trigger language plpgsql security definer
 set search_path = public, pg_temp as $$
 begin
-  if not pinhunt_private.is_client_request()
+  if auth.uid() is null
      and ((old.initiator_id is not null and new.initiator_id is null)
        or (old.recipient_id is not null and new.recipient_id is null)) then
     new := jsonb_populate_record(new, pinhunt_private.trade_clear_patch());
@@ -386,7 +358,7 @@ create or replace function public.user_reports_party_removed()
 returns trigger language plpgsql security definer
 set search_path = public, pg_temp as $$
 begin
-  if not pinhunt_private.is_client_request()
+  if auth.uid() is null
      and ((old.reporter_id is not null and new.reporter_id is null)
        or (old.reported_user_id is not null and new.reported_user_id is null)) then
     new.account_deleted_at := coalesce(old.account_deleted_at, now());
@@ -413,10 +385,10 @@ alter table public.user_reports add constraint user_reports_parties_present
 -- remove a collector from a trade or report. Only account deletion (the
 -- service role and the foreign key, no signed-in user) does.
 create or replace function public.guard_trade_retention()
-returns trigger language plpgsql security definer
+returns trigger language plpgsql
 set search_path = public, pg_temp as $$
 begin
-  if pinhunt_private.is_client_request() then
+  if auth.uid() is not null then
     if tg_op = 'INSERT' then
       new.counterparty_deleted_at := null;
     else
@@ -437,10 +409,10 @@ create trigger guard_trade_retention_trigger
   for each row execute function public.guard_trade_retention();
 
 create or replace function public.guard_report_retention()
-returns trigger language plpgsql security definer
+returns trigger language plpgsql
 set search_path = public, pg_temp as $$
 begin
-  if pinhunt_private.is_client_request() then
+  if auth.uid() is not null then
     if tg_op = 'INSERT' then
       new.account_deleted_at := null;
     else
@@ -482,9 +454,6 @@ declare
   v_declined_at   timestamptz;
   v_clear         text;
 begin
-  if pinhunt_private.is_client_request() then
-    raise exception 'Service role only' using errcode = '42501';
-  end if;
   if p_user is null then
     raise exception 'user id required' using errcode = '22004';
   end if;
@@ -653,9 +622,6 @@ declare
   v_events   integer;
   v_pending  integer;
 begin
-  if pinhunt_private.is_client_request() then
-    raise exception 'Service role only' using errcode = '42501';
-  end if;
   -- Messages from deleted accounts, 90 days on.
   update conversation_messages
      set body = 'Message deleted',
@@ -775,9 +741,9 @@ commit;
 -- drop function if exists public.trades_party_removed();
 -- drop function if exists pinhunt_private.trade_clear_patch();
 -- drop function if exists pinhunt_private.hmac_sha256(bytea, bytea);
--- drop trigger if exists pinhunt_apply_moderation_holds on auth.users;
 -- alter table public.trades drop constraint if exists trades_parties_present;
 -- alter table public.trades drop column if exists counterparty_deleted_at;
+-- drop trigger if exists profiles_apply_moderation_holds on public.profiles;
 -- drop function if exists pinhunt_private.apply_moderation_holds();
 -- drop table if exists public.moderation_holds;
 -- drop function if exists pinhunt_private.moderation_email_hash(text);

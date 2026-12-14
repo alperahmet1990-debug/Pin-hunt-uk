@@ -53,7 +53,7 @@ export async function runRetentionPurge(db: SupabaseClient): Promise<RetentionPu
 }
 
 export function startRetentionPurge(
-  log: { info: (obj: object, msg: string) => void },
+  log: { info: (obj: object, msg: string) => void; error: (obj: object, msg: string) => void },
   intervalMs: number = RETENTION_PURGE_INTERVAL_MS,
   env: NodeJS.ProcessEnv = process.env,
   makeClient: (url: string, key: string) => SupabaseClient = createClient,
@@ -78,7 +78,9 @@ export function startRetentionPurge(
       }
     } catch (err) {
       // Never let the purge take the server down; it runs again tomorrow.
-      console.error("[retention-purge] failed:", err instanceof Error ? err.message : "unknown error");
+      // Only the Postgres error code: never row contents.
+      const code = err instanceof Error ? (/\(([^)]*)\)$/.exec(err.message)?.[1] ?? "unknown") : "unknown";
+      log.error({ code }, "Retention purge failed");
     } finally {
       running = false;
     }

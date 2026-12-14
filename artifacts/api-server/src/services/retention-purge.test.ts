@@ -25,13 +25,22 @@ describe("retention purge (#1158–#1160)", () => {
 
   it("does nothing when off, and runs at once and logs counts when on", async () => {
     const make = vi.fn(() => client(async () => ({ data: { messages_cleared: 2, trades_removed: 0, reports_removed: 0, holds_removed: 0 }, error: null })));
-    const log = { info: vi.fn() };
+    const log = { info: vi.fn(), error: vi.fn() };
     startRetentionPurge(log, 1_000_000, { SUPABASE_URL: "u", SUPABASE_SERVICE_ROLE_KEY: "k" }, make)();
     expect(make).not.toHaveBeenCalled();
 
     const stop = startRetentionPurge(log, 1_000_000, { RETENTION_PURGE_ENABLED: "true", SUPABASE_URL: "u", SUPABASE_SERVICE_ROLE_KEY: "k" }, make);
     await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith(
       { messages_cleared: 2, removed_messages_cleared: 0, moderation_events_removed: 0, trades_removed: 0, reports_removed: 0, holds_removed: 0 }, "Retention purge"));
+    stop();
+  });
+
+  it("logs a failure through the logger with the error code only", async () => {
+    const log = { info: vi.fn(), error: vi.fn() };
+    const make = vi.fn(() => ({ rpc: vi.fn(async () => ({ data: null, error: { code: "57014", message: "secret row text" } })) }) as never);
+    const stop = startRetentionPurge(log, 1_000_000, { RETENTION_PURGE_ENABLED: "true", SUPABASE_URL: "u", SUPABASE_SERVICE_ROLE_KEY: "k" }, make);
+    await vi.waitFor(() => expect(log.error).toHaveBeenCalledWith({ code: "57014" }, "Retention purge failed"));
+    expect(JSON.stringify(log.error.mock.calls)).not.toMatch(/secret/);
     stop();
   });
 });

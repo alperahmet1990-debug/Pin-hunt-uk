@@ -12,7 +12,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system
 header{background:var(--teal);color:#FBFAFF;padding:34px 0 26px}
 h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:900;margin:0 0 10px}
 header p{margin:0;max-width:72ch;color:#d5e4e6;font-size:18px}
-.kpi{display:flex;flex-wrap:wrap;gap:10px 34px;margin-top:18px}.kpi b{display:block;font-size:32px;line-height:1;font-weight:900}.kpi span{font-size:14px;color:#cfe0e3}
+.kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px 24px;margin-top:20px}.kpi b{display:block;font-size:32px;line-height:1;font-weight:900}.kpi span{font-size:14px;color:#cfe0e3}
 nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
 nav .r{display:flex;gap:4px;overflow-x:auto;white-space:nowrap;padding:6px 0}
 nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:800;font-size:15px;padding:10px 12px;border-radius:10px}
@@ -67,7 +67,7 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <header><div class="w">
 <h1>PinHunt: one app for Disney pin collectors to identify, value, collect and trade safely</h1>
 <p>Collectors ran the hobby across spreadsheets, Facebook groups and price guides, and posted pins to strangers. I built one app for all of it as a side project, with Claude agents doing the building and me making the decisions.</p>
-<div class="kpi"><div><b>5</b><span>months to build</span></div><div><b>Live</b><span>on TestFlight, production data</span></div><div><b>503</b><span>changes shipped</span></div><div><b>93%</b><span>of changes built by Claude agents</span></div><div><b>0</b><span>payments between collectors</span></div></div>
+<div class="kpi"><div><b>5</b><span>months to build</span></div><div><b>Live</b><span>on TestFlight, production data</span></div><div><b>~270k</b><span>lines of code</span></div><div><b>503</b><span>changes shipped</span></div><div><b>~9</b><span>changes a day, last 30 days</span></div><div><b>93%</b><span>of changes built by Claude agents</span></div><div><b>538</b><span>automated test files</span></div><div><b>111</b><span>app screen files</span></div><div><b>~85</b><span>database tables</span></div><div><b>0</b><span>payments between collectors</span></div></div>
 </div></header>
 <nav><div class="w r"><a href="#open">The problem</a><a href="#walk">The app</a><a href="#build">How I build it</a><a href="#example">A real problem</a><a href="#next">Where next</a><a href="#qa">Quick answers</a><a href="#deep">Going deeper</a></div></nav>
 <main class="w">

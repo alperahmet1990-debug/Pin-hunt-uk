@@ -14,7 +14,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const db = new PGlite();
 await db.exec(`
 create role anon; create role authenticated;
-create schema auth; create table auth.users (id uuid primary key);
+create schema auth; create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claims', true)::json->>'sub', '')::uuid $$;
 create schema storage; create table storage.buckets (id text primary key);
@@ -47,8 +47,14 @@ await db.exec("insert into storage.buckets values ('pinhunt-staging-marker')");
 await db.exec(migration);
 await db.exec(migration); // re-run is safe
 
-// What handle_new_user does: id and display name only.
-await db.exec(`insert into public.profiles (id, display_name) values ('${NEW}', 'new')`);
+// Sign up through the real handle_new_user (its latest version, 056), so a
+// later change that sets allow_messages itself would fail this check.
+const m056 = read("supabase/migrations/056_clear_email_display_names.sql");
+const signUpFn = m056.match(/create or replace function public\.handle_new_user\(\)[\s\S]*?\n\$\$;/)[0];
+await db.exec(signUpFn);
+await db.exec(`create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user()`);
+await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, 'new@example.test', '{"display_name":"new"}')`, [NEW]);
 const row = async (id) => (await db.query(`select allow_messages, allow_trade_requests from public.profiles where id = $1`, [id])).rows[0];
 check("an existing account keeps messages on", (await row(OLD)).allow_messages === true, await row(OLD));
 check("a new account starts with messages off", (await row(NEW)).allow_messages === false, await row(NEW));

@@ -38,6 +38,8 @@ import { formatMatchSummary, matchOpeningMessage, MATCH_PINS_LIMIT } from '@/uti
 import { contactRefusalLine } from '@/utils/tradeActions';
 import { MATCH_OFFER_SHARE_BODY, MATCH_WANTED_SHARE_BODY } from '@/utils/tradeItems';
 import { useCollection } from '@/context/CollectionContext';
+import { useProfile } from '@/context/ProfileContext';
+import { MessagesOffNote } from '@/components/MessagesOffNote';
 import type { PotentialTradePin } from '@workspace/pin-repository';
 
 export default function StartConversationScreen() {
@@ -59,6 +61,7 @@ export default function StartConversationScreen() {
   const askForPush = usePushPrompt();
 
   const { collection } = useCollection();
+  const { profile } = useProfile();
   const matchTheyHave = Number(params.matchTheyHave ?? 0);
   const matchIHave = Number(params.matchIHave ?? 0);
   const fromMatch = matchTheyHave > 0 || matchIHave > 0;
@@ -193,6 +196,11 @@ export default function StartConversationScreen() {
               <Text style={[styles.recipientName, { color: colors.homeInk }]}>@{recipientName}</Text>
             </View>
           </View>
+
+          {/* #1164: new accounts start with messages off (127); say so on the first chat. */}
+          {profile && !profile.allowMessages && (
+            <MessagesOffNote body="They can reply in this chat. Other collectors can't start one with you until you turn messages on." />
+          )}
 
           {notTakingMessages && (
             <View testID="recipient-not-taking-messages" style={[styles.contextBanner, { backgroundColor: colors.homeAqua, borderColor: colors.homeLine }]}>

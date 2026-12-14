@@ -57,6 +57,7 @@ jest.mock('@/hooks/useCommunity', () => ({ useCommunity: () => ({ repo: mockRepo
 jest.mock('@/hooks/useMarketplace', () => ({ useMarketplace: () => ({ repo: mockRepo, userId: 'u1' }) }));
 jest.mock('@/context/CollectionContext', () => ({ useCollection: () => ({ collection: {} }) }));
 jest.mock('@/context/PinCatalogueContext', () => ({ usePinCatalogue: () => ({ pins: mockPins, ensurePins: () => Promise.resolve() }) }));
+jest.mock('@/context/ProfileContext', () => ({ useProfile: () => ({ profile: null }) }));
 
 const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise(r => setTimeout(r, 0)); }); };
 

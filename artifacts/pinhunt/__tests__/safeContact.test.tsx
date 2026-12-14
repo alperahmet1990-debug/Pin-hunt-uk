@@ -9,6 +9,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react-nativ
 
 const mockPush = jest.fn();
 let mockProfile: { allowMessages: boolean } | null = null;
+let mockParams: Record<string, string> = { id: 'c1' };
 const mockGetConversations = jest.fn();
 const mockRepo = {
   getConversations: (...a: unknown[]) => mockGetConversations(...a),
@@ -31,7 +32,7 @@ jest.mock('expo-router', () => {
   const R = require('react');
   return {
     useRouter: () => ({ push: mockPush, back: jest.fn() }),
-    useLocalSearchParams: () => ({ id: 'c1' }),
+    useLocalSearchParams: () => mockParams,
     // Once on mount: enough for Messages to load, and the chat's callback
     // changes identity on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,6 +80,32 @@ describe('Messages: your messages are off (#1164)', () => {
     mockProfile = profile;
     await render(<Screen />);
     expect(await screen.findByText(/Start a conversation/)).toBeTruthy();
+    expect(screen.queryByTestId('messages-off-note')).toBeNull();
+  });
+});
+
+describe('Starting a chat with your messages off (#1164)', () => {
+  const Screen = () => {
+    const C = require('../app/community/start-conversation').default;
+    return <C />;
+  };
+  afterEach(() => { mockParams = { id: 'c1' }; });
+
+  it('says so the first time a new collector messages someone, with the way to turn them on', async () => {
+    mockProfile = { allowMessages: false };
+    mockParams = { recipientId: 'u2', recipientName: 'bea' };
+    await render(<Screen />);
+    expect(await screen.findByText('Your messages are off')).toBeTruthy();
+    expect(screen.getByText("They can reply in this chat. Other collectors can't start one with you until you turn messages on.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('messages-off-note'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/edit-profile', params: { section: 'messages' } });
+  });
+
+  it('shows nothing when messages are on', async () => {
+    mockProfile = { allowMessages: true };
+    mockParams = { recipientId: 'u2', recipientName: 'bea' };
+    await render(<Screen />);
+    expect(await screen.findByText('@bea')).toBeTruthy();
     expect(screen.queryByTestId('messages-off-note')).toBeNull();
   });
 });

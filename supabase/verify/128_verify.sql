@@ -76,8 +76,9 @@ select
     where m.sender_id is null and m.sender_deleted_at < now() - interval '12 months') as moderation_events_due;  -- 0
 
 -- 8. Every trigger on trades and user_reports. Check that none but 128's
---    (trades_party_removed_trigger, user_reports_party_removed_trigger) and
---    129's guards would act on the deletion update (clearing a collector's id
+--    (trades_party_removed_trigger, user_reports_party_removed_trigger,
+--    guard_trade_retention_trigger, guard_report_retention_trigger) would act
+--    on the deletion update (clearing a collector's id
 --    and the non-kept columns). Note any that write rows or raise errors.
 select tgrelid::regclass as table_name, tgname, tgfoid::regprocedure as function,
        pg_get_triggerdef(oid) as definition

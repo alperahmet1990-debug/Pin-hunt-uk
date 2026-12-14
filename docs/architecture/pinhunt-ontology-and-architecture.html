@@ -25,7 +25,7 @@ p{max-width:70ch}
 .lede{font-size:18px;color:var(--mut);margin:0 0 18px}
 header{background:var(--teal);color:var(--on);padding:44px 0 34px}
 header .lede{color:#cfe0e3}
-header .kpi{display:flex;flex-wrap:wrap;gap:10px 32px;margin-top:8px}
+.kpi{display:flex;flex-wrap:wrap;gap:10px 32px;margin-top:8px}
 .kpi b{display:block;font-size:34px;line-height:1;font-weight:900}
 .kpi span{font-size:14px;color:#cfe0e3}
 nav{position:relative;background:var(--sf);border-bottom:1px solid var(--line);z-index:5}
@@ -59,10 +59,14 @@ section.alt .panel{background:var(--bg)}
 .rows{margin-top:20px;display:grid;gap:10px}
 .row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr) auto;gap:6px 16px;align-items:center;padding:14px 16px;background:var(--sf);border:1px solid var(--line);border-radius:16px}
 section.alt .row{background:var(--bg)}
-.row b{font-weight:800}.row p{margin:0;font-size:15px;color:var(--mut)}
-@media(max-width:700px){.row{grid-template-columns:1fr}}
+.row b{font-weight:800}.row p{margin:0;max-width:none;text-align:start;font-size:15px;color:var(--mut)}
+@media(max-width:700px){.row{grid-template-columns:1fr}.row .tag{justify-self:start}}
 .g4{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}.thing p{margin:6px 0 0;font-size:15px}
 summary{cursor:pointer;list-style:none;padding:6px 0}summary::-webkit-details-marker{display:none}summary h2::after{content:" +";color:var(--peri)}details[open] summary h2::after{content:" \2212"}summary:focus-visible{outline:2px solid var(--peri);border-radius:8px}
+.bk{margin:6px 0 4px}.bk b{color:var(--plum)}.bk span{color:var(--mut)}
+.bars{display:grid;gap:9px;margin-top:12px}.bar{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 3.6em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--peri)}.bar i.hi{background:var(--plum)}.bar em{font-style:normal;font-weight:800;text-align:end}
+.row .em{font-size:20px}
 ul.pr{padding-left:20px;margin:10px 0 0}ul.pr li{margin:6px 0;max-width:75ch}
 dl.gl{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:8px 18px;margin-top:18px}
 dl.gl dt{font-weight:800}dl.gl dd{margin:0;color:var(--mut)}
@@ -85,7 +89,7 @@ a{color:var(--peri2)}
 </div>
 </header>
 <nav><div class="w scroll">
-<a href="#map">Ontology</a><a href="#life">Lifecycles</a><a href="#domains">Tables</a><a href="#today">Architecture today</a><a href="#end">End state</a><a href="#rules">Trust rules</a><a href="#words">Glossary</a>
+<a href="#map">Ontology</a><a href="#life">Lifecycles</a><a href="#domains">Tables</a><a href="#today">Architecture today</a><a href="#end">End state</a><a href="#rules">Trust rules</a><a href="#build">How it's built</a><a href="#words">Glossary</a>
 </div></nav>
 
 <section id="map"><div class="w">
@@ -245,6 +249,30 @@ a{color:var(--peri2)}
 </ul>
 </div></section>
 
+<section id="build" class="alt"><div class="w">
+<h2>Built in five months, mostly by a supervised team of Claude agents</h2>
+<p class="lede">About 270,000 lines across the app, API and database. 93% of pull requests came from agents, and nothing starts until the maintainer approves the issue.</p>
+<div class="kpi bk">
+<div><b>~270k</b><span>lines of code</span></div>
+<div><b>524</b><span>pull requests, 503 merged</span></div>
+<div><b>~1,885</b><span>commits on main</span></div>
+<div><b>538</b><span>test files</span></div>
+<div><b>665</b><span>issues, 531 closed</span></div>
+</div>
+<div class="two">
+<div class="panel"><h3>Where the code lives</h3><p class="side">Raw lines including tests and comments.</p><div class="bars" id="loc"></div></div>
+<div class="panel"><h3>Pull requests merged per month</h3><p class="side">Before October, most work went straight to main.</p><div class="bars" id="prm"></div></div>
+</div>
+<h3 style="margin-top:28px">The active agent team</h3>
+<div class="rows" id="team"></div>
+<ul class="pr">
+<li><b>Humans hold the gates.</b> Agents have proposed 377 issues; none start until the maintainer adds <code>approved</code>. A guard hook blocks agents from adding gate labels or going past an issue's autonomy level (L1–L3).</li>
+<li><b>Every agent PR is reviewed by other agents</b>: QA on all of them, security on any that touch data, auth or privacy. A merge gate can merge low-risk PRs once CI, QA and security pass on the exact code; medium risk also needs the maintainer's <code>merge-approved</code> label; high risk is never merged automatically.</li>
+<li><b>10 GitHub workflows</b> run CI, agent review, merge, board sync, preview builds and TestFlight feedback.</li>
+</ul>
+<p class="side">Counts from the repository and GitHub on 14 Dec 2026. Review counts come from labels, so a PR can carry a QA fail and a later pass.</p>
+</div></section>
+
 <section id="words"><div class="w">
 <h2>Words to use when explaining it</h2>
 <dl class="gl" id="gl"></dl>
@@ -346,6 +374,17 @@ const G=[
 ['Picture index','Image fingerprints that let a scan find look-alike pins.'],
 ['Valuation','A pin\'s value for a market, built from matched listings, with history.']];
 document.getElementById('gl').innerHTML=G.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
+const LOC=[['iOS app',123],['API server',92],['Database (SQL)',36],['Docs & research',22],['Design sandbox',14],['Shared libraries',13],['Scripts',6]];
+const PRM=[['Aug',4],['Sep',0],['Oct',181],['Nov',163],['Dec (to 14th)',155]];
+const bars=(id,a,u,hi)=>{const m=Math.max(...a.map(x=>x[1]));document.getElementById(id).innerHTML=a.map(([n,v],i)=>`<div class="bar"><span>${esc(n)}</span><i class="${i===hi?'hi':''}" style="width:${Math.max(v/m*100,1)}%"></i><em>${v}${u}</em></div>`).join('')};
+bars('loc',LOC,'k',0);bars('prm',PRM,'',4);
+const T=[['Genie','Agent operations: ranks the queue, assigns ready work, releases stale claims, removes gate labels a bot added. Plain GitHub Action, no AI.','Every label change + hourly'],
+['Edna Mode','UI/UX developer for the iOS app, with screenshots.','184 UI issues'],
+['Fix-It Felix','Backend developer: API, shared libraries, migration files.','63 backend issues'],
+['Roz','QA: checks every agent PR against the issue, runs tests.','325 passed · 139 sent back'],
+['Baymax','Security and privacy: RLS, auth, personal data, secrets, cost abuse.','270 reviewed · 242 passed'],
+['Scrooge','Infrastructure and launch readiness, only alongside the maintainer.','Interactive only']];
+document.getElementById('team').innerHTML=T.map(([n,d,s])=>`<div class="row"><b>${esc(n)}</b><p>${esc(d)}</p><span class="tag p">${esc(s)}</span></div>`).join('');
 }
 </script>
 </body>

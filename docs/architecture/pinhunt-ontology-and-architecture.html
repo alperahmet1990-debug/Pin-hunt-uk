@@ -131,13 +131,13 @@ a{color:var(--peri2)}
 </div></section>
 
 <section id="today" class="alt"><div class="w">
-<h2>Today: a phone app, one API, one Supabase, and the outside services behind the API</h2>
+<h2>Today: the TestFlight app runs on a production API and database, with a full staging copy beside them</h2>
 <p class="lede">The app reads and writes its own data straight to Supabase under row-level security. Anything that needs a secret key or costs money goes through the API server.</p>
 <figure class="panel">
 <svg class="d" viewBox="0 0 1000 470" role="img" aria-label="Current architecture: the Expo app talks to Supabase directly through the pin-repository library under RLS, and to the Express API for scans, prices and uploads; the API holds the service role key and calls OpenAI, Google Vision, eBay, sold-price data, Pixian, Pin and Pop, postcodes.io and Expo Push.">
 <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
 <g font-weight="800" fill="currentColor" font-size="14">
-<text x="20" y="28">Clients</text><text x="290" y="28">Server</text><text x="560" y="28">Supabase (staging today)</text><text x="830" y="28">Outside services</text>
+<text x="20" y="28">Clients</text><text x="290" y="28">Server</text><text x="560" y="28">Supabase (production)</text><text x="830" y="28">Outside services</text>
 </g>
 <g fill="var(--lav)">
 <rect x="20" y="50" width="210" height="150" rx="16"/>
@@ -150,7 +150,7 @@ a{color:var(--peri2)}
 <rect x="830" y="50" width="155" height="40" rx="10"/><rect x="830" y="98" width="155" height="40" rx="10"/><rect x="830" y="146" width="155" height="40" rx="10"/><rect x="830" y="194" width="155" height="40" rx="10"/><rect x="830" y="242" width="155" height="40" rx="10"/><rect x="830" y="290" width="155" height="40" rx="10"/><rect x="830" y="338" width="155" height="40" rx="10"/><rect x="830" y="386" width="155" height="40" rx="10"/>
 </g>
 <g fill="currentColor" font-size="13" font-weight="600">
-<text x="36" y="78" font-weight="800" font-size="15">PinHunt app</text><text x="36" y="100">Expo · React Native</text><text x="36" y="120">iOS first, web + Android</text><text x="36" y="148">Contexts → hooks →</text><text x="36" y="168" font-weight="800">lib/pin-repository</text><text x="36" y="188">offline queue for collection</text>
+<text x="36" y="78" font-weight="800" font-size="15">PinHunt app</text><text x="36" y="100">iOS, live on TestFlight</text><text x="36" y="120">Expo · React Native</text><text x="36" y="148">Contexts → hooks →</text><text x="36" y="168" font-weight="800">lib/pin-repository</text><text x="36" y="188">offline queue for collection</text>
 <text x="36" y="258" font-weight="800" font-size="15">Admin + contributor</text><text x="36" y="280">same app, gated by role</text><text x="36" y="298">and feature_flags</text>
 <text x="306" y="160" font-weight="800" font-size="15">API server</text><text x="306" y="182">Express 5 on Render</text><text x="306" y="210">scan / identify</text><text x="306" y="230">market value, price requests</text><text x="306" y="250">image + submission uploads</text><text x="306" y="270">admin review, bulk images</text><text x="306" y="290">usage caps, push outbox</text><text x="306" y="310">holds service-role key</text>
 <text x="590" y="114" font-weight="800">Auth</text><text x="590" y="134">email + password, JWT</text>
@@ -159,6 +159,7 @@ a{color:var(--peri2)}
 <text x="590" y="386" font-weight="800">Realtime</text><text x="590" y="406">chat, trades, feed,</text><text x="590" y="424">submission updates</text>
 <text x="842" y="75">OpenAI vision</text><text x="842" y="123">Google Vision</text><text x="842" y="171">eBay Browse API</text><text x="842" y="219">Sold-price data</text><text x="842" y="267">Pixian cut-outs</text><text x="842" y="315">Pin &amp; Pop</text><text x="842" y="363">postcodes.io</text><text x="842" y="411">Expo Push</text>
 </g>
+<rect x="20" y="350" width="470" height="100" rx="16" fill="none" stroke="currentColor" stroke-dasharray="6 5" opacity=".6"/><g fill="currentColor" font-size="13" font-weight="600"><text x="36" y="378" font-weight="800" font-size="15">Staging: a full second copy</text><text x="36" y="400">its own API and Supabase, same shape, separate data</text><text x="36" y="420">used by development builds, the contributor website</text><text x="36" y="440">preview and test runs; every change lands here first</text></g>
 <g stroke="currentColor" stroke-width="1.6" fill="none" opacity=".7" marker-end="url(#a2)">
 <path d="M230 90 H575"/>
 <path d="M230 120 C420 120 420 200 575 205"/>
@@ -172,15 +173,15 @@ a{color:var(--peri2)}
 <text x="300" y="112">reads + writes, anon key under RLS</text>
 <text x="236" y="172">JWT</text>
 <text x="496" y="222">service role</text>
-<text x="300" y="352">keys never on the phone</text><text x="907" y="452" text-anchor="middle">called only by the API</text>
+<text x="300" y="344">keys never on the phone</text><text x="907" y="452" text-anchor="middle">called only by the API</text>
 </g>
 </svg>
-<figcaption>Two paths out of the phone: direct to Supabase for the collector's own data (enforced by RLS and guarded RPCs), and through the API for anything secret, costly or AI. Admin and contributor tools live in the same app, gated by role and the <code>feature_flags</code> table.</figcaption>
+<figcaption>TestFlight builds use the production API and Supabase (since 15 Nov 2026); database changes and code are tried on staging first. Two paths out of the phone: direct to Supabase for the collector's own data (enforced by RLS and guarded RPCs), and through the API for anything secret, costly or AI. Admin and contributor tools live in the same app, gated by role and the <code>feature_flags</code> table.</figcaption>
 </figure>
 </div></section>
 
 <section id="end"><div class="w">
-<h2>End state: production owns the catalogue, Pin &amp; Pop plugs in at the seam, and trading gets smarter</h2>
+<h2>End state: on the App Store, all catalogue work in production, Pin &amp; Pop plugged in at the seam, and smarter trading</h2>
 <p class="lede">Assembled from the plans, ADRs and roadmap in the repo. Plum marks what changes; everything else stays as built.</p>
 <figure class="panel">
 <svg class="d" viewBox="0 0 1000 520" role="img" aria-label="End-state architecture: production Supabase holds the canonical Master Catalogue and copies it one way to staging; the app adds Apple and Google sign-in and shareable ISO and For Trade pages; the API gains a trade-matching service and a single headline price; Pin and Pop joins through the PinRepository seam and external IDs.">
@@ -200,16 +201,16 @@ a{color:var(--peri2)}
 <rect x="830" y="120" width="155" height="130" rx="10"/>
 </g>
 <g fill="currentColor" font-size="13" font-weight="600">
-<text x="48" y="95" font-weight="800">PinHunt app (iOS)</text><text x="48" y="115">same repository layer</text>
+<text x="48" y="95" font-weight="800" fill="var(--plum)">App Store launch</text><text x="48" y="115">from TestFlight today</text>
 <text x="48" y="166" font-weight="800" fill="var(--plum)">Apple / Google sign-in</text><text x="48" y="186">alongside email</text>
 <text x="48" y="234" font-weight="800" fill="var(--plum)">Shareable ISO and</text><text x="48" y="254">For Trade web pages</text>
 <text x="48" y="302" font-weight="800" fill="var(--plum)">Per-copy inventory</text><text x="48" y="322">keep 2, trade 1, still ISO</text>
-<text x="313" y="94" font-weight="800">API (prod + staging)</text><text x="313" y="114">one deploy per env</text>
+<text x="313" y="94" font-weight="800">API (prod + staging)</text><text x="313" y="114">as today</text>
 <text x="313" y="162" font-weight="800" fill="var(--plum)">Trade matching</text><text x="313" y="182">Trade Circle, repeat</text><text x="313" y="200">traders, set trade values,</text><text x="313" y="218">better ISO ↔ trade match</text>
 <text x="313" y="274" font-weight="800">Scan + recognition</text><text x="313" y="294">vision + picture index</text>
 <text x="313" y="342" font-weight="800" fill="var(--plum)">One headline price</text><text x="313" y="362">sold → live (−15% offers)</text><text x="313" y="380">→ members' price beside</text><text x="313" y="398">UK first, budget-capped</text>
 <text x="588" y="94" font-weight="800">Production</text><text x="588" y="114">accounts, trades, chats</text><text x="588" y="132">Postgres · RLS · Storage</text>
-<text x="588" y="174" font-weight="800" fill="var(--plum)">Master Catalogue home</text><text x="588" y="194">approvals, board scans,</text><text x="588" y="212">bulk photos run here</text>
+<text x="588" y="174" font-weight="800" fill="var(--plum)">All catalogue work here</text><text x="588" y="194">approvals, board scans,</text><text x="588" y="212">bulk photos run here</text>
 <text x="588" y="254" font-weight="800">Auth · Realtime · Push</text><text x="588" y="274">unchanged</text>
 <text x="588" y="321" font-weight="800" fill="var(--plum)">Tested backups + restore</text>
 <text x="588" y="420" font-weight="800">Staging</text><text x="588" y="440">tests code, accounts, trading</text><text x="588" y="460">gets catalogue copies only</text><text x="588" y="480">never sends data back</text>
@@ -231,7 +232,7 @@ a{color:var(--peri2)}
 <text x="230" y="92" fill="currentColor">JWT</text>
 </g>
 </svg>
-<figcaption>The shape barely changes; what changes is where truth lives. Production becomes the single home of the Master Catalogue, staging only ever receives copies, and external catalogues attach through IDs and the repository seam rather than as a second catalogue.</figcaption>
+<figcaption>The shape barely changes. Production already serves the app; what changes is that catalogue work moves there too, staging only ever receives copies, and external catalogues attach through IDs and the repository seam rather than as a second catalogue.</figcaption>
 </figure>
 <div class="rows" id="rm"></div>
 </div></section>
@@ -349,7 +350,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 document.getElementById('dg').innerHTML=D.map(d=>`<div class="panel dom"><h3>${esc(d.n)}<small>${d.e.length} groups</small></h3><p class="why">${esc(d.w)}</p>${d.e.map(([t,x,c,o])=>`<div class="ent${c?' core':''}${o?' old':''}"><code>${esc(t)}</code><span>${esc(x)}</span></div>`).join('')}</div>`).join('');
 
 const R=[
-['Production as the catalogue home','Catalogue work moves to production; staging receives one-way copies. Board scans and bulk photos re-keyed by PHUK-ID.','Proposal'],
+['App Store launch','The app runs on production through TestFlight today; the App Store build profile is set up but unused until launch.','Next'],
+['All catalogue work in production','The November plan moves approvals, board scans and bulk photos to production and copies the catalogue one way to staging.','Proposal'],
 ['Per-copy inventory','Split quantities on user_pins (expand migration written); readers switch next.','In rollout'],
 ['One headline price','Sold → live listings → members\' price beside; valuation v2 tables already exist.','Designed'],
 ['Pin & Pop integration','Through the PinRepository seam and pin_external_ids; sync route and pilot exist.','Exploring'],

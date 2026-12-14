@@ -178,11 +178,38 @@ create table if not exists pinhunt_private.moderation_hold_key (
 insert into pinhunt_private.moderation_hold_key (id) values (true) on conflict (id) do nothing;
 revoke all on pinhunt_private.moderation_hold_key from public, anon, authenticated;
 
+-- HMAC-SHA256 (RFC 2104) on the built-in sha256(), so holds don't depend on
+-- where pgcrypto is installed. Checked against RFC 4231 in 128_verify.
+create or replace function pinhunt_private.hmac_sha256(p_key bytea, p_msg bytea)
+returns bytea language plpgsql immutable
+set search_path = '' as $$
+declare
+  k  bytea := p_key;
+  ki bytea;
+  ko bytea;
+  n  integer;
+begin
+  if pg_catalog.length(k) > 64 then
+    k := pg_catalog.sha256(k);
+  end if;
+  k := k || pg_catalog.decode(pg_catalog.repeat('00', 64 - pg_catalog.length(k)), 'hex');
+  ki := k;
+  ko := k;
+  for n in 0..63 loop
+    ki := pg_catalog.set_byte(ki, n, pg_catalog.get_byte(k, n) # 54);  -- 0x36
+    ko := pg_catalog.set_byte(ko, n, pg_catalog.get_byte(k, n) # 92);  -- 0x5c
+  end loop;
+  return pg_catalog.sha256(ko || pg_catalog.sha256(ki || p_msg));
+end;
+$$;
+revoke all on function pinhunt_private.hmac_sha256(bytea, bytea) from public, anon, authenticated;
+
 create or replace function pinhunt_private.moderation_email_hash(p_email text)
 returns text language sql stable security definer
 set search_path = '' as $$
   select case when nullif(btrim(coalesce(p_email, '')), '') is null then null
-              else encode(sha256(convert_to(k.key || ':' || lower(btrim(p_email)), 'UTF8')), 'hex') end
+              else encode(pinhunt_private.hmac_sha256(convert_to(k.key, 'UTF8'),
+                                                       convert_to(lower(btrim(p_email)), 'UTF8')), 'hex') end
     from pinhunt_private.moderation_hold_key k
 $$;
 revoke all on function pinhunt_private.moderation_email_hash(text) from public, anon, authenticated;
@@ -713,6 +740,7 @@ commit;
 -- drop trigger if exists trades_party_removed_trigger on public.trades;
 -- drop function if exists public.trades_party_removed();
 -- drop function if exists pinhunt_private.trade_clear_patch();
+-- drop function if exists pinhunt_private.hmac_sha256(bytea, bytea);
 -- alter table public.trades drop constraint if exists trades_parties_present;
 -- alter table public.trades drop column if exists counterparty_deleted_at;
 -- drop trigger if exists profiles_apply_moderation_holds on public.profiles;

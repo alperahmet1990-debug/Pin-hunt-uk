@@ -255,6 +255,22 @@ check("after 12 months: kept trades, reports and holds are removed",
   p.trades_removed === 2 && p.reports_removed === 2 && p.holds_removed === 2
   && await n("select count(*) n from public.trades") === 0 && await n("select count(*) n from public.trade_items") === 0, p);
 
+// ── The hold hash is HMAC-SHA256 ─────────────────────────────────────────────
+{
+  const { createHmac } = await import("node:crypto");
+  // RFC 4231 test case 2, and a key longer than the 64-byte block (case 6).
+  const tc2 = (await one(`select encode(pinhunt_private.hmac_sha256(convert_to('Jefe','UTF8'), convert_to('what do ya want for nothing?','UTF8')), 'hex') as h`)).h;
+  const long = "\\x" + "aa".repeat(131);
+  const tc6 = (await one(`select encode(pinhunt_private.hmac_sha256('${long}'::bytea, convert_to('Test Using Larger Than Block-Size Key - Hash Key First','UTF8')), 'hex') as h`)).h;
+  check("HMAC-SHA256 matches RFC 4231 (cases 2 and 6)",
+    tc2 === "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    && tc6 === "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54", [tc2, tc6]);
+  const key = (await one("select key from pinhunt_private.moderation_hold_key")).key;
+  const mine = (await one("select pinhunt_private.moderation_email_hash(' Cat@Example.test ') as h")).h;
+  check("the hold hash is HMAC-SHA256 of the trimmed, lower-cased address",
+    mine === createHmac("sha256", key).update("cat@example.test").digest("hex"), mine);
+}
+
 // ── Who can run things ──────────────────────────────────────────────────────
 for (const [fn, sig] of [["run_retention_purge", "integer"], ["prepare_account_deletion", "uuid"]]) {
   const priv = await one(`select has_function_privilege('authenticated', 'public.${fn}(${sig})', 'execute') as a,

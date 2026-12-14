@@ -29,14 +29,23 @@
 --          for 12 months. A new account signing up with the same address in
 --          that time is suspended or closed as under 18 again. The hold
 --          stores the kind, the suspension reason and dates only.
---      message_moderation_events already survive deletion (072).
+--        - Messages a moderator removed (072 keeps their text as evidence)
+--          keep it for 12 months after the sender's deletion instead of 90
+--          days, then read "Message deleted" like the rest.
+--        - message_moderation_events (072) for those messages are removed
+--          12 months after the sender's deletion.
+--      Holds match the trimmed, lower-cased address only: an alias (e.g.
+--      name+x@) or an address changed before deleting won't match. A hold is
+--      a deterrent, not a guarantee; moderators still review new reports.
 --
 --   3. Trades (#1160). The other collector keeps a minimal record of a trade
 --      that had ended (completed, cancelled or rejected) for 12 months: the
 --      pins (trade_items keeps each pin's id, PinHunt ID and title since
 --      070), dates and outcome. Removed at deletion: the deleted collector's
---      id (set to NULL by the foreign key), the trade's messages, notes,
---      carriers, tracking numbers and problem texts. counterparty_deleted_at
+--      id (set to NULL by the foreign key), the trade's messages, and every
+--      other column of the trade not on a short keep-list (ids, status and
+--      dates; see trade_keep_columns below), so free text or user ids in
+--      columns older than our migrations are cleared too. counterparty_deleted_at
 --      starts the 12 months. Proposals still waiting are deleted, as before,
 --      and an open trade still blocks deletion (059).
 --
@@ -64,6 +73,9 @@ begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public'
                   and table_name = 'conversation_messages' and column_name = 'removed_at') then
     raise exception 'Migration 072 is not applied. Nothing was changed.';
+  end if;
+  if to_regclass('public.message_moderation_events') is null then
+    raise exception 'Migration 072 is not applied (message_moderation_events). Nothing was changed.';
   end if;
   if not exists (select 1 from information_schema.columns where table_schema = 'public'
                   and table_name = 'trade_items' and column_name = 'pin_id') then
@@ -259,6 +271,18 @@ alter table public.trades add column if not exists counterparty_deleted_at times
 create index if not exists trades_counterparty_deleted_idx
   on public.trades (counterparty_deleted_at) where counterparty_deleted_at is not null;
 
+-- What a kept trade keeps (#1160): ids, status and dates. Everything else
+-- nullable is cleared when one collector deletes their account.
+create or replace function pinhunt_private.trade_keep_columns()
+returns text[] language sql immutable
+set search_path = pg_catalog as $$
+  select array[
+    'id', 'initiator_id', 'recipient_id', 'status', 'created_at', 'updated_at',
+    'initiator_posted_at', 'recipient_posted_at', 'initiator_received_at', 'recipient_received_at',
+    'problem_reported_at', 'problem_resolved_at', 'items_version', 'counterparty_deleted_at']::text[]
+$$;
+revoke all on function pinhunt_private.trade_keep_columns() from public, anon, authenticated;
+
 -- ── 5. prepare_account_deletion ──────────────────────────────────────────────
 
 create or replace function public.prepare_account_deletion(p_user uuid)
@@ -279,6 +303,7 @@ declare
   v_hash          text;
   v_suspension    user_suspensions%rowtype;
   v_declined_at   timestamptz;
+  v_clear         text;
 begin
   if p_user is null then
     raise exception 'user id required' using errcode = '22004';
@@ -336,15 +361,20 @@ begin
   get diagnostics v_trades = row_count;
 
   -- Ended trades stay with the other collector as a minimal record. The
-  -- deleted collector's id is cleared by the foreign key.
-  update trades
-     set counterparty_deleted_at = now(),
-         notes = null,
-         initiator_carrier = null, recipient_carrier = null,
-         initiator_tracking = null, recipient_tracking = null,
-         problem_reason = null, problem_resolution_note = null
-   where (initiator_id = p_user or recipient_id = p_user)
-     and status in ('completed', 'cancelled', 'rejected');
+  -- deleted collector's id is cleared by the foreign key. Every nullable
+  -- column not on the keep-list is cleared, read from the live table so
+  -- columns from before our migrations are covered.
+  select string_agg(format('%I = null', c.column_name), ', ' order by c.column_name)
+    into v_clear
+    from information_schema.columns c
+   where c.table_schema = 'public' and c.table_name = 'trades' and c.is_nullable = 'YES'
+     and c.column_name <> all (pinhunt_private.trade_keep_columns());
+  execute format(
+    'update public.trades set counterparty_deleted_at = now()%s
+      where (initiator_id = $1 or recipient_id = $1)
+        and status in (''completed'', ''cancelled'', ''rejected'')',
+    coalesce(', ' || v_clear, ''))
+    using p_user;
   get diagnostics v_trades_kept = row_count;
   delete from trade_messages
    where trade_id in (select id from trades
@@ -439,6 +469,8 @@ declare
   v_trades   integer;
   v_reports  integer;
   v_holds    integer;
+  v_removed  integer;
+  v_events   integer;
 begin
   -- Messages from deleted accounts, 90 days on.
   update conversation_messages
@@ -456,6 +488,33 @@ begin
         and removed_at is null
       limit v_batch);
   get diagnostics v_messages = row_count;
+
+  -- Messages a moderator removed are evidence: 12 months on.
+  update conversation_messages
+     set body = 'Message deleted',
+         message_type = 'text',
+         pin_ids = '[]'::jsonb,
+         for_trade_pin_ids = '[]'::jsonb,
+         photo_urls = '[]'::jsonb,
+         text_cleared_at = now()
+   where id in (
+     select id from conversation_messages
+      where sender_deleted_at < now() - interval '12 months'
+        and text_cleared_at is null
+        and sender_id is null
+        and removed_at is not null
+      limit v_batch);
+  get diagnostics v_removed = row_count;
+
+  -- Moderation records of those messages, 12 months on.
+  delete from message_moderation_events
+   where id in (
+     select e.id from message_moderation_events e
+       join conversation_messages m on m.id = e.message_id
+      where m.sender_id is null
+        and m.sender_deleted_at < now() - interval '12 months'
+      limit v_batch);
+  get diagnostics v_events = row_count;
 
   -- Minimal trade records, 12 months on.
   delete from trades
@@ -480,6 +539,8 @@ begin
 
   return jsonb_build_object(
     'messages_cleared', v_messages,
+    'removed_messages_cleared', v_removed,
+    'moderation_events_removed', v_events,
     'trades_removed', v_trades,
     'reports_removed', v_reports,
     'holds_removed', v_holds);
@@ -509,6 +570,7 @@ commit;
 -- drop function if exists pinhunt_private.apply_moderation_holds();
 -- drop table if exists public.moderation_holds;
 -- drop function if exists pinhunt_private.moderation_email_hash(text);
+-- drop function if exists pinhunt_private.trade_keep_columns();
 -- drop table if exists pinhunt_private.moderation_hold_key;
 -- delete from public.user_reports where reporter_id is null or reported_user_id is null;
 -- alter table public.user_reports drop constraint if exists user_reports_reporter_id_fkey,

@@ -51,6 +51,10 @@ create table public.conversation_messages (id uuid primary key default gen_rando
   message_type text not null default 'text', pin_ids jsonb not null default '[]',
   for_trade_pin_ids jsonb not null default '[]', photo_urls jsonb not null default '[]',
   removed_at timestamptz, created_at timestamptz not null default now());
+create table public.message_moderation_events (id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.conversation_messages(id) on delete cascade,
+  admin_id uuid references public.profiles(id) on delete set null,
+  action text not null, reason text, created_at timestamptz not null default now());
 
 create table public.trades (id uuid primary key default gen_random_uuid(),
   initiator_id uuid not null references auth.users(id) on delete cascade,
@@ -59,6 +63,9 @@ create table public.trades (id uuid primary key default gen_random_uuid(),
     check (status in ('pending','accepted','rejected','completed','cancelled','problem')),
   notes text, initiator_carrier text, recipient_carrier text, initiator_tracking text, recipient_tracking text,
   problem_reason text, problem_resolution_note text,
+  -- Columns 128 doesn't name: one like a pre-migration free-text column, and 057's reporter id.
+  cancel_reason text, problem_reported_by uuid references auth.users(id) on delete set null,
+  initiator_posted_at timestamptz, items_version integer not null default 0,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
   constraint trades_different_users check (initiator_id <> recipient_id));
 create table public.trade_items (id uuid primary key default gen_random_uuid(),
@@ -117,9 +124,16 @@ insert into public.conversations (id, participant_a_id, participant_b_id) values
 insert into public.conversation_messages (id, conversation_id, sender_id, body) values
   ('${id(300)}', '${id(200)}', '${ANA}', 'My address is 1 High St'),
   ('${id(301)}', '${id(200)}', '${BEN}', 'Thanks!');
+-- A message of Ana's a moderator removed (072 keeps the text as evidence).
+insert into public.conversation_messages (id, conversation_id, sender_id, body, removed_at) values
+  ('${id(303)}', '${id(200)}', '${ANA}', 'Abusive text', now());
+insert into public.message_moderation_events (message_id, action, reason) values
+  ('${id(303)}', 'viewed', null), ('${id(303)}', 'removed', 'abuse');
 -- Completed, cancelled and pending trades between Ana and Ben.
+insert into public.trades (id, initiator_id, recipient_id, status, notes, initiator_tracking, recipient_tracking, problem_reason,
+                           cancel_reason, problem_reported_by, initiator_posted_at) values
+  ('${id(400)}', '${ANA}', '${BEN}', 'completed', 'Swap?', 'TRK-ANA', 'TRK-BEN', 'late', 'Ana''s note', '${ANA}', now() - interval '5 days');
 insert into public.trades (id, initiator_id, recipient_id, status, notes, initiator_tracking, recipient_tracking, problem_reason) values
-  ('${id(400)}', '${ANA}', '${BEN}', 'completed', 'Swap?', 'TRK-ANA', 'TRK-BEN', 'late'),
   ('${id(401)}', '${BEN}', '${ANA}', 'cancelled', null, null, null, null),
   ('${id(402)}', '${ANA}', '${BEN}', 'pending', 'New one', null, null, null);
 insert into public.trade_items (trade_id, user_pin_id, pin_id, pinhunt_id, title, direction) values
@@ -157,6 +171,9 @@ const t400 = await one(`select * from public.trades where id = '${id(400)}'`);
 check("completed trade kept for Ben, without Ana", t400 && t400.initiator_id === null && t400.recipient_id === BEN && t400.status === "completed", t400);
 check("its notes, tracking and problem text are cleared",
   t400.notes === null && t400.initiator_tracking === null && t400.recipient_tracking === null && t400.problem_reason === null, t400);
+check("columns 128 doesn't name are cleared too (free text, user ids)",
+  t400.cancel_reason === null && t400.problem_reported_by === null, t400);
+check("ids, status and dates are kept", t400.initiator_posted_at !== null && t400.created_at !== null && t400.items_version === 0, t400);
 check("its pins are kept (PinHunt ID and title)", await n(`select count(*) n from public.trade_items where trade_id = '${id(400)}' and pinhunt_id is not null and title is not null`) === 2);
 check("its messages are gone (both sides)", await n(`select count(*) n from public.trade_messages where trade_id = '${id(400)}'`) === 0);
 check("the cancelled trade is kept too", await n(`select count(*) n from public.trades where id = '${id(401)}' and counterparty_deleted_at is not null`) === 1);
@@ -211,7 +228,7 @@ check("a signed-in collector can't start or skip the 90 days", m301.sender_delet
 // ── Purge, with the clock moved on ──────────────────────────────────────────
 const purge = async () => (await one("select public.run_retention_purge() as r")).r;
 let p = await purge();
-check("purge at once: nothing is due", p.messages_cleared === 0 && p.trades_removed === 0 && p.reports_removed === 0 && p.holds_removed === 0, p);
+check("purge at once: nothing is due", p.messages_cleared === 0 && p.removed_messages_cleared === 0 && p.moderation_events_removed === 0 && p.trades_removed === 0 && p.reports_removed === 0 && p.holds_removed === 0, p);
 
 await db.exec(`update public.conversation_messages set sender_deleted_at = sender_deleted_at - interval '91 days' where sender_deleted_at is not null`);
 p = await purge();
@@ -219,13 +236,21 @@ const cleared = await one(`select body, text_cleared_at from public.conversation
 check("after 90 days, the deleted account's messages read 'Message deleted'", p.messages_cleared === 2 && cleared.body === "Message deleted" && cleared.text_cleared_at !== null, [p, cleared]);
 check("other collectors' messages are untouched", (await one(`select body from public.conversation_messages where id = '${id(301)}'`)).body === "Thanks!");
 check("a re-run clears nothing twice", (await purge()).messages_cleared === 0);
+check("a message a moderator removed keeps its text at 90 days",
+  (await one(`select body from public.conversation_messages where id = '${id(303)}'`)).body === "Abusive text"
+  && await n(`select count(*) n from public.message_moderation_events where message_id = '${id(303)}'`) === 2);
 check("trades and reports are kept at 90 days", await n("select count(*) n from public.trades") === 2 && await n("select count(*) n from public.user_reports") === 2);
 
 await db.exec(`
 update public.trades set counterparty_deleted_at = counterparty_deleted_at - interval '13 months';
 update public.user_reports set account_deleted_at = account_deleted_at - interval '13 months';
-update public.moderation_holds set expires_at = now() - interval '1 day';`);
+update public.moderation_holds set expires_at = now() - interval '1 day';
+update public.conversation_messages set sender_deleted_at = sender_deleted_at - interval '10 months' where sender_deleted_at is not null;`);
 p = await purge();
+check("after 12 months: a removed message reads 'Message deleted' and its moderation records go",
+  p.removed_messages_cleared === 1 && p.moderation_events_removed === 2
+  && (await one(`select body from public.conversation_messages where id = '${id(303)}'`)).body === "Message deleted"
+  && await n("select count(*) n from public.message_moderation_events") === 0, p);
 check("after 12 months: kept trades, reports and holds are removed",
   p.trades_removed === 2 && p.reports_removed === 2 && p.holds_removed === 2
   && await n("select count(*) n from public.trades") === 0 && await n("select count(*) n from public.trade_items") === 0, p);
@@ -243,9 +268,14 @@ check("moderation_holds: no access for signed-in users",
 
 // ── Both collectors deleted: nothing is kept ────────────────────────────────
 await db.exec(`
-insert into public.trades (id, initiator_id, recipient_id, status) values ('${id(410)}', '${BEN}', '${EVE}', 'completed');`);
+insert into public.trades (id, initiator_id, recipient_id, status, notes, recipient_tracking) values ('${id(410)}', '${BEN}', '${EVE}', 'completed', 'Eve''s note', 'TRK-EVE');
+insert into public.trade_messages (trade_id, sender_id, message) values ('${id(410)}', '${EVE}', 'Posted');`);
 await deleteAccount(EVE);
-check("first deletion keeps the trade for Ben", await n(`select count(*) n from public.trades where id = '${id(410)}'`) === 1);
+const t410 = await one(`select * from public.trades where id = '${id(410)}'`);
+check("recipient deletes first: the trade is kept for Ben (initiator), without Eve",
+  t410 && t410.initiator_id === BEN && t410.recipient_id === null && t410.counterparty_deleted_at !== null
+  && t410.notes === null && t410.recipient_tracking === null
+  && await n(`select count(*) n from public.trade_messages where trade_id = '${id(410)}'`) === 0, t410);
 await deleteAccount(BEN);
 check("when Ben deletes too, the trade goes", await n(`select count(*) n from public.trades where id = '${id(410)}'`) === 0);
 

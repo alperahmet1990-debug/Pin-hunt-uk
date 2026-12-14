@@ -36,3 +36,41 @@ select
   (select count(*) from public.trades where counterparty_deleted_at < now() - interval '12 months') as trades_due,                              -- 0
   (select count(*) from public.user_reports where account_deleted_at < now() - interval '12 months') as reports_due,                            -- 0
   (select count(*) from public.moderation_holds where expires_at <= now()) as holds_due;                                                        -- 0
+
+-- 4. pinhunt_private stays closed to clients (every migration since 077
+--    revokes it; nothing grants it).
+select has_schema_privilege('authenticated', 'pinhunt_private', 'usage') as private_authenticated,  -- false
+       has_schema_privilege('anon', 'pinhunt_private', 'usage')          as private_anon;           -- false
+
+-- 5. Kept trades (#1160): what a deletion keeps and clears, from the live
+--    table. Check every 'cleared' column is fine to lose (free text, user
+--    ids, anything not needed for the pins, dates and outcome) and every
+--    'kept' one holds no personal details. A NOT NULL column that isn't on
+--    the keep-list can't be cleared: it shows as 'NOT NULL, not cleared';
+--    expect none apart from those on the keep-list.
+select c.column_name, c.data_type,
+       case when c.column_name = any (pinhunt_private.trade_keep_columns()) then 'kept'
+            when c.is_nullable = 'YES' then 'cleared'
+            else 'NOT NULL, not cleared' end as on_deletion
+  from information_schema.columns c
+ where c.table_schema = 'public' and c.table_name = 'trades'
+ order by 3, 1;
+
+-- 6. Foreign keys that could delete a kept trade, or that cascade from it.
+--    Expect: trades -> auth.users/profiles only as 'n' (set null);
+--    trade_items and trade_messages -> trades as 'c' (only when a trade is
+--    deleted, i.e. by the purge or a waiting proposal); nothing else 'c'.
+select conrelid::regclass as from_table, confrelid::regclass as to_table, conname, confdeltype
+  from pg_constraint
+ where contype = 'f' and (conrelid = 'public.trades'::regclass or confrelid = 'public.trades'::regclass)
+ order by 1, 2;
+
+-- 7. Moderator-removed messages from deleted accounts and their moderation
+--    records, due 12 months after the deletion (expect 0 now).
+select
+  (select count(*) from public.conversation_messages
+    where sender_deleted_at < now() - interval '12 months' and text_cleared_at is null
+      and sender_id is null and removed_at is not null) as removed_messages_due,   -- 0
+  (select count(*) from public.message_moderation_events e
+     join public.conversation_messages m on m.id = e.message_id
+    where m.sender_id is null and m.sender_deleted_at < now() - interval '12 months') as moderation_events_due;  -- 0

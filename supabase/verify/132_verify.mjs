@@ -155,6 +155,21 @@ await signUp(J1, "jo@example.test", true);
 await db.query("update auth.users set email = 'dan@example.test' where id = $1", [J1]);
 check("changing a confirmed address to a held one applies the hold",
   (await one(`select age_declined_at is not null as d from public.profiles where id = '${J1}'`)).d === true);
+// An expired hold applies nothing, even on a later confirmation.
+await db.exec(`insert into public.moderation_holds (email_hash, kind, reason, held_since, expires_at) values
+  (pinhunt_private.moderation_email_hash('old@example.test'), 'suspension', 'x', now() - interval '2 years', now() - interval '1 day')`);
+const OLD1 = id(27);
+await signUp(OLD1, "old@example.test", false);
+await db.query("update auth.users set email_confirmed_at = now() where id = $1", [OLD1]);
+check("an expired hold applies nothing when the address is confirmed",
+  await n(`select count(*) n from public.user_suspensions where user_id = '${OLD1}'`) === 0);
+// An account already suspended keeps its own suspension (on conflict do nothing).
+const SUS1 = id(28);
+await signUp(SUS1, "sus@example.test", true);
+await db.query("insert into public.user_suspensions (user_id, reason) values ($1, 'own reason')", [SUS1]);
+await db.query("update auth.users set email = 'cat@example.test' where id = $1", [SUS1]);
+check("an account already suspended keeps its own suspension when a hold matches",
+  (await one(`select reason from public.user_suspensions where user_id = '${SUS1}'`)).reason === "own reason");
 await signUp(F1, "fay@example.test", true);
 check("a new address is not affected",
   await n(`select count(*) n from public.user_suspensions where user_id = '${F1}'`) === 0);

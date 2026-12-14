@@ -28,6 +28,7 @@ header .lede{color:#cfe0e3}
 .kpi{display:flex;flex-wrap:wrap;gap:10px 32px;margin-top:8px}
 .kpi b{display:block;font-size:34px;line-height:1;font-weight:900}
 .kpi span{font-size:14px;color:#cfe0e3}
+.kpi.top{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px 24px;margin-top:20px}.kpi.top b{font-size:32px}
 nav{position:relative;background:var(--sf);border-bottom:1px solid var(--line);z-index:5}
 @media(min-width:900px){nav{position:sticky;top:0}}
 nav .scroll{display:flex;gap:4px;white-space:nowrap;padding:6px 0}
@@ -80,11 +81,20 @@ a{color:var(--peri2)}
 <div class="w">
 <h1>PinHunt runs on one idea: every feature is a relationship to a catalogue Pin</h1>
 <p class="lede">Collections, trades, prices, scans and posts all point at the same verified Pin record in Supabase. Below: the data ontology as built today, how each object moves through its life, and the end-state architecture the plans in the repo add up to.</p>
-<div class="kpi">
-<div><b>~85</b><span>tables in Postgres</span></div>
+<div class="kpi top">
+<div><b>5</b><span>months to build</span></div>
+<div><b>Live</b><span>on TestFlight, production data</span></div>
+<div><b>~270k</b><span>lines of code</span></div>
+<div><b>503</b><span>changes shipped</span></div>
+<div><b>~9</b><span>changes a day, last 30 days</span></div>
+<div><b>93%</b><span>of changes built by Claude agents</span></div>
+<div><b>538</b><span>automated test files</span></div>
+<div><b>111</b><span>app screen files</span></div>
+<div><b>~85</b><span>database tables</span></div>
 <div><b>133</b><span>hand-written migrations</span></div>
-<div><b>8</b><span>core concepts</span></div>
 <div><b>6</b><span>storage buckets</span></div>
+<div><b>0</b><span>payments between collectors</span></div>
+</div>
 </div>
 </div>
 </header>

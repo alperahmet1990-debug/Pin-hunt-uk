@@ -53,65 +53,70 @@ code{font:700 .9em ui-monospace,Menlo,monospace;background:var(--lav);padding:1p
 .panel{background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:16px 18px}.panel h4{margin:0 0 6px;font-size:21px;font-weight:900}.panel p{margin:4px 0}.panel p.where{color:var(--mut)}
 .panel.next{margin-top:14px}.panel.next ul{margin:0;padding-left:20px}.panel.next li{margin:6px 0;color:var(--mut)}.panel.next li b{color:var(--ink)}
 details.steps{margin-top:18px}details.steps summary{cursor:pointer;font-weight:900;font-size:19px;padding:10px 0;color:var(--plum)}
+ol.ros{list-style:none;display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:22px 0 0}
+ol.ros a{display:block;text-decoration:none;color:var(--ink);background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:8px 14px}
+ol.ros b{display:block;font-weight:900}ol.ros span{font-size:14px;color:var(--mut)}
+ol.ros li.hi a{background:var(--plum);border-color:var(--plum);color:#fff}ol.ros li.hi span{color:#f5eaf0}
+.stop{display:inline-block;font-size:12px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;padding:3px 9px;border-radius:99px;margin:4px 0 0}
+.stop.core{background:var(--plum);color:#fff}.stop.opt{background:var(--lav);color:var(--mut)}
+.panel.ex{margin-top:14px}.exg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+.exk{display:flex;flex-wrap:wrap;gap:10px 34px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.exk b{display:block;font-size:30px;line-height:1;font-weight:900;color:var(--plum)}.exk span{font-size:14px;color:var(--mut)}
 footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 </style></head><body>
 <header><div class="w">
 <h1>PinHunt: one app for Disney pin collectors to identify, value, collect and trade safely</h1>
-<p>Collectors ran the hobby across spreadsheets, Facebook groups and price guides, and posted pins to strangers. I built one app for all of it, largely by myself with AI, with me approving every piece of work.</p>
-<div class="kpi"><div><b>5</b><span>months to build</span></div><div><b>Live</b><span>on TestFlight, production data</span></div><div><b>503</b><span>changes shipped</span></div><div><b>538</b><span>automated test files</span></div><div><b>0</b><span>payments between collectors</span></div></div>
+<p>Collectors ran the hobby across spreadsheets, Facebook groups and price guides, and posted pins to strangers. I built one app for all of it as a side project, with Claude agents doing the building and me making the decisions.</p>
+<div class="kpi"><div><b>5</b><span>months to build</span></div><div><b>Live</b><span>on TestFlight, production data</span></div><div><b>503</b><span>changes shipped</span></div><div><b>93%</b><span>of changes built by Claude agents</span></div><div><b>0</b><span>payments between collectors</span></div></div>
 </div></header>
-<nav><div class="w r"><a href="#open">Opening</a><a href="#walk">Walk through the app</a><a href="#how">How it works</a><a href="#build">How I build it</a><a href="#next">Where next</a><a href="#qa">Quick answers</a><a href="#deep">Going deeper</a></div></nav>
+<nav><div class="w r"><a href="#open">The problem</a><a href="#walk">The app</a><a href="#build">How I build it</a><a href="#example">A real problem</a><a href="#next">Where next</a><a href="#qa">Quick answers</a><a href="#deep">Going deeper</a></div></nav>
 <main class="w">
 
-<h2 id="open">Opening<small>About 30 seconds. Show this, then walk through the app.</small></h2>
+<ol class="ros"><li><a href="#open"><b>1 · The problem</b><span>30 sec</span></a></li><li><a href="#walk"><b>2 · The app</b><span>3 min, 3 stops</span></a></li><li class="hi"><a href="#build"><b>3 · How I build it</b><span>4 min, the core</span></a></li><li><a href="#example"><b>4 · A real problem solved</b><span>2 min</span></a></li><li><a href="#next"><b>5 · Where next + Amex</b><span>1 min</span></a></li></ol>
+<h2 id="open">The problem<small>About 30 seconds. Set up the problem and the twist: a side project built by agents.</small></h2>
 <figure><img class="wide" src="pinhunt-0-one-app.png" alt="Five real iOS screens: identify a pin by scanning it, see prices from real sales, track a set, find a two-way trade match, and agree a trade in chat."><figcaption><b>One app for the whole hobby.</b> Real iOS screens, December 2026. Pins and photos are from the catalogue; collectors, messages and prices are example data.</figcaption>
-<div class="say"><p><q>Disney pin collectors in the UK run their hobby across spreadsheets, Facebook groups and price guides, and trading means posting pins to strangers. PinHunt puts it in one place: identify a pin, know what it's worth, track your collection, and trade safely. It's live on TestFlight on its own production setup.</q></p></div></figure>
+<div class="say"><p><q>Disney pin collectors in the UK run their hobby across spreadsheets, Facebook groups and price guides, and trading means posting pins to strangers. PinHunt puts it in one place: identify a pin, know what it's worth, track your collection, and trade safely. The twist is how it's built: it's a side project, and Claude agents do most of the building while I make the decisions. I'll show you the app quickly, then how the agents work.</q></p></div></figure>
 
-<h2 id="walk">Walk through the app<small>Follow a collector's journey. Lead with what it does for them, then one line on how. Screens are from the iOS app; collectors, messages and prices are example data.</small></h2>
+<h2 id="walk">The app<small>Three core stops: identify, value, trade safely. The rest only if he wants more. Screens are from the iOS app; collectors, messages and prices are example data.</small></h2>
 
 <div class="step"><div class="ph two"><img src="screens/ios/05-scan-match.jpg" alt="Find a Pin: the collector's photo beside the catalogue match, asking Is this your pin?"><img src="screens/ios/06-scan-manage.jpg" alt="After a match: mark it Owned, ISO or For Trade, set copies and your own price."></div>
-<div><span class="n">1</span><h3>Identify it</h3><dl>
+<div><span class="n">1</span><h3>Identify it</h3><span class="stop core">Core stop</span><dl>
 <dt>Show</dt><dd>Point the camera at a pin. The app shows the catalogue match beside your photo and asks "Is this your pin?" One tap files it as owned, wanted (ISO) or for trade.</dd>
 <dt>Say</dt><dd><q>Most collectors don't know a pin's exact name or edition. AI vision plus an image search over the catalogue finds it, and the person always confirms.</q></dd>
 <dt>Behind it</dt><dd>The phone never calls the AI directly; the server does, with usage capped per member.</dd>
 </dl></div></div>
 
 <div class="step"><div class="ph two"><img src="screens/ios/13-prices.jpg" alt="Pin prices: recent eBay UK sold prices (low, fair, high), asking price and community price, with a note when they agree."><img src="screens/ios/23-ebay-tap.jpg" alt="Live eBay UK listings for the pin, collectors offering it for trade, and progress on the set it belongs to."></div>
-<div><span class="n">2</span><h3>Know what it's worth</h3><dl>
+<div><span class="n">2</span><h3>Know what it's worth</h3><span class="stop core">Core stop</span><dl>
 <dt>Show</dt><dd>Sold prices from real eBay sales (low, fair, high), asking prices, and what other members value it at, each labelled with how confident it is. Below: live listings, who has it for trade, and the rest of its set.</dd>
 <dt>Say</dt><dd><q>Value is the question everyone asks. I show sold prices first, because that's what something is actually worth, and keep members' prices beside it, not blended in.</q></dd>
 <dd class="amex" style="grid-column:1/-1">Amex link: helping members see the real value of what they have, like card benefits.</dd>
 </dl></div></div>
 
 <div class="step"><div class="ph two"><img src="screens/ios/26-collection-boards.jpg" alt="My Collection: boards, sets, For Trade and ISO tabs, with total pins, boards and pins for trade."><img src="screens/ios/32-set-detail.jpg" alt="A set: 3 of 4 collected, the missing pin marked, and Find the 1 missing from collectors."></div>
-<div><span class="n">3</span><h3>Collect it</h3><dl>
+<div><span class="n">3</span><h3>Collect it</h3><span class="stop opt">If time</span><dl>
 <dt>Show</dt><dd>Boards arranged my way, sets with progress and the missing pin highlighted, and separate tabs for pins I want (ISO) and pins I'll trade.</dd>
 <dt>Say</dt><dd><q>Collectors think in sets and in "want" versus "will trade". I kept those as separate states because that's how people actually behave.</q></dd>
 </dl></div></div>
 
 <div class="step"><div class="ph two"><img src="screens/ios/30-find-trades.jpg" alt="Find Trades: pins on my ISO that are available, two-way matches with collectors, and sets I could complete."><img src="screens/ios/18-chat.jpg" alt="Chat: agreeing a trade, with the other collector's pins and UK asking values shared in the message, and Propose Trade."></div>
-<div><span class="n">4</span><h3>Find a trade</h3><dl>
+<div><span class="n">4</span><h3>Find a trade</h3><span class="stop opt">If time</span><dl>
 <dt>Show</dt><dd>Two-way matches: someone who has what I want and wants what I have. Agree it in chat, with pins and values right in the conversation, then Propose Trade.</dd>
 <dt>Say</dt><dd><q>Matching wants to offers is the hard bit of trading. Showing both sides' values makes it feel fair before anyone commits.</q></dd>
 </dl></div></div>
 
 <div class="step"><div class="ph"><img src="screens/trade-completed-rated.png" alt="Completed trade: agreed pins and a timeline of proposed, accepted, posted, received and complete."></div>
-<div><span class="n">5</span><h3>Trade safely by post</h3><dl>
+<div><span class="n">5</span><h3>Trade safely by post</h3><span class="stop core">Core stop</span><dl>
 <dt>Show</dt><dd>Every step is tracked: proposed, accepted, each side posted, each side received, then both rate each other. (This screen is from the web preview.)</dd>
 <dt>Say</dt><dd><q>Trading by post means trusting a stranger. I made each step visible, added ratings, blocks and reports, and deliberately never handle money: each collector buys their own postage.</q></dd>
 <dd class="amex" style="grid-column:1/-1">Amex link: trust between people who don't know each other, which is Amex's brand.</dd>
 </dl></div></div>
 
 <div class="step"><div class="ph two"><img src="screens/ios/15-community-feed.jpg" alt="Community feed: pickups, ISO requests and trades, each linked to catalogue pins."><img src="screens/ios/02-events.jpg" alt="Events: pin drops, trading events and meet-ups in the UK, Paris and the US."></div>
-<div><span class="n">6</span><h3>Be part of the community</h3><dl>
+<div><span class="n">6</span><h3>Be part of the community</h3><span class="stop opt">If time</span><dl>
 <dt>Show</dt><dd>A feed of pickups, ISO requests and trades, each linked to the catalogue pin, plus direct messages and a calendar of pin drops and trading events.</dd>
 <dt>Say</dt><dd><q>The hobby is social. People come for the catalogue and stay for each other, and events bring them together in person.</q></dd>
 <dd class="amex" style="grid-column:1/-1">Amex link: a passionate community that values access and experiences, like Amex events.</dd>
 </dl></div></div>
-
-<h2 id="how">How it works<small>Use if he asks what's under the hood.</small></h2>
-<figure><img class="wide" src="pinhunt-2-how-it-fits-together.png" alt="Collector holds copies, proposes trades and talks in chats; everything points at the catalogue Pin, which belongs to a set, is valued by a price and identified by a scan."><figcaption><b>Everything points at one Pin.</b> <q>A trusted catalogue sits at the centre, so every feature agrees on what a pin is.</q></figcaption></figure>
-<figure><img class="wide" src="pinhunt-3-how-it-works.png" alt="iPhone app on TestFlight, a server that holds the secret keys, and a database where each member sees only their data; a test copy of all three takes every change first."><figcaption><b>App, server, database.</b> <q>Secrets stay on the server, the database itself enforces who sees what, and every change is tried on a test copy first.</q></figcaption></figure>
 
 <h2 id="build">How I build it<small>The most important part. PinHunt is a side project, so Claude agents do the work and I hold the gates.</small></h2>
 <div class="say"><p><b>The 20-second version</b></p><p><q>PinHunt is a side project on top of a full-time job, so I built it to run without me. Claude agents propose work, build it and review it in GitHub around the clock. I spend my time on the decisions: what gets built, and signing off anything risky. That's about nine changes a day, each tested and reviewed.</q></p></div>
@@ -140,8 +145,6 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <li><b>A research agent fills catalogue gaps.</b> Drafted, not switched on: evidence for pins and sets, delivered for review.</li>
 </ul></div>
 
-<div class="say"><p><q>This is the operating model I'd want for AI at Amex: clear roles, people at the decision points, and controls the system enforces rather than trusts. The skill isn't writing code any more; it's judgement about what to build and where a person must decide.</q></p>
-<p class="amex">Amex link: George gave AI tools to all 1,400 staff at Justworks. This shows how to do that with control, which matters in a regulated business.</p></div>
 
 <details class="steps"><summary>Step-by-step notes, if he asks how a step works</summary>
 <ol class="flow">
@@ -173,8 +176,24 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 </ol>
 </details>
 
-<h2 id="next">Where it's going</h2>
+<h2 id="example">A real problem, solved with agents<small>Two minutes. The photo gap: my calls, the agents' build, the numbers.</small></h2>
+<div class="panel ex">
+<div class="exg">
+<div><h4>The problem</h4><p class="where">Our catalogue of 118,000+ pins is licensed from Pin &amp; Pop, but its images can't be shown in the app. When we switched to it, fewer than 3% of pins had a photo we could use. A pin app without pictures doesn't work.</p></div>
+<div><h4>My calls</h4><p class="where">Use the licensed images only privately, to recognise pins, never to show them. Source our own photos with clear rights: from authorised sellers and from collectors. Check every photo before it goes live.</p></div>
+<div><h4>What the agents built</h4><p class="where">A picture index the scanner matches against; a bulk matcher that pairs a seller's photos with the right pins, cleans, watermarks and credits them; board scans that pick out every pin in one photo.</p></div>
+</div>
+<div class="exk"><div><b>59</b><span>changes</span></div><div><b>4</b><span>weeks, 14 Nov to 11 Dec</span></div><div><b>100%</b><span>built by Claude agents</span></div></div>
+</div>
+<div class="say"><p><q>That's the pattern. I made the judgement calls on rights and quality; the agents built the machinery, about 60 changes in four weeks, alongside my day job.</q></p></div>
+
+
+
+<h2 id="next">Where it's going, and the close<small>One minute: what's next for the product, then land the Amex link.</small></h2>
 <figure><img class="wide" src="pinhunt-5-where-its-going.png" alt="Now live on TestFlight with 118,000+ pins licensed from Pin and Pop, then App Store launch, then a richer catalogue with photos from sellers and collectors and one price per pin, then smarter trading. Never taking payments between collectors."><figcaption><b>TestFlight today, on a licensed 118,000+ pin catalogue; App Store, richer catalogue and smarter trading next.</b> The catalogue comes from Pin &amp; Pop and refreshes daily; the gap is photos, which authorised sellers and collectors supply.</figcaption></figure>
+<div class="say"><p><q>This is the operating model I'd want for AI at Amex: clear roles, people at the decision points, and controls the system enforces rather than trusts. The skill isn't writing code any more; it's judgement about what to build and where a person must decide.</q></p>
+<p class="amex">Amex link: George gave AI tools to all 1,400 staff at Justworks. This shows how to do that with control, which matters in a regulated business.</p></div>
+
 
 <h2 id="qa">Quick answers</h2>
 <div class="qa">
@@ -184,7 +203,9 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <div><b>Why no payments?</b>A deliberate choice: trades are pin for pin and each person buys their own postage. It keeps the product simple and avoids holding anyone's money.</div>
 </div>
 
-<h2 id="deep">Going deeper<small>Only if the conversation turns technical.</small></h2>
+<h2 id="deep">Going deeper<small>Only if the conversation turns technical. Start with how it works, then the detail.</small></h2>
+<figure><img class="wide" src="pinhunt-2-how-it-fits-together.png" alt="Collector holds copies, proposes trades and talks in chats; everything points at the catalogue Pin, which belongs to a set, is valued by a price and identified by a scan."><figcaption><b>Everything points at one Pin.</b> <q>A trusted catalogue sits at the centre, so every feature agrees on what a pin is.</q></figcaption></figure>
+<figure><img class="wide" src="pinhunt-3-how-it-works.png" alt="iPhone app on TestFlight, a server that holds the secret keys, and a database where each member sees only their data; a test copy of all three takes every change first."><figcaption><b>App, server, database.</b> <q>Secrets stay on the server, the database itself enforces who sees what, and every change is tried on a test copy first.</q></figcaption></figure>
 <figure><img class="wide" src="pinhunt-6-architecture-detail.png" alt="Detailed architecture: iPhone app layers, API server modules, Supabase services, outside services, and production and staging environments."><figcaption><b>Architecture in detail.</b></figcaption>
 <div class="say"><p><q>TypeScript end to end: an Expo iPhone app, an Express API on Render and Supabase. The app reads a member's own data directly and Postgres row-level security decides what each person can see. Anything with a secret or a cost goes through the API, which caps usage.</q></p></div></figure>
 <figure><img class="wide" src="pinhunt-7-data-model-detail.png" alt="Detailed data model: Pin at the centre with public ID and status, linked to collector, collection copy, trade, set, price, scan, chat and the catalogue pipeline."><figcaption><b>The data model in detail.</b></figcaption>

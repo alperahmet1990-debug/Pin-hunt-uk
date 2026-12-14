@@ -49,6 +49,10 @@ code{font:700 .9em ui-monospace,Menlo,monospace;background:var(--lav);padding:1p
 .guard{background:var(--teal);color:#FBFAFF;border-radius:16px;padding:16px 20px;margin-top:14px}.guard h4{margin:0 0 6px;font-size:19px;font-weight:900}.guard ul{margin:0;padding-left:20px}.guard li{margin:4px 0}
 .say p.amex{color:var(--plum);font-weight:800;font-style:normal}
 @media(max-width:700px){ol.flow li{grid-template-columns:1fr}ol.flow li>div{grid-column:1;grid-row:auto}ol.flow .who{margin-top:0;justify-self:end}}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin-top:16px}
+.panel{background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:16px 18px}.panel h4{margin:0 0 6px;font-size:21px;font-weight:900}.panel p{margin:4px 0}.panel p.where{color:var(--mut)}
+.panel.next{margin-top:14px}.panel.next ul{margin:0;padding-left:20px}.panel.next li{margin:6px 0;color:var(--mut)}.panel.next li b{color:var(--ink)}
+details.steps{margin-top:18px}details.steps summary{cursor:pointer;font-weight:900;font-size:19px;padding:10px 0;color:var(--plum)}
 footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 </style></head><body>
 <header><div class="w">
@@ -109,13 +113,37 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <figure><img class="wide" src="pinhunt-2-how-it-fits-together.png" alt="Collector holds copies, proposes trades and talks in chats; everything points at the catalogue Pin, which belongs to a set, is valued by a price and identified by a scan."><figcaption><b>Everything points at one Pin.</b> <q>A trusted catalogue sits at the centre, so every feature agrees on what a pin is.</q></figcaption></figure>
 <figure><img class="wide" src="pinhunt-3-how-it-works.png" alt="iPhone app on TestFlight, a server that holds the secret keys, and a database where each member sees only their data; a test copy of all three takes every change first."><figcaption><b>App, server, database.</b> <q>Secrets stay on the server, the database itself enforces who sees what, and every change is tried on a test copy first.</q></figcaption></figure>
 
-<h2 id="build">How I build it<small>The most important part. Open with the summary, then walk one ticket from idea to live.</small></h2>
-<figure><img class="wide" src="pinhunt-4-how-i-build-it.png" alt="I approve, AI builds, AI checks quality and security, I sign off risky changes, it ships. 5 months, 503 changes, 538 test files, 1 person deciding."><figcaption><b>The 20-second version.</b> AI does the work, I make the calls.</figcaption>
-<div class="say"><p><q>I run AI like a small team. Each agent has one job, they hand work to each other through GitHub, and I sit at the decision points: what gets built, and anything risky that ships. That's how one person shipped over 500 changes in five months, with tests and reviews on every one.</q></p></div></figure>
+<h2 id="build">How I build it<small>The most important part. PinHunt is a side project, so Claude agents do the work and I hold the gates.</small></h2>
+<div class="say"><p><b>The 20-second version</b></p><p><q>PinHunt is a side project on top of a full-time job, so I built it to run without me. Claude agents propose work, build it and review it in GitHub around the clock. I spend my time on the decisions: what gets built, and signing off anything risky. That's about nine changes a day, each tested and reviewed.</q></p></div>
 
-<h3 class="sub">One ticket, from idea to live</h3>
-<figure><img class="wide" src="pinhunt-9-how-the-agents-work-together.png" alt="From new ticket to deploy: I write or approve a ticket; an automated queue manager hands out one at a time; an AI developer builds it; automated tests run; AI quality and security reviewers check it; a merge gate holds risky changes for me; I deploy."><figcaption><b>Plum steps are mine, lavender are AI agents, white are plain automation.</b> Everything runs in GitHub, and the agents are Claude Code.</figcaption></figure>
+<figure><img class="wide" src="pinhunt-9-how-the-agents-work-together.png" alt="One ticket, idea to live, in three lanes. Me: approve, sign off medium and high risk, release. GitHub: ticket, queue, pull request, merge gate, live. Claude: propose, build with Claude Code every hour, review for quality and security on every commit; failures go back to build, and after 3 tries come to me. About 9 changes merged a day, 39 minutes median from pull request to merge, developer agent runs every hour, 57% of tickets proposed by agents."><figcaption><b>Walk it left to right.</b> Plum is me, lavender is Claude, white is GitHub. I only appear three times: approve, sign off if risky, release.</figcaption></figure>
 
+<div class="two">
+<div class="panel"><h4>Autopilot</h4><p class="where">The queue hands one approved ticket at a time to a Claude Code developer agent that runs every hour, all day, every day. It's about half of everything merged: small, well-defined tickets.</p>
+<p><q>It works while I'm at my day job or asleep. I come back to pull requests that are already tested and reviewed.</q></p></div>
+<div class="panel"><h4>Sessions I direct</h4><p class="where">Bigger or fuzzier work, like a new feature, a data migration or an investigation, I run as Claude Code sessions in the cloud that I start and steer. They go through exactly the same tests, reviews and merge gate.</p>
+<p><q>I act like a product lead with a team: I brief, they build, I review the result.</q></p></div>
+</div>
+
+<div class="guard"><h4>Guardrails the system enforces, not just rules on paper</h4>
+<ul>
+<li>A guard built into Claude Code blocks agents from approving tickets, merging, deploying, touching secrets or editing their own rules and CI.</li>
+<li>One file in the repo pauses every agent; each one stops at its next run.</li>
+<li>Labels on the ticket are the single source of truth, so the whole state is visible on one GitHub board.</li>
+</ul></div>
+
+<div class="panel next"><h4>Next: hand over more, keep the gates</h4>
+<ul>
+<li><b>Low-risk changes merge themselves.</b> The merge gate already sorts by risk; with auto-merge on, UI-only changes never wait for me.</li>
+<li><b>TestFlight feedback becomes tickets automatically.</b> A workflow that files testers' feedback and crashes as proposed tickets is written.</li>
+<li><b>A product agent grooms the backlog weekly.</b> The role exists and is paused; it checks tickets are ready and flags conflicts.</li>
+<li><b>A research agent fills catalogue gaps.</b> Drafted, not switched on: evidence for pins and sets, delivered for review.</li>
+</ul></div>
+
+<div class="say"><p><q>This is the operating model I'd want for AI at Amex: clear roles, people at the decision points, and controls the system enforces rather than trusts. The skill isn't writing code any more; it's judgement about what to build and where a person must decide.</q></p>
+<p class="amex">Amex link: George gave AI tools to all 1,400 staff at Justworks. This shows how to do that with control, which matters in a regulated business.</p></div>
+
+<details class="steps"><summary>Step-by-step notes, if he asks how a step works</summary>
 <ol class="flow">
 <li><span class="who me">Me</span><div><h4>A new ticket</h4>
 <p class="where">A GitHub issue. I write most of them, often from my phone. Agents can propose tickets too, but a proposal just waits for me.</p></div></li>
@@ -143,17 +171,7 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <p class="where">I release the app to TestFlight myself, the server goes to Render, and I apply database changes by hand, staging first and then production.</p>
 <p><q>Deploys and production data stay human-only.</q></p></div></li>
 </ol>
-
-<div class="guard"><h4>Guardrails the system enforces, not just rules on paper</h4>
-<ul>
-<li>A guard built into Claude Code blocks agents from approving tickets, merging, deploying, touching secrets or editing their own rules and CI.</li>
-<li>One file in the repo pauses every agent; each one stops at its next run.</li>
-<li>Labels on the ticket are the single source of truth, so the whole state is visible on one GitHub board.</li>
-</ul></div>
-
-<figure><img class="wide" src="pinhunt-8-build-pipeline-detail.png" alt="Build pipeline with numbers: 524 pull requests, 93% opened by AI, 325 passed QA, 139 sent back, 242 passed security."><figcaption><b>The numbers behind it.</b> 524 pull requests, 93% opened by AI agents; reviews sent 139 back.</figcaption>
-<div class="say"><p><q>This is the operating model I'd want for AI at Amex: clear roles, people at the decision points, and controls the system enforces rather than trusts. The skill isn't writing code any more, it's judgement about what to build and where a person must decide.</q></p>
-<p class="amex">Amex link: George gave AI tools to all 1,400 staff at Justworks. This shows how to do that with control, which matters in a regulated business.</p></div></figure>
+</details>
 
 <h2 id="next">Where it's going</h2>
 <figure><img class="wide" src="pinhunt-5-where-its-going.png" alt="Now live on TestFlight with 118,000+ pins licensed from Pin and Pop, then App Store launch, then a richer catalogue with photos from sellers and collectors and one price per pin, then smarter trading. Never taking payments between collectors."><figcaption><b>TestFlight today, on a licensed 118,000+ pin catalogue; App Store, richer catalogue and smarter trading next.</b> The catalogue comes from Pin &amp; Pop and refreshes daily; the gap is photos, which authorised sellers and collectors supply.</figcaption></figure>
@@ -172,6 +190,9 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <div class="say"><p><q>TypeScript end to end: an Expo iPhone app, an Express API on Render and Supabase. The app reads a member's own data directly and Postgres row-level security decides what each person can see. Anything with a secret or a cost goes through the API, which caps usage.</q></p></div></figure>
 <figure><img class="wide" src="pinhunt-7-data-model-detail.png" alt="Detailed data model: Pin at the centre with public ID and status, linked to collector, collection copy, trade, set, price, scan, chat and the catalogue pipeline."><figcaption><b>The data model in detail.</b></figcaption>
 <div class="say"><p><q>Pins have a permanent public ID and are archived, never deleted, so links and trades never break. Every catalogue decision goes into a log that can't be edited.</q></p></div></figure>
+<figure><img class="wide" src="pinhunt-8-build-pipeline-detail.png" alt="Build pipeline with numbers: 524 pull requests, 93% opened by AI, 325 passed QA, 139 sent back, 242 passed security."><figcaption><b>The numbers behind it.</b> 524 pull requests, 93% opened by AI agents; reviews sent 139 back.</figcaption>
+<div class="say"><p><q>This is the operating model I'd want for AI at Amex: clear roles, people at the decision points, and controls the system enforces rather than trusts. The skill isn't writing code any more, it's judgement about what to build and where a person must decide.</q></p>
+<p class="amex">Amex link: George gave AI tools to all 1,400 staff at Justworks. This shows how to do that with control, which matters in a regulated business.</p></div></figure>
 </main>
 <footer><div class="w">App screens are from the PinHunt iOS app; collectors, messages and prices are example data. The completed-trade screen is from the web preview. Figures from PinHunt's code and GitHub on 14 Dec 2026.</div></footer>
 </body></html>

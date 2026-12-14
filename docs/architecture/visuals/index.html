@@ -65,6 +65,7 @@ nav a.on{background:var(--lav)}
 svg.d{width:100%;height:auto;display:block;color:var(--ink);font-family:Nunito,system-ui,sans-serif}
 figure.panel{padding:14px}
 .api{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin-top:16px}.api ul{margin:6px 0 0;padding-left:0;list-style:none}.api li{margin:6px 0}.api li code{white-space:nowrap}.api li span{display:block;color:var(--mut);font-size:15px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin-top:16px}.three .panel h4{font-size:19px}
 footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 </style></head><body>
 <header><div class="w">
@@ -80,71 +81,24 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <div class="say"><p><q>Disney pin collectors in the UK run their hobby across spreadsheets, Facebook groups and price guides, and trading means posting pins to strangers. PinHunt puts it in one place: identify a pin, know what it's worth, track your collection, and trade safely. The twist is how it's built: it's a side project, and Claude agents do most of the building while I make the decisions. I'll show you the app quickly, then how the agents work.</q></p></div></figure>
 
 <h2 id="build">How I built it<small>The most important part. PinHunt is a side project, so Claude agents do the work and I hold the gates.</small></h2>
-<div class="say"><p><b>The 20-second version</b></p><p><q>PinHunt is a side project on top of a full-time job, so I built it to run without me. Claude agents propose work, build it and review it in GitHub around the clock. I spend my time on the decisions: what gets built, and signing off anything risky. That's about nine changes a day, each tested and reviewed.</q></p></div>
+<div class="say"><p><b>The 20-second version</b></p><p><q>It's a side project, so I built it to run without me. Claude agents propose, build and review the work in GitHub around the clock; I decide what gets built and sign off anything risky. About nine changes a day, each tested and reviewed.</q></p></div>
 
-<figure><img class="wide" src="pinhunt-9-how-the-agents-work-together.png" alt="One ticket, idea to live, in three lanes. Me: approve, sign off medium and high risk, release. GitHub: ticket, queue, pull request, merge gate, live. Claude: propose, build with Claude Code every hour, review for quality and security on every commit; failures go back to build, and after 3 tries come to me. About 9 changes merged a day, 39 minutes median from pull request to merge, developer agent runs every hour, 57% of tickets proposed by agents."><figcaption><b>Walk it left to right.</b> Plum is me, lavender is Claude, white is GitHub. I only appear three times: approve, sign off if risky, release.</figcaption></figure>
+<figure><img class="wide" src="pinhunt-9-how-the-agents-work-together.png" alt="One ticket, idea to live, in three lanes. Me: approve, sign off medium and high risk, release. GitHub: ticket, queue, pull request, merge gate, live. Claude: propose, build with Claude Code every hour, review for quality and security on every commit; failures go back to build, and after 3 tries come to me. About 9 changes merged a day, 39 minutes median from pull request to merge, developer agent runs every hour, 57% of tickets proposed by agents."></figure>
 
-<div class="two">
-<div class="panel"><h4>Autopilot</h4><p class="where">The queue hands one approved ticket at a time to a Claude Code developer agent that runs every hour, all day, every day. It's about half of everything merged: small, well-defined tickets.</p>
-<p><q>It works while I'm at my day job or asleep. I come back to pull requests that are already tested and reviewed.</q></p></div>
-<div class="panel"><h4>Sessions I direct</h4><p class="where">Bigger or fuzzier work, like a new feature, a data migration or an investigation, I run as Claude Code sessions in the cloud that I start and steer. They go through exactly the same tests, reviews and merge gate.</p>
-<p><q>I act like a product lead with a team: I brief, they build, I review the result.</q></p></div>
+<div class="three">
+<div class="panel"><h4>Autopilot</h4><p class="where">An agent picks up one approved ticket every hour, 24/7. About half of everything shipped.</p></div>
+<div class="panel"><h4>Sessions I direct</h4><p class="where">Bigger work I brief and steer in Claude Code. Same tests, reviews and gates.</p></div>
+<div class="panel"><h4>Guardrails</h4><p class="where">Agents can't approve, merge risky work, deploy or touch secrets. One file pauses them all.</p></div>
 </div>
-
-<div class="guard"><h4>Guardrails the system enforces, not just rules on paper</h4>
-<ul>
-<li>A guard built into Claude Code blocks agents from approving tickets, merging, deploying, touching secrets or editing their own rules and CI.</li>
-<li>One file in the repo pauses every agent; each one stops at its next run.</li>
-<li>Labels on the ticket are the single source of truth, so the whole state is visible on one GitHub board.</li>
-</ul></div>
-
-<div class="panel next"><h4>Next: hand over more, keep the gates</h4>
-<ul>
-<li><b>Low-risk changes merge themselves.</b> The merge gate already sorts by risk; with auto-merge on, UI-only changes never wait for me.</li>
-<li><b>TestFlight feedback becomes tickets automatically.</b> A workflow that files testers' feedback and crashes as proposed tickets is written.</li>
-<li><b>A product agent grooms the backlog weekly.</b> The role exists and is paused; it checks tickets are ready and flags conflicts.</li>
-<li><b>A research agent fills catalogue gaps.</b> Drafted, not switched on: evidence for pins and sets, delivered for review.</li>
-</ul></div>
-
-
-<details class="steps"><summary>Step-by-step notes, if he asks how a step works</summary>
-<ol class="flow">
-<li><span class="who me">Me</span><div><h4>A new ticket</h4>
-<p class="where">A GitHub issue. I write most of them, often from my phone. Agents can propose tickets too, but a proposal just waits for me.</p></div></li>
-<li><span class="who me">Me</span><div><h4>I approve it and set the limits</h4>
-<p class="where">I add <code>approved</code>, a priority, a size and a risk level: UI only, functionality, or database and security (draft only). Only I can approve: the system blocks agents from adding that label.</p>
-<p><q>Nothing starts without me. AI can suggest work; deciding what's worth building is my job.</q></p></div></li>
-<li><span class="who auto">Automation</span><div><h4>The queue picks one</h4>
-<p class="where">A GitHub Action, plain code with no AI, runs hourly and on every change. It ranks approved tickets by priority and by what's waiting on them, then marks exactly one as ready.</p>
-<p><q>Prioritisation is code, not AI judgement, so it's predictable and I can test it.</q></p></div></li>
-<li><span class="who ai">AI agent</span><div><h4>An AI developer builds it</h4>
-<p class="where">Claude Code, running every hour in the cloud. There are two developer roles, app screens and backend, each with a written job description in the repo: its scope, what it may touch and what it must never do.</p>
-<p class="where">It claims the ticket, makes a branch, writes the code and tests, takes before-and-after screenshots and opens a pull request. One at a time, at most 6 open, and after 3 failed tries it hands the ticket back to me.</p>
-<p><q>Each agent is briefed like a team member, with a clear remit and clear limits.</q></p></div></li>
-<li><span class="who auto">Automation</span><div><h4>Tests run on every change</h4>
-<p class="where">GitHub CI type-checks the code and runs the test suite (538 test files) on every commit.</p></div></li>
-<li><span class="who ai">AI agent</span><div><h4>A separate AI reviewer checks quality</h4>
-<p class="where">It checks the work against the ticket's acceptance criteria, the tests and the screenshots. It runs as a GitHub workflow the pull request can't change, reviews again on every new commit and fails closed. It has sent 139 changes back.</p>
-<p><q>The builder never marks its own homework.</q></p></div></li>
-<li><span class="who ai">AI agent</span><div><h4>A security reviewer checks risk</h4>
-<p class="where">It joins whenever a change touches personal data, sign-in, the database or anything that costs money to run, and its verdict is needed before anything merges.</p></div></li>
-<li><span class="who auto">Automation</span><div><h4>A merge gate sorts it by risk</h4>
-<p class="where">Low risk, UI only: it can merge itself once every check passes. Medium risk: it needs my <code>merge-approved</code>. High risk (database, sign-in, payments, infrastructure, the agents' own rules): only I merge it, by hand.</p>
-<p><q>The more it could hurt, the more of me it needs.</q></p></div></li>
-<li><span class="who me">Me</span><div><h4>I ship it</h4>
-<p class="where">I release the app to TestFlight myself, the server goes to Render, and I apply database changes by hand, staging first and then production.</p>
-<p><q>Deploys and production data stay human-only.</q></p></div></li>
-</ol>
-</details>
 
 <h3 class="sub">A real problem, solved with agents</h3>
 <div class="panel ex">
 <div class="exg">
-<div><h4>The problem</h4><p class="where">Our catalogue of 118,000+ pins is licensed from Pin &amp; Pop, but its images can't be shown in the app. When we switched to it, fewer than 3% of pins had a photo we could use. A pin app without pictures doesn't work.</p></div>
-<div><h4>My calls</h4><p class="where">Use the licensed images only privately, to recognise pins, never to show them. Source our own photos with clear rights: from authorised sellers and from collectors. Check every photo before it goes live.</p></div>
-<div><h4>What the agents built</h4><p class="where">A picture index the scanner matches against; a bulk matcher that pairs a seller's photos with the right pins, cleans, watermarks and credits them; board scans that pick out every pin in one photo.</p></div>
+<div><h4>Problem</h4><p class="where">118,000+ licensed pins, but under 3% had a photo we could show.</p></div>
+<div><h4>My calls</h4><p class="where">Use licensed images only to recognise pins. Source our own photos from sellers and collectors, checked before going live.</p></div>
+<div><h4>Agents built</h4><p class="where">A picture index for the scanner, a bulk photo matcher for sellers, and board scans that find every pin in one photo.</p></div>
 </div>
-<div class="exk"><div><b>59</b><span>changes</span></div><div><b>4</b><span>weeks, 14 Nov to 11 Dec</span></div><div><b>100%</b><span>built by Claude agents</span></div></div>
+<div class="exk"><div><b>59</b><span>changes</span></div><div><b>4</b><span>weeks</span></div><div><b>100%</b><span>built by Claude agents</span></div></div>
 </div>
 <div class="say"><p><q>That's the pattern. I made the judgement calls on rights and quality; the agents built the machinery, about 60 changes in four weeks, alongside my day job.</q></p></div>
 

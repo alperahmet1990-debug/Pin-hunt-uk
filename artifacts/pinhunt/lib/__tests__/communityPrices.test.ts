@@ -155,6 +155,8 @@ describe('demo community prices (CV-02)', () => {
     expect(summarise('x', 'GBP', [12, 13, 12.4, 13])).toMatchObject({ median: 13 });
     expect(summarise('x', 'GBP', [12, 12.4, 12.4])).toMatchObject({ median: 12 });
     expect(summarise('x', 'GBP', [])).toBeNull();
+    // 5 prices, but the trim leaves 1 (median 10; 1s and 100s are over 3x away): nothing shown.
+    expect(summarise('x', 'GBP', [1, 1, 10, 100, 100])).toBeNull();
   });
 
   it('seeds every state and never counts the demo collector\'s own price', async () => {

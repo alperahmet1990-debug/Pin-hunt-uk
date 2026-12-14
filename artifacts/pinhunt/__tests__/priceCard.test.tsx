@@ -171,6 +171,19 @@ describe('Price card v3 (#913)', () => {
     expect(screen.getAllByText(/catalogue estimate/)).toHaveLength(1);
   });
 
+  it('no community figure: says when one appears (126)', async () => {
+    mockSold = soldReady([soldValue('UK', 25)]);
+    await render(<PriceCard pinId="p1" />);
+    expect(await screen.findByText('A community price shows once 3 other collectors have priced this pin.')).toBeTruthy();
+  });
+
+  it('a community figure: no threshold line', async () => {
+    mockCommunity = { GBP: community('GBP', 12, 3) };
+    await render(<PriceCard pinId="p1" />);
+    await screen.findByTestId('price-community-GBP');
+    expect(screen.queryByTestId('community-threshold-note')).toBeNull();
+  });
+
   it('community prices in both currencies say which is which', async () => {
     mockCommunity = { GBP: community('GBP', 14, 11), USD: community('USD', 19, 4) };
     await render(<PriceCard pinId="p1" />);

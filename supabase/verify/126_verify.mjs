@@ -49,7 +49,7 @@ for (let n = 1; n <= 6; n++) {
 const prices = async (viewer = VIEWER) => {
   await db.exec("begin");
   await db.exec(`set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${viewer}"}', true)`);
-  const r = (await db.query(`select * from public.get_community_prices(array['PH-1','PH-2','PH-3','PH-4','PH-5','PH-6','PH-R'], 'GBP') order by pinhunt_id`)).rows;
+  const r = (await db.query(`select * from public.get_community_prices(array['PH-1','PH-2','PH-3','PH-4','PH-5','PH-6','PH-R','PH-O'], 'GBP') order by pinhunt_id`)).rows;
   await db.exec("rollback");
   return Object.fromEntries(r.map((x) => [x.pinhunt_id, x]));
 };
@@ -63,6 +63,17 @@ for (const [i, amount] of [[1, 10.4], [2, 12.6], [3, 13.1]]) {
     insert into public.user_pins values ('${u}', (select id from public.pins where pinhunt_id = 'PH-R'), 'owned');
     insert into public.collector_pin_prices (user_id, pin_id, currency, amount)
       values ('${u}', (select id from public.pins where pinhunt_id = 'PH-R'), 'GBP', ${amount});`);
+}
+
+// PH-O: five collectors, but the outlier trim leaves one (1, 1, 10, 100, 100).
+await db.exec(`insert into public.pins (pinhunt_id) values ('PH-O')`);
+for (const [i, amount] of [[1, 1], [2, 1], [3, 10], [4, 100], [5, 100]]) {
+  const u = user(800 + i);
+  await db.exec(`
+    insert into public.profiles (id) values ('${u}');
+    insert into public.user_pins values ('${u}', (select id from public.pins where pinhunt_id = 'PH-O'), 'owned');
+    insert into public.collector_pin_prices (user_id, pin_id, currency, amount)
+      values ('${u}', (select id from public.pins where pinhunt_id = 'PH-O'), 'GBP', ${amount});`);
 }
 
 const before = await prices();
@@ -89,6 +100,7 @@ check("5 collectors: 10th–90th percentile range, as before", after["PH-5"] && 
 check("6 collectors: same figures as before (already whole pounds)",
   ["median", "low", "high"].every((k) => num(after["PH-6"][k]) === num(before["PH-6"][k])), [before["PH-6"], after["PH-6"]]);
 check("rounded to whole pounds (12.60 → 13)", num(after["PH-R"]?.median) === 13 && num(before["PH-R"]?.median) === 12.6, [before["PH-R"], after["PH-R"]]);
+check("5 collectors but the trim leaves 1: no row", !after["PH-O"], after["PH-O"]);
 check("entries are never returned", Object.values(after).every((r) => r.entries === null), after);
 check("every row is 'confident'", Object.values(after).every((r) => r.step === "confident"), after);
 

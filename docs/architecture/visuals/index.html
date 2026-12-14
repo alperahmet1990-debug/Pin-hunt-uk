@@ -36,6 +36,19 @@ figcaption{margin-top:10px;max-width:75ch}figcaption b{color:var(--plum)}
 .qa{display:grid;gap:10px;margin-top:16px}
 .qa div{background:var(--sf);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
 .qa b{display:block;margin-bottom:2px}
+h3.sub{font-size:24px;font-weight:900;margin:34px 0 0}
+ol.flow{list-style:none;padding:0;margin:20px 0 0;display:grid;gap:12px;counter-reset:f}
+ol.flow li{counter-increment:f;display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+ol.flow li::before{content:counter(f);grid-column:1;grid-row:1;font-size:28px;font-weight:900;color:var(--plum);line-height:1}
+ol.flow .who{grid-column:1;grid-row:1;align-self:end;justify-self:start;margin-top:40px;font-size:12px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;padding:3px 9px;border-radius:99px}
+.who.me{background:var(--plum);color:#fff}.who.ai{background:var(--lav);color:var(--ink)}.who.auto{background:var(--bg);color:var(--mut);border:1px solid var(--line)}
+ol.flow li>div{grid-column:2;grid-row:1}
+ol.flow h4{margin:0 0 4px;font-size:20px;font-weight:900}
+ol.flow p{margin:4px 0}ol.flow p.where{color:var(--mut)}ol.flow q{color:var(--ink)}
+code{font:700 .9em ui-monospace,Menlo,monospace;background:var(--lav);padding:1px 5px;border-radius:5px}
+.guard{background:var(--teal);color:#FBFAFF;border-radius:16px;padding:16px 20px;margin-top:14px}.guard h4{margin:0 0 6px;font-size:19px;font-weight:900}.guard ul{margin:0;padding-left:20px}.guard li{margin:4px 0}
+.say p.amex{color:var(--plum);font-weight:800;font-style:normal}
+@media(max-width:700px){ol.flow li{grid-template-columns:1fr}ol.flow li>div{grid-column:1;grid-row:auto}ol.flow .who{margin-top:0;justify-self:end}}
 footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 </style></head><body>
 <header><div class="w">
@@ -96,9 +109,51 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <figure><img class="wide" src="pinhunt-2-how-it-fits-together.png" alt="Collector holds copies, proposes trades and talks in chats; everything points at the catalogue Pin, which belongs to a set, is valued by a price and identified by a scan."><figcaption><b>Everything points at one Pin.</b> <q>A trusted catalogue sits at the centre, so every feature agrees on what a pin is.</q></figcaption></figure>
 <figure><img class="wide" src="pinhunt-3-how-it-works.png" alt="iPhone app on TestFlight, a server that holds the secret keys, and a database where each member sees only their data; a test copy of all three takes every change first."><figcaption><b>App, server, database.</b> <q>Secrets stay on the server, the database itself enforces who sees what, and every change is tried on a test copy first.</q></figcaption></figure>
 
-<h2 id="build">How I build it<small>The builder story. Tie it to bp: AI suggests, a person approves.</small></h2>
-<figure><img class="wide" src="pinhunt-4-how-i-build-it.png" alt="I approve, AI builds, AI checks quality and security, I sign off risky changes, it ships. 5 months, 503 changes, 538 test files, 1 person deciding."><figcaption><b>AI does the work, I make the calls.</b></figcaption>
-<div class="say"><p><q>I use AI as a team: it proposes and builds, separate AI reviewers check quality and security, and nothing starts or ships without my approval. That's how one person shipped over 500 changes in five months, with tests and reviews on every one.</q></p></div></figure>
+<h2 id="build">How I build it<small>The most important part. Open with the summary, then walk one ticket from idea to live.</small></h2>
+<figure><img class="wide" src="pinhunt-4-how-i-build-it.png" alt="I approve, AI builds, AI checks quality and security, I sign off risky changes, it ships. 5 months, 503 changes, 538 test files, 1 person deciding."><figcaption><b>The 20-second version.</b> AI does the work, I make the calls.</figcaption>
+<div class="say"><p><q>I run AI like a small team. Each agent has one job, they hand work to each other through GitHub, and I sit at the decision points: what gets built, and anything risky that ships. That's how one person shipped over 500 changes in five months, with tests and reviews on every one.</q></p></div></figure>
+
+<h3 class="sub">One ticket, from idea to live</h3>
+<figure><img class="wide" src="pinhunt-9-how-the-agents-work-together.png" alt="From new ticket to deploy: I write or approve a ticket; an automated queue manager hands out one at a time; an AI developer builds it; automated tests run; AI quality and security reviewers check it; a merge gate holds risky changes for me; I deploy."><figcaption><b>Plum steps are mine, lavender are AI agents, white are plain automation.</b> Everything runs in GitHub, and the agents are Claude Code.</figcaption></figure>
+
+<ol class="flow">
+<li><span class="who me">Me</span><div><h4>A new ticket</h4>
+<p class="where">A GitHub issue. I write most of them, often from my phone. Agents can propose tickets too, but a proposal just waits for me.</p></div></li>
+<li><span class="who me">Me</span><div><h4>I approve it and set the limits</h4>
+<p class="where">I add <code>approved</code>, a priority, a size and a risk level: UI only, functionality, or database and security (draft only). Only I can approve: the system blocks agents from adding that label.</p>
+<p><q>Nothing starts without me. AI can suggest work; deciding what's worth building is my job.</q></p></div></li>
+<li><span class="who auto">Automation</span><div><h4>The queue picks one</h4>
+<p class="where">A GitHub Action, plain code with no AI, runs hourly and on every change. It ranks approved tickets by priority and by what's waiting on them, then marks exactly one as ready.</p>
+<p><q>Prioritisation is code, not AI judgement, so it's predictable and I can test it.</q></p></div></li>
+<li><span class="who ai">AI agent</span><div><h4>An AI developer builds it</h4>
+<p class="where">Claude Code, running every hour in the cloud. There are two developer roles, app screens and backend, each with a written job description in the repo: its scope, what it may touch and what it must never do.</p>
+<p class="where">It claims the ticket, makes a branch, writes the code and tests, takes before-and-after screenshots and opens a pull request. One at a time, at most 6 open, and after 3 failed tries it hands the ticket back to me.</p>
+<p><q>Each agent is briefed like a team member, with a clear remit and clear limits.</q></p></div></li>
+<li><span class="who auto">Automation</span><div><h4>Tests run on every change</h4>
+<p class="where">GitHub CI type-checks the code and runs the test suite (538 test files) on every commit.</p></div></li>
+<li><span class="who ai">AI agent</span><div><h4>A separate AI reviewer checks quality</h4>
+<p class="where">It checks the work against the ticket's acceptance criteria, the tests and the screenshots. It runs as a GitHub workflow the pull request can't change, reviews again on every new commit and fails closed. It has sent 139 changes back.</p>
+<p><q>The builder never marks its own homework.</q></p></div></li>
+<li><span class="who ai">AI agent</span><div><h4>A security reviewer checks risk</h4>
+<p class="where">It joins whenever a change touches personal data, sign-in, the database or anything that costs money to run, and its verdict is needed before anything merges.</p></div></li>
+<li><span class="who auto">Automation</span><div><h4>A merge gate sorts it by risk</h4>
+<p class="where">Low risk, UI only: it can merge itself once every check passes. Medium risk: it needs my <code>merge-approved</code>. High risk (database, sign-in, payments, infrastructure, the agents' own rules): only I merge it, by hand.</p>
+<p><q>The more it could hurt, the more of me it needs.</q></p></div></li>
+<li><span class="who me">Me</span><div><h4>I ship it</h4>
+<p class="where">I release the app to TestFlight myself, the server goes to Render, and I apply database changes by hand, staging first and then production.</p>
+<p><q>Deploys and production data stay human-only.</q></p></div></li>
+</ol>
+
+<div class="guard"><h4>Guardrails the system enforces, not just rules on paper</h4>
+<ul>
+<li>A guard built into Claude Code blocks agents from approving tickets, merging, deploying, touching secrets or editing their own rules and CI.</li>
+<li>One file in the repo pauses every agent; each one stops at its next run.</li>
+<li>Labels on the ticket are the single source of truth, so the whole state is visible on one GitHub board.</li>
+</ul></div>
+
+<figure><img class="wide" src="pinhunt-8-build-pipeline-detail.png" alt="Build pipeline with numbers: 524 pull requests, 93% opened by AI, 325 passed QA, 139 sent back, 242 passed security."><figcaption><b>The numbers behind it.</b> 524 pull requests, 93% opened by AI agents; reviews sent 139 back.</figcaption>
+<div class="say"><p><q>This is the operating model I'd want for AI at Amex: clear roles, people at the decision points, and controls the system enforces rather than trusts. The skill isn't writing code any more, it's judgement about what to build and where a person must decide.</q></p>
+<p class="amex">Amex link: George gave AI tools to all 1,400 staff at Justworks. This shows how to do that with control, which matters in a regulated business.</p></div></figure>
 
 <h2 id="next">Where it's going</h2>
 <figure><img class="wide" src="pinhunt-5-where-its-going.png" alt="Now live on TestFlight with 118,000+ pins licensed from Pin and Pop, then App Store launch, then a richer catalogue with photos from sellers and collectors and one price per pin, then smarter trading. Never taking payments between collectors."><figcaption><b>TestFlight today, on a licensed 118,000+ pin catalogue; App Store, richer catalogue and smarter trading next.</b> The catalogue comes from Pin &amp; Pop and refreshes daily; the gap is photos, which authorised sellers and collectors supply.</figcaption></figure>
@@ -117,9 +172,6 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <div class="say"><p><q>TypeScript end to end: an Expo iPhone app, an Express API on Render and Supabase. The app reads a member's own data directly and Postgres row-level security decides what each person can see. Anything with a secret or a cost goes through the API, which caps usage.</q></p></div></figure>
 <figure><img class="wide" src="pinhunt-7-data-model-detail.png" alt="Detailed data model: Pin at the centre with public ID and status, linked to collector, collection copy, trade, set, price, scan, chat and the catalogue pipeline."><figcaption><b>The data model in detail.</b></figcaption>
 <div class="say"><p><q>Pins have a permanent public ID and are archived, never deleted, so links and trades never break. Every catalogue decision goes into a log that can't be edited.</q></p></div></figure>
-<figure><img class="wide" src="pinhunt-9-how-the-agents-work-together.png" alt="From new ticket to deploy: I write or approve a ticket; an automated queue manager hands out one at a time; an AI developer builds it; automated tests run; AI quality and security reviewers check it; a merge gate holds risky changes for me; I deploy."><figcaption><b>From new ticket to deploy.</b> Plum steps are mine, lavender are AI agents, white are plain automation.</figcaption>
-<div class="say"><p><q>It works like a relay. Each role has one job and hands over through labels on the ticket, so the whole state is on one board. I own the start and the finish.</q></p></div></figure>
-<figure><img class="wide" src="pinhunt-8-build-pipeline-detail.png" alt="Build pipeline with numbers: 524 pull requests, 93% opened by AI, 325 passed QA, 139 sent back, 242 passed security."><figcaption><b>The numbers behind the pipeline.</b></figcaption></figure>
 </main>
-<footer><div class="w">App screens are from PinHunt's demo mode with sample data. Figures from PinHunt's code and GitHub on 14 Dec 2026.</div></footer>
+<footer><div class="w">App screens are from the PinHunt iOS app; collectors, messages and prices are example data. The completed-trade screen is from the web preview. Figures from PinHunt's code and GitHub on 14 Dec 2026.</div></footer>
 </body></html>

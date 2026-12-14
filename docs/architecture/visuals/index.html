@@ -1,50 +1,126 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PinHunt interview pack</title>
-<meta name="claude:search" content="A visual pack explaining a Disney pin collecting and trading app: five simple images on what it is, how its data fits together, how it works, how it is built with AI under human approval and where it is going, followed by detailed architecture, data model and build pipeline diagrams with talking points. Like a pitch or presentation handout.">
+<meta name="claude:search" content="A one-page walkthrough of a Disney pin collecting and trading app for talking someone through it: real app screens for identifying, valuing, collecting and trading pins, with lines to say at each step, the key numbers, simple diagrams of how it works and how it is built with AI under human approval, detailed architecture for deeper questions, and short answers to likely questions. Like a pitch handout or demo script.">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#FAF6F0,#1B1B2E);--ink:light-dark(#16424A,#EEECF6);--mut:light-dark(#5d5a70,#A7A4BE);--line:light-dark(#E3DBE8,#3a3a52);--plum:light-dark(#8C3A5C,#E59BBB);--sf:light-dark(#fff,#242438)}
+:root{color-scheme:light dark;--bg:light-dark(#FAF6F0,#1B1B2E);--ink:light-dark(#16424A,#EEECF6);--mut:light-dark(#5d5a70,#A7A4BE);--line:light-dark(#E3DBE8,#3a3a52);--plum:light-dark(#8C3A5C,#E59BBB);--sf:light-dark(#fff,#242438);--lav:light-dark(#E9E7F3,#2B2B44);--teal:#16424A}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;font-weight:600;overflow-x:clip}
 .w{max-width:1240px;margin:0 auto;padding:0 18px}
-header{padding:36px 0 10px}h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:900;margin:0 0 8px}
-.lede{color:var(--mut);margin:0;max-width:70ch}
+header{background:var(--teal);color:#FBFAFF;padding:34px 0 26px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:900;margin:0 0 10px}
+header p{margin:0;max-width:72ch;color:#d5e4e6;font-size:18px}
+.kpi{display:flex;flex-wrap:wrap;gap:10px 34px;margin-top:18px}.kpi b{display:block;font-size:32px;line-height:1;font-weight:900}.kpi span{font-size:14px;color:#cfe0e3}
 nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
 nav .r{display:flex;gap:4px;overflow-x:auto;white-space:nowrap;padding:6px 0}
 nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:800;font-size:15px;padding:10px 12px;border-radius:10px}
-nav a:hover,nav a:focus-visible{background:var(--line);outline:none}
-h2{font-size:clamp(26px,3.4vw,34px);font-weight:900;margin:44px 0 6px;line-height:1.1}
+nav a:hover,nav a:focus-visible{background:var(--lav);outline:none}
+h2{font-size:clamp(26px,3.4vw,34px);font-weight:900;margin:48px 0 6px;line-height:1.1}
 h2 small{display:block;font-size:17px;color:var(--mut);font-weight:700;margin-top:6px}
 figure{margin:18px 0 0}
-img{width:100%;height:auto;display:block;border-radius:16px;border:1px solid var(--line)}
-figcaption{margin-top:10px;max-width:75ch}
-figcaption b{color:var(--plum)}
+img.wide{width:100%;height:auto;display:block;border-radius:16px;border:1px solid var(--line)}
+figcaption{margin-top:10px;max-width:75ch}figcaption b{color:var(--plum)}
 .say{background:var(--sf);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-top:10px;max-width:80ch}
-.say p{margin:4px 0}
-.say q{font-style:italic}
+.say p{margin:4px 0}q{font-style:italic}
+.step{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:28px;align-items:start;padding:26px 0;border-bottom:1px solid var(--line)}
+.step .ph{background:var(--teal);border-radius:30px;padding:8px}.step .ph img{display:block;width:100%;height:auto;border-radius:23px}
+.step .ph.two{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:none;padding:0}.step .ph.two img{border:8px solid var(--teal);border-radius:24px}
+.step h3{font-size:26px;font-weight:900;margin:0 0 2px}
+.step .n{font-size:15px;font-weight:900;color:var(--plum)}
+.step dl{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr);gap:8px 16px;margin:14px 0 0}
+.step dt{font-weight:900;color:var(--mut)}.step dd{margin:0}
+.step dd.amex{color:var(--plum);font-weight:800}
+@media(max-width:700px){.step{grid-template-columns:1fr}.step .ph{max-width:240px}.step .ph.two{max-width:420px}.step dl{grid-template-columns:1fr}.step dd{margin-bottom:6px}}
+.qa{display:grid;gap:10px;margin-top:16px}
+.qa div{background:var(--sf);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+.qa b{display:block;margin-bottom:2px}
 footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 </style></head><body>
-<header><div class="w"><h1>PinHunt, in pictures</h1><p class="lede">Five images for the story, then three detailed ones if the conversation goes deep on how it's built.</p></div></header>
-<nav><div class="w r"><a href="#story">The story</a><a href="#s1">What it is</a><a href="#s2">Fits together</a><a href="#s3">How it works</a><a href="#s4">How I build</a><a href="#s5">Where next</a><a href="#deep">Going deeper</a><a href="#d1">Architecture</a><a href="#d2">Data model</a><a href="#d3">Build pipeline</a><a href="#d4">Ticket to deploy</a></div></nav>
+<header><div class="w">
+<h1>PinHunt: one app for Disney pin collectors to identify, value, collect and trade safely</h1>
+<p>Collectors ran the hobby across spreadsheets, Facebook groups and price guides, and posted pins to strangers. I built one app for all of it, largely by myself with AI, with me approving every piece of work.</p>
+<div class="kpi"><div><b>5</b><span>months to build</span></div><div><b>Live</b><span>on TestFlight, production data</span></div><div><b>503</b><span>changes shipped</span></div><div><b>538</b><span>automated test files</span></div><div><b>0</b><span>payments between collectors</span></div></div>
+</div></header>
+<nav><div class="w r"><a href="#open">Opening</a><a href="#walk">Walk through the app</a><a href="#how">How it works</a><a href="#build">How I build it</a><a href="#next">Where next</a><a href="#qa">Quick answers</a><a href="#deep">Going deeper</a></div></nav>
 <main class="w">
-<h2 id="story">The story<small>Lead with 1, use 4 if asked how. Keep 2, 3 and 5 for follow-ups.</small></h2>
-<figure id="s1"><img src="pinhunt-1-what-it-is.png" alt="Before: spreadsheets, Facebook groups, price guides and posting to strangers. After: one app to log a collection, know what pins are worth, find traders and events, and trade safely by post."><figcaption><b>One app for the whole hobby.</b> The problem and the product in one look.</figcaption></figure>
-<figure id="s2"><img src="pinhunt-2-how-it-fits-together.png" alt="Collector holds copies, proposes trades and talks in chats; everything points at the catalogue Pin, which belongs to a set, is valued by a price and identified by a scan."><figcaption><b>Everything points at one Pin.</b> A trusted catalogue sits at the centre of every feature.</figcaption></figure>
-<figure id="s3"><img src="pinhunt-3-how-it-works.png" alt="iPhone app on TestFlight talks to a server that holds the secret keys and to a database where each member sees only their data; outside services are called only by the server; a test copy of all three takes every change first."><figcaption><b>How it works.</b> App, server, database, with secrets off the phone and a test copy for every change.</figcaption></figure>
-<figure id="s4"><img src="pinhunt-4-how-i-build-it.png" alt="I approve, AI builds, AI checks quality and security, I sign off risky changes, it ships. 5 months, 503 changes shipped, 538 test files, 1 person deciding."><figcaption><b>AI does the work, I make the calls.</b> The same rule as at bp: AI suggests, a person approves.</figcaption></figure>
-<figure id="s5"><img src="pinhunt-5-where-its-going.png" alt="Now live on TestFlight, then App Store launch, then a richer catalogue with Pin and Pop and one price per pin, then smarter trading. Never taking payments between collectors."><figcaption><b>Where it's going.</b> TestFlight today; App Store, richer catalogue and smarter trading next.</figcaption></figure>
 
-<h2 id="deep">Going deeper<small>For when the conversation turns to how it's built.</small></h2>
-<figure id="d1"><img src="pinhunt-6-architecture-detail.png" alt="Detailed architecture: iPhone app layers, API server modules, Supabase services, outside services, and production and staging environments."><figcaption><b>Architecture in detail.</b></figcaption>
-<div class="say"><p><q>It's TypeScript end to end. The app reads a member's own data straight from the database, and row-level security in Postgres decides what each person can see, so it doesn't depend on the app behaving.</q></p><p><q>Anything with a secret key or a cost, like AI scans and eBay prices, goes through the server, which also caps usage per member.</q></p><p><q>Production and staging are the same shape. Database changes go to staging first, then I apply them to production by hand.</q></p></div></figure>
-<figure id="d2"><img src="pinhunt-7-data-model-detail.png" alt="Detailed data model: Pin at the centre with public ID and status; collector, collection copy, trade, set, price, scan, chat and the catalogue pipeline around it."><figcaption><b>The data model in detail.</b></figcaption>
-<div class="say"><p><q>Everything hangs off one trusted catalogue record. A pin has a permanent public ID, so links and trades never break when the catalogue is corrected.</q></p><p><q>Pins are never deleted, only archived, and every catalogue decision goes into a log that can't be edited.</q></p><p><q>Wanting a pin and having one for trade are separate states, because that's how collectors actually think about them.</q></p></div></figure>
-<figure id="d3"><img src="pinhunt-8-build-pipeline-detail.png" alt="Build pipeline: idea, I approve, AI builds, automated tests, AI QA, AI security, merge gate, then staging, database, API and app releases. 524 pull requests, 93% opened by AI, 325 passed QA, 139 sent back, 242 passed security."><figcaption><b>How a change gets built and shipped.</b></figcaption>
-<div class="say"><p><q>AI agents can propose and build, but they can't approve their own work. A guard blocks them from adding the approval label.</q></p><p><q>Every change gets automated tests, then an AI quality review, and a security review if it touches personal data or sign-in. QA sent back 139 changes.</q></p><p><q>Low-risk changes can merge once everything passes. Anything risky needs me.</q></p></div></figure>
-<figure id="d4"><img src="pinhunt-9-how-the-agents-work-together.png" alt="From new ticket to deploy: I write or approve a ticket and set its freedom level; an automated queue manager hands out one ticket at a time; an AI developer builds it; automated tests run; AI quality and security reviewers check it; a merge gate holds risky changes for me; I deploy the database, API and app. Guardrails: one developer at a time, six open changes max, agents can't approve their own work, no deploys or secrets for agents."><figcaption><b>From new ticket to deploy.</b> Plum steps are mine, lavender are AI agents, white are plain automation.</figcaption>
-<div class="say"><p><q>It works like a relay. Each role has one job and hands over through labels on the ticket, so the whole state is visible on one board.</q></p><p><q>I own the start and the finish: nothing is built until I approve it, and I deploy. In between, a simple script picks the most important ticket, one AI developer builds it, and separate AI reviewers check quality and security. The code they review can't change them.</q></p><p><q>Agents never deploy, touch secrets or approve their own work. Anything risky waits for me.</q></p></div></figure>
+<h2 id="open">Opening<small>About 30 seconds. Show this, then walk through the app.</small></h2>
+<figure><img class="wide" src="pinhunt-0-one-app.png" alt="Five real app screens: identify a pin by scanning it, see prices from real sales, see collection value and sets, find a two-way trade match, and a completed trade with its timeline."><figcaption><b>One app for the whole hobby.</b> Real screens from the app's demo mode, with sample data.</figcaption>
+<div class="say"><p><q>Disney pin collectors in the UK run their hobby across spreadsheets, Facebook groups and price guides, and trading means posting pins to strangers. PinHunt puts it in one place: identify a pin, know what it's worth, track your collection, and trade safely. It's live on TestFlight on its own production setup.</q></p></div></figure>
+
+<h2 id="walk">Walk through the app<small>Follow a collector's journey. Lead with what it does for them, then one line on how.</small></h2>
+
+<div class="step"><div class="ph"><img src="screens/scan-result.png" alt="Scan result: the collector's photo beside the catalogue match, asking Is this your pin?"></div>
+<div><span class="n">1</span><h3>Identify it</h3><dl>
+<dt>Show</dt><dd>Point the camera at a pin. The app suggests the catalogue match and asks "Is this your pin?"</dd>
+<dt>Say</dt><dd><q>Most collectors don't know a pin's exact name or edition. AI vision plus an image search over the catalogue finds it, and the person always confirms.</q></dd>
+<dt>Behind it</dt><dd>The phone never calls the AI directly; the server does, with usage capped per member.</dd>
+</dl></div></div>
+
+<div class="step"><div class="ph"><img src="screens/price-v3-sold.png" alt="Pin prices: sold on eBay UK and US, asking prices, and community prices."></div>
+<div><span class="n">2</span><h3>Know what it's worth</h3><dl>
+<dt>Show</dt><dd>Sold prices from real eBay sales, asking prices, and what other members value it at, each labelled.</dd>
+<dt>Say</dt><dd><q>Value is the question everyone asks. I show sold prices first, because that's what something is actually worth, and keep members' prices beside it, not blended in.</q></dd>
+<dd class="amex" style="grid-column:1/-1">Amex link: helping members see the real value of what they have, like card benefits.</dd>
+</dl></div></div>
+
+<div class="step"><div class="ph"><img src="screens/collection-values.png" alt="My Collection: total pins, boards, pins for trade, and collection value from sold, community and personal prices."></div>
+<div><span class="n">3</span><h3>Collect it</h3><dl>
+<dt>Show</dt><dd>Collection value, boards, sets with progress, and separate lists for pins I want and pins I'll trade.</dd>
+<dt>Say</dt><dd><q>Collectors think in sets and in "want" versus "will trade". I kept those as separate states because that's how people actually behave.</q></dd>
+</dl></div></div>
+
+<div class="step"><div class="ph two"><img src="screens/find-trades-match.png" alt="Find Trades: a two-way match with a collector who has pins I want and wants pins I have."><img src="screens/chat-propose-values.png" alt="Propose a trade: pins to give and get, with sold and asking values side by side."></div>
+<div><span class="n">4</span><h3>Find a trade</h3><dl>
+<dt>Show</dt><dd>Two-way matches: someone who has what I want and wants what I have. Propose a swap with both sides' values shown.</dd>
+<dt>Say</dt><dd><q>Matching wants to offers is the hard bit of trading. Showing both sides' values makes it feel fair before anyone commits.</q></dd>
+</dl></div></div>
+
+<div class="step"><div class="ph"><img src="screens/trade-completed-rated.png" alt="Completed trade: agreed pins and a timeline of proposed, accepted, posted, received and complete."></div>
+<div><span class="n">5</span><h3>Trade safely by post</h3><dl>
+<dt>Show</dt><dd>Every step is tracked: proposed, accepted, each side posted, each side received, then both rate each other.</dd>
+<dt>Say</dt><dd><q>Trading by post means trusting a stranger. I made each step visible, added ratings, blocks and reports, and deliberately never handle money: each collector buys their own postage.</q></dd>
+<dd class="amex" style="grid-column:1/-1">Amex link: trust between people who don't know each other, which is Amex's brand.</dd>
+</dl></div></div>
+
+<div class="step"><div class="ph two"><img src="screens/community-walls.png" alt="Community walls: a collector's photo of a full pin board with likes and comments."><img src="screens/events.png" alt="Events: pin drops, trading events and community meet-ups."></div>
+<div><span class="n">6</span><h3>Be part of the community</h3><dl>
+<dt>Show</dt><dd>Photo walls of collectors' boards, the feed, direct messages and a calendar of pin drops and trading events.</dd>
+<dt>Say</dt><dd><q>The hobby is social. People come for the catalogue and stay for each other, and events bring them together in person.</q></dd>
+<dd class="amex" style="grid-column:1/-1">Amex link: a passionate community that values access and experiences, like Amex events.</dd>
+</dl></div></div>
+
+<h2 id="how">How it works<small>Use if he asks what's under the hood.</small></h2>
+<figure><img class="wide" src="pinhunt-2-how-it-fits-together.png" alt="Collector holds copies, proposes trades and talks in chats; everything points at the catalogue Pin, which belongs to a set, is valued by a price and identified by a scan."><figcaption><b>Everything points at one Pin.</b> <q>A trusted catalogue sits at the centre, so every feature agrees on what a pin is.</q></figcaption></figure>
+<figure><img class="wide" src="pinhunt-3-how-it-works.png" alt="iPhone app on TestFlight, a server that holds the secret keys, and a database where each member sees only their data; a test copy of all three takes every change first."><figcaption><b>App, server, database.</b> <q>Secrets stay on the server, the database itself enforces who sees what, and every change is tried on a test copy first.</q></figcaption></figure>
+
+<h2 id="build">How I build it<small>The builder story. Tie it to bp: AI suggests, a person approves.</small></h2>
+<figure><img class="wide" src="pinhunt-4-how-i-build-it.png" alt="I approve, AI builds, AI checks quality and security, I sign off risky changes, it ships. 5 months, 503 changes, 538 test files, 1 person deciding."><figcaption><b>AI does the work, I make the calls.</b></figcaption>
+<div class="say"><p><q>I use AI as a team: it proposes and builds, separate AI reviewers check quality and security, and nothing starts or ships without my approval. That's how one person shipped over 500 changes in five months, with tests and reviews on every one.</q></p></div></figure>
+
+<h2 id="next">Where it's going</h2>
+<figure><img class="wide" src="pinhunt-5-where-its-going.png" alt="Now live on TestFlight, then App Store launch, then a richer catalogue with Pin and Pop and one price per pin, then smarter trading. Never taking payments between collectors."><figcaption><b>TestFlight today; App Store, richer catalogue and smarter trading next.</b></figcaption></figure>
+
+<h2 id="qa">Quick answers</h2>
+<div class="qa">
+<div><b>Is it live?</b>Yes, on TestFlight, running on its own production API and database, with a separate staging copy for testing.</div>
+<div><b>How do you stop AI-written code going wrong?</b>Every change runs automated tests, then an AI quality review against the ticket, then a security review if it touches personal data or sign-in. Reviews sent 139 changes back. Agents can't approve their own work, and risky changes need me.</div>
+<div><b>How do you protect people's data?</b>The database enforces access row by row, so the app can't show someone else's data even if it tried. Exact locations are never shown; secret keys never reach the phone.</div>
+<div><b>Why no payments?</b>A deliberate choice: trades are pin for pin and each person buys their own postage. It keeps the product simple and avoids holding anyone's money.</div>
+<div><b>What was hardest?</b>Fill in: your own example.</div>
+<div><b>Why not go all in on PinHunt?</b>Fill in: your honest answer, from your prep doc.</div>
+</div>
+
+<h2 id="deep">Going deeper<small>Only if the conversation turns technical.</small></h2>
+<figure><img class="wide" src="pinhunt-6-architecture-detail.png" alt="Detailed architecture: iPhone app layers, API server modules, Supabase services, outside services, and production and staging environments."><figcaption><b>Architecture in detail.</b></figcaption>
+<div class="say"><p><q>TypeScript end to end: an Expo iPhone app, an Express API on Render and Supabase. The app reads a member's own data directly and Postgres row-level security decides what each person can see. Anything with a secret or a cost goes through the API, which caps usage.</q></p></div></figure>
+<figure><img class="wide" src="pinhunt-7-data-model-detail.png" alt="Detailed data model: Pin at the centre with public ID and status, linked to collector, collection copy, trade, set, price, scan, chat and the catalogue pipeline."><figcaption><b>The data model in detail.</b></figcaption>
+<div class="say"><p><q>Pins have a permanent public ID and are archived, never deleted, so links and trades never break. Every catalogue decision goes into a log that can't be edited.</q></p></div></figure>
+<figure><img class="wide" src="pinhunt-9-how-the-agents-work-together.png" alt="From new ticket to deploy: I write or approve a ticket; an automated queue manager hands out one at a time; an AI developer builds it; automated tests run; AI quality and security reviewers check it; a merge gate holds risky changes for me; I deploy."><figcaption><b>From new ticket to deploy.</b> Plum steps are mine, lavender are AI agents, white are plain automation.</figcaption>
+<div class="say"><p><q>It works like a relay. Each role has one job and hands over through labels on the ticket, so the whole state is on one board. I own the start and the finish.</q></p></div></figure>
+<figure><img class="wide" src="pinhunt-8-build-pipeline-detail.png" alt="Build pipeline with numbers: 524 pull requests, 93% opened by AI, 325 passed QA, 139 sent back, 242 passed security."><figcaption><b>The numbers behind the pipeline.</b></figcaption></figure>
 </main>
-<footer><div class="w">Figures from PinHunt's code and GitHub on 14 Dec 2026.</div></footer>
+<footer><div class="w">App screens are from PinHunt's demo mode with sample data. Figures from PinHunt's code and GitHub on 14 Dec 2026.</div></footer>
 </body></html>

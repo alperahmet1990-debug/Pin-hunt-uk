@@ -28,13 +28,18 @@
 -- a collector can report the same thing again after a dismissal.
 -- post_reports and comment_reports gain author_id, filled on insert (and
 -- backfilled), so the archive knows whose content it was even after the
--- content is deleted.
+-- content is deleted. Neither table has an update policy (013, 015), so
+-- clients can't change it afterwards.
 --
 -- report_archive: admins can read it; nobody can write it from the app.
 -- run_retention_purge() (128, 129) removes archived reports 12 months after
 -- closure and returns closed_reports_removed. Reports that the purge itself
 -- deletes (user reports 12 months after an account deletion, 128) are not
--- archived again.
+-- archived again; the trigger decides that from the report's own dates.
+-- A user report closed while already counting down after an account
+-- deletion keeps that clock (12 months from the deletion, not from closing).
+-- If archiving ever fails, the delete still goes ahead (old builds dismiss by
+-- deleting), and the purge returns archive_failures so the daily log shows it.
 --
 -- Rollback at the bottom.
 -- ============================================================
@@ -51,7 +56,7 @@ begin
   if to_regprocedure('public.run_retention_purge(integer)') is null then
     raise exception 'Migrations 128 and 129 are not applied. Nothing was changed.';
   end if;
-  if position('scan_records_removed' in pg_get_functiondef(to_regprocedure('public.run_retention_purge(integer)'))) = 0 then
+  if to_regprocedure('public.guard_trade_retention()') is null then
     raise exception 'Migrations 128 and 129 are not applied. Nothing was changed.';
   end if;
 end $$;
@@ -118,6 +123,15 @@ drop policy if exists "report_archive_select_admin" on public.report_archive;
 create policy "report_archive_select_admin" on public.report_archive
   for select to authenticated using (is_admin());
 
+-- Reports the archive couldn't keep, for the purge to report.
+create table if not exists pinhunt_private.report_archive_failures (
+  id      boolean     primary key default true check (id),
+  n       integer     not null default 0,
+  last_at timestamptz
+);
+insert into pinhunt_private.report_archive_failures (id) values (true) on conflict (id) do nothing;
+revoke all on pinhunt_private.report_archive_failures from public, anon, authenticated;
+
 create or replace function pinhunt_private.archive_report()
 returns trigger
 language plpgsql
@@ -130,9 +144,16 @@ declare
   v_reported uuid;
   v_outcome  text;
   v_closer   uuid := auth.uid();
+  v_deleted_at timestamptz;
 begin
-  if coalesce(current_setting('pinhunt.retention_purge', true), '') = 'on' then
-    return old;
+  -- A report about a deleted account that has reached the end of its 12
+  -- months (128) is being purged, not closed: don't keep it again. Decided
+  -- from the row, so nothing a caller sets can skip the archive.
+  if tg_table_name = 'user_reports' then
+    v_deleted_at := old.account_deleted_at;  -- only user_reports has it (128)
+    if v_deleted_at < now() - interval '12 months' then
+      return old;
+    end if;
   end if;
 
   if tg_table_name = 'post_reports' then
@@ -157,15 +178,20 @@ begin
   -- statement can't be referenced.
   begin
     insert into report_archive (id, kind, target_id, reported_user_id, reporter_id, reason,
-                                reported_at, closed_by, outcome)
+                                reported_at, closed_at, closed_by, outcome)
     values (old.id, v_kind, v_target,
             (select id from profiles where id = v_reported),
             (select id from profiles where id = old.reporter_id),
             old.reason, old.created_at,
+            -- A report already counting down after an account deletion (128)
+            -- keeps that clock: 12 months from the deletion, not from closing.
+            least(now(), coalesce(v_deleted_at, now())),
             (select id from profiles where id = v_closer),
             coalesce(v_outcome, 'dismissed'))
     on conflict (id) do nothing;
   exception when others then
+    -- Counted, so the daily purge logs it (archive_failures).
+    update pinhunt_private.report_archive_failures set n = n + 1, last_at = now() where id;
     raise warning 'report_archive: could not keep report % (%)', old.id, sqlstate;
   end;
   return old;
@@ -196,14 +222,13 @@ declare
   v_trades   integer;
   v_reports  integer;
   v_holds    integer;
+  v_removed  integer;
+  v_events   integer;
   v_scans    integer;
   v_deletions integer;
   v_closed   integer;
+  v_failures integer;
 begin
-  -- Reports this purge deletes are at the end of their 12 months: don't
-  -- archive them again (130's archive trigger checks this).
-  perform set_config('pinhunt.retention_purge', 'on', true);
-
   -- Messages from deleted accounts, 90 days on.
   update conversation_messages
      set body = 'Message deleted',
@@ -220,6 +245,33 @@ begin
         and removed_at is null
       limit v_batch);
   get diagnostics v_messages = row_count;
+
+  -- Messages a moderator removed are evidence: 12 months on.
+  update conversation_messages
+     set body = 'Message deleted',
+         message_type = 'text',
+         pin_ids = '[]'::jsonb,
+         for_trade_pin_ids = '[]'::jsonb,
+         photo_urls = '[]'::jsonb,
+         text_cleared_at = now()
+   where id in (
+     select id from conversation_messages
+      where sender_deleted_at < now() - interval '12 months'
+        and text_cleared_at is null
+        and sender_id is null
+        and removed_at is not null
+      limit v_batch);
+  get diagnostics v_removed = row_count;
+
+  -- Moderation records of those messages, 12 months on.
+  delete from message_moderation_events
+   where id in (
+     select e.id from message_moderation_events e
+       join conversation_messages m on m.id = e.message_id
+      where m.sender_id is null
+        and m.sender_deleted_at < now() - interval '12 months'
+      limit v_batch);
+  get diagnostics v_events = row_count;
 
   -- Minimal trade records, 12 months on.
   delete from trades
@@ -251,11 +303,13 @@ begin
       limit v_batch);
   get diagnostics v_scans = row_count;
 
-  -- Account deletion records (051), 24 months on.
+  -- Finished account deletion records (051), 24 months on. Started or
+  -- failed ones stay until resolved.
   delete from account_deletions
    where id in (
      select id from account_deletions
-      where requested_at < now() - interval '24 months'
+      where status = 'completed'
+        and coalesce(completed_at, requested_at) < now() - interval '24 months'
       limit v_batch);
   get diagnostics v_deletions = row_count;
 
@@ -267,14 +321,23 @@ begin
       limit v_batch);
   get diagnostics v_closed = row_count;
 
+  -- Reports the archive couldn't keep since the last run (130).
+  update pinhunt_private.report_archive_failures f set n = 0
+    from (select n from pinhunt_private.report_archive_failures where id for update) old
+   where f.id
+  returning old.n into v_failures;
+
   return jsonb_build_object(
     'messages_cleared', v_messages,
+    'removed_messages_cleared', v_removed,
+    'moderation_events_removed', v_events,
     'trades_removed', v_trades,
     'reports_removed', v_reports,
     'holds_removed', v_holds,
     'scan_records_removed', v_scans,
     'deletion_records_removed', v_deletions,
-    'closed_reports_removed', v_closed);
+    'closed_reports_removed', v_closed,
+    'archive_failures', coalesce(v_failures, 0));
 end;
 $$;
 
@@ -291,6 +354,7 @@ commit;
 -- drop trigger if exists comment_reports_archive on public.comment_reports;
 -- drop trigger if exists user_reports_archive on public.user_reports;
 -- drop function if exists pinhunt_private.archive_report();
+-- drop table if exists pinhunt_private.report_archive_failures;
 -- drop table if exists public.report_archive;
 -- drop trigger if exists post_reports_set_author on public.post_reports;
 -- drop trigger if exists comment_reports_set_author on public.comment_reports;

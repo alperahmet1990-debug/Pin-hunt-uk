@@ -16,7 +16,7 @@ describe("retention purge (#1158–#1160)", () => {
     await expect(runRetentionPurge(db)).resolves.toEqual({
       messages_cleared: 3, removed_messages_cleared: 1, moderation_events_removed: 2, trades_removed: 1, reports_removed: 0, holds_removed: 2,
       // Before 129 these are missing from the result: 0.
-      scan_records_removed: 0, deletion_records_removed: 0, closed_reports_removed: 0,
+      scan_records_removed: 0, deletion_records_removed: 0, closed_reports_removed: 0, archive_failures: 0,
     });
   });
 
@@ -45,7 +45,7 @@ describe("retention purge (#1158–#1160)", () => {
 
     const stop = startRetentionPurge(log, 1_000_000, { RETENTION_PURGE_ENABLED: "true", SUPABASE_URL: "u", SUPABASE_SERVICE_ROLE_KEY: "k" }, make);
     await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith(
-      { messages_cleared: 2, removed_messages_cleared: 0, moderation_events_removed: 0, trades_removed: 0, reports_removed: 0, holds_removed: 0, scan_records_removed: 0, deletion_records_removed: 0, closed_reports_removed: 0 }, "Retention purge"));
+      { messages_cleared: 2, removed_messages_cleared: 0, moderation_events_removed: 0, trades_removed: 0, reports_removed: 0, holds_removed: 0, scan_records_removed: 0, deletion_records_removed: 0, closed_reports_removed: 0, archive_failures: 0 }, "Retention purge"));
     stop();
   });
 

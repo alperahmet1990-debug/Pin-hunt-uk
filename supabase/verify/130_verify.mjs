@@ -40,6 +40,8 @@ create table public.conversation_messages (id uuid primary key default gen_rando
   message_type text not null default 'text', pin_ids jsonb not null default '[]',
   for_trade_pin_ids jsonb not null default '[]', photo_urls jsonb not null default '[]',
   removed_at timestamptz, created_at timestamptz not null default now());
+create table public.message_moderation_events (id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.conversation_messages(id) on delete cascade, action text not null);
 create table public.trades (id uuid primary key default gen_random_uuid(),
   initiator_id uuid not null references auth.users(id) on delete cascade,
   recipient_id uuid not null references auth.users(id) on delete cascade, status text not null default 'pending',
@@ -155,11 +157,28 @@ await db.exec("alter table public.report_archive rename to report_archive_x");
 await as(ADMIN, `delete from public.post_reports where post_id = '${id(10)}'`);
 check("a dismissal still works if archiving fails", await n(`select count(*) n from public.post_reports where post_id = '${id(10)}'`) === 0);
 await db.exec("alter table public.report_archive_x rename to report_archive");
+check("the failure is counted", Number((await one("select n from pinhunt_private.report_archive_failures")).n) >= 1);
+
+// 6b. Nothing a caller sets skips the archive (the old purge flag included).
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(106)}', '${BEN}', '${ANA}', 'spam')`);
+await as(ADMIN, `delete from public.user_reports
+  where id = '${id(106)}' and set_config('pinhunt.retention_purge', 'on', true) = 'on'`);
+check("a dismissal with the old purge flag set is still archived",
+  await n(`select count(*) n from public.report_archive where id = '${id(106)}'`) === 1);
+
+// 6c. A report already counting down after an account deletion keeps its clock.
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(107)}', '${BEN}', '${ANA}', 'rude');
+update public.user_reports set account_deleted_at = now() - interval '5 months' where id = '${id(107)}';`);
+await as(ADMIN, `delete from public.user_reports where id = '${id(107)}'`);
+const d7 = await one(`select closed_at < now() - interval '4 months' as early from public.report_archive where id = '${id(107)}'`);
+check("closing it keeps the 12 months from the deletion, not from closing", d7?.early === true, d7);
 
 // 7. Purge: 12 months after closure; the purge's own deletions aren't archived again.
 const purge = async () => (await one("select public.run_retention_purge() as r")).r;
 let p = await purge();
 check("nothing is due at once", p.closed_reports_removed === 0 && p.scan_records_removed === 0, p);
+check("the purge reports archive failures since the last run, then starts again",
+  p.archive_failures >= 1 && (await purge()).archive_failures === 0, p);
 const kept = await n("select count(*) n from public.report_archive");
 await db.exec(`update public.report_archive set closed_at = closed_at - interval '13 months' where id in ('${id(100)}', '${id(101)}')`);
 p = await purge();
@@ -169,7 +188,8 @@ update public.user_reports set account_deleted_at = now() - interval '13 months'
 p = await purge();
 check("a report the purge removes (128) is not archived for another 12 months",
   p.reports_removed === 1 && await n(`select count(*) n from public.report_archive where id = '${id(105)}'`) === 0, p);
-check("128's and 129's counts are still returned", ["messages_cleared", "trades_removed", "holds_removed", "deletion_records_removed"].every((k) => k in p), p);
+check("128's and 129's counts are still returned",
+  ["messages_cleared", "removed_messages_cleared", "moderation_events_removed", "trades_removed", "holds_removed", "deletion_records_removed"].every((k) => k in p), p);
 const priv = await one(`select has_function_privilege('authenticated', 'public.run_retention_purge(integer)', 'execute') as a,
                                has_function_privilege('service_role', 'public.run_retention_purge(integer)', 'execute') as s`);
 check("purge still service role only", priv.a === false && priv.s === true, priv);

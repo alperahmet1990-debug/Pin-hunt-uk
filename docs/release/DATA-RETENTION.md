@@ -29,8 +29,12 @@ of each kind per call, and returns counts only, for example:
 {"messages_cleared": 0, "removed_messages_cleared": 0, "moderation_events_removed": 0,
  "trades_removed": 0, "reports_removed": 0, "holds_removed": 0,
  "scan_records_removed": 120, "deletion_records_removed": 0,
- "closed_reports_removed": 0}
+ "closed_reports_removed": 0, "archive_failures": 0}
 ```
+
+`archive_failures` counts reports that were deleted but could not be copied
+into the archive since the last run. It should always be 0; if it is not, check
+the database logs for "report_archive: could not keep report".
 
 Only the service role can run it.
 

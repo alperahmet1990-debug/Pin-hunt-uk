@@ -40,6 +40,8 @@ export interface RetentionPurgeCounts {
   deletion_records_removed: number;
   /** 0 until migration 130 is applied. */
   closed_reports_removed: number;
+  /** Reports the archive couldn't keep since the last run (130). Should be 0. */
+  archive_failures: number;
 }
 
 export function retentionPurgeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -49,7 +51,7 @@ export function retentionPurgeEnabled(env: NodeJS.ProcessEnv = process.env): boo
 const KEYS: (keyof RetentionPurgeCounts)[] = [
   "messages_cleared", "removed_messages_cleared", "moderation_events_removed",
   "trades_removed", "reports_removed", "holds_removed",
-  "scan_records_removed", "deletion_records_removed", "closed_reports_removed",
+  "scan_records_removed", "deletion_records_removed", "closed_reports_removed", "archive_failures",
 ];
 
 /** A run longer than this is abandoned (the database finishes or rolls back on its own). */

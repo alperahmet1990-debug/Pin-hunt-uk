@@ -21,3 +21,12 @@ select (select count(*) from public.post_reports where author_id is null)    as 
 -- 4. Then, in the app on staging as an admin: dismiss a test report and check
 --    it appears here (read only):
 --    select kind, outcome, closed_at from public.report_archive order by closed_at desc limit 5;
+
+-- Clients can't change a report after it is made (no update policy on the
+-- report tables), so author_id stays as the trigger set it. Expect 0 rows.
+select tablename, policyname from pg_policies
+ where schemaname = 'public' and tablename in ('post_reports', 'comment_reports')
+   and cmd in ('UPDATE', 'ALL');
+
+-- Archive failures since the last purge (expect 0).
+select n, last_at from pinhunt_private.report_archive_failures;

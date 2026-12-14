@@ -164,6 +164,7 @@ begin
    where id in (
      select id from trades
       where counterparty_deleted_at < now() - interval '12 months'
+        and (initiator_id is null or recipient_id is null)
       limit v_batch);
   get diagnostics v_trades = row_count;
 
@@ -172,6 +173,7 @@ begin
    where id in (
      select id from user_reports
       where account_deleted_at < now() - interval '12 months'
+        and (reporter_id is null or reported_user_id is null)
       limit v_batch);
   get diagnostics v_reports = row_count;
 

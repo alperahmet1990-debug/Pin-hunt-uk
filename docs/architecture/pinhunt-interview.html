@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How PinHunt works</title>
+<meta name="claude:search" content="A short explainer of a Disney pin collecting and trading app: how its data fits together around a single catalogue pin, how pins, collections, trades and prices move through their lifecycles, the system architecture today and where it is heading, and how the app was built and reviewed. Like a product and system design overview.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#FAF6F0,#1B1B2E);--sf:light-dark(#FFFFFF,#242438);--ink:light-dark(#16424A,#EEECF6);--mut:light-dark(#5d5a70,#A7A4BE);
+--line:light-dark(#E3DBE8,#3a3a52);--peri:light-dark(#6C6FA0,#9EA0D6);--peri2:light-dark(#4C4E78,#B3B6E8);--lav:light-dark(#E9E7F3,#2B2B44);
+--plum:light-dark(#8C3A5C,#E59BBB);--plumbg:light-dark(#F5EAF0,#3a2633);--teal:light-dark(#16424A,#0f2f35);--on:#FBFAFF}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;font-weight:500;overflow-x:clip}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere;font:600 .88em ui-monospace,Menlo,monospace;background:var(--lav);padding:1px 5px;border-radius:5px}
+html{scroll-padding-top:72px}
+.w{max-width:1240px;margin:0 auto;padding:0 20px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:900;margin:0 0 14px}
+h2{font-size:clamp(26px,3.4vw,36px);line-height:1.1;font-weight:900;margin:0 0 10px}
+h3{font-size:19px;margin:0 0 4px;font-weight:800}
+p{max-width:70ch}
+.lede{font-size:18px;color:var(--mut);margin:0 0 18px}
+header{background:var(--teal);color:var(--on);padding:44px 0 34px}
+header .lede{color:#cfe0e3}
+.kpi{display:flex;flex-wrap:wrap;gap:10px 32px;margin-top:8px}
+.kpi b{display:block;font-size:34px;line-height:1;font-weight:900}
+.kpi span{font-size:14px;color:#cfe0e3}
+nav{position:relative;background:var(--sf);border-bottom:1px solid var(--line);z-index:5}
+@media(min-width:900px){nav{position:sticky;top:0}}
+nav .scroll{display:flex;gap:4px;white-space:nowrap;padding:6px 0}
+nav a{color:var(--ink);text-decoration:none;font-weight:800;font-size:15px;padding:10px 12px;border-radius:10px}
+nav a:hover,nav a:focus-visible{background:var(--lav);outline:none}
+section{padding:52px 0;border-bottom:1px solid var(--line)}
+section.alt{background:var(--sf)}
+figure{margin:18px 0 0}
+figcaption{color:var(--mut);font-size:15px;margin-top:10px;max-width:80ch}
+svg.d{width:100%;height:auto;display:block;color:var(--ink);font-family:Nunito,system-ui,sans-serif}
+.panel{background:var(--sf);border:1px solid var(--line);border-radius:20px;padding:18px}
+section.alt .panel{background:var(--bg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:16px;margin-top:22px}
+.dom h3 small{font-weight:700;color:var(--mut);font-size:14px;margin-left:6px}
+.dom .why{color:var(--mut);font-size:15px;margin:0 0 10px}
+.ent{display:grid;grid-template-columns:minmax(0,11.5em) minmax(0,1fr);gap:2px 12px;font-size:15px;padding:7px 0;border-top:1px dashed var(--line)}
+.ent code{justify-self:start;background:none;padding:0;color:var(--peri2)}
+.ent.core code{color:var(--plum)}
+.ent.old{opacity:.62}
+@media(max-width:520px){.ent{grid-template-columns:1fr}}
+.tag{display:inline-block;font-size:13px;font-weight:800;padding:2px 9px;border-radius:99px;background:var(--lav);color:var(--peri2);white-space:nowrap}
+.tag.p{background:var(--plumbg);color:var(--plum)}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 4px}
+.st{padding:7px 13px;border-radius:12px;background:var(--lav);font-weight:800;font-size:15px}
+.st.end{background:var(--plumbg);color:var(--plum)}
+.ar{color:var(--mut);font-weight:900}
+.side{font-size:14px;color:var(--mut);margin:4px 0 0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:18px;margin-top:20px}
+.rows{margin-top:20px;display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr) auto;gap:6px 16px;align-items:center;padding:14px 16px;background:var(--sf);border:1px solid var(--line);border-radius:16px}
+section.alt .row{background:var(--bg)}
+.row b{font-weight:800}.row p{margin:0;max-width:none;text-align:start;font-size:15px;color:var(--mut)}
+@media(max-width:700px){.row{grid-template-columns:1fr}.row .tag{justify-self:start}}
+.g4{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}.thing p{margin:6px 0 0;font-size:15px}
+summary{cursor:pointer;list-style:none;padding:6px 0}summary::-webkit-details-marker{display:none}summary h2::after{content:" +";color:var(--peri)}details[open] summary h2::after{content:" \2212"}summary:focus-visible{outline:2px solid var(--peri);border-radius:8px}
+.bk{margin:6px 0 4px}.bk b{color:var(--plum)}.bk span{color:var(--mut)}
+.bars{display:grid;gap:9px;margin-top:12px}.bar{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 3.6em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:16px;border-radius:8px;background:var(--peri)}.bar i.hi{background:var(--plum)}.bar em{font-style:normal;font-weight:800;text-align:end}
+.row .em{font-size:20px}
+ul.pr{padding-left:20px;margin:10px 0 0}ul.pr li{margin:6px 0;max-width:75ch}
+dl.gl{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:8px 18px;margin-top:18px}
+dl.gl dt{font-weight:800}dl.gl dd{margin:0;color:var(--mut)}
+@media(max-width:600px){dl.gl{grid-template-columns:1fr}dl.gl dd{margin-bottom:8px}}
+footer{padding:30px 0 50px;color:var(--mut);font-size:14px}
+a{color:var(--peri2)}
+</style>
+</head>
+<body>
+<header>
+<div class="w">
+<h1>PinHunt: one app for Disney pin collectors to log, value and trade pins safely</h1>
+<p class="lede">Collectors were juggling spreadsheets, Facebook groups and price guides, and trading by post with strangers. PinHunt brings collection, pricing, finding traders and safe postal trading into one place, built around a single trusted catalogue.</p>
+<div class="kpi">
+<div><b>5</b><span>months, idea to build</span></div>
+<div><b>8</b><span>core concepts</span></div>
+<div><b>503</b><span>changes shipped</span></div>
+<div><b>0</b><span>payments handled between collectors</span></div>
+</div>
+</div>
+</header>
+<nav><div class="w scroll">
+<a href="#map">How it fits together</a><a href="#life">Lifecycles</a><a href="#domains">Data detail</a><a href="#today">Architecture today</a><a href="#end">End state</a><a href="#rules">Trust rules</a><a href="#build">How I built it</a><a href="#words">Glossary</a>
+</div></nav>
+
+<section id="map"><div class="w">
+<h2>How it fits together: eight things, all pointing at one Pin</h2>
+<p class="lede">Read each arrow as a sentence: a Collector <em>holds</em> a copy, the copy <em>is a copy of</em> a Pin, a Price <em>values</em> a Pin.</p>
+<figure class="panel"><svg class="d" viewBox="0 0 1020 450" role="img" aria-label="How the data fits together: a Collector holds Collection copies of Pins, proposes Trades that swap copies, and talks in chats and posts about Pins. A Pin belongs to a Set, is valued by a Price and identified by a Photo scan.">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g stroke="currentColor" stroke-width="1.8" fill="none" opacity=".55" marker-end="url(#a1)"><path d="M210 205 L330 95"/><path d="M210 225 H330"/><path d="M210 245 L330 365"/><path d="M550 85 L630 190"/><path d="M440 185 V120"/><path d="M440 330 V265"/><path d="M550 365 L630 265"/><path d="M790 190 L850 85"/><path d="M850 225 H790"/><path d="M850 360 L790 265"/></g>
+<g text-anchor="middle"><g><rect x="40" y="185" width="170" height="80" rx="16" fill="var(--lav)"/><text x="125.0" y="223.0" font-size="17" font-weight="900" fill="currentColor">Collector</text><text x="125.0" y="243.0" font-size="12.5" font-weight="600" fill="currentColor">a PinHunt member</text></g><g><rect x="330" y="40" width="220" height="80" rx="16" fill="var(--lav)"/><text x="440.0" y="78.0" font-size="17" font-weight="900" fill="currentColor">Collection copy</text><text x="440.0" y="98.0" font-size="12.5" font-weight="600" fill="currentColor">owned · ISO · for trade</text></g><g><rect x="330" y="185" width="220" height="80" rx="16" fill="var(--lav)"/><text x="440.0" y="223.0" font-size="17" font-weight="900" fill="currentColor">Trade</text><text x="440.0" y="243.0" font-size="12.5" font-weight="600" fill="currentColor">pin-for-pin swap</text></g><g><rect x="330" y="330" width="220" height="80" rx="16" fill="var(--lav)"/><text x="440.0" y="368.0" font-size="17" font-weight="900" fill="currentColor">Chat &amp; posts</text><text x="440.0" y="388.0" font-size="12.5" font-weight="600" fill="currentColor">messages, feed, walls</text></g><g><rect x="850" y="40" width="150" height="70" rx="16" fill="var(--lav)"/><text x="925.0" y="73.0" font-size="17" font-weight="900" fill="currentColor">Set</text><text x="925.0" y="93.0" font-size="12.5" font-weight="600" fill="currentColor">e.g. a monthly series</text></g><g><rect x="850" y="190" width="150" height="70" rx="16" fill="var(--lav)"/><text x="925.0" y="223.0" font-size="17" font-weight="900" fill="currentColor">Price</text><text x="925.0" y="243.0" font-size="12.5" font-weight="600" fill="currentColor">from sold listings</text></g><g><rect x="850" y="330" width="150" height="70" rx="16" fill="var(--lav)"/><text x="925.0" y="363.0" font-size="17" font-weight="900" fill="currentColor">Photo scan</text><text x="925.0" y="383.0" font-size="12.5" font-weight="600" fill="currentColor">AI recognition</text></g><g><rect x="630" y="165" width="160" height="120" rx="22" fill="var(--plum)"/><text x="710" y="215" font-size="26" font-weight="900" fill="#fff">Pin</text><text x="710" y="238" font-size="12.5" font-weight="700" fill="#fff">one catalogue entry</text><text x="710" y="257" font-size="12.5" font-weight="700" fill="#fff">PHUK-00000001</text></g></g>
+<g font-size="13" font-weight="800" fill="var(--peri2)" text-anchor="middle"><text x="252" y="138">holds</text><text x="270" y="216">proposes</text><text x="252" y="322">talks in</text><text x="616" y="124">is a copy of</text><text x="450" y="158" text-anchor="start">swaps</text><text x="450" y="303" text-anchor="start">arranges</text><text x="604" y="330">about</text><text x="800" y="122">belongs to</text><text x="820" y="215">values</text><text x="808" y="336">identifies</text></g>
+</svg>
+<figcaption>Collectors act (hold, trade, talk); everything they act on leads back to a catalogue Pin.</figcaption>
+</figure>
+<div class="grid g4"><div class="panel thing"><h3>Pin</h3><p>One catalogue entry: name, year, edition, characters, photo. Has a permanent ID like PHUK-00000001.</p><p class="side">Lives in the trusted Master Catalogue.</p></div><div class="panel thing"><h3>Set</h3><p>A group of pins collected together, with progress such as "7 of 12 released".</p><p class="side">Sets are catalogue objects in their own right.</p></div><div class="panel thing"><h3>Collector</h3><p>A member: username, rough town, role (collector, contributor or admin).</p><p class="side">Exact location is never shown to anyone.</p></div><div class="panel thing"><h3>Collection copy</h3><p>A collector's link to a pin: how many they own, how many are for trade, or that they want it (ISO).</p><p class="side">ISO and For Trade are separate states.</p></div><div class="panel thing"><h3>Trade</h3><p>Two collectors agree to swap specific copies, post them, confirm receipt and rate each other.</p><p class="side">No money moves through PinHunt.</p></div><div class="panel thing"><h3>Chat &amp; posts</h3><p>Direct messages (often arranging a trade), the community feed and photo walls.</p><p class="side">Reports and blocks protect members.</p></div><div class="panel thing"><h3>Price</h3><p>What a pin sells for, built from eBay and other sold listings, with history kept.</p><p class="side">Members' prices are shown alongside, not mixed in.</p></div><div class="panel thing"><h3>Photo scan</h3><p>Point the camera at a pin; AI suggests which catalogue pin it is.</p><p class="side">Also used to build the catalogue from photographed boards.</p></div></div>
+</div></section>
+
+<section id="life"><div class="w">
+<h2>Three lifecycles carry most of the product</h2>
+<p class="lede">State lives in the database and changes through guarded RPCs, so the app can't skip a step.</p>
+<div class="two">
+<div class="panel"><h3>A pin enters the catalogue</h3>
+<div class="flow"><span class="st">Candidate / submission</span><span class="ar">→</span><span class="st">Evidence &amp; review</span><span class="ar">→</span><span class="st">active</span><span class="ar">→</span><span class="st end">trusted</span></div>
+<p class="side">Sources: spreadsheet import, research runs, collector submissions, board scans. Every decision is written to the append-only <code>catalogue_review_events</code>. Retired pins become <code>archived</code> and unsearchable, never deleted; owners still see the ones they hold. Only <code>verified</code> + searchable pins are public.</p></div>
+<div class="panel"><h3>A pin in a collection</h3>
+<div class="flow"><span class="st">wanted (ISO)</span><span class="ar">→</span><span class="st">owned</span><span class="ar">⇄</span><span class="st">for_trade</span><span class="ar">→</span><span class="st end">traded</span></div>
+<p class="side">One <code>user_pins</code> row per collector and pin. Per-copy inventory (migration 119) adds <code>total_owned_qty</code>, <code>for_trade_qty</code> and an <code>iso</code> flag, so "3 copies, keep 2, trade 1" and "owned + still hunting" can be stored. ISO and For Trade stay separate states.</p></div>
+<div class="panel"><h3>A trade</h3>
+<div class="flow"><span class="st">pending</span><span class="ar">→</span><span class="st">accepted</span><span class="ar">→</span><span class="st">posted</span><span class="ar">→</span><span class="st">received</span><span class="ar">→</span><span class="st end">completed + rated</span></div>
+<p class="side">Posted and received are marked by each side within <code>accepted</code>. Off-ramps: <code>rejected</code>, <code>cancelled</code>, <code>problem</code> (admin-resolved). Proposed in chat, items tied to the actual <code>user_pins</code> copies, every step posted back into the conversation. No money changes hands in PinHunt.</p></div>
+<div class="panel"><h3>A price</h3>
+<div class="flow"><span class="st">Provider listing</span><span class="ar">→</span><span class="st">Matched to pin</span><span class="ar">→</span><span class="st">Valuation</span><span class="ar">→</span><span class="st end">History snapshot</span></div>
+<p class="side">eBay and sold-data listings land in <code>market_listings</code> with region and source, are matched to a pin, rolled into <code>market_valuations</code>, and frozen into append-only <code>market_valuation_history</code>. Provider spend is capped by <code>provider_budgets</code>. The members' price is shown beside, not blended in.</p></div>
+</div>
+</div></section>
+
+<section id="domains" ><div class="w">
+<details><summary><h2>The tables behind it</h2><span class="side">For technical readers: about 85 Postgres tables grouped by area. Core tables in plum; faded rows are early tables, kept but superseded.</span></summary>
+<div class="grid" id="dg"></div></details>
+</div></section>
+
+<section id="today" class="alt"><div class="w">
+<h2>Today: a phone app, one API, one Supabase, and the outside services behind the API</h2>
+<p class="lede">The app reads and writes its own data straight to Supabase under row-level security. Anything that needs a secret key or costs money goes through the API server.</p>
+<figure class="panel">
+<svg class="d" viewBox="0 0 1000 470" role="img" aria-label="Current architecture: the Expo app talks to Supabase directly through the pin-repository library under RLS, and to the Express API for scans, prices and uploads; the API holds the service role key and calls OpenAI, Google Vision, eBay, sold-price data, Pixian, Pin and Pop, postcodes.io and Expo Push.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-weight="800" fill="currentColor" font-size="14">
+<text x="20" y="28">Clients</text><text x="290" y="28">Server</text><text x="560" y="28">Supabase (staging today)</text><text x="830" y="28">Outside services</text>
+</g>
+<g fill="var(--lav)">
+<rect x="20" y="50" width="210" height="150" rx="16"/>
+<rect x="20" y="230" width="210" height="80" rx="16"/>
+<rect x="290" y="130" width="200" height="200" rx="16"/>
+<rect x="560" y="50" width="220" height="400" rx="16"/>
+</g>
+<g fill="var(--sf)" stroke="var(--line)">
+<rect x="575" y="90" width="190" height="60" rx="10"/><rect x="575" y="162" width="190" height="96" rx="10"/><rect x="575" y="270" width="190" height="80" rx="10"/><rect x="575" y="362" width="190" height="74" rx="10"/>
+<rect x="830" y="50" width="155" height="40" rx="10"/><rect x="830" y="98" width="155" height="40" rx="10"/><rect x="830" y="146" width="155" height="40" rx="10"/><rect x="830" y="194" width="155" height="40" rx="10"/><rect x="830" y="242" width="155" height="40" rx="10"/><rect x="830" y="290" width="155" height="40" rx="10"/><rect x="830" y="338" width="155" height="40" rx="10"/><rect x="830" y="386" width="155" height="40" rx="10"/>
+</g>
+<g fill="currentColor" font-size="13" font-weight="600">
+<text x="36" y="78" font-weight="800" font-size="15">PinHunt app</text><text x="36" y="100">Expo · React Native</text><text x="36" y="120">iOS first, web + Android</text><text x="36" y="148">Contexts → hooks →</text><text x="36" y="168" font-weight="800">lib/pin-repository</text><text x="36" y="188">offline queue for collection</text>
+<text x="36" y="258" font-weight="800" font-size="15">Admin + contributor</text><text x="36" y="280">same app, gated by role</text><text x="36" y="298">and feature_flags</text>
+<text x="306" y="160" font-weight="800" font-size="15">API server</text><text x="306" y="182">Express 5 on Render</text><text x="306" y="210">scan / identify</text><text x="306" y="230">market value, price requests</text><text x="306" y="250">image + submission uploads</text><text x="306" y="270">admin review, bulk images</text><text x="306" y="290">usage caps, push outbox</text><text x="306" y="310">holds service-role key</text>
+<text x="590" y="114" font-weight="800">Auth</text><text x="590" y="134">email + password, JWT</text>
+<text x="590" y="186" font-weight="800">Postgres + RLS</text><text x="590" y="206">~85 tables, RPCs</text><text x="590" y="226">pgvector picture index</text><text x="590" y="246">append-only audit tables</text>
+<text x="590" y="294" font-weight="800">Storage</text><text x="590" y="314">catalogue (public)</text><text x="590" y="334">photos, walls (private)</text>
+<text x="590" y="386" font-weight="800">Realtime</text><text x="590" y="406">chat, trades, feed,</text><text x="590" y="424">submission updates</text>
+<text x="842" y="75">OpenAI vision</text><text x="842" y="123">Google Vision</text><text x="842" y="171">eBay Browse API</text><text x="842" y="219">Sold-price data</text><text x="842" y="267">Pixian cut-outs</text><text x="842" y="315">Pin &amp; Pop</text><text x="842" y="363">postcodes.io</text><text x="842" y="411">Expo Push</text>
+</g>
+<g stroke="currentColor" stroke-width="1.6" fill="none" opacity=".7" marker-end="url(#a2)">
+<path d="M230 90 H575"/>
+<path d="M230 120 C420 120 420 200 575 205"/>
+<path d="M230 180 H290"/>
+<path d="M490 230 H575"/>
+<path d="M490 170 C520 170 520 70 830 70"/>
+<path d="M490 300 C520 300 520 406 830 406"/>
+</g>
+<g fill="currentColor" font-size="12" font-weight="700">
+<text x="380" y="82">sign in</text>
+<text x="300" y="112">reads + writes, anon key under RLS</text>
+<text x="236" y="172">JWT</text>
+<text x="496" y="222">service role</text>
+<text x="300" y="352">keys never on the phone</text><text x="907" y="452" text-anchor="middle">called only by the API</text>
+</g>
+</svg>
+<figcaption>Two paths out of the phone: direct to Supabase for the collector's own data (enforced by RLS and guarded RPCs), and through the API for anything secret, costly or AI. Admin and contributor tools live in the same app, gated by role and the <code>feature_flags</code> table.</figcaption>
+</figure>
+</div></section>
+
+<section id="end"><div class="w">
+<h2>End state: production owns the catalogue, Pin &amp; Pop plugs in at the seam, and trading gets smarter</h2>
+<p class="lede">Assembled from the plans, ADRs and roadmap in the repo. Plum marks what changes; everything else stays as built.</p>
+<figure class="panel">
+<svg class="d" viewBox="0 0 1000 520" role="img" aria-label="End-state architecture: production Supabase holds the canonical Master Catalogue and copies it one way to staging; the app adds Apple and Google sign-in and shareable ISO and For Trade pages; the API gains a trade-matching service and a single headline price; Pin and Pop joins through the PinRepository seam and external IDs.">
+<defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-weight="800" fill="currentColor" font-size="14">
+<text x="20" y="28">Clients</text><text x="285" y="28">Server</text><text x="560" y="28">Supabase environments</text><text x="830" y="28">Outside</text>
+</g>
+<g fill="var(--lav)"><rect x="20" y="46" width="215" height="300" rx="16"/><rect x="285" y="46" width="215" height="380" rx="16"/><rect x="560" y="46" width="230" height="300" rx="16"/><rect x="560" y="390" width="230" height="110" rx="16"/></g>
+<g fill="var(--sf)" stroke="var(--line)">
+<rect x="35" y="70" width="185" height="60" rx="10"/><rect x="300" y="70" width="185" height="56" rx="10"/><rect x="300" y="250" width="185" height="56" rx="10"/><rect x="575" y="70" width="200" height="70" rx="10"/><rect x="575" y="230" width="200" height="56" rx="10"/>
+<rect x="830" y="70" width="155" height="40" rx="10"/><rect x="830" y="260" width="155" height="40" rx="10"/><rect x="830" y="310" width="155" height="40" rx="10"/>
+</g>
+<g fill="var(--plumbg)" stroke="var(--plum)" stroke-width="1.5">
+<rect x="35" y="142" width="185" height="56" rx="10"/><rect x="35" y="210" width="185" height="56" rx="10"/><rect x="35" y="278" width="185" height="56" rx="10"/>
+<rect x="300" y="138" width="185" height="100" rx="10"/><rect x="300" y="318" width="185" height="96" rx="10"/>
+<rect x="575" y="150" width="200" height="70" rx="10"/><rect x="575" y="296" width="200" height="40" rx="10"/>
+<rect x="830" y="120" width="155" height="130" rx="10"/>
+</g>
+<g fill="currentColor" font-size="13" font-weight="600">
+<text x="48" y="95" font-weight="800">PinHunt app (iOS)</text><text x="48" y="115">same repository layer</text>
+<text x="48" y="166" font-weight="800" fill="var(--plum)">Apple / Google sign-in</text><text x="48" y="186">alongside email</text>
+<text x="48" y="234" font-weight="800" fill="var(--plum)">Shareable ISO and</text><text x="48" y="254">For Trade web pages</text>
+<text x="48" y="302" font-weight="800" fill="var(--plum)">Per-copy inventory</text><text x="48" y="322">keep 2, trade 1, still ISO</text>
+<text x="313" y="94" font-weight="800">API (prod + staging)</text><text x="313" y="114">one deploy per env</text>
+<text x="313" y="162" font-weight="800" fill="var(--plum)">Trade matching</text><text x="313" y="182">Trade Circle, repeat</text><text x="313" y="200">traders, set trade values,</text><text x="313" y="218">better ISO ↔ trade match</text>
+<text x="313" y="274" font-weight="800">Scan + recognition</text><text x="313" y="294">vision + picture index</text>
+<text x="313" y="342" font-weight="800" fill="var(--plum)">One headline price</text><text x="313" y="362">sold → live (−15% offers)</text><text x="313" y="380">→ members' price beside</text><text x="313" y="398">UK first, budget-capped</text>
+<text x="588" y="94" font-weight="800">Production</text><text x="588" y="114">accounts, trades, chats</text><text x="588" y="132">Postgres · RLS · Storage</text>
+<text x="588" y="174" font-weight="800" fill="var(--plum)">Master Catalogue home</text><text x="588" y="194">approvals, board scans,</text><text x="588" y="212">bulk photos run here</text>
+<text x="588" y="254" font-weight="800">Auth · Realtime · Push</text><text x="588" y="274">unchanged</text>
+<text x="588" y="321" font-weight="800" fill="var(--plum)">Tested backups + restore</text>
+<text x="588" y="420" font-weight="800">Staging</text><text x="588" y="440">tests code, accounts, trading</text><text x="588" y="460">gets catalogue copies only</text><text x="588" y="480">never sends data back</text>
+<text x="842" y="95">eBay · sold data</text>
+<text x="842" y="144" font-weight="800" fill="var(--plum)">Pin &amp; Pop</text><text x="842" y="164">via the PinRepository</text><text x="842" y="182">seam + external IDs</text><text x="842" y="200">(pin_external_ids)</text><text x="842" y="226">links, not a copy</text>
+<text x="842" y="285">OpenAI · Vision</text><text x="842" y="335">Pixian · postcodes</text>
+</g>
+<g stroke="currentColor" stroke-width="1.6" fill="none" opacity=".7" marker-end="url(#a3)">
+<path d="M220 100 H300"/>
+<path d="M220 115 C420 140 470 140 575 105"/>
+<path d="M485 190 H575"/>
+<path d="M830 185 H775"/>
+</g>
+<g stroke="var(--plum)" stroke-width="2.4" fill="none" marker-end="url(#a3)" color="var(--plum)">
+<path d="M675 346 V390"/>
+</g>
+<g font-size="12" font-weight="800">
+<text x="684" y="372" fill="var(--plum)">catalogue copy, one way</text>
+<text x="230" y="92" fill="currentColor">JWT</text>
+</g>
+</svg>
+<figcaption>The shape barely changes; what changes is where truth lives. Production becomes the single home of the Master Catalogue, staging only ever receives copies, and external catalogues attach through IDs and the repository seam rather than as a second catalogue.</figcaption>
+</figure>
+<div class="rows" id="rm"></div>
+</div></section>
+
+<section id="rules" class="alt"><div class="w">
+<h2>Trust is built into the data layer, not the screens</h2>
+<ul class="pr">
+<li><b>Row-level security on every table.</b> The phone holds only the public anon key; Postgres decides what each signed-in collector may read or write.</li>
+<li><b>Sensitive work goes through guarded RPCs.</b> Status changes, trades, nearby search and price settings run as <code>SECURITY DEFINER</code> functions that check eligibility first (for example, nobody can "claim" an archived pin to read it).</li>
+<li><b>Location stays coarse and hidden.</b> Approximate coordinates are column-revoked from clients; "Collectors Nearby" returns distance bands, never positions.</li>
+<li><b>History can't be rewritten.</b> Catalogue review events, pin change audits and valuation history are append-only, so every catalogue fact has a trail.</li>
+<li><b>Secrets and spend live on the server.</b> The service-role key, AI keys and eBay keys never ship in the app; provider budgets and usage caps stop runaway cost.</li>
+<li><b>Safety is data.</b> Blocks, reports, suspensions, message moderation and account deletion are first-class tables with their own flows.</li>
+<li><b>No payments between collectors.</b> PinHunt records trades; it doesn't process money or escrow. Each collector buys their own postage.</li>
+</ul>
+</div></section>
+
+<section id="build" class="alt"><div class="w">
+<h2>Built in five months by one person, with AI doing the heavy lifting and every change reviewed</h2>
+<p class="lede">I decide what gets built and approve every piece of work. AI writes most of the code, then automated quality and security checks review each change before it ships.</p>
+<div class="kpi bk">
+<div><b>~270k</b><span>lines of code</span></div>
+<div><b>503</b><span>changes shipped</span></div>
+<div><b>~1,885</b><span>commits on main</span></div>
+<div><b>538</b><span>test files</span></div>
+<div><b>665</b><span>issues, 531 closed</span></div>
+</div>
+<div class="two">
+<div class="panel"><h3>Where the code lives</h3><p class="side">Raw lines including tests and comments.</p><div class="bars" id="loc"></div></div>
+<div class="panel"><h3>Pull requests merged per month</h3><p class="side">Before October, most work went straight to main.</p><div class="bars" id="prm"></div></div>
+</div>
+<h3 style="margin-top:28px">The roles behind every change</h3>
+<div class="rows" id="team"></div>
+<ul class="pr">
+<li><b>I hold the gates.</b> AI can propose work, but nothing starts until I approve it, and it can't approve its own work or go beyond the level of freedom I set for each task.</li>
+<li><b>Every change is checked twice:</b> quality on all of them, security on any that touch personal data, sign-in or privacy. Higher-risk changes need my sign-off before they go live.</li>
+<li><b>The same principle as a good product team:</b> AI suggests and builds; a person decides what ships.</li>
+</ul>
+<p class="side">Counts from the repository and GitHub on 14 Dec 2026. A change sent back can pass on a later try, so the two review counts overlap.</p>
+</div></section>
+
+<section id="words"><div class="w">
+<h2>Words to use when explaining it</h2>
+<dl class="gl" id="gl"></dl>
+</div></section>
+<footer><div class="w">Built from PinHunt's own code, database and design documents, as of 14 Dec 2026. Future items are plans, not shipped features.</div></footer>
+
+<script>
+{
+const D=[
+{n:'Master Catalogue',w:'The single source of truth for what a pin is.',e:[
+['pins','One pin: title, year, edition, park, images. UUID inside, PHUK-ID outside.',1],
+['pin_sets','A set as a catalogue object, with "X of Y released".',1],
+['pin_set_memberships','Which pins belong to which set.'],
+['characters · pin_characters','Normalised characters, many per pin.'],
+['categories · pin_categories','Normalised categories, many per pin.'],
+['pin_images','Official and contributed photos, with source and credit.'],
+['pin_external_ids','IDs in other catalogues (Pin & Pop and others).'],
+['catalogue_sources · pin_sources','Where a fact came from, and the rights to use it.'],
+['pin_reference_images','Early image table, superseded by pin_images.',0,1]]},
+{n:'Catalogue supply chain',w:'How pins get in, get checked and get corrected.',e:[
+['catalogue_research_runs','A research pass over an outside source.'],
+['catalogue_candidates','A possible new pin or correction, awaiting review.',1],
+['catalogue_evidence','Links and notes backing a candidate.'],
+['catalogue_review_events','Append-only log of every review decision.',1],
+['pin_submissions','A collector-submitted pin or photo.'],
+['import_batches · pin_import_field_history','Spreadsheet imports and per-field changes.'],
+['pin_ebay_validations · pin_change_audit','eBay-backed suggestions and the audit of applied fixes.'],
+['bulk_image_batches · bulk_image_items','Admin bulk photo matching, with licence basis.'],
+['authorised_sellers · seller_items · seller_photos','Photos from sellers who agreed to share them.']]},
+{n:'Collector & access',w:'Who someone is, what they may do, and how they stay safe.',e:[
+['profiles','Username, visibility, town, coarse location, roles.',1],
+['feature_flags','Which audience (admin, contributor, public) sees a feature.'],
+['access_changes','Audit of role grants.'],
+['user_blocks · user_reports · user_suspensions','Safety controls.'],
+['account_deletions','Tracked, holdable account removal.'],
+['push_tokens · push_outbox','Device tokens and queued notifications.'],
+['client_requirements','Minimum app version the API accepts.']]},
+{n:'Collection',w:'What each collector has, wants and will trade.',e:[
+['user_pins','One collector + one pin: status, quantities, ISO, notes.',1],
+['user_pin_images','The collector\'s own photos of their copy.'],
+['user_boards','Custom boards that group pins the collector\'s way.'],
+['collection_places · user_pin_locations','Where a copy is kept (lanyard, board, box).'],
+['collector_pin_prices · collector_price_settings','The collector\'s own asking prices and sharing choice.'],
+['user_tracked_sets','Manual set tracking; sets now derive automatically.',0,1],
+['user_collection · user_pin_photos','Early collection tables, superseded by user_pins.',0,1]]},
+{n:'Trading',w:'Pin-for-pin swaps between collectors.',e:[
+['trades','Who, with whom, status, posted and received dates.',1],
+['trade_items','Which copies each side gives, tied to user_pins.',1],
+['trade_ratings','Each side rates the other after completion.'],
+['external_sale_listings','A collector\'s own outside sale links.'],
+['trade_messages','Early trade chat, now inside conversations.',0,1]]},
+{n:'Community & messaging',w:'Talking about pins, and arranging trades.',e:[
+['community_posts · post_comments','Feed posts (pickups, news) and replies.',1],
+['conversations · conversation_messages','DMs, optionally about a post, pin or trade.',1],
+['post_reports · comment_reports · message_moderation_events','Reporting and moderation.'],
+['wall_photos','Instagram-style photos of a collector\'s boards.'],
+['wall_photo_likes · wall_photo_comments · wall_reports','Reactions and reports on wall photos.'],
+['events','Pin trading events and meet-ups.']]},
+{n:'Market value',w:'What a pin is worth, with sources shown.',e:[
+['market_sources','Each provider and how far it is trusted.'],
+['market_listings','Sold and live listings, matched to pins, with region.',1],
+['market_valuations','The current value per pin and market.',1],
+['market_valuation_history','Append-only snapshots of past values.'],
+['market_price_requests','Collector "get a price" requests, capped and cached.'],
+['provider_usage · provider_budgets','Paid-API spend and monthly limits.'],
+['pin_market_estimates · ebay_listing_snapshots · price_history','Valuation v1 tables, being replaced.',0,1]]},
+{n:'AI scan & recognition',w:'From a photo to a catalogue pin.',e:[
+['pin_picture_index','Image embeddings (pgvector, 256 numbers) for look-alike search.',1],
+['scan_attempts','Scans and their outcomes, to improve matching.'],
+['board_scans · board_scan_items','A whole board photographed and split into pins.'],
+['contributor_ai_usage · bulk_ai_usage','AI calls per person and batch, for caps.']]}
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.getElementById('dg').innerHTML=D.map(d=>`<div class="panel dom"><h3>${esc(d.n)}<small>${d.e.length} groups</small></h3><p class="why">${esc(d.w)}</p>${d.e.map(([t,x,c,o])=>`<div class="ent${c?' core':''}${o?' old':''}"><code>${esc(t)}</code><span>${esc(x)}</span></div>`).join('')}</div>`).join('');
+
+const R=[
+['Production as the catalogue home','Catalogue work moves to production; staging receives one-way copies. Board scans and bulk photos re-keyed by PHUK-ID.','Proposal'],
+['Per-copy inventory','Split quantities on user_pins (expand migration written); readers switch next.','In rollout'],
+['One headline price','Sold → live listings → members\' price beside; valuation v2 tables already exist.','Designed'],
+['Pin & Pop integration','Through the PinRepository seam and pin_external_ids; sync route and pilot exist.','Exploring'],
+['Shareable ISO / For Trade pages','Shared list pages exist (migrations 103–104); public web pages next.','Part built'],
+['Trade Circle, set trade values, better matching','Repeat trusted traders, collector-set values, ISO ↔ For Trade matching.','Roadmap'],
+['Trade-only shipping','Each collector buys their own postage. No payments or escrow.','Roadmap'],
+['Apple / Google sign-in','Email and password only today.','Not started']];
+const hot={'In rollout':1,'Part built':1};
+document.getElementById('rm').innerHTML=R.map(([a,b,s])=>`<div class="row"><b>${esc(a)}</b><p>${esc(b)}</p><span class="tag${hot[s]?' p':''}">${esc(s)}</span></div>`).join('');
+
+const G=[
+['Pin','One catalogue entry, the thing everything else points at.'],
+['PinHunt ID','The public code (PHUK-00000001) that never changes, unlike internal UUIDs.'],
+['Master Catalogue','The trusted, reviewed list of pins; the only place catalogue facts should live.'],
+['Set','A first-class group of pins (e.g. a monthly series) with its own progress count.'],
+['ISO','"In search of": a pin a collector wants. Separate from For Trade.'],
+['For Trade','Copies a collector is willing to swap.'],
+['Board','A collector\'s own grouping of pins, like a physical pin board.'],
+['RLS','Row-level security: Postgres rules deciding who sees each row.'],
+['RPC','A database function the app calls, which checks rules before changing data.'],
+['Repository seam','The PinRepository interface; swap or add data sources without touching screens.'],
+['Picture index','Image fingerprints that let a scan find look-alike pins.'],
+['Valuation','A pin\'s value for a market, built from matched listings, with history.']];
+document.getElementById('gl').innerHTML=G.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
+const LOC=[['iOS app',123],['API server',92],['Database (SQL)',36],['Docs & research',22],['Design sandbox',14],['Shared libraries',13],['Scripts',6]];
+const PRM=[['Aug',4],['Sep',0],['Oct',181],['Nov',163],['Dec (to 14th)',155]];
+const bars=(id,a,u,hi)=>{const m=Math.max(...a.map(x=>x[1]));document.getElementById(id).innerHTML=a.map(([n,v],i)=>`<div class="bar"><span>${esc(n)}</span><i class="${i===hi?'hi':''}" style="width:${Math.max(v/m*100,1)}%"></i><em>${v}${u}</em></div>`).join('')};
+bars('loc',LOC,'k',0);bars('prm',PRM,'',4);
+const T=[['Planner','Ranks the approved work and hands it out. Plain automation, no AI.','Runs hourly'],
+['App developer (AI)','Builds iOS screens, with screenshots for review.','184 app tasks'],
+['Backend developer (AI)','Builds the server, shared code and database changes.','63 backend tasks'],
+['Quality reviewer (AI)','Checks each change against what was asked and runs the tests.','325 passed · 139 sent back'],
+['Security reviewer (AI)','Checks privacy, sign-in, personal data and cost risks.','270 reviewed · 242 passed'],
+['Me','Sets priorities, approves work, signs off risky changes, runs infrastructure.','Every decision']];
+document.getElementById('team').innerHTML=T.map(([n,d,s])=>`<div class="row"><b>${esc(n)}</b><p>${esc(d)}</p><span class="tag p">${esc(s)}</span></div>`).join('');
+}
+</script>
+</body>
+</html>

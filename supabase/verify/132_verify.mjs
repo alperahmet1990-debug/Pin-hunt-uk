@@ -308,6 +308,22 @@ await db.exec(`update public.user_reports set account_deleted_at = now() - inter
 await db.exec(`delete from public.user_reports where id = '${id(704)}'`);
 check("only the reporter gone, 13 months ago: removed without a copy (128's 12 months from deletion)", !(await archived(id(704))));
 
+// A report whose reported collector is gone always has its clock, so the
+// archive never falls back to "12 months from closing" for one (128's
+// constraint and clock trigger; 132 relies on them).
+let noClock = false;
+try { await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(705)}', '${KAI}', null, 'spam')`); }
+catch (e) { noClock = /parties_present/.test(e.message); }
+check("a report about a gone collector can't exist without its clock", noClock);
+await db.exec(`insert into public.user_reports (id, reporter_id, reported_user_id, reason) values ('${id(706)}', '${KAI}', '${KAI}', 'spam')`);
+await db.exec(`update public.user_reports set reported_user_id = null where id = '${id(706)}'`);
+check("removing the reported collector starts the clock",
+  (await one(`select account_deleted_at is not null as c from public.user_reports where id = '${id(706)}'`)).c === true);
+let cleared = false;
+try { await db.exec(`update public.user_reports set account_deleted_at = null where id = '${id(706)}'`); }
+catch (e) { cleared = /parties_present/.test(e.message); }
+check("the clock can't be cleared while the reported collector is gone", cleared);
+
 // The account-deletion cascade: a deleted reporter's post report.
 const a711 = await archived(id(711));
 check("deleting a reporter's account archives their post report as reporter_deleted, with no ids of theirs",

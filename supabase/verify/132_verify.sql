@@ -23,6 +23,9 @@ select p.proname, pg_get_functiondef(p.oid) like '%is_client_request()%' as uses
        ('public','prepare_account_deletion'), ('public','run_retention_purge'))
  order by 1;                                                                                   -- 7 rows, all true
 
--- 5. The purge still runs every step (service role in the editor). Optional:
+-- 5. The archive uses the deletion clock only when a collector is gone.
+select pg_get_functiondef('pinhunt_private.archive_report()'::regprocedure) like '%v_closed_at%' as archive_132;  -- true
+
+-- 6. The purge still runs every step (service role in the editor). Optional:
 --    it deletes whatever is past its retention date, as the daily job would.
 -- select public.run_retention_purge();

@@ -227,6 +227,7 @@ declare
   v_batch    integer := least(greatest(coalesce(p_batch, 5000), 1), 50000);
   v_messages integer;
   v_trades   integer;
+  v_pending  integer;
   v_reports  integer;
   v_holds    integer;
   v_removed  integer;
@@ -280,6 +281,23 @@ begin
       limit v_batch);
   get diagnostics v_events = row_count;
 
+  -- A waiting proposal whose collector's account went mid-deletion (made
+  -- after prepare_account_deletion): removed at once, like every other
+  -- waiting proposal. Counted with trades_removed.
+  delete from trades
+   where id in (
+     select id from trades
+      where status = 'pending' and (initiator_id is null or recipient_id is null)
+      limit v_batch);
+  get diagnostics v_pending = row_count;
+  -- Trade messages on kept trades (only made mid-deletion; prepare removes
+  -- the rest).
+  delete from trade_messages
+   where id in (
+     select tm.id from trade_messages tm join trades t on t.id = tm.trade_id
+      where t.initiator_id is null or t.recipient_id is null
+      limit v_batch);
+
   -- Minimal trade records, 12 months on.
   delete from trades
    where id in (
@@ -288,6 +306,7 @@ begin
         and (initiator_id is null or recipient_id is null)
       limit v_batch);
   get diagnostics v_trades = row_count;
+  v_trades := v_trades + v_pending;
 
   -- Reports involving a deleted account, 12 months on.
   delete from user_reports
@@ -331,10 +350,9 @@ begin
   get diagnostics v_closed = row_count;
 
   -- Reports the archive couldn't keep since the last run (130).
-  update pinhunt_private.report_archive_failures f set n = 0
-    from (select n from pinhunt_private.report_archive_failures where id for update) old
-   where f.id
-  returning old.n into v_failures;
+  -- Read and reset under a row lock, so a failure counted in between isn't lost.
+  select n into v_failures from pinhunt_private.report_archive_failures where id = true for update;
+  update pinhunt_private.report_archive_failures set n = 0 where id = true;
 
   return jsonb_build_object(
     'messages_cleared', v_messages,

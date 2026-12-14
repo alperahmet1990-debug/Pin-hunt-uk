@@ -4,7 +4,7 @@
 <meta name="claude:search" content="A one-page walkthrough of a Disney pin collecting and trading app for talking someone through it: real app screens for identifying, valuing, collecting and trading pins, with lines to say at each step, the key numbers, simple diagrams of how it works and how it is built with AI under human approval, detailed architecture for deeper questions, and short answers to likely questions. Like a pitch handout or demo script.">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#FAF6F0,#1B1B2E);--ink:light-dark(#16424A,#EEECF6);--mut:light-dark(#5d5a70,#A7A4BE);--line:light-dark(#E3DBE8,#3a3a52);--plum:light-dark(#8C3A5C,#E59BBB);--sf:light-dark(#fff,#242438);--lav:light-dark(#E9E7F3,#2B2B44);--teal:#16424A}
+:root{color-scheme:light dark;--bg:light-dark(#FAF6F0,#1B1B2E);--ink:light-dark(#16424A,#EEECF6);--mut:light-dark(#5d5a70,#A7A4BE);--line:light-dark(#E3DBE8,#3a3a52);--plum:light-dark(#8C3A5C,#E59BBB);--sf:light-dark(#fff,#242438);--lav:light-dark(#E9E7F3,#2B2B44);--teal:#16424A;--peri:light-dark(#6C6FA0,#9EA0D6);--peri2:light-dark(#4C4E78,#B3B6E8);--plumbg:light-dark(#F5EAF0,#3a2633)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Nunito,system-ui,sans-serif;font-weight:600;overflow-x:clip}
@@ -36,7 +36,7 @@ figcaption{margin-top:10px;max-width:75ch}figcaption b{color:var(--plum)}
 .qa{display:grid;gap:10px;margin-top:16px}
 .qa div{background:var(--sf);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
 .qa b{display:block;margin-bottom:2px}
-h3.sub{font-size:24px;font-weight:900;margin:34px 0 0}
+h3.sub{font-size:24px;font-weight:900;margin:34px 0 0}h3.sub small.lead,p.lead{display:block;font-size:17px;color:var(--mut);font-weight:700;margin:6px 0 0;max-width:80ch}
 ol.flow{list-style:none;padding:0;margin:20px 0 0;display:grid;gap:12px;counter-reset:f}
 ol.flow li{counter-increment:f;display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
 ol.flow li::before{content:counter(f);grid-column:1;grid-row:1;font-size:28px;font-weight:900;color:var(--plum);line-height:1}
@@ -62,6 +62,9 @@ nav a.on{background:var(--lav)}
 .stop.core{background:var(--plum);color:#fff}.stop.opt{background:var(--lav);color:var(--mut)}
 .panel.ex{margin-top:14px}.exg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
 .exk{display:flex;flex-wrap:wrap;gap:10px 34px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.exk b{display:block;font-size:30px;line-height:1;font-weight:900;color:var(--plum)}.exk span{font-size:14px;color:var(--mut)}
+svg.d{width:100%;height:auto;display:block;color:var(--ink);font-family:Nunito,system-ui,sans-serif}
+figure.panel{padding:14px}
+.api{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin-top:16px}.api ul{margin:6px 0 0;padding-left:0;list-style:none}.api li{margin:6px 0}.api li code{white-space:nowrap}.api li span{display:block;color:var(--mut);font-size:15px}
 footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 </style></head><body>
 <header><div class="w">
@@ -69,15 +72,14 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <p>Collectors ran the hobby across spreadsheets, Facebook groups and price guides, and posted pins to strangers. I built one app for all of it as a side project, with Claude agents doing the building and me making the decisions.</p>
 <div class="kpi"><div><b>5</b><span>months to build</span></div><div><b>Live</b><span>on TestFlight, production data</span></div><div><b>~270k</b><span>lines of code</span></div><div><b>503</b><span>changes shipped</span></div><div><b>~9</b><span>changes a day, last 30 days</span></div><div><b>93%</b><span>of changes built by Claude agents</span></div><div><b>538</b><span>automated test files</span></div><div><b>111</b><span>app screen files</span></div><div><b>~85</b><span>database tables</span></div><div><b>0</b><span>payments between collectors</span></div></div>
 </div></header>
-<nav><div class="w r"><a href="#open">The problem</a><a href="#walk">The app</a><a href="#build">How I build it</a><a href="#example">A real problem</a><a href="#next">Where next</a><a href="#qa">Quick answers</a><a href="#deep">Going deeper</a></div></nav>
+<nav><div class="w r"><a href="#app">One app for the whole hobby</a><a href="#build">How I built it</a><a href="#tech">Technical architecture</a></div></nav>
 <main class="w">
 
-<ol class="ros"><li><a href="#open"><b>1 · The problem</b><span>30 sec</span></a></li><li><a href="#walk"><b>2 · The app</b><span>3 min, 3 stops</span></a></li><li><a href="#build"><b>3 · How I build it</b><span>4 min, the core</span></a></li><li><a href="#example"><b>4 · A real problem solved</b><span>2 min</span></a></li><li><a href="#next"><b>5 · Where next + Amex</b><span>1 min</span></a></li></ol>
-<h2 id="open">The problem<small>About 30 seconds. Set up the problem and the twist: a side project built by agents.</small></h2>
-<figure><img class="wide" src="pinhunt-0-one-app.png" alt="Five real iOS screens: identify a pin by scanning it, see prices from real sales, track a set, find a two-way trade match, and agree a trade in chat."><figcaption><b>One app for the whole hobby.</b> Real iOS screens, December 2026. Pins and photos are from the catalogue; collectors, messages and prices are example data.</figcaption>
+<h2 id="app">One app for the whole hobby<small>Identify, value, collect and trade safely. Screens are from the iOS app; collectors, messages and prices are example data.</small></h2>
+<figure><img class="wide" src="pinhunt-0-one-app.png" alt="Five real iOS screens: identify a pin by scanning it, see prices from real sales, track a set, find a two-way trade match, and agree a trade in chat."><figcaption><b>The whole hobby in one place.</b> Real iOS screens, December 2026. Pins and photos are from the catalogue; collectors, messages and prices are example data.</figcaption>
 <div class="say"><p><q>Disney pin collectors in the UK run their hobby across spreadsheets, Facebook groups and price guides, and trading means posting pins to strangers. PinHunt puts it in one place: identify a pin, know what it's worth, track your collection, and trade safely. The twist is how it's built: it's a side project, and Claude agents do most of the building while I make the decisions. I'll show you the app quickly, then how the agents work.</q></p></div></figure>
 
-<h2 id="walk">The app<small>Three core stops: identify, value, trade safely. The rest only if he wants more. Screens are from the iOS app; collectors, messages and prices are example data.</small></h2>
+<h3 class="sub">Walk through it<small class="lead">Three core stops: identify, value, trade safely. The rest if there is time.</small></h3>
 
 <div class="step"><div class="ph two"><img src="screens/ios/05-scan-match.jpg" alt="Find a Pin: the collector's photo beside the catalogue match, asking Is this your pin?"><img src="screens/ios/06-scan-manage.jpg" alt="After a match: mark it Owned, ISO or For Trade, set copies and your own price."></div>
 <div><span class="n">1</span><h3>Identify it</h3><span class="stop core">Core stop</span><dl>
@@ -119,7 +121,7 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 <dd class="amex" style="grid-column:1/-1">Amex link: a passionate community that values access and experiences, like Amex events.</dd>
 </dl></div></div>
 
-<h2 id="build">How I build it<small>The most important part. PinHunt is a side project, so Claude agents do the work and I hold the gates.</small></h2>
+<h2 id="build">How I built it<small>The most important part. PinHunt is a side project, so Claude agents do the work and I hold the gates.</small></h2>
 <div class="say"><p><b>The 20-second version</b></p><p><q>PinHunt is a side project on top of a full-time job, so I built it to run without me. Claude agents propose work, build it and review it in GitHub around the clock. I spend my time on the decisions: what gets built, and signing off anything risky. That's about nine changes a day, each tested and reviewed.</q></p></div>
 
 <figure><img class="wide" src="pinhunt-9-how-the-agents-work-together.png" alt="One ticket, idea to live, in three lanes. Me: approve, sign off medium and high risk, release. GitHub: ticket, queue, pull request, merge gate, live. Claude: propose, build with Claude Code every hour, review for quality and security on every commit; failures go back to build, and after 3 tries come to me. About 9 changes merged a day, 39 minutes median from pull request to merge, developer agent runs every hour, 57% of tickets proposed by agents."><figcaption><b>Walk it left to right.</b> Plum is me, lavender is Claude, white is GitHub. I only appear three times: approve, sign off if risky, release.</figcaption></figure>
@@ -177,7 +179,7 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 </ol>
 </details>
 
-<h2 id="example">A real problem, solved with agents<small>Two minutes. The photo gap: my calls, the agents' build, the numbers.</small></h2>
+<h3 class="sub">A real problem, solved with agents</h3>
 <div class="panel ex">
 <div class="exg">
 <div><h4>The problem</h4><p class="where">Our catalogue of 118,000+ pins is licensed from Pin &amp; Pop, but its images can't be shown in the app. When we switched to it, fewer than 3% of pins had a photo we could use. A pin app without pictures doesn't work.</p></div>
@@ -190,35 +192,96 @@ footer{color:var(--mut);font-size:14px;padding:40px 0 60px}
 
 
 
-<h2 id="next">Where it's going, and the close<small>One minute: what's next for the product, then land the Amex link.</small></h2>
-<figure><img class="wide" src="pinhunt-5-where-its-going.png" alt="Now live on TestFlight with 118,000+ pins licensed from Pin and Pop, then App Store launch, then a richer catalogue with photos from sellers and collectors and one price per pin, then smarter trading. Never taking payments between collectors."><figcaption><b>TestFlight today, on a licensed 118,000+ pin catalogue; App Store, richer catalogue and smarter trading next.</b> The catalogue comes from Pin &amp; Pop and refreshes daily; the gap is photos, which authorised sellers and collectors supply.</figcaption></figure>
-<div class="say"><p><q>This is the operating model I'd want for AI at Amex: clear roles, people at the decision points, and controls the system enforces rather than trusts. The skill isn't writing code any more; it's judgement about what to build and where a person must decide.</q></p>
-<p class="amex">Amex link: George gave AI tools to all 1,400 staff at Justworks. This shows how to do that with control, which matters in a regulated business.</p></div>
+<h2 id="tech">Technical architecture<small>For when the conversation turns technical: the data ontology, then the system and its APIs.</small></h2>
 
+<h3 class="sub">Data ontology: everything points at one Pin</h3>
+<p class="lead">Read each arrow as a sentence: a Collector <em>holds</em> a copy, the copy <em>is a copy of</em> a Pin, a Price <em>values</em> a Pin.</p>
+<figure class="panel"><svg class="d" viewBox="0 0 1020 450" role="img" aria-label="Simple ontology: a Collector holds Collection copies of Pins, proposes Trades that swap copies, and talks in chats and posts about Pins. A Pin belongs to a Set, is valued by a Price and identified by a Photo scan.">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g stroke="currentColor" stroke-width="1.8" fill="none" opacity=".55" marker-end="url(#a1)"><path d="M210 205 L330 95"/><path d="M210 225 H330"/><path d="M210 245 L330 365"/><path d="M550 85 L630 190"/><path d="M440 185 V120"/><path d="M440 330 V265"/><path d="M550 365 L630 265"/><path d="M790 190 L850 85"/><path d="M850 225 H790"/><path d="M850 360 L790 265"/></g>
+<g text-anchor="middle"><g><rect x="40" y="185" width="170" height="80" rx="16" fill="var(--lav)"/><text x="125.0" y="223.0" font-size="17" font-weight="900" fill="currentColor">Collector</text><text x="125.0" y="243.0" font-size="12.5" font-weight="600" fill="currentColor">a PinHunt member</text></g><g><rect x="330" y="40" width="220" height="80" rx="16" fill="var(--lav)"/><text x="440.0" y="78.0" font-size="17" font-weight="900" fill="currentColor">Collection copy</text><text x="440.0" y="98.0" font-size="12.5" font-weight="600" fill="currentColor">owned · ISO · for trade</text></g><g><rect x="330" y="185" width="220" height="80" rx="16" fill="var(--lav)"/><text x="440.0" y="223.0" font-size="17" font-weight="900" fill="currentColor">Trade</text><text x="440.0" y="243.0" font-size="12.5" font-weight="600" fill="currentColor">pin-for-pin swap</text></g><g><rect x="330" y="330" width="220" height="80" rx="16" fill="var(--lav)"/><text x="440.0" y="368.0" font-size="17" font-weight="900" fill="currentColor">Chat &amp; posts</text><text x="440.0" y="388.0" font-size="12.5" font-weight="600" fill="currentColor">messages, feed, walls</text></g><g><rect x="850" y="40" width="150" height="70" rx="16" fill="var(--lav)"/><text x="925.0" y="73.0" font-size="17" font-weight="900" fill="currentColor">Set</text><text x="925.0" y="93.0" font-size="12.5" font-weight="600" fill="currentColor">e.g. a monthly series</text></g><g><rect x="850" y="190" width="150" height="70" rx="16" fill="var(--lav)"/><text x="925.0" y="223.0" font-size="17" font-weight="900" fill="currentColor">Price</text><text x="925.0" y="243.0" font-size="12.5" font-weight="600" fill="currentColor">from sold listings</text></g><g><rect x="850" y="330" width="150" height="70" rx="16" fill="var(--lav)"/><text x="925.0" y="363.0" font-size="17" font-weight="900" fill="currentColor">Photo scan</text><text x="925.0" y="383.0" font-size="12.5" font-weight="600" fill="currentColor">AI recognition</text></g><g><rect x="630" y="165" width="160" height="120" rx="22" fill="var(--plum)"/><text x="710" y="215" font-size="26" font-weight="900" fill="#fff">Pin</text><text x="710" y="238" font-size="12.5" font-weight="700" fill="#fff">one catalogue entry</text><text x="710" y="257" font-size="12.5" font-weight="700" fill="#fff">PHUK-00000001</text></g></g>
+<g font-size="13" font-weight="800" fill="var(--peri2)" text-anchor="middle"><text x="252" y="138">holds</text><text x="270" y="216">proposes</text><text x="252" y="322">talks in</text><text x="616" y="124">is a copy of</text><text x="450" y="158" text-anchor="start">swaps</text><text x="450" y="303" text-anchor="start">arranges</text><text x="604" y="330">about</text><text x="800" y="122">belongs to</text><text x="820" y="215">values</text><text x="808" y="336">identifies</text></g>
+</svg></figure>
+<div class="say"><p><q>A trusted catalogue sits at the centre, so every feature agrees on what a pin is. Pins have a permanent public ID and are archived, never deleted, so links and trades never break. Collecting and trading states are kept separate: owned, want (ISO) and for trade.</q></p></div>
+<figure><img class="wide" src="pinhunt-7-data-model-detail.png" alt="Detailed data model: Pin at the centre with public ID and status, linked to collector, collection copy, trade, set, price, scan, chat and the catalogue pipeline."><figcaption><b>The data model in detail:</b> about 85 Postgres tables, 133 hand-written migrations.</figcaption></figure>
 
-<h2 id="qa">Quick answers</h2>
-<div class="qa">
-<div><b>Is it live?</b>Yes, on TestFlight, running on its own production API and database, with a separate staging copy for testing.</div>
-<div><b>How do you stop AI-written code going wrong?</b>Every change runs automated tests, then an AI quality review against the ticket, then a security review if it touches personal data or sign-in. Reviews sent 139 changes back. Agents can't approve their own work, and risky changes need me.</div>
-<div><b>How do you protect people's data?</b>The database enforces access row by row, so the app can't show someone else's data even if it tried. Exact locations are never shown; secret keys never reach the phone.</div>
-<div><b>Why no payments?</b>A deliberate choice: trades are pin for pin and each person buys their own postage. It keeps the product simple and avoids holding anyone's money.</div>
+<h3 class="sub">Architecture: app, API server, Supabase</h3>
+<p class="lead">The app reads and writes a member's own data straight to Supabase, where row-level security decides what each person can see. Anything that needs a secret key or costs money goes through the API server.</p>
+<figure class="panel"><svg class="d" viewBox="0 0 1000 470" role="img" aria-label="Current architecture: the Expo app talks to Supabase directly through the pin-repository library under RLS, and to the Express API for scans, prices and uploads; the API holds the service role key and calls OpenAI, Google Vision, eBay, sold-price data, Pixian, Pin and Pop, postcodes.io and Expo Push.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-weight="800" fill="currentColor" font-size="14">
+<text x="20" y="28">Clients</text><text x="290" y="28">Server</text><text x="560" y="28">Supabase (production)</text><text x="830" y="28">Outside services</text>
+</g>
+<g fill="var(--lav)">
+<rect x="20" y="50" width="210" height="150" rx="16"/>
+<rect x="20" y="230" width="210" height="80" rx="16"/>
+<rect x="290" y="130" width="200" height="200" rx="16"/>
+<rect x="560" y="50" width="220" height="400" rx="16"/>
+</g>
+<g fill="var(--sf)" stroke="var(--line)">
+<rect x="575" y="90" width="190" height="60" rx="10"/><rect x="575" y="162" width="190" height="96" rx="10"/><rect x="575" y="270" width="190" height="80" rx="10"/><rect x="575" y="362" width="190" height="74" rx="10"/>
+<rect x="830" y="50" width="155" height="40" rx="10"/><rect x="830" y="98" width="155" height="40" rx="10"/><rect x="830" y="146" width="155" height="40" rx="10"/><rect x="830" y="194" width="155" height="40" rx="10"/><rect x="830" y="242" width="155" height="40" rx="10"/><rect x="830" y="290" width="155" height="40" rx="10"/><rect x="830" y="338" width="155" height="40" rx="10"/><rect x="830" y="386" width="155" height="40" rx="10"/>
+</g>
+<g fill="currentColor" font-size="13" font-weight="600">
+<text x="36" y="78" font-weight="800" font-size="15">PinHunt app</text><text x="36" y="100">iOS, live on TestFlight</text><text x="36" y="120">Expo · React Native</text><text x="36" y="148">Contexts → hooks →</text><text x="36" y="168" font-weight="800">lib/pin-repository</text><text x="36" y="188">offline queue for collection</text>
+<text x="36" y="258" font-weight="800" font-size="15">Admin + contributor</text><text x="36" y="280">same app, gated by role</text><text x="36" y="298">and feature_flags</text>
+<text x="306" y="160" font-weight="800" font-size="15">API server</text><text x="306" y="182">Express 5 on Render</text><text x="306" y="210">scan / identify</text><text x="306" y="230">market value, price requests</text><text x="306" y="250">image + submission uploads</text><text x="306" y="270">admin review, bulk images</text><text x="306" y="290">usage caps, push outbox</text><text x="306" y="310">holds service-role key</text>
+<text x="590" y="114" font-weight="800">Auth</text><text x="590" y="134">email + password, JWT</text>
+<text x="590" y="186" font-weight="800">Postgres + RLS</text><text x="590" y="206">~85 tables, RPCs</text><text x="590" y="226">pgvector picture index</text><text x="590" y="246">append-only audit tables</text>
+<text x="590" y="294" font-weight="800">Storage</text><text x="590" y="314">catalogue (public)</text><text x="590" y="334">photos, walls (private)</text>
+<text x="590" y="386" font-weight="800">Realtime</text><text x="590" y="406">chat, trades, feed,</text><text x="590" y="424">submission updates</text>
+<text x="842" y="75">OpenAI vision</text><text x="842" y="123">Google Vision</text><text x="842" y="171">eBay Browse API</text><text x="842" y="219">Sold-price data</text><text x="842" y="267">Pixian cut-outs</text><text x="842" y="315">Pin &amp; Pop</text><text x="842" y="363">postcodes.io</text><text x="842" y="411">Expo Push</text>
+</g>
+<rect x="20" y="350" width="470" height="100" rx="16" fill="none" stroke="currentColor" stroke-dasharray="6 5" opacity=".6"/><g fill="currentColor" font-size="13" font-weight="600"><text x="36" y="378" font-weight="800" font-size="15">Staging: a full second copy</text><text x="36" y="400">its own API and Supabase, same shape, separate data</text><text x="36" y="420">used by development builds, the contributor website</text><text x="36" y="440">preview and test runs; every change lands here first</text></g>
+<g stroke="currentColor" stroke-width="1.6" fill="none" opacity=".7" marker-end="url(#a2)">
+<path d="M230 90 H575"/>
+<path d="M230 120 C420 120 420 200 575 205"/>
+<path d="M230 180 H290"/>
+<path d="M490 230 H575"/>
+<path d="M490 170 C520 170 520 70 830 70"/>
+<path d="M490 300 C520 300 520 406 830 406"/>
+</g>
+<g fill="currentColor" font-size="12" font-weight="700">
+<text x="380" y="82">sign in</text>
+<text x="300" y="112">reads + writes, anon key under RLS</text>
+<text x="236" y="172">JWT</text>
+<text x="496" y="222">service role</text>
+<text x="300" y="344">keys never on the phone</text><text x="907" y="452" text-anchor="middle">called only by the API</text>
+</g>
+</svg></figure>
+
+<h3 class="sub">The APIs</h3>
+<p class="lead">One Express 5 server on Render, about 145 endpoints across 28 route files. About a third serve members; the rest are admin tools for building the catalogue. The phone never calls OpenAI, Google Vision or eBay directly.</p>
+<div class="api">
+<div class="panel"><h4>Member-facing</h4><ul>
+<li><code>POST /api/scan/identify</code><span>Photo in, catalogue matches out: AI vision plus the pgvector picture index. Capped per member.</span></li>
+<li><code>POST /api/scan/board</code><span>One photo of a whole board; picks out every pin.</span></li>
+<li><code>GET /api/pins/:id/market-value</code><span>Sold prices from eBay and sold-price data: low, fair, high, with confidence.</span></li>
+<li><code>GET /api/pins/:id/asking-prices</code><span>Live asking prices, shown beside sold prices.</span></li>
+<li><code>POST /api/pins/:id/price-request</code><span>Ask for a price on a pin with no sales yet.</span></li>
+<li><code>POST /api/pin-images/contribute</code><span>Collectors send photos of pins; checked before they go live.</span></li>
+<li><code>POST /api/pin-submissions</code><span>Suggest a pin missing from the catalogue.</span></li>
+<li><code>POST /api/geocode</code><span>Postcode to rough area for Collectors Nearby; exact location never shown.</span></li>
+<li><code>GET /u/:username/:list</code><span>Shareable ISO and For Trade pages.</span></li>
+<li><code>POST /api/push/tokens</code> · <code>DELETE /api/account</code><span>Notifications; deleting an account.</span></li>
+</ul></div>
+<div class="panel"><h4>Catalogue and admin</h4><ul>
+<li><code>/api/admin/catalogue/pinandpop/sync</code><span>Daily sync from the licensed Pin &amp; Pop catalogue, keeping their IDs.</span></li>
+<li><code>/api/admin/bulk-images/*</code><span>Bulk Image Matcher: pairs sellers' photos with the right pins, cleans, watermarks and credits them.</span></li>
+<li><code>/api/admin/board-scans/*</code><span>Turns photographed boards into catalogue photos, pin by pin, with review.</span></li>
+<li><code>/api/admin/research/*</code><span>Catalogue research: evidence for pins and sets, reviewed before import.</span></li>
+<li><code>/api/admin/catalogue-import</code> · <code>/api/catalogue/validation</code><span>Imports and checks with dry runs first; every decision is logged.</span></li>
+<li><code>/api/admin/review</code> · <code>/api/admin/pin-images</code><span>Approval queues for photos and pin submissions.</span></li>
+<li><code>/api/ebay/account-deletion</code><span>eBay's required privacy webhook.</span></li>
+</ul></div>
 </div>
-
-<h2 id="deep">Going deeper<small>Only if the conversation turns technical. Start with how it works, then the detail.</small></h2>
-<figure><img class="wide" src="pinhunt-2-how-it-fits-together.png" alt="Collector holds copies, proposes trades and talks in chats; everything points at the catalogue Pin, which belongs to a set, is valued by a price and identified by a scan."><figcaption><b>Everything points at one Pin.</b> <q>A trusted catalogue sits at the centre, so every feature agrees on what a pin is.</q></figcaption></figure>
-<figure><img class="wide" src="pinhunt-3-how-it-works.png" alt="iPhone app on TestFlight, a server that holds the secret keys, and a database where each member sees only their data; a test copy of all three takes every change first."><figcaption><b>App, server, database.</b> <q>Secrets stay on the server, the database itself enforces who sees what, and every change is tried on a test copy first.</q></figcaption></figure>
-<figure><img class="wide" src="pinhunt-6-architecture-detail.png" alt="Detailed architecture: iPhone app layers, API server modules, Supabase services, outside services, and production and staging environments."><figcaption><b>Architecture in detail.</b></figcaption>
-<div class="say"><p><q>TypeScript end to end: an Expo iPhone app, an Express API on Render and Supabase. The app reads a member's own data directly and Postgres row-level security decides what each person can see. Anything with a secret or a cost goes through the API, which caps usage.</q></p></div></figure>
-<figure><img class="wide" src="pinhunt-7-data-model-detail.png" alt="Detailed data model: Pin at the centre with public ID and status, linked to collector, collection copy, trade, set, price, scan, chat and the catalogue pipeline."><figcaption><b>The data model in detail.</b></figcaption>
-<div class="say"><p><q>Pins have a permanent public ID and are archived, never deleted, so links and trades never break. Every catalogue decision goes into a log that can't be edited.</q></p></div></figure>
-<figure><img class="wide" src="pinhunt-8-build-pipeline-detail.png" alt="Build pipeline with numbers: 524 pull requests, 93% opened by AI, 325 passed QA, 139 sent back, 242 passed security."><figcaption><b>The numbers behind it.</b> 524 pull requests, 93% opened by AI agents; reviews sent 139 back.</figcaption>
-<div class="say"><p><q>This is the operating model I'd want for AI at Amex: clear roles, people at the decision points, and controls the system enforces rather than trusts. The skill isn't writing code any more, it's judgement about what to build and where a person must decide.</q></p>
-<p class="amex">Amex link: George gave AI tools to all 1,400 staff at Justworks. This shows how to do that with control, which matters in a regulated business.</p></div></figure>
+<figure><img class="wide" src="pinhunt-6-architecture-detail.png" alt="Detailed architecture: iPhone app layers, API server modules, Supabase services, outside services, and production and staging environments."><figcaption><b>Architecture in detail,</b> including the staging copy that takes every change first.</figcaption>
+<div class="say"><p><q>TypeScript end to end: an Expo iPhone app, an Express API on Render and Supabase. Secrets stay on the server, the database itself enforces who sees what, and every change is tried on a staging copy first.</q></p></div></figure>
 </main>
 <footer><div class="w">App screens are from the PinHunt iOS app; collectors, messages and prices are example data. The completed-trade screen is from the web preview. Figures from PinHunt's code and GitHub on 14 Dec 2026.</div></footer>
 <script>
-(()=>{const ids=['open','walk','build','example','next','qa','deep'];
-const links=[...document.querySelectorAll('nav a, ol.ros a')];
+(()=>{const ids=['app','build','tech'];
+const links=[...document.querySelectorAll('nav a')];
 const set=id=>links.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+id));
 const pick=()=>{let cur=null;for(const id of ids){const el=document.getElementById(id);if(el&&el.getBoundingClientRect().top<160)cur=id;}set(cur);};
 addEventListener('scroll',pick,{passive:true});addEventListener('resize',pick);pick();})();

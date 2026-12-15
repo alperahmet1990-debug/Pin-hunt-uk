@@ -24,7 +24,7 @@ import { hasSidePanel, SIDE_PANEL_WIDTH } from '@/utils/deviceLayout';
 import { radius, spacing } from '@/constants/theme';
 
 const pinsWord = (n: number) => `${n} ${n === 1 ? 'pin' : 'pins'}`;
-type Filter = 'all' | 'for_trade' | 'owned';
+type Filter = 'all' | 'for_trade' | 'keepers';
 
 export default function FindThemAHomeScreen() {
   const colors = useColors();
@@ -43,7 +43,9 @@ export default function FindThemAHomeScreen() {
   const tile = pinTileSize(gridWidth, cols, spacing.lg);
 
   const homeless = useMemo(() => pins.filter(p => !loc.locations[p.pin.id]), [pins, loc.locations]);
-  const shown = homeless.filter(p => filter === 'all' || p.status === filter);
+  // A split pin (some copies For Trade, some kept) is in both For Trade and Keepers.
+  const shown = homeless.filter(p =>
+    filter === 'all' || (filter === 'keepers' ? p.kept > 0 : p.status === 'for_trade'));
   const selectedIds = [...selection.selected].filter(id => homeless.some(p => p.pin.id === id));
 
   const done = (message: string) => {
@@ -72,7 +74,7 @@ export default function FindThemAHomeScreen() {
       </Text>
       {homeless.length > 0 && (
         <View style={styles.filters}>
-          {(['all', 'for_trade', 'owned'] as const).map(f => {
+          {(['all', 'for_trade', 'keepers'] as const).map(f => {
             const on = filter === f;
             const label = f === 'all' ? 'All' : f === 'for_trade' ? 'For Trade' : 'Keepers';
             return (
@@ -119,6 +121,7 @@ export default function FindThemAHomeScreen() {
             imageUrl={item.pin.imageUrl}
             size={tile}
             status={item.status === 'for_trade' ? 'for_trade' : undefined}
+            splitCopies={item.splitCopies}
             selected={selection.has(item.pin.id)}
             onPress={() => { if (!selection.active) selection.start(); selection.toggle(item.pin.id); }}
           />

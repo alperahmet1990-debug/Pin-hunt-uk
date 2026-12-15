@@ -7,8 +7,16 @@ import type { CataloguePin } from '@workspace/pin-repository';
 import { useCollection } from '@/context/CollectionContext';
 import { usePinCatalogue } from '@/context/PinCatalogueContext';
 import type { CollectionStatus } from '@/types/pin';
+import { holdingOf, keptCopies, splitForTrade } from '@/utils/holding';
 
-export interface OwnedPin { pin: CataloguePin; status: CollectionStatus }
+export interface OwnedPin {
+  pin: CataloguePin;
+  status: CollectionStatus;
+  /** Copies kept, not For Trade. A split pin has some, though its status reads 'for_trade'. */
+  kept: number;
+  /** For Trade copies when only some are (see splitForTrade). */
+  splitCopies?: number;
+}
 
 export function useOwnedPins(): { pins: OwnedPin[]; ids: string[] } {
   const { collection } = useCollection();
@@ -24,7 +32,7 @@ export function useOwnedPins(): { pins: OwnedPin[]; ids: string[] } {
   const byId = useMemo(() => new Map(catalogue.map(p => [p.id, p])), [catalogue]);
   const pins = useMemo(
     () => entries
-      .flatMap(e => { const pin = byId.get(e.pinId); return pin ? [{ pin, status: e.status }] : []; })
+      .flatMap(e => { const pin = byId.get(e.pinId); return pin ? [{ pin, status: e.status, kept: keptCopies(holdingOf(e)), splitCopies: splitForTrade(e) }] : []; })
       .sort((a, b) => a.pin.title.localeCompare(b.pin.title)),
     [entries, byId],
   );

@@ -28,6 +28,7 @@ import {
   legacyQuantityOf,
   legacyStatusOf,
   normaliseHolding,
+  sameHolding,
   withoutSplit,
   copiesOf,
   isOnIso,
@@ -97,7 +98,7 @@ interface CollectionContextValue {
   /**
    * Whether the server stores per-copy holdings (migration 119), so Owned +
    * ISO and split counts survive a sync. False until the first pull shows the
-   * new columns, and after any fallback to the legacy path. Always true
+   * new columns, and while the per-copy write is unavailable. Always true
    * without Supabase or when signed out (local only). Screens offer Owned +
    * ISO only when this is true.
    */
@@ -164,6 +165,12 @@ export function normalisePendingPush(
 
 const isMissingFunction = (error: { code?: string; message?: string } | null) =>
   !!error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? ''));
+/** How long to wait before trying the per-copy write again after "not found". */
+const HOLDING_RETRY_MS = 30_000;
+
+const isSplitChange = (c: CollectionPushChange) =>
+  typeof c.owned === 'number' && (c.forTrade ?? 0) > 0 && (c.forTrade ?? 0) < c.owned;
+
 const isMissingColumn = (error: { code?: string; message?: string } | null) =>
   !!error && (error.code === '42703' || error.code === 'PGRST204' || /column .* does not exist/i.test(error.message ?? ''));
 
@@ -259,20 +266,79 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   // Failed pushes are queued (per pin, last-write-wins) and retried after the
   // next successful pull or the next status change while signed in.
   const pushQueueRef = useRef<CollectionPushQueue | null>(null);
-  // Set once a holding function answers "not found" (migration 119 not
-  // applied on this server): later writes go straight to the legacy RPC.
+  // Set while a holding function answers "not found". On a server without
+  // migration 119 (the pull shows no per-copy columns) that is permanent and
+  // writes go to the legacy RPC. Otherwise it is a passing state, e.g. a
+  // schema reload: the per-copy write is tried again after HOLDING_RETRY_MS,
+  // on the next pull, and on Sign Out.
   const holdingRpcMissingRef = useRef(false);
+  const legacyServerRef = useRef(false);
+  const holdingRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // What the server holds per pin, as far as this session knows (pulled, then
+  // updated by each accepted write; null = no row). Missing = not known.
+  const serverHoldingsRef = useRef(new Map<string, Holding | null>());
+  const serverPulledRef = useRef(false);
+
+  const clearHoldingRpcMissing = useCallback(() => {
+    if (holdingRetryRef.current) clearTimeout(holdingRetryRef.current);
+    holdingRetryRef.current = null;
+    if (!holdingRpcMissingRef.current || legacyServerRef.current) return;
+    holdingRpcMissingRef.current = false;
+    if (serverPulledRef.current) setServerPerCopy(true);
+  }, []);
+  useEffect(() => () => {
+    if (holdingRetryRef.current) clearTimeout(holdingRetryRef.current);
+  }, []);
+
   if (!pushQueueRef.current) {
+    const markHoldingRpcMissing = () => {
+      holdingRpcMissingRef.current = true;
+      setServerPerCopy(false);
+      if (legacyServerRef.current || holdingRetryRef.current) return;
+      holdingRetryRef.current = setTimeout(() => {
+        clearHoldingRpcMissing();
+        pushQueueRef.current?.flush();
+      }, HOLDING_RETRY_MS);
+    };
+    const accepted = (owner: string | null, pinId: string, change: CollectionPushChange) => {
+      if (owner !== pendingOwnerRef.current) return; // the account changed meanwhile
+      serverHoldingsRef.current.set(pinId, holdingOf(change as Partial<CollectionEntry>));
+    };
+    /**
+     * Whether the legacy write stores this change as it is. Never for a split.
+     * On a per-copy server the result also depends on the row already there
+     * (119's adapter, mirrored by fromLegacy): e.g. "all For Trade" on a split
+     * row would leave it split, and Owned + ISO would lose the ISO. Those wait
+     * in the queue for the per-copy write instead.
+     */
+    const legacyStoresIt = (pinId: string, change: CollectionPushChange) => {
+      if (isSplitChange(change)) return false;
+      if (legacyServerRef.current || typeof change.owned !== 'number') return true;
+      const held = serverHoldingsRef.current.get(pinId);
+      if (held === undefined && !serverPulledRef.current) return false;
+      return sameHolding(
+        fromLegacy(held, change.status, change.quantity),
+        holdingOf(change as Partial<CollectionEntry>),
+      );
+    };
     const sendLegacy = (pinId: string, change: CollectionPushChange) =>
       supabase.rpc('set_user_pin_status', {
         p_pinhunt_id: pinId,
         p_status: change.status,
         p_quantity: change.quantity,
       });
+    const batchResult = (
+      owner: string | null, items: Array<[string, CollectionPushChange]>, data: unknown, error: { message: string } | null,
+    ) => {
+      const failedKeys = Array.isArray(data) ? (data as { pinhunt_id: string }[]).map(f => f.pinhunt_id) : [];
+      if (!error) for (const [pinId, change] of items) if (!failedKeys.includes(pinId)) accepted(owner, pinId, change);
+      return { error, failedKeys };
+    };
     pushQueueRef.current = new CollectionPushQueue({
       // Per-copy write (119), with the legacy write as a fallback. The
       // server derives the same status/quantity either way.
       send: async (pinId, change) => {
+        const owner = pendingOwnerRef.current;
         if (!holdingRpcMissingRef.current && typeof change.owned === 'number') {
           const res = await supabase.rpc('set_user_pin_holding' as never, {
             p_pinhunt_id: pinId,
@@ -281,15 +347,23 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
             p_iso: change.iso ?? false,
             p_iso_note: change.isoNote ?? null,
           } as never);
-          if (!isMissingFunction(res.error)) return res;
-          holdingRpcMissingRef.current = true;
-          setServerPerCopy(false);
+          if (!isMissingFunction(res.error)) {
+            if (!res.error) accepted(owner, pinId, change);
+            return res;
+          }
+          markHoldingRpcMissing();
         }
-        return sendLegacy(pinId, change);
+        if (!legacyStoresIt(pinId, change)) {
+          return { error: { message: 'per-copy write unavailable; kept for retry' } };
+        }
+        const res = await sendLegacy(pinId, change);
+        if (!res.error) accepted(owner, pinId, change);
+        return res;
       },
       // Migrations 119 / 044. If the batch call fails as a whole the queue
       // falls back to per-pin `send`.
       sendBatch: async items => {
+        const owner = pendingOwnerRef.current;
         if (!holdingRpcMissingRef.current && items.every(([, c]) => typeof c.owned === 'number')) {
           const { data, error } = await supabase.rpc('set_user_pin_holdings' as never, {
             p_items: items.map(([pinId, change]) => ({
@@ -301,21 +375,23 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
             })),
           } as never);
           if (!isMissingFunction(error)) {
-            const failed = Array.isArray(data) ? (data as { pinhunt_id: string }[]) : [];
-            return { error, failedKeys: failed.map(f => f.pinhunt_id) };
+            return batchResult(owner, items, data, error);
           }
-          holdingRpcMissingRef.current = true;
-          setServerPerCopy(false);
+          markHoldingRpcMissing();
         }
+        // Changes the legacy write can't store stay queued; the rest go now.
+        const sendable = items.filter(([pinId, change]) => legacyStoresIt(pinId, change));
+        const held = items.filter(([pinId, change]) => !legacyStoresIt(pinId, change)).map(([pinId]) => pinId);
+        if (sendable.length === 0) return { error: null, failedKeys: held };
         const { data, error } = await supabase.rpc('set_user_pin_statuses' as never, {
-          p_items: items.map(([pinId, change]) => ({
+          p_items: sendable.map(([pinId, change]) => ({
             pinhunt_id: pinId,
             status: change.status,
             quantity: change.quantity,
           })),
         } as never);
-        const failed = Array.isArray(data) ? (data as { pinhunt_id: string }[]) : [];
-        return { error, failedKeys: failed.map(f => f.pinhunt_id) };
+        const result = batchResult(owner, sendable, data, error);
+        return { error: result.error, failedKeys: [...result.failedKeys, ...held] };
       },
       onPendingChange: pending => {
         setPendingCount(Object.keys(pending).length);
@@ -344,10 +420,11 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
   // Awaitable flush for Sign Out: resolves with the number of changes that
   // are still unsynced once in-flight pushes have settled.
   const flushPendingAndCount = useCallback(async () => {
+    clearHoldingRpcMissing();
     pushQueue.flush();
     await pushQueue.waitForIdle();
     return pushQueue.entries().length;
-  }, [pushQueue]);
+  }, [pushQueue, clearHoldingRpcMissing]);
 
   // ── Pull & reconcile ────────────────────────────────────────────────────────
   // Pull the signed-in user's collection from Supabase. For a returning user
@@ -392,6 +469,8 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
       const returningUser = owner === user.id;
       pendingOwnerRef.current = user.id;
       pushQueue.clear();
+      serverHoldingsRef.current = new Map();
+      serverPulledRef.current = false;
       if (returningUser && rawPending) {
         try {
           const parsed = JSON.parse(rawPending) as unknown;
@@ -433,7 +512,20 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
         ({ data, error } = await pull(PULL_COLUMNS_LEGACY));
       }
       if (cancelled) return;
-      if (!error && data) setServerPerCopy(!legacyServer && !holdingRpcMissingRef.current);
+      if (!error && data) {
+        // The pull settles which server this is, and clears an earlier
+        // "not found" so the flush below tries the per-copy write again.
+        serverPulledRef.current = true;
+        legacyServerRef.current = legacyServer;
+        if (legacyServer) holdingRpcMissingRef.current = true;
+        else clearHoldingRpcMissing();
+        setServerPerCopy(!legacyServer);
+        for (const row of data) {
+          const pinId = row.pins?.pinhunt_id;
+          // A write accepted while the pull was in flight is newer.
+          if (pinId && !serverHoldingsRef.current.has(pinId)) serverHoldingsRef.current.set(pinId, holdingFromRow(row));
+        }
+      }
       if (error || !data) {
         console.warn('[collection] sync pull failed:', error?.message ?? 'no data');
         if (triesLeft > 0) retryTimer = setTimeout(() => attempt(triesLeft - 1), 5000);
@@ -490,7 +582,7 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [loaded, user?.id, flushPending, pushQueue]);
+  }, [loaded, user?.id, flushPending, pushQueue, clearHoldingRpcMissing]);
 
   const addedListenersRef = useRef(new Set<(pinIds: string[]) => void>());
   const onPinsAdded = useCallback((listener: (pinIds: string[]) => void) => {

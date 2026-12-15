@@ -106,9 +106,10 @@ export function EbayReviewPanel() {
   }, [api]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
   // A seller's page: their photos waiting to go live, with Publish / Reject.
+  // `changed` reloads the seller rows and calls SellerPhotoReview's onChanged (loadSummary).
   const renderWaiting = useCallback<RenderWaiting>((seller, changed) => (
-    <WaitingTab api={api} seller={seller} onChanged={() => { changed(); loadSummary(); }} />
-  ), [api, loadSummary]);
+    <WaitingTab api={api} seller={seller} onChanged={changed} />
+  ), [api]);
 
   const tabs: Array<[Tab, string, number | undefined]> = [
     ['photos', 'Photos', summary?.photos.to_review],

@@ -76,7 +76,13 @@ describe('Live photos · eBay, to check', () => {
     await fireEvent.press(await screen.findByText('Waiting · 1'));
     expect(await screen.findByText('Pin w')).toBeTruthy();
     expect(calls('/review/waiting?seller=SampleSellerA')).toHaveLength(1);
-    expect(screen.getByText('Publish')).toBeTruthy();
+    // Publishing refreshes the seller rows and the counts once each.
+    const sellers = calls('/review/sellers').length;
+    const summary = calls('/review/summary').length;
+    await fireEvent.press(screen.getByText('Publish'));
+    await waitFor(() => expect(calls('/items/w/publish')).toHaveLength(1));
+    await waitFor(() => expect(calls('/review/sellers')).toHaveLength(sellers + 1));
+    expect(calls('/review/summary')).toHaveLength(summary + 1);
   });
 
   it('a seller whose photos are all waiting to go live opens on Waiting', async () => {

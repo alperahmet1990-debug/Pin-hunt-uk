@@ -65,7 +65,7 @@ import {
 import { pixianConfigured } from "../services/pixian";
 import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isManualCrop, isRunning, pausedReasons, processBatch, type PipelineDeps } from "../services/bulkImages/pipeline";
 import { parseBox } from "../services/bulkImages/match";
-import { cropFromSource, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "../services/bulkImages/adminCrop";
+import { cropFromSource, parseRotate, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "../services/bulkImages/adminCrop";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { unconfirmItems } from "../services/bulkImages/unconfirm";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
@@ -600,6 +600,8 @@ router.get("/admin/bulk-images/items/:id", guard, async (req, res) => {
         sourceUrl: urls.get(sourcePath) ?? null,
         box: startingBox(item),
         saved: !!savedAdminCrop(item.description) && isManualCrop(item.original_path),
+        // The saved turn, in degrees clockwise (0: not turned); the box is on the turned photo.
+        rotate: savedAdminCrop(item.description)?.rotate ?? 0,
       },
       // The photo shows several pins (a set or group shot): never one pin's photo. Skip it (splitting is coming).
       multiPin: ((item.description as { pinCount?: number } | null)?.pinCount ?? 1) > 1
@@ -1075,6 +1077,10 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
     }
     const box = parseBox(req.body?.box);
     if (!box) { res.status(400).json({ error: "Draw a box around the pin first." }); return; }
+    // Straighten: degrees clockwise to turn the first upload before cutting the box (needs on: "source").
+    const rotate = parseRotate(req.body?.rotate);
+    if (rotate === undefined) { res.status(400).json({ error: "The turn must be a number of degrees." }); return; }
+    if (rotate && req.body?.on !== "source") { res.status(400).json({ error: "Update the app to straighten photos." }); return; }
     const maxCalls = Number(process.env.BULK_PIXIAN_MAX_PER_ITEM) > 0 ? Number(process.env.BULK_PIXIAN_MAX_PER_ITEM) : 4;
     const pixianCalls = Number(item.pixian_calls ?? 0);
     if (pixianCalls >= maxCalls) {
@@ -1094,12 +1100,13 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
       return;
     }
     const saved = savedAdminCrop(item.description);
-    if (sourceBox && saved && isManualCrop(item.original_path) && sameCropBox(sourceBox, saved.box)) {
+    if (saved?.rotate && req.body?.on !== "source") { res.status(400).json({ error: "This photo was straightened: update the app to crop it again." }); return; }
+    if (sourceBox && saved && isManualCrop(item.original_path) && sameCropBox(sourceBox, saved.box) && (saved.rotate ?? 0) === rotate) {
       res.status(409).json({ error: "That's the crop already. Move a corner to change it." });
       return;
     }
     const cropped = sourceBox
-      ? await cropFromSource(await download(db, sourcePathFor(item)), sourceBox)
+      ? await cropFromSource(await download(db, sourcePathFor(item)), sourceBox, rotate)
       // An older crop with no saved box: cut from the current photo, as before.
       : await cropToBox(await download(db, item.original_path), box, 0);
     const croppedPath = `${item.batch_id}/${item.id}/cropped-${Date.now()}.jpg`;
@@ -1116,7 +1123,7 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
       original_path: croppedPath,
       cleaned_path: null,
       cleaned_sha256: null,
-      ...(sourceBox ? { description: withAdminCrop(item.description, sourceBox, req.adminId ?? null, new Date().toISOString()) } : {}),
+      ...(sourceBox ? { description: withAdminCrop(item.description, sourceBox, req.adminId ?? null, new Date().toISOString(), rotate) } : {}),
       ...(needsClean ? { status: "confirmed", failed_stage: null, error: null } : {}),
     }).eq("id", item.id).eq("status", item.status).eq("original_path", item.original_path).select("id");
     if (error) throw new Error(error.message);
@@ -1451,6 +1458,16 @@ router.get("/admin/bulk-images/review/summary", guard, async (_req, res) => {
 });
 
 // Which seller a review list is for, from the query (/review/photos #1062, /review/waiting):
+/**
+ * Pin & Pop reference pictures for a page of review photos (admin-only imagery,
+ * never stored here). A failed lookup just leaves them out: the review still works.
+ */
+async function reviewRefs(ids: Array<string | null>) {
+  const wanted = [...new Set(ids.filter((x): x is string => !!x))];
+  if (!wanted.length) return {} as Awaited<ReturnType<typeof pinAndPopRefs>>;
+  return pinAndPopRefs(wanted).catch(() => ({} as Awaited<ReturnType<typeof pinAndPopRefs>>));
+}
+
 // ?seller=<name> one seller; ?noSeller=1 photos with no seller; neither: every seller.
 function sellerOf(query: Request["query"]): string | null | undefined {
   return query.noSeller === "1" ? null
@@ -1464,12 +1481,19 @@ router.get("/admin/bulk-images/review/photos", guard, async (req, res) => {
     const page = pagePhotos(await loadPhotoQueue(db), { state: reviewState(req.query.state), seller, offset: offsetOf(req.query.offset) });
     // photoUrl: the seller photo itself. While it is live that is the pin's photo; once it
     // is off the pin (removed), a short-lived signed link to the stored file (#1062).
-    const urls = await signed(db, page.photos.filter((p) => !p.live && p.photoPath).map((p) => p.photoPath!));
+    const urls = await signed(db, [
+      ...page.photos.filter((p) => !p.live && p.photoPath).map((p) => p.photoPath!),
+      ...page.photos.map((p) => p.newCleanPath ?? "").filter(Boolean),
+    ]);
+    const refs = await reviewRefs(page.photos.map((p) => p.pinhuntId));
     res.json({
       ...page,
-      photos: page.photos.map(({ photoPath, ...p }) => ({
+      photos: page.photos.map(({ photoPath, newCleanPath, ...p }) => ({
         ...p,
         photoUrl: p.live ? p.pinImageUrl : photoPath ? urls.get(photoPath) ?? null : null,
+        // A new crop, cleaned and ready to publish (the pin keeps photoUrl until then).
+        newCleanUrl: newCleanPath ? urls.get(newCleanPath) ?? null : null,
+        pinAndPop: (p.pinhuntId && refs[p.pinhuntId]) || null,
       })),
     });
   } catch (err) { reviewFail(res, err); }
@@ -1490,12 +1514,14 @@ router.get("/admin/bulk-images/review/waiting", guard, async (req, res) => {
     const waiting = seller === undefined ? all : all.filter((w) => (w.seller ?? null) === seller);
     const page = waiting.slice(0, 100);
     const urls = await signed(db, page.flatMap((w) => [w.originalPath, w.cleanedPath ?? ""]));
+    const refs = await reviewRefs(page.map((w) => w.pinhuntId));
     res.json({
       total: waiting.length,
       photos: page.map(({ originalPath, cleanedPath, ...w }) => ({
         ...w,
         originalUrl: urls.get(originalPath) ?? null,
         cleanedUrl: cleanedPath ? urls.get(cleanedPath) ?? null : null,
+        pinAndPop: (w.pinhuntId && refs[w.pinhuntId]) || null,
       })),
     });
   } catch (err) { reviewFail(res, err); }

@@ -33,20 +33,26 @@ import { isSafeListingUrl } from '@/utils/safeListingUrl';
 import { openListingUrl } from '@/utils/openListingUrl';
 import { Btn, FilterChip, LiveRow, Tag, linkHitSlop, liveStyles } from './shared';
 import { SellerPhotoReview, type RenderWaiting } from './SellerPhotoReview';
-import { sellerQuery } from './sellerReview';
+import { matchLine, sellerQuery, type PhotoDetails } from './sellerReview';
 
 type Tab = 'photos' | 'waiting' | 'pins';
 export type ReviewState = 'to_review' | 'confirmed' | 'removed';
 
-export interface ReviewPhoto {
+export interface ReviewPhoto extends PhotoDetails {
   itemId: string; batchId: string; seller: string | null; pinhuntId: string | null; pinTitle: string | null;
   pinImageUrl: string | null; live: boolean; hasEarlierPhoto: boolean; publishedAt: string | null;
   listingTitle: string | null; listingUrl: string | null; state: ReviewState; note: string | null; reviewedAt: string | null;
+  /** The matcher item's status: "published" while on the pin; confirmed/cleaned after a new crop. Older server: absent. */
+  status?: string;
+  pixianCalls?: number;
+  /** A new crop, cleaned and ready to publish (the pin keeps its photo until then). */
+  newCleanUrl?: string | null;
 }
-export interface WaitingPhoto {
+export interface WaitingPhoto extends PhotoDetails {
   itemId: string; batchId: string; seller: string | null; status: string; pinhuntId: string | null; pinTitle: string | null;
   pinHasPhoto: boolean; listingTitle: string | null; listingUrl: string | null; confirmedAt: string | null;
   originalUrl: string | null; cleanedUrl: string | null;
+  pinSet?: string | null; pinYear?: number | null; pinImageUrl?: string | null;
 }
 export interface ReviewPin {
   pinId: string; pinhuntId: string; title: string | null; imageUrl: string | null; collection: string | null;
@@ -89,7 +95,7 @@ export function useReviewApi() {
 }
 type Api = ReturnType<typeof useReviewApi>;
 
-export function EbayReviewPanel() {
+export function EbayReviewPanel({ sellerLayout = 'list' }: { sellerLayout?: 'list' | 'chips' } = {}) {
   const colors = useColors();
   const api = useReviewApi();
   const [tab, setTab] = useState<Tab>('photos');
@@ -135,7 +141,7 @@ export function EbayReviewPanel() {
         ))}
       </View>
 
-      {tab === 'photos' && <SellerPhotoReview onChanged={loadSummary} renderWaiting={renderWaiting} />}
+      {tab === 'photos' && <SellerPhotoReview onChanged={loadSummary} renderWaiting={renderWaiting} layout={sellerLayout} />}
       {tab === 'waiting' && <WaitingTab api={api} onChanged={loadSummary} />}
       {tab === 'pins' && <PinsTab api={api} summary={summary} onChanged={loadSummary} />}
     </View>
@@ -283,11 +289,15 @@ function WaitingRow({ photo: w, api, onOpenPin, onDone }: { photo: WaitingPhoto;
 
   return (
     <LiveRow testID={`review-waiting-${w.itemId}`}
-      thumbs={[{ uri: picture, label: w.cleanedUrl ? 'Cleaned photo, not published' : 'Seller photo, not cleaned yet' }]}
+      thumbs={[
+        { uri: picture, label: w.cleanedUrl ? 'Cleaned photo, not published' : 'Seller photo, not cleaned yet', caption: 'Seller' },
+        ...(w.pinAndPop?.imageUrl ? [{ uri: w.pinAndPop.imageUrl, label: 'Pin & Pop picture of this pin', caption: 'Pin & Pop' }] : []),
+      ]}
       title={w.pinTitle ?? w.pinhuntId ?? 'Unknown pin'} onOpen={onOpenPin}
       meta={['eBay', w.confirmedAt ? `kept ${day(w.confirmedAt)}` : null, w.seller].filter(Boolean).join(' · ')}
       detail={<>
         {w.pinhuntId ? <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>{w.pinhuntId}</Text> : null}
+        {matchLine(w.match) ? <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>{matchLine(w.match)}</Text> : null}
         <Listing title={w.listingTitle} url={w.listingUrl} />
       </>}
       tags={<>

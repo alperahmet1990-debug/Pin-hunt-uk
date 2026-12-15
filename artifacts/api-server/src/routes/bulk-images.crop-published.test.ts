@@ -59,4 +59,25 @@ describe("POST /admin/bulk-images/items/:id/crop on a published photo", () => {
     expect(state.fake!.tables.pins[0]).toEqual({ id: "pa", pinhunt_id: "PHUK-A", image_url: PIN_URL, needs_front_image: false });
     expect(state.fake!.tables.pin_images[0]).toMatchObject({ status: "approved", image_url: PIN_URL });
   });
+
+  it("straightens the first upload by the turn given, and saves the turn with the crop", async () => {
+    const res = await request(app).post("/api/admin/bulk-images/items/a/crop")
+      .set("Authorization", "Bearer t").send({ box: [0, 0, 1, 1], on: "source", rotate: 45 });
+    expect(res.status).toBe(200);
+    const item = state.fake!.tables.bulk_image_items[0];
+    const meta = await sharp(state.fake!.files.get(`${BUCKET}/${String(item.original_path)}`)!).metadata();
+    // A 200px square turned 45° needs about 283px each way, corners filled white.
+    expect(meta.width).toBeGreaterThan(270);
+    expect((item.description as { adminCrop?: { rotate?: number } }).adminCrop).toMatchObject({ rotate: 45 });
+  });
+
+  it("turns away a turn that isn't a number, or one sent by an older app", async () => {
+    const bad = await request(app).post("/api/admin/bulk-images/items/a/crop")
+      .set("Authorization", "Bearer t").send({ box: [0.1, 0.1, 0.9, 0.9], on: "source", rotate: "sideways" });
+    expect(bad.status).toBe(400);
+    const old = await request(app).post("/api/admin/bulk-images/items/a/crop")
+      .set("Authorization", "Bearer t").send({ box: [0.1, 0.1, 0.9, 0.9], rotate: 5 });
+    expect(old.status).toBe(400);
+    expect(state.fake!.tables.bulk_image_items[0].status).toBe("published");
+  });
 });

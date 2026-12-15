@@ -43,6 +43,23 @@ export interface CropStart {
   box: number[] | null;
   /** The box is the admin's saved crop (saving it unchanged does nothing). */
   saved: boolean;
+  /** Degrees clockwise the first upload is turned (straightened); the box is on the turned photo. Older API: absent. */
+  rotate?: number;
+}
+
+/** Size of a w×h photo turned by `deg` (about its centre, the canvas grown to fit, as the server's sharp rotate). */
+export function turnedSize(w: number, h: number, deg: number) {
+  const r = (deg * Math.PI) / 180;
+  const c = Math.abs(Math.cos(r)); const s = Math.abs(Math.sin(r));
+  return { w: w * c + h * s, h: w * s + h * c };
+}
+
+/** A turn kept within -180…180, to a tenth of a degree. */
+export function normTurn(deg: number) {
+  let d = ((deg % 360) + 360) % 360;
+  if (d > 180) d -= 360;
+  const r = Math.round(d * 10) / 10;
+  return r === 0 ? 0 : r;
 }
 
 /** Smallest crop, as a fraction of each side (the server's parseBox limit). */
@@ -112,7 +129,9 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
   const api = useAdminFetch();
   const win = useWindowDimensions();
   /** null while loading; `source: false` = the older flow (current photo, box as drawn on it). */
-  const [start, setStart] = useState<{ url: string | null; box: Box | null; saved: boolean; source: boolean } | null>(null);
+  const [start, setStart] = useState<{ url: string | null; box: Box | null; saved: boolean; source: boolean; rotate: number } | null>(null);
+  /** Straighten: degrees clockwise (only with the first upload, `source`). */
+  const [turn, setTurn] = useState(0);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [box, setBox] = useState<Box | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,11 +149,13 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
         const c = d.crop;
         if (c?.sourceUrl) {
           const b = c.box ? toBox(c.box) : null;
-          setStart({ url: c.sourceUrl, box: b, saved: !!c.saved && !!b, source: true });
+          const r = normTurn(Number(c.rotate) || 0);
+          setStart({ url: c.sourceUrl, box: b, saved: !!c.saved && !!b, source: true, rotate: r });
           setBox(b);
-        } else setStart({ url: item.originalUrl, box: null, saved: false, source: false });
+          setTurn(r);
+        } else setStart({ url: item.originalUrl, box: null, saved: false, source: false, rotate: 0 });
       })
-      .catch(() => { if (live) setStart({ url: item.originalUrl, box: null, saved: false, source: false }); });
+      .catch(() => { if (live) setStart({ url: item.originalUrl, box: null, saved: false, source: false, rotate: 0 }); });
     return () => { live = false; };
   }, [api, item.id, item.originalUrl]);
 
@@ -143,12 +164,16 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
     Image.getSize(start.url, (w, h) => setNatural({ w, h }), () => setError('Could not load the photo.'));
   }, [start?.url]);
 
-  // Show the photo at its own aspect ratio, so touch positions map straight to fractions.
+  // Show the (turned) photo at its own aspect ratio, so touch positions map straight to fractions.
   const maxW = Math.min(win.width - 48, 640);
-  const maxH = win.height * 0.6;
-  const scale = natural ? Math.min(maxW / natural.w, maxH / natural.h) : 1;
-  const dispW = natural ? natural.w * scale : maxW;
-  const dispH = natural ? natural.h * scale : maxW;
+  const maxH = win.height * 0.55;
+  const turned = natural ? turnedSize(natural.w, natural.h, turn) : null;
+  const scale = turned ? Math.min(maxW / turned.w, maxH / turned.h) : 1;
+  const dispW = turned ? turned.w * scale : maxW;
+  const dispH = turned ? turned.h * scale : maxW;
+  const imgW = natural ? natural.w * scale : maxW;
+  const imgH = natural ? natural.h * scale : maxW;
+  const turnBy = (d: number) => setTurn((t) => normTurn(t + d));
 
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
   const fraction = (e: GestureResponderEvent) => ({
@@ -161,8 +186,9 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
     setBox({ x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) });
   };
 
-  const changed = !!box && !sameCrop(box, start?.box ?? null);
-  const ok = canSaveCrop(box, start?.box ?? null, !!start?.saved);
+  const turnChanged = turn !== (start?.rotate ?? 0);
+  const changed = (!!box && !sameCrop(box, start?.box ?? null)) || turnChanged;
+  const ok = canSaveCrop(box, start?.box ?? null, !!start?.saved && !turnChanged);
   // Why Save is off for a box drawn too small (not for a tap that hasn't been dragged yet).
   const tooSmall = !!box && box.w > 0 && box.h > 0 && (box.w < MIN_CROP_SIDE || box.h < MIN_CROP_SIDE);
 
@@ -171,7 +197,11 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
     setBusy(true);
     setError(null);
     try {
-      const r = (await api(`/items/${item.id}/crop`, { box: fromBox(box), ...(start?.source ? { on: 'source' } : {}) })) as CropResult;
+      const r = (await api(`/items/${item.id}/crop`, {
+        box: fromBox(box),
+        // The turn goes only when there is one (or one to take off), so a plain crop is the same request as before.
+        ...(start?.source ? { on: 'source', ...(turn || start.rotate ? { rotate: turn } : {}) } : {}),
+      })) as CropResult;
       if (r?.canRematch) { setSaved(r); setBusy(false); return; }
       onDone(r);
     } catch (e) {
@@ -230,9 +260,11 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
               ? 'Drag a corner to resize, or the middle to move it. Drag elsewhere on the photo to draw a new box. Leave out neighbouring pins and the board — only the box is sent to Pixian.'
               : 'Drag a box around just this pin — leave out neighbouring pins and the board. Only the box is sent to Pixian.'}
           </Text>
-          <View style={{ width: dispW, height: dispH, alignSelf: 'center', backgroundColor: colors.homeAqua }}>
+          <View style={{ width: dispW, height: dispH, alignSelf: 'center', backgroundColor: turn ? '#ffffff' : colors.homeAqua, overflow: 'hidden' }}>
             {start?.url && natural ? (
-              <Image source={{ uri: start.url }} style={{ width: dispW, height: dispH }} />
+              <Image source={{ uri: start.url }} testID="crop-photo"
+                style={{ position: 'absolute', width: imgW, height: imgH, left: (dispW - imgW) / 2, top: (dispH - imgH) / 2,
+                  transform: [{ rotate: `${turn}deg` }] }} />
             ) : <ActivityIndicator style={{ marginTop: 40 }} color={colors.homeCoral} />}
             {/* Transparent layer on top catches a new box (a browser would otherwise drag the <img> itself). */}
             <View
@@ -257,6 +289,25 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
               </>
             )}
           </View>
+          {start?.source && (
+            <View style={styles.rowWrap} testID="straighten">
+              <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>
+                Straighten{turn ? `: ${turn > 0 ? '+' : ''}${turn}°` : ''}
+              </Text>
+              <Btn label="Turn left 90°" icon="rotate-ccw" onPress={() => turnBy(-90)} disabled={busy || !natural} />
+              <Btn label="−5°" onPress={() => turnBy(-5)} disabled={busy || !natural} />
+              <Btn label="−1°" onPress={() => turnBy(-1)} disabled={busy || !natural} />
+              <Btn label="+1°" onPress={() => turnBy(1)} disabled={busy || !natural} />
+              <Btn label="+5°" onPress={() => turnBy(5)} disabled={busy || !natural} />
+              <Btn label="Turn right 90°" icon="rotate-cw" onPress={() => turnBy(90)} disabled={busy || !natural} />
+              {turn !== 0 && <Btn label="No turn" onPress={() => setTurn(0)} disabled={busy} />}
+            </View>
+          )}
+          {turn !== 0 && (
+            <Text style={[styles.meta, { color: colors.homeMuted }]}>
+              Turn until the pin is level, then tighten the box so the white corners are left out.
+            </Text>
+          )}
           {tooSmall && (
             <Text style={[styles.meta, { color: colors.homeMuted }]}>The box is too small: make it at least a tenth of the photo each way.</Text>
           )}
@@ -270,7 +321,7 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
               <Btn label="Whole photo" icon="maximize" onPress={() => setBox({ x: 0, y: 0, w: 1, h: 1 })} disabled={busy || !natural} />
             )}
             {start?.box && changed && (
-              <Btn label="Undo changes" icon="rotate-ccw" onPress={() => setBox(start.box)} disabled={busy} />
+              <Btn label="Undo changes" icon="rotate-ccw" onPress={() => { setBox(start.box); setTurn(start.rotate); }} disabled={busy} />
             )}
             <Btn primary icon="crop" label={busy ? 'Cropping…' : start?.saved ? 'Save crop & clean' : 'Crop & clean'} onPress={submit} disabled={busy || !ok} />
           </View>

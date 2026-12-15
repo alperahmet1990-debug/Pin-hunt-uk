@@ -10,10 +10,15 @@
  *                 to go live lists the seller's kept photos that are not on
  *                 a pin yet, with Publish / Reject, so every photo from one
  *                 seller is in one place.
- *   Large view    the seller photo beside the pin's earlier photo (when it
- *                 had one), title, set · year, the listing. Keep is one tap;
- *                 Remove is one tap plus a reason. The next photo opens.
- *                 Swipe or ←/→ for next/previous. Keys: K, R then 1–4, U.
+ *   Large view    the seller photo beside the Pin & Pop picture of the pin
+ *                 (to check it is the right pin) and the pin's earlier photo
+ *                 (when it had one); title, set · year · edition, how it was
+ *                 matched, what the listing said. Keep is one tap; Remove is
+ *                 one tap plus a reason. Crop / straighten opens the crop
+ *                 editor (with Straighten) on the first upload: the new crop
+ *                 is cleaned and the pin keeps its photo until "Publish new
+ *                 crop". Swipe or ←/→ for next/previous. Keys: K, R then 1–4,
+ *                 C crop, U.
  *
  * Every decision shows "N kept · Undo" / "1 removed · Undo" for 6 s
  * (useUndoableAction): a Keep is saved at once and Undo takes it back on the
@@ -37,7 +42,11 @@ import { openListingUrl } from '@/utils/openListingUrl';
 import { prefetchImages, useApi, useUndoableAction, type UndoState } from '@/components/admin/bulkMatcher';
 import { BulkUndoBar } from '@/components/admin/BulkUndoBar';
 import { Btn, FilterChip, MIN_TOUCH, linkHitSlop, liveStyles } from './shared';
-import { gridLayout, PHOTO_REMOVE_REASONS, sellerCounts, sellerName, sellerProgress, sellerQuery, sellerTestId, TILE_GAP, viewerKey, type SellerRow } from './sellerReview';
+import {
+  gridLayout, listingLine, matchLine, PHOTO_REMOVE_REASONS, recropState, sellerCounts, sellerName, sellerProgress, sellerQuery, sellerTestId,
+  TILE_GAP, viewerKey, type SellerRow,
+} from './sellerReview';
+import { CropModal } from '@/components/admin/BulkCropModal';
 import type { ReviewPhoto, ReviewState } from './EbayReviewPanel';
 
 export interface SellerPhoto extends ReviewPhoto {
@@ -48,6 +57,15 @@ export interface SellerPhoto extends ReviewPhoto {
   pinSet: string | null;
   pinYear: number | null;
 }
+
+/** The short "what do I do here" guide, shown above a seller's photos still to check. */
+export const HOW_TO_CHECK = [
+  'Tap a photo to open it large.',
+  'Compare the seller’s photo with the Pin & Pop picture: is it the same pin?',
+  'Same pin, good photo → Keep (it stays on the pin).',
+  'Wrong pin, backing card, blurry → Remove (the pin goes back to its earlier photo).',
+  'Right pin but crooked or badly cut → Crop / straighten, then Publish new crop when it is ready.',
+];
 
 type Api = ReturnType<typeof useApi>;
 interface Page { photos: SellerPhoto[]; nextOffset: number | null; total: number }
@@ -63,7 +81,14 @@ const base = '/admin/bulk-images/review/photos';
 const message = (e: unknown) => (e instanceof Error ? e.message : 'failed');
 const titleOf = (p: Pick<ReviewPhoto, 'pinTitle' | 'pinhuntId'>) => p.pinTitle ?? p.pinhuntId ?? 'Unknown pin';
 
-export function SellerPhotoReview({ onChanged, renderWaiting }: { onChanged: () => void; renderWaiting?: RenderWaiting }) {
+/**
+ * layout "list" (Live photos → eBay, to check): the seller list, then one seller's page.
+ * layout "chips" (eBay seller photos page): a chip per seller along the top, the
+ * seller with most left to check open below, as on Seller pull.
+ */
+export function SellerPhotoReview({ onChanged, renderWaiting, layout = 'list' }: {
+  onChanged: () => void; renderWaiting?: RenderWaiting; layout?: 'list' | 'chips';
+}) {
   const colors = useColors();
   const api = useApi();
   const undo = useUndoableAction();
@@ -81,6 +106,10 @@ export function SellerPhotoReview({ onChanged, renderWaiting }: { onChanged: () 
     }
   }, [api]);
   useEffect(() => { loadSellers(); }, [loadSellers]);
+  // Chips: open the first seller (most left to check) once the sellers are in.
+  useEffect(() => {
+    if (layout === 'chips' && !open && sellers?.length) setOpen({ seller: sellers[0].seller });
+  }, [layout, open, sellers]);
   const changed = useCallback(() => { loadSellers(); onChanged(); }, [loadSellers, onChanged]);
 
   const row = open ? sellers?.find((s) => s.seller === open.seller) ?? { seller: open.seller, to_review: 0, confirmed: 0, removed: 0, waiting: 0, samples: [] } : null;
@@ -88,9 +117,23 @@ export function SellerPhotoReview({ onChanged, renderWaiting }: { onChanged: () 
   return (
     <View style={{ gap: 12 }}>
       {error && <Text style={[liveStyles.note, { color: colors.destructive }]}>{error}</Text>}
+      {layout === 'chips' && sellers && sellers.length > 0 && (
+        <View style={liveStyles.wrap} testID="seller-chips">
+          {sellers.map((s) => (
+            <FilterChip key={sellerTestId(s.seller)} testID={`seller-chip-${sellerTestId(s.seller)}`}
+              label={`${sellerName(s.seller)} · ${(s.to_review + (s.waiting ?? 0)).toLocaleString()}`}
+              on={open?.seller === s.seller} onPress={() => setOpen({ seller: s.seller })} />
+          ))}
+        </View>
+      )}
+      {layout === 'chips' && sellers && sellers.length === 0 && (
+        <Text style={[liveStyles.note, { color: colors.homeMuted }]}>No eBay seller photos yet.</Text>
+      )}
       {row ? (
         <SellerGrid key={sellerTestId(row.seller)} row={row} api={api} undo={undo}
-          onBack={() => setOpen(null)} onChanged={changed} renderWaiting={renderWaiting} />
+          onBack={layout === 'chips' ? undefined : () => setOpen(null)} onChanged={changed} renderWaiting={renderWaiting} />
+      ) : layout === 'chips' ? (
+        sellers ? null : <ActivityIndicator style={{ marginTop: 16 }} color={colors.homeCoral} />
       ) : (
         <>
           <BulkUndoBar undo={undo} label={undoLabelFor(undo)} />
@@ -144,7 +187,7 @@ function SellerList({ sellers, onOpen }: { sellers: SellerRow[] | null; onOpen: 
 // ── Seller grid ──────────────────────────────────────────────────────────────
 
 function SellerGrid({ row, api, undo, onBack, onChanged, renderWaiting }: {
-  row: SellerRow; api: Api; undo: UndoState; onBack: () => void; onChanged: () => void; renderWaiting?: RenderWaiting;
+  row: SellerRow; api: Api; undo: UndoState; onBack?: () => void; onChanged: () => void; renderWaiting?: RenderWaiting;
 }) {
   const colors = useColors();
   // A seller with nothing on pins left to check but photos waiting opens on those.
@@ -169,7 +212,7 @@ function SellerGrid({ row, api, undo, onBack, onChanged, renderWaiting }: {
   const prefetch = useCallback((offset: number | null) => {
     if (offset === null) { ahead.current = null; return; }
     const page = api<Page>(url(offset));
-    page.then((p) => prefetchImages(p.photos.flatMap((x) => [x.photoUrl, x.earlierImageUrl]))).catch(() => {});
+    page.then((p) => prefetchImages(p.photos.flatMap((x) => [x.photoUrl, x.earlierImageUrl, x.pinAndPop?.imageUrl ?? null]))).catch(() => {});
     ahead.current = { offset, page };
   }, [api, url]);
 
@@ -262,6 +305,18 @@ function SellerGrid({ row, api, undo, onBack, onChanged, renderWaiting }: {
     }
   }, [api, drop, onChanged]);
 
+  // A re-cropped photo: put the cleaned new crop on the pin.
+  const publishNew = useCallback(async (photo: SellerPhoto) => {
+    try {
+      await api(`/admin/bulk-images/items/${encodeURIComponent(photo.itemId)}/publish`, { method: 'POST', body: {} });
+      await load(0);
+      onChanged();
+    } catch (e) {
+      setError(`Couldn't publish the new crop (${message(e)}).`);
+    }
+  }, [api, load, onChanged]);
+  const refresh = useCallback(() => load(0), [load]);
+
   const { tile } = gridLayout(width);
   const toggle = (id: string) => setTicked((s) => {
     const n = new Set(s);
@@ -283,12 +338,12 @@ function SellerGrid({ row, api, undo, onBack, onChanged, renderWaiting }: {
 
   return (
     <View style={{ gap: 12 }}>
-      <View style={styles.gridHead}>
+      {onBack && <View style={styles.gridHead}>
         <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="All sellers" style={styles.back} testID="seller-back">
           <Feather name="chevron-left" size={18} color={colors.homeCoralDeep} />
           <Text style={[liveStyles.note, { color: colors.homeCoralDeep, fontFamily: 'Inter_600SemiBold' }]}>All sellers</Text>
         </Pressable>
-      </View>
+      </View>}
       <Text style={[styles.sellerName, { color: colors.homeInk }]} accessibilityRole="header">{sellerName(row.seller)}</Text>
       <View style={liveStyles.wrap}>
         {STATES.map(([s, label, key]) => (
@@ -301,6 +356,7 @@ function SellerGrid({ row, api, undo, onBack, onChanged, renderWaiting }: {
         )}
       </View>
       {waitingOpen && renderWaiting ? renderWaiting(row.seller, onChanged) : <>
+      {state === 'to_review' && visible.length > 0 && <HowTo />}
       {state === 'to_review' && visible.length > 0 && (
         <View style={liveStyles.wrap}>
           {selecting ? (
@@ -334,6 +390,18 @@ function SellerGrid({ row, api, undo, onBack, onChanged, renderWaiting }: {
               style={{ width: tile, gap: 4 }}>
               <View style={[styles.tileImg, { width: tile, height: tile, backgroundColor: colors.homeAqua, borderColor: on ? colors.homeCoral : colors.homeLine, borderWidth: on ? 3 : 1 }]}>
                 {p.photoUrl ? <Image source={{ uri: p.photoUrl }} style={styles.fillImg} resizeMode="contain" /> : <Feather name="image" size={24} color={colors.homeMuted} />}
+                {p.pinAndPop?.imageUrl ? (
+                  <View style={[styles.inset, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]} testID={`seller-tile-pp-${p.itemId}`}
+                    importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                    <Image source={{ uri: p.pinAndPop.imageUrl }} style={styles.fillImg} resizeMode="contain" />
+                    <Text style={[styles.insetLabel, { color: colors.homeMuted, backgroundColor: colors.homeSurface }]}>P&P</Text>
+                  </View>
+                ) : null}
+                {recropState(p) && (
+                  <View style={[styles.badge, { backgroundColor: recropState(p) === 'ready' ? colors.owned : colors.homeInk }]}>
+                    <Text style={[styles.badgeText, { color: colors.homeSurface }]}>{recropState(p) === 'ready' ? 'New crop ready' : 'Cleaning new crop'}</Text>
+                  </View>
+                )}
                 {selecting && (
                   <View style={[styles.tick, { backgroundColor: on ? colors.homeCoral : colors.homeSurface, borderColor: colors.homeCoral }]}>
                     {on && <Feather name="check" size={16} color={colors.homeSurface} />}
@@ -362,7 +430,9 @@ function SellerGrid({ row, api, undo, onBack, onChanged, renderWaiting }: {
           onClose={() => setViewing(null)}
           onKeep={(p) => keep([p])}
           onRemove={remove}
-          onBackToCheck={backToCheck} />
+          onBackToCheck={backToCheck}
+          onPublishNew={publishNew}
+          onRefresh={refresh} />
       )}
       </>}
     </View>
@@ -376,18 +446,31 @@ const isTyping = (e: KeyboardEvent) => {
 
 // ── Large view ───────────────────────────────────────────────────────────────
 
-function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onRemove, onBackToCheck }: {
+function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onRemove, onBackToCheck, onPublishNew, onRefresh }: {
   photos: SellerPhoto[]; index: number; state: ReviewState; undo: UndoState;
   onIndex: (i: number) => void; onClose: () => void;
   onKeep: (p: SellerPhoto) => void; onRemove: (p: SellerPhoto, reason: string) => void; onBackToCheck: (p: SellerPhoto) => void;
+  onPublishNew: (p: SellerPhoto) => Promise<void>; onRefresh: () => Promise<void> | void;
 }) {
   const colors = useColors();
   const router = useRouter();
   const win = useWindowDimensions();
   const p = photos[index];
   const [reasons, setReasons] = useState(false);
-  useEffect(() => { setReasons(false); }, [p.itemId]);
+  const [cropping, setCropping] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => { setReasons(false); setNotice(null); }, [p.itemId]);
   const canDecide = state === 'to_review';
+  const recrop = recropState(p);
+  /** A photo still on its pin (not removed) can be cropped again; not while a new crop is being cleaned. */
+  const canCrop = p.live && state !== 'removed' && recrop !== 'cleaning';
+  const crop = useCallback(() => { if (canCrop) setCropping(true); }, [canCrop]);
+  const publishNew = async () => {
+    setBusy(true);
+    try { await onPublishNew(p); setNotice('New crop published. It is on the pin now.'); } finally { setBusy(false); }
+  };
+  const checkAgain = async () => { setBusy(true); try { await onRefresh(); } finally { setBusy(false); } };
   const next = useCallback(() => { if (index < photos.length - 1) onIndex(index + 1); }, [index, photos.length, onIndex]);
   const previous = useCallback(() => { if (index > 0) onIndex(index - 1); }, [index, onIndex]);
   // After a decision the photo leaves the list, so the same index is the next photo.
@@ -397,7 +480,8 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e)) return;
+      if (isTyping(e) || cropping) return;
+      if (!reasons && e.key.toLowerCase() === 'c') { e.preventDefault(); crop(); return; }
       const a = viewerKey(e.key, reasons, PHOTO_REMOVE_REASONS.length);
       if (!a) return;
       e.preventDefault();
@@ -411,18 +495,22 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [reasons, canDecide, keep, pick, undo, next, previous, onClose]);
+  }, [reasons, cropping, canDecide, keep, pick, crop, undo, next, previous, onClose]);
 
   const swipe = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy),
     onPanResponderRelease: (_e, g) => { if (g.dx < -50) next(); else if (g.dx > 50) previous(); },
   }), [next, previous]);
 
-  // Side by side; each photo as large as the screen allows.
+  // Side by side (two to a row on a phone); each photo as large as the screen allows.
   const pad = 16;
-  const pictures = p.earlierImageUrl ? 2 : 1;
-  const side = Math.floor(Math.min(520, (Math.min(win.width, 1100) - pad * 2 - (pictures - 1) * TILE_GAP) / pictures));
-  const meta = [p.pinSet, p.pinYear ? String(p.pinYear) : null].filter(Boolean).join(' · ');
+  const pictures = 2 + (p.earlierImageUrl ? 1 : 0) + (p.newCleanUrl ? 1 : 0);
+  const across = win.width < 700 ? 2 : pictures;
+  const side = Math.floor(Math.min(440, (Math.min(win.width, 1400) - pad * 2 - (across - 1) * TILE_GAP) / across));
+  const meta = [p.pinSet, p.pinYear ? String(p.pinYear) : null, p.pinEdition].filter(Boolean).join(' · ');
+  const matched = matchLine(p.match);
+  const said = listingLine(p.listing);
+  const pp = p.pinAndPop;
 
   return (
     <Modal visible transparent={false} animationType="fade" onRequestClose={onClose}>
@@ -446,11 +534,14 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
 
         <ScrollView contentContainerStyle={[styles.viewerBody, { padding: pad }]}>
           <View style={styles.pair} {...swipe.panHandlers}>
-            <Picture uri={p.photoUrl} side={side} caption="Seller's photo" label={`Seller's photo of ${titleOf(p)}`} dark />
+            <Picture uri={p.photoUrl} side={side} caption={p.live ? "Seller's photo (on the pin now)" : "Seller's photo"} label={`Seller's photo of ${titleOf(p)}`} dark testID="viewer-photo" />
+            <Picture uri={pp?.imageUrl ?? null} side={side} caption={pp?.imageUrl ? 'Pin & Pop: what the pin should look like' : 'No Pin & Pop picture for this pin'}
+              label={`Pin & Pop picture of ${titleOf(p)}`} testID="viewer-pinandpop" />
+            {p.newCleanUrl && <Picture uri={p.newCleanUrl} side={side} caption="New crop, not published yet" label={`New crop of ${titleOf(p)}`} dark testID="viewer-newcrop" />}
             {p.earlierImageUrl && <Picture uri={p.earlierImageUrl} side={side} caption="Earlier photo" label={`The pin's earlier photo of ${titleOf(p)}`} />}
           </View>
           {!p.earlierImageUrl && (
-            <Text style={[liveStyles.meta, { color: colors.homeMuted, textAlign: 'center' }]}>The pin had no photo before this one.</Text>
+            <Text style={[liveStyles.meta, { color: colors.homeMuted, textAlign: 'center' }]}>The pin had no photo before this one, so Remove leaves it with none.</Text>
           )}
 
           <View style={{ gap: 4, width: '100%', maxWidth: 720 }}>
@@ -462,6 +553,14 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
             ) : <Text style={[styles.viewerTitle, { color: colors.homeInk }]}>{titleOf(p)}</Text>}
             {meta ? <Text style={[liveStyles.note, { color: colors.homeMuted }]}>{meta}</Text> : null}
             {p.pinhuntId ? <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>{p.pinhuntId}</Text> : null}
+            {matched ? <Text style={[liveStyles.note, { color: colors.homeInk }]} testID="viewer-match">{matched}</Text> : null}
+            {pp?.pageUrl && isSafeListingUrl(pp.pageUrl) ? (
+              <Pressable onPress={() => openListingUrl(pp.pageUrl!)} accessibilityRole="link"
+                accessibilityLabel="Open this pin on Pin & Pop" hitSlop={linkHitSlop(18)} style={styles.listing} testID="viewer-pinandpop-link">
+                <Feather name="external-link" size={13} color={colors.homeCoralDeep} />
+                <Text style={[liveStyles.note, { color: colors.homeCoralDeep, flex: 1 }]}>Open on Pin & Pop{pp.externalId ? ` (#${pp.externalId})` : ''}</Text>
+              </Pressable>
+            ) : null}
             {p.listingUrl && isSafeListingUrl(p.listingUrl) ? (
               <Pressable onPress={() => openListingUrl(p.listingUrl!)} accessibilityRole="link"
                 accessibilityLabel={`eBay listing: ${p.listingTitle ?? 'open'}`} hitSlop={linkHitSlop(18)} style={styles.listing}>
@@ -469,6 +568,22 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
                 <Text style={[liveStyles.note, { color: colors.homeCoralDeep, flex: 1 }]} numberOfLines={2}>{p.listingTitle ?? 'eBay listing'}</Text>
               </Pressable>
             ) : p.listingTitle ? <Text style={[liveStyles.note, { color: colors.homeMuted }]}>{p.listingTitle}</Text> : null}
+            {said ? <Text style={[liveStyles.meta, { color: colors.homeMuted }]} testID="viewer-listing-says">{said}</Text> : null}
+
+            {recrop === 'ready' ? (
+              <View style={[styles.recrop, { borderColor: colors.owned }]} testID="viewer-recrop-ready">
+                <Text style={[liveStyles.note, { color: colors.homeInk }]}>Your new crop is cleaned. The pin still shows the old photo until you publish it.</Text>
+                <View style={liveStyles.wrap}>
+                  <Btn kind="primary" icon="upload" label="Publish new crop" disabled={busy} onPress={publishNew} testID="viewer-publish-new" />
+                </View>
+              </View>
+            ) : recrop === 'cleaning' ? (
+              <View style={[styles.recrop, { borderColor: colors.homeLine }]} testID="viewer-recrop-cleaning">
+                <Text style={[liveStyles.note, { color: colors.homeInk }]}>New crop is being cleaned (about a minute). The pin keeps its photo meanwhile.</Text>
+                <View style={liveStyles.wrap}><Btn icon="refresh-cw" label="Check again" disabled={busy} onPress={checkAgain} testID="viewer-check-again" /></View>
+              </View>
+            ) : null}
+            {notice ? <Text style={[liveStyles.note, { color: colors.owned }]}>{notice}</Text> : null}
 
             {canDecide ? (
               <View style={{ gap: 10, marginTop: 8 }}>
@@ -485,10 +600,15 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
                     </View>
                   </>
                 ) : (
-                  <View style={styles.decide}>
-                    <BigButton label="Keep" icon="check" kind="keep" onPress={keep} hint="K" testID="viewer-keep" />
-                    <BigButton label="Remove" icon="eye-off" kind="remove" onPress={() => setReasons(true)} hint="R" testID="viewer-remove" />
-                  </View>
+                  <>
+                    <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>
+                      Same pin as Pin & Pop and a good photo? Keep. Wrong pin or a poor photo? Remove. Right pin but crooked or badly cut? Crop / straighten.
+                    </Text>
+                    <View style={styles.decide}>
+                      <BigButton label="Keep" icon="check" kind="keep" onPress={keep} hint="K" testID="viewer-keep" />
+                      <BigButton label="Remove" icon="eye-off" kind="remove" onPress={() => setReasons(true)} hint="R" testID="viewer-remove" />
+                    </View>
+                  </>
                 )}
               </View>
             ) : state === 'confirmed' ? (
@@ -501,14 +621,41 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
                 Removed{p.note ? `: ${p.note}` : ''}. To put it back, reopen it in its batch and publish it again.
               </Text>
             )}
+            {canCrop && !reasons && (
+              <View style={liveStyles.wrap}>
+                <Btn icon="crop" label={Platform.OS === 'web' ? 'Crop / straighten  C' : 'Crop / straighten'} accessibilityLabel="Crop or straighten this photo"
+                  onPress={crop} testID="viewer-crop" />
+              </View>
+            )}
             {Platform.OS === 'web' && canDecide && (
-              <Text style={[liveStyles.meta, { color: colors.homeMuted, marginTop: 4 }]}>Keys: K keep · R remove, then 1–4 · U undo · ← → previous / next</Text>
+              <Text style={[liveStyles.meta, { color: colors.homeMuted, marginTop: 4 }]}>Keys: K keep · R remove, then 1–4 · C crop · U undo · ← → previous / next</Text>
             )}
           </View>
         </ScrollView>
+        {cropping && (
+          <CropModal item={{ id: p.itemId, originalUrl: p.photoUrl, pixian_calls: p.pixianCalls ?? 0 }}
+            onClose={() => setCropping(false)}
+            onDone={() => {
+              setCropping(false);
+              setNotice('Crop saved. It is being cleaned now; the pin keeps its photo until you publish the new crop.');
+              onRefresh();
+            }} />
+        )}
         <View style={styles.viewerUndo}><BulkUndoBar undo={undo} label={undoLabelFor(undo)} /></View>
       </View>
     </Modal>
+  );
+}
+
+function HowTo() {
+  const colors = useColors();
+  return (
+    <View style={[styles.howTo, { backgroundColor: colors.homeSurface, borderColor: colors.homeLine }]} testID="how-to-check">
+      <Text style={[liveStyles.note, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>What to do</Text>
+      {HOW_TO_CHECK.map((t, i) => (
+        <Text key={i} style={[liveStyles.meta, { color: colors.homeMuted }]}>{i + 1}. {t}</Text>
+      ))}
+    </View>
   );
 }
 
@@ -517,10 +664,10 @@ function undoLabelFor(undo: UndoState) {
   return undo.pending && !undo.pending.revert ? 'removed' : 'kept';
 }
 
-function Picture({ uri, side, caption, label, dark }: { uri: string | null; side: number; caption: string; label: string; dark?: boolean }) {
+function Picture({ uri, side, caption, label, dark, testID }: { uri: string | null; side: number; caption: string; label: string; dark?: boolean; testID?: string }) {
   const colors = useColors();
   return (
-    <View style={{ width: side, gap: 4 }}>
+    <View style={{ width: side, gap: 4 }} testID={testID}>
       <View style={[styles.picture, { width: side, height: side, backgroundColor: dark ? colors.homeInk : colors.homeSurface, borderColor: colors.homeLine }]}>
         {uri ? <Image source={{ uri }} style={styles.fillImg} resizeMode="contain" accessibilityLabel={label} />
           : <Feather name="image" size={28} color={colors.homeMuted} accessibilityLabel={`${label}: not available`} />}
@@ -564,12 +711,18 @@ const styles = StyleSheet.create({
   viewerBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: Platform.OS === 'ios' ? 48 : 8, gap: 4 },
   iconBtn: { minWidth: MIN_TOUCH, minHeight: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
   viewerBody: { alignItems: 'center', gap: 12, paddingBottom: 96 },
-  pair: { flexDirection: 'row', gap: TILE_GAP, justifyContent: 'center' },
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: TILE_GAP, justifyContent: 'center' },
   picture: { borderWidth: 1, borderRadius: radius.md, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   viewerTitle: { fontSize: 18, fontFamily: 'Inter_700Bold', lineHeight: 24 },
   listing: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   decide: { flexDirection: 'row', gap: 12 },
   big: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 56, borderRadius: radius.md, borderWidth: 2 },
   bigText: { fontSize: 16, fontFamily: 'Inter_700Bold' },
+  inset: { position: 'absolute', right: 6, bottom: 6, width: '34%', aspectRatio: 1, borderWidth: 1, borderRadius: radius.sm, overflow: 'hidden' },
+  insetLabel: { position: 'absolute', left: 0, top: 0, fontSize: 9, fontFamily: 'Inter_700Bold', paddingHorizontal: 3 },
+  badge: { position: 'absolute', left: 6, top: 6, borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 2 },
+  badgeText: { fontSize: 11, fontFamily: 'Inter_600SemiBold' },
+  recrop: { borderWidth: 1, borderRadius: radius.md, padding: 10, gap: 8, marginTop: 6 },
+  howTo: { borderWidth: 1, borderRadius: radius.md, padding: 12, gap: 4 },
   viewerUndo: { position: 'absolute', left: 16, right: 16, bottom: Platform.OS === 'ios' ? 34 : 16 },
 });

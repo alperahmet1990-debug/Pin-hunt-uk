@@ -116,9 +116,61 @@ interface ItemRow {
   id: string; batch_id: string; status: string; matched_pinhunt_id: string | null;
   published_at: string | null; replaced_image_url: string | null; cleaned_path: string | null; confirmed_at: string | null;
   original_path: string;
+  top_confidence?: number | null; match_band?: string | null; match_verified?: boolean | null; match_method?: string | null;
+  candidates?: Array<{ pinhuntId?: string; confidence?: number }> | null;
+  pixian_calls?: number | null;
 }
-interface PinRow { id: string; pinhunt_id: string; title: string | null; image_url: string | null; collection: string | null; release_year: number | null }
-interface ListingRow { id: string; title: string | null; listing_url: string | null }
+interface PinRow {
+  id: string; pinhunt_id: string; title: string | null; image_url: string | null; collection: string | null; release_year: number | null;
+  edition_type?: string | null; limited_edition_size?: number | null;
+}
+interface ListingRow {
+  id: string; title: string | null; listing_url: string | null; source?: string | null;
+  pin_name?: string | null; release_year?: number | null; edition_type?: string | null; edition_size?: number | null;
+}
+
+/** Listing sources that are eBay sellers' listings. A seller's own uploaded files ("seller_upload") are not reviewed here. */
+export const EBAY_SOURCES = ["ebay_active", "ebay_ended"];
+/** An https eBay listing address (any eBay country site). */
+export function isEbayUrl(u: unknown): boolean {
+  if (typeof u !== "string") return false;
+  try {
+    const { protocol, hostname } = new URL(u);
+    return protocol === "https:" && /(^|\.)ebay\.(com|co\.uk|fr|de|it|es|ca|ie|nl|be|at|ch|pl|com\.au|com\.hk|com\.sg|ph|com\.my|in)$/i.test(hostname);
+  } catch { return false; }
+}
+const isEbay = (l: ListingRow | undefined) => !!l && EBAY_SOURCES.includes(l.source ?? "");
+
+/** What the photo was matched with, and how, for the reviewer (#1198 follow-up). */
+export interface MatchInfo {
+  /** The matcher's confidence for the confirmed pin, 0–100 (null: picked by search, or not recorded). */
+  confidence: number | null;
+  band: string | null;
+  /** The match was checked against a reference picture. */
+  verified: boolean;
+  /** suggested_top | suggested_alternative | manual_search */
+  method: string | null;
+  confirmedAt: string | null;
+}
+/** What the seller's listing said about the pin. */
+export interface ListingInfo { pinName: string | null; year: number | null; edition: string | null }
+
+function matchInfo(i: ItemRow): MatchInfo {
+  const c = (i.candidates ?? []).find((x) => x?.pinhuntId === i.matched_pinhunt_id);
+  const confidence = typeof c?.confidence === "number" ? Math.round(c.confidence <= 1 ? c.confidence * 100 : c.confidence)
+    : i.match_method === "suggested_top" && typeof i.top_confidence === "number" ? i.top_confidence : null;
+  return { confidence, band: i.match_band ?? null, verified: !!i.match_verified, method: i.match_method ?? null, confirmedAt: i.confirmed_at };
+}
+
+function listingInfo(l: ListingRow | undefined): ListingInfo {
+  const edition = [l?.edition_type, l?.edition_size ? `${l.edition_size}` : null].filter(Boolean).join(" ") || null;
+  return { pinName: l?.pin_name ?? null, year: l?.release_year ?? null, edition };
+}
+
+/** The pin's edition as the catalogue has it ("Limited Edition 2000"). */
+function pinEdition(p: PinRow | undefined) {
+  return [p?.edition_type, p?.limited_edition_size ? `${p.limited_edition_size}` : null].filter(Boolean).join(" ") || null;
+}
 
 export interface ReviewPhoto {
   itemId: string;
@@ -136,11 +188,23 @@ export interface ReviewPhoto {
   /** The pin's set and year, for the large view (#1062). */
   pinSet: string | null;
   pinYear: number | null;
+  pinEdition: string | null;
+  match: MatchInfo;
+  listing: ListingInfo;
   /**
    * Storage path of the seller photo itself (cleaned, else original), so it can still be shown
    * once it is no longer on the pin. Internal: routes sign it and send photoUrl instead.
    */
   photoPath: string | null;
+  /**
+   * The matcher status. A live photo that was cropped again is "confirmed" or "cleaning" while the new
+   * crop is cleaned, then "cleaned": the pin keeps the old photo until Publish.
+   */
+  status: string;
+  /** Pixian clean-ups used so far (a crop cleans again; the server caps them). */
+  pixianCalls: number;
+  /** Storage path of a new crop that is cleaned and ready to publish. Internal: routes sign it as newCleanUrl. */
+  newCleanPath: string | null;
   publishedAt: string | null;
   listingTitle: string | null;
   listingUrl: string | null;
@@ -153,29 +217,40 @@ export interface WaitingPhoto {
   itemId: string; batchId: string; seller: string | null; status: string;
   pinhuntId: string | null; pinTitle: string | null; pinHasPhoto: boolean;
   listingTitle: string | null; listingUrl: string | null; confirmedAt: string | null;
+  pinSet: string | null; pinYear: number | null; pinEdition: string | null;
+  /** The pin's current photo (what Publish would replace). */
+  pinImageUrl: string | null;
+  match: MatchInfo; listing: ListingInfo;
   cleanedPath: string | null;
   originalPath: string;
 }
 
-/** Every seller photo item, with its listing and seller (from the batch). */
+/**
+ * Every eBay seller photo item, with its listing and seller (from the batch).
+ * Only photos from eBay listings: a seller's own uploaded files and the
+ * maintainer's own photos are not part of this review.
+ */
 async function sellerItems(db: SupabaseClient) {
   const links = await readAll<{ bulk_item_id: string; item_id: string }>("seller_photos", () =>
     db.from("seller_photos").select("bulk_item_id, item_id").not("bulk_item_id", "is", null).order("bulk_item_id") as unknown as Query);
-  const listingOf = new Map(links.map((l) => [l.bulk_item_id, l.item_id]));
+  const lst = await listings(db, links.map((l) => l.item_id));
+  const ebayLinks = links.filter((l) => isEbay(lst.get(l.item_id)));
+  const listingOf = new Map(ebayLinks.map((l) => [l.bulk_item_id, l.item_id]));
   const items = await readIn<ItemRow>(db, "bulk_image_items",
-    "id, batch_id, status, matched_pinhunt_id, published_at, replaced_image_url, cleaned_path, confirmed_at, original_path", "id", [...listingOf.keys()]);
+    "id, batch_id, status, matched_pinhunt_id, published_at, replaced_image_url, cleaned_path, confirmed_at, original_path, top_confidence, match_band, match_verified, match_method, candidates, pixian_calls",
+    "id", [...listingOf.keys()]);
   const batches = await readIn<{ id: string; supplier_name: string | null }>(db, "bulk_image_batches", "id, supplier_name", "id", items.map((i) => i.batch_id));
   const sellerOf = new Map(batches.map((b) => [b.id, b.supplier_name]));
-  return { items, listingOf, sellerOf };
+  return { items, listingOf, sellerOf, lst };
 }
 
 async function pinsByPinhuntId(db: SupabaseClient, ids: Array<string | null>) {
-  const rows = await readIn<PinRow>(db, "pins", "id, pinhunt_id, title, image_url, collection, release_year", "pinhunt_id", ids.filter((x): x is string => !!x));
+  const rows = await readIn<PinRow>(db, "pins", "id, pinhunt_id, title, image_url, collection, release_year, edition_type, limited_edition_size", "pinhunt_id", ids.filter((x): x is string => !!x));
   return new Map(rows.map((p) => [p.pinhunt_id, p]));
 }
 
 async function listings(db: SupabaseClient, ids: string[]) {
-  const rows = await readIn<ListingRow>(db, "seller_items", "id, title, listing_url", "id", ids);
+  const rows = await readIn<ListingRow>(db, "seller_items", "id, title, listing_url, source, pin_name, release_year, edition_type, edition_size", "id", ids);
   return new Map(rows.map((l) => [l.id, l]));
 }
 
@@ -192,10 +267,9 @@ export interface PhotoQueue {
  */
 export async function loadPhotoQueue(db: SupabaseClient): Promise<PhotoQueue> {
   const decided = await decisions(db, "photo");
-  const { items, listingOf, sellerOf } = await sellerItems(db);
+  const { items, listingOf, sellerOf, lst } = await sellerItems(db);
   const shown = items.filter((i) => i.published_at || WAITING_STATUSES.includes(i.status));
   const pins = await pinsByPinhuntId(db, shown.map((i) => i.matched_pinhunt_id));
-  const lst = await listings(db, shown.map((i) => listingOf.get(i.id) ?? ""));
 
   const published: ReviewPhoto[] = [];
   const waiting: WaitingPhoto[] = [];
@@ -206,6 +280,8 @@ export async function loadPhotoQueue(db: SupabaseClient): Promise<PhotoQueue> {
       itemId: i.id, batchId: i.batch_id, seller: sellerOf.get(i.batch_id) ?? null,
       pinhuntId: i.matched_pinhunt_id, pinTitle: pin?.title ?? null,
       listingTitle: listing?.title ?? null, listingUrl: listing?.listing_url ?? null,
+      pinSet: pin?.collection ?? null, pinYear: pin?.release_year ?? null, pinEdition: pinEdition(pin),
+      match: matchInfo(i), listing: listingInfo(listing),
     };
     if (i.published_at) {
       const live = !!pin && isOwnPublicUrl(pin.image_url, pin.id, i.id);
@@ -213,12 +289,13 @@ export async function loadPhotoQueue(db: SupabaseClient): Promise<PhotoQueue> {
       if (!live && !d) continue; // replaced or taken down elsewhere: nothing to review
       published.push({
         ...base, pinImageUrl: pin?.image_url ?? null, live, hasEarlierPhoto: !!i.replaced_image_url,
-        earlierImageUrl: i.replaced_image_url, pinSet: pin?.collection ?? null, pinYear: pin?.release_year ?? null,
+        earlierImageUrl: i.replaced_image_url,
         photoPath: i.cleaned_path ?? i.original_path ?? null,
+        status: i.status, pixianCalls: Number(i.pixian_calls ?? 0), newCleanPath: i.status === "cleaned" && i.cleaned_path ? i.cleaned_path : null,
         publishedAt: i.published_at, state: stateOf(d), note: d?.note ?? null, reviewedAt: d?.reviewed_at ?? null,
       });
     } else {
-      waiting.push({ ...base, status: i.status, pinHasPhoto: !!pin?.image_url, confirmedAt: i.confirmed_at, cleanedPath: i.cleaned_path, originalPath: i.original_path });
+      waiting.push({ ...base, status: i.status, pinHasPhoto: !!pin?.image_url, pinImageUrl: pin?.image_url ?? null, confirmedAt: i.confirmed_at, cleanedPath: i.cleaned_path, originalPath: i.original_path });
     }
   }
   published.sort((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? "") || a.itemId.localeCompare(b.itemId));
@@ -369,7 +446,8 @@ export async function loadPinQueue(db: SupabaseClient): Promise<ReviewPin[]> {
   const decided = await decisions(db, "pin");
   const rows = await readAll<EbayPinRow>("pins", () =>
     db.from("pins").select(PIN_COLS).not(LISTING_KEY, "is", null).order("created_at", { ascending: false }) as unknown as Query);
-  return rows.filter((p) => p.status !== "pending_review").map((p) => {
+  // Pins made from eBay listings only (a seller's own uploaded files have no eBay listing).
+  return rows.filter((p) => p.status !== "pending_review" && isEbayUrl(p.external_identifiers?.sellerListingUrl)).map((p) => {
     const d = decided.get(p.id);
     return {
       pinId: p.id, pinhuntId: p.pinhunt_id, title: p.title, imageUrl: p.image_url, collection: p.collection,

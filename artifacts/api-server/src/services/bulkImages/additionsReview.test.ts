@@ -15,6 +15,7 @@ function setup(opts: { missingTables?: string[] } = {}) {
       { id: "B1", supplier_name: "DisneyPinLocators23" },
       { id: "B2", supplier_name: "QualityPins4U" },
       { id: "OWN", supplier_name: "Alicia" },
+      { id: "UP", supplier_name: "SampleSellerFiles" },
     ],
     bulk_image_items: [
       // Seller photos, live on their pins.
@@ -29,6 +30,8 @@ function setup(opts: { missingTables?: string[] } = {}) {
       { id: "s", batch_id: "B1", status: "suggested", matched_pinhunt_id: null, original_path: "B1/s/original.jpg", published_at: null },
       // The maintainer's own board photo, published: not a seller photo, never listed.
       { id: "own", batch_id: "OWN", status: "published", matched_pinhunt_id: "PHUK-O", original_path: "OWN/own/original.jpg", published_at: "2026-12-08T11:00:00Z" },
+      // A seller's own uploaded file (not an eBay listing), published: not reviewed here.
+      { id: "up", batch_id: "UP", status: "published", matched_pinhunt_id: "PHUK-O", original_path: "UP/up/original.jpg", published_at: "2026-12-08T12:00:00Z" },
     ],
     seller_photos: [
       { id: "sp-a", item_id: "L-a", bulk_item_id: "a" },
@@ -38,11 +41,16 @@ function setup(opts: { missingTables?: string[] } = {}) {
       { id: "sp-w2", item_id: "L-w2", bulk_item_id: "w2" },
       { id: "sp-s", item_id: "L-s", bulk_item_id: "s" },
       { id: "sp-x", item_id: "L-x", bulk_item_id: null },
+      { id: "sp-up", item_id: "L-up", bulk_item_id: "up" },
     ],
     seller_items: [
-      { id: "L-a", title: "Disney Zootopia Spinner LE 500 pin", listing_url: "https://www.ebay.com/itm/1" },
-      { id: "L-b", title: "Jungle Book Baloo pin", listing_url: "https://www.ebay.com/itm/2" },
-      { id: "L-w1", title: "Tiana pin", listing_url: "https://www.ebay.com/itm/3" },
+      { id: "L-a", source: "ebay_active", title: "Disney Zootopia Spinner LE 500 pin", listing_url: "https://www.ebay.com/itm/1", pin_name: "Spinner", release_year: 2016, edition_type: "Limited Edition", edition_size: 500 },
+      { id: "L-b", source: "ebay_ended", title: "Jungle Book Baloo pin", listing_url: "https://www.ebay.com/itm/2" },
+      { id: "L-c", source: "ebay_active", title: null, listing_url: null },
+      { id: "L-w1", source: "ebay_active", title: "Tiana pin", listing_url: "https://www.ebay.com/itm/3" },
+      { id: "L-w2", source: "ebay_active", title: null, listing_url: null },
+      { id: "L-s", source: "ebay_active", title: null, listing_url: null },
+      { id: "L-up", source: "seller_upload", title: "My own photo", listing_url: null },
     ],
     pins: [
       { id: "pa", pinhunt_id: "PHUK-A", title: "Zootopia Spinner", image_url: url("pa", "a") },
@@ -76,6 +84,9 @@ function setup(opts: { missingTables?: string[] } = {}) {
   return { fake, db: fake.db, pinRepo };
 }
 
+const NO_MATCH = { confidence: null, band: null, verified: false, method: null, confirmedAt: null };
+const NO_LISTING = { pinName: null, year: null, edition: null };
+
 describe("seller photo queue", () => {
   it("lists live seller photos newest first, with seller and listing, and leaves out everything else", async () => {
     const { db } = setup();
@@ -87,6 +98,31 @@ describe("seller photo queue", () => {
     });
     expect(q.waiting.map((w) => [w.itemId, w.status])).toEqual([["w1", "cleaned"], ["w2", "confirmed"]]);
     expect(photoCounts(q)).toEqual({ to_review: 2, confirmed: 0, removed: 0, waiting: 2, bySeller: { QualityPins4U: 1, DisneyPinLocators23: 1 } });
+    // eBay listings only: the seller's own uploaded file ("up") and the maintainer's own photo are left out.
+    expect(sellerSummaries(q).map((r) => r.seller)).not.toContain("SampleSellerFiles");
+  });
+
+  it("each photo says how it was matched and what its listing said", async () => {
+    const { db, fake } = setup();
+    Object.assign(fake.tables.bulk_image_items.find((i) => i.id === "a")!, {
+      match_method: "suggested_top", match_band: "confident", match_verified: true, confirmed_at: "2026-12-07T09:00:00Z",
+      candidates: [{ pinhuntId: "PHUK-A", confidence: 0.96 }, { pinhuntId: "PHUK-Z", confidence: 0.4 }], pixian_calls: 1,
+    });
+    Object.assign(fake.tables.pins.find((p) => p.id === "pa")!, { edition_type: "Limited Edition", limited_edition_size: 500 });
+    const a = (await loadPhotoQueue(db)).published.find((p) => p.itemId === "a")!;
+    expect(a.match).toEqual({ confidence: 96, band: "confident", verified: true, method: "suggested_top", confirmedAt: "2026-12-07T09:00:00Z" });
+    expect(a.listing).toEqual({ pinName: "Spinner", year: 2016, edition: "Limited Edition 500" });
+    expect(a).toMatchObject({ pinEdition: "Limited Edition 500", status: "published", pixianCalls: 1, newCleanPath: null });
+    // Picked by search: no confidence to show.
+    const b = (await loadPhotoQueue(db)).published.find((p) => p.itemId === "b")!;
+    expect(b.match).toMatchObject({ confidence: null, verified: false });
+  });
+
+  it("a live photo cropped again shows its new clean once it is ready, and stays live until published", async () => {
+    const { db, fake } = setup();
+    Object.assign(fake.tables.bulk_image_items.find((i) => i.id === "a")!, { status: "cleaned", cleaned_path: "B1/a/cleaned-2.png" });
+    const a = (await loadPhotoQueue(db)).published.find((p) => p.itemId === "a")!;
+    expect(a).toMatchObject({ live: true, status: "cleaned", newCleanPath: "B1/a/cleaned-2.png", state: "to_review" });
   });
 
   it("pages and filters by seller and state", async () => {
@@ -167,6 +203,7 @@ describe("by seller (#1062)", () => {
       itemId: id, batchId: "B", seller, pinhuntId: `PHUK-${id}`, pinTitle: id, pinImageUrl: `https://cdn.test/${id}.jpg`, live,
       hasEarlierPhoto: false, earlierImageUrl: null, pinSet: null, pinYear: null, photoPath: null, publishedAt: null,
       listingTitle: null, listingUrl: null, state, note: null, reviewedAt: null,
+      pinEdition: null, match: NO_MATCH, listing: NO_LISTING, status: "published", pixianCalls: 0, newCleanPath: null,
     });
     const q: PhotoQueue = {
       waiting: [],
@@ -197,10 +234,12 @@ describe("by seller (#1062)", () => {
       itemId: id, batchId: "B", seller, pinhuntId: `PHUK-${id}`, pinTitle: id, pinImageUrl: `https://cdn.test/${id}.jpg`, live: true,
       hasEarlierPhoto: false, earlierImageUrl: null, pinSet: null, pinYear: null, photoPath: null, publishedAt: null,
       listingTitle: null, listingUrl: null, state, note: null, reviewedAt: null,
+      pinEdition: null, match: NO_MATCH, listing: NO_LISTING, status: "published", pixianCalls: 0, newCleanPath: null,
     });
     const waiting = (id: string, seller: string | null): WaitingPhoto => ({
       itemId: id, batchId: "B", seller, status: "cleaned", pinhuntId: `PHUK-${id}`, pinTitle: id, pinHasPhoto: false,
       listingTitle: null, listingUrl: null, confirmedAt: null, cleanedPath: null, originalPath: `B/${id}/original.jpg`,
+      pinSet: null, pinYear: null, pinEdition: null, pinImageUrl: null, match: NO_MATCH, listing: NO_LISTING,
     });
     const rows = sellerSummaries({
       published: [photo("a1", "SampleSellerA", "to_review"), photo("a2", "SampleSellerA", "confirmed")],
@@ -238,6 +277,18 @@ describe("by seller (#1062)", () => {
     for (const bad of [undefined, "x", [], [1], ["../x"], [id(1), "nope"], Array.from({ length: MAX_KEEP_MANY + 1 }, (_, i) => id(i))]) {
       expect(parseItemIds(bad)).toBeNull();
     }
+  });
+});
+
+describe("isEbayUrl", () => {
+  it("accepts https eBay listing addresses on any eBay site, nothing else", async () => {
+    const { isEbayUrl } = await import("./additionsReview");
+    expect(isEbayUrl("https://www.ebay.com/itm/1")).toBe(true);
+    expect(isEbayUrl("https://www.ebay.co.uk/itm/1")).toBe(true);
+    expect(isEbayUrl("http://www.ebay.com/itm/1")).toBe(false);
+    expect(isEbayUrl("https://notebay.com/itm/1")).toBe(false);
+    expect(isEbayUrl("https://ebay.com.evil.example/itm/1")).toBe(false);
+    expect(isEbayUrl(null)).toBe(false);
   });
 });
 

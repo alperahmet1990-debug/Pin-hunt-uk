@@ -114,6 +114,15 @@ describe("review eBay additions routes", () => {
     expect(res.body).toMatchObject({ total: 1, pins: [{ pinhuntId: "PHUK-N1" }] });
   });
 
+  it("a photo cropped again comes with its new clean, and a failed Pin & Pop lookup just leaves that image out", async () => {
+    state.loadPhotoQueue.mockResolvedValue({ ...QUEUE, published: [photo("a", { status: "cleaned", newCleanPath: "B1/a/cleaned-2.png" }), photo("b")] });
+    const res = await get("/review/photos?state=to_review");
+    expect(res.status).toBe(200);
+    expect(res.body.photos[0]).toMatchObject({ itemId: "a", photoUrl: "https://cdn/a.jpg", newCleanUrl: "https://signed/B1/a/cleaned-2.png", pinAndPop: null });
+    expect(res.body.photos[0].newCleanPath).toBeUndefined();
+    expect(res.body.photos[1]).toMatchObject({ newCleanUrl: null });
+  });
+
   it("confirm and remove call the service with the admin and reason; refusals keep their status", async () => {
     expect((await post("/review/photos/a/confirm")).body).toEqual({ state: "confirmed" });
     expect(state.confirmPhoto).toHaveBeenCalledWith(expect.anything(), "a", "creator-1");

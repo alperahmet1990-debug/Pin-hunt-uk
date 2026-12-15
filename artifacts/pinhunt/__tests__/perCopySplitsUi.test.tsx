@@ -99,6 +99,20 @@ describe('QuickAddSheet split controls', () => {
     await fireEvent(screen.getByLabelText('ISO note, only you see this'), 'submitEditing');
     expect(mockFns.setIso).toHaveBeenCalledWith('P1', true, 'gold LE');
   });
+
+  it('the ISO note is hidden until the server stores per-copy holdings', async () => {
+    // Owned + ISO, then ISO only: shown with per-copy support, hidden without it.
+    for (const owned of [2, 0]) {
+      for (const perCopy of [true, false]) {
+        mockPerCopy = perCopy;
+        mockEntries.P1 = e('P1', owned, 0, true, 'LE');
+        const r = await render(<QuickAddSheet pin={PIN} onClose={() => {}} />);
+        expect(screen.queryAllByLabelText('ISO note, only you see this')).toHaveLength(perCopy ? 1 : 0);
+        expect(screen.queryAllByText('Only you see this')).toHaveLength(perCopy ? 1 : 0);
+        await r.unmount();
+      }
+    }
+  });
 });
 
 describe('BulkSelectBar per-copy', () => {

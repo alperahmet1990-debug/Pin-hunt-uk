@@ -3,7 +3,7 @@ import type { PinRepository } from "@workspace/pin-repository";
 import { createFakeDb } from "./fakeDb.test-helper";
 import {
   confirmPhoto, confirmPhotos, confirmPin, loadPhotoQueue, loadPinQueue, MAX_KEEP_MANY, pagePhotos, pagePins, parseItemIds, photoCounts, pinCounts,
-  removePhoto, removePin, ReviewError, ReviewTableMissingError, SELLER_SAMPLES, sellerSummaries, undoDecision, type PhotoQueue, type ReviewPhoto,
+  removePhoto, removePin, ReviewError, ReviewTableMissingError, SELLER_SAMPLES, sellerSummaries, undoDecision, type PhotoQueue, type ReviewPhoto, type WaitingPhoto,
 } from "./additionsReview";
 
 const url = (pin: string, item: string) => `https://cdn.test/storage/v1/object/public/pin-catalogue/${pin}/bulk-${item}.jpg`;
@@ -190,6 +190,27 @@ describe("by seller (#1062)", () => {
     expect(pagePhotos(q, { state: "confirmed", seller: null }).photos.map((p) => p.itemId)).toEqual(["u1"]);
     expect(pagePhotos(q, { state: "confirmed", seller: "Unknown" }).photos.map((p) => p.itemId)).toEqual(["k1"]);
     expect(pagePhotos(q, { state: "confirmed" }).total).toBe(3);
+  });
+
+  it("a seller's row counts their photos waiting to go live, and a seller with only those still gets a row", () => {
+    const photo = (id: string, seller: string | null, state: ReviewPhoto["state"]): ReviewPhoto => ({
+      itemId: id, batchId: "B", seller, pinhuntId: `PHUK-${id}`, pinTitle: id, pinImageUrl: `https://cdn.test/${id}.jpg`, live: true,
+      hasEarlierPhoto: false, earlierImageUrl: null, pinSet: null, pinYear: null, photoPath: null, publishedAt: null,
+      listingTitle: null, listingUrl: null, state, note: null, reviewedAt: null,
+    });
+    const waiting = (id: string, seller: string | null): WaitingPhoto => ({
+      itemId: id, batchId: "B", seller, status: "cleaned", pinhuntId: `PHUK-${id}`, pinTitle: id, pinHasPhoto: false,
+      listingTitle: null, listingUrl: null, confirmedAt: null, cleanedPath: null, originalPath: `B/${id}/original.jpg`,
+    });
+    const rows = sellerSummaries({
+      published: [photo("a1", "SampleSellerA", "to_review"), photo("a2", "SampleSellerA", "confirmed")],
+      waiting: [waiting("w1", "SampleSellerA"), ...["w2", "w3", "w4"].map((id) => waiting(id, "SampleSellerB")), waiting("w5", null)],
+    });
+    // Most left to do (to check + waiting) first; waiting photos are never samples.
+    expect(rows.map((r) => [r.seller, r.to_review, r.confirmed, r.removed, r.waiting])).toEqual([
+      ["SampleSellerB", 0, 0, 0, 3], ["SampleSellerA", 1, 1, 0, 1], [null, 0, 0, 0, 1],
+    ]);
+    expect(rows[0].samples).toEqual([]);
   });
 
   it("Keep N: keeps each photo the same way as one at a time and reports the ones it couldn't", async () => {

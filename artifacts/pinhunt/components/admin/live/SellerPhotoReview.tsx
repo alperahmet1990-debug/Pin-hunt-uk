@@ -6,7 +6,10 @@
  *                 to check first.
  *   Seller grid   that seller's photos as large tiles (2 columns on a phone,
  *                 more on iPad/web), To check / Kept / Removed. "Select"
- *                 ticks tiles and "Keep N" keeps them in one call.
+ *                 ticks tiles and "Keep N" keeps them in one call. Waiting
+ *                 to go live lists the seller's kept photos that are not on
+ *                 a pin yet, with Publish / Reject, so every photo from one
+ *                 seller is in one place.
  *   Large view    the seller photo beside the pin's earlier photo (when it
  *                 had one), title, set · year, the listing. Keep is one tap;
  *                 Remove is one tap plus a reason. The next photo opens.
@@ -52,11 +55,15 @@ interface Page { photos: SellerPhoto[]; nextOffset: number | null; total: number
 const STATES: Array<[ReviewState, string, keyof Pick<SellerRow, 'to_review' | 'confirmed' | 'removed'>]> = [
   ['to_review', 'To check', 'to_review'], ['confirmed', 'Kept', 'confirmed'], ['removed', 'Removed', 'removed'],
 ];
+/** What the seller page shows: photos on pins in a review state, or those waiting to go live. */
+type GridState = ReviewState | 'waiting';
+/** Draws one seller's photos waiting to go live (EbayReviewPanel's waiting list, filtered to the seller). */
+export type RenderWaiting = (seller: string | null, onChanged: () => void) => React.ReactNode;
 const base = '/admin/bulk-images/review/photos';
 const message = (e: unknown) => (e instanceof Error ? e.message : 'failed');
 const titleOf = (p: Pick<ReviewPhoto, 'pinTitle' | 'pinhuntId'>) => p.pinTitle ?? p.pinhuntId ?? 'Unknown pin';
 
-export function SellerPhotoReview({ onChanged }: { onChanged: () => void }) {
+export function SellerPhotoReview({ onChanged, renderWaiting }: { onChanged: () => void; renderWaiting?: RenderWaiting }) {
   const colors = useColors();
   const api = useApi();
   const undo = useUndoableAction();
@@ -76,14 +83,14 @@ export function SellerPhotoReview({ onChanged }: { onChanged: () => void }) {
   useEffect(() => { loadSellers(); }, [loadSellers]);
   const changed = useCallback(() => { loadSellers(); onChanged(); }, [loadSellers, onChanged]);
 
-  const row = open ? sellers?.find((s) => s.seller === open.seller) ?? { seller: open.seller, to_review: 0, confirmed: 0, removed: 0, samples: [] } : null;
+  const row = open ? sellers?.find((s) => s.seller === open.seller) ?? { seller: open.seller, to_review: 0, confirmed: 0, removed: 0, waiting: 0, samples: [] } : null;
 
   return (
     <View style={{ gap: 12 }}>
       {error && <Text style={[liveStyles.note, { color: colors.destructive }]}>{error}</Text>}
       {row ? (
         <SellerGrid key={sellerTestId(row.seller)} row={row} api={api} undo={undo}
-          onBack={() => setOpen(null)} onChanged={changed} />
+          onBack={() => setOpen(null)} onChanged={changed} renderWaiting={renderWaiting} />
       ) : (
         <>
           <BulkUndoBar undo={undo} label={undoLabelFor(undo)} />
@@ -136,11 +143,15 @@ function SellerList({ sellers, onOpen }: { sellers: SellerRow[] | null; onOpen: 
 
 // ── Seller grid ──────────────────────────────────────────────────────────────
 
-function SellerGrid({ row, api, undo, onBack, onChanged }: {
-  row: SellerRow; api: Api; undo: UndoState; onBack: () => void; onChanged: () => void;
+function SellerGrid({ row, api, undo, onBack, onChanged, renderWaiting }: {
+  row: SellerRow; api: Api; undo: UndoState; onBack: () => void; onChanged: () => void; renderWaiting?: RenderWaiting;
 }) {
   const colors = useColors();
-  const [state, setState] = useState<ReviewState>('to_review');
+  // A seller with nothing on pins left to check but photos waiting opens on those.
+  const [grid, setState] = useState<GridState>(() => (renderWaiting && !row.to_review && row.waiting ? 'waiting' : 'to_review'));
+  const waitingOpen = grid === 'waiting';
+  /** The review state the photo grid loads (unused while Waiting to go live is open). */
+  const state: ReviewState = grid === 'waiting' ? 'to_review' : grid;
   const [items, setItems] = useState<SellerPhoto[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -178,7 +189,10 @@ function SellerGrid({ row, api, undo, onBack, onChanged }: {
       setLoading(false);
     }
   }, [api, url, prefetch]);
-  useEffect(() => { ahead.current = null; setTicked(new Set()); setSelecting(false); load(0); }, [load]);
+  useEffect(() => {
+    ahead.current = null; setTicked(new Set()); setSelecting(false);
+    if (!waitingOpen) load(0);
+  }, [load, waitingOpen]);
 
   const visible = useMemo(() => items.filter((p) => !undo.hidden.has(p.itemId)), [items, undo.hidden]);
   const drop = useCallback((ids: string[]) => setItems((prev) => prev.filter((p) => !ids.includes(p.itemId))), []);
@@ -278,10 +292,15 @@ function SellerGrid({ row, api, undo, onBack, onChanged }: {
       <Text style={[styles.sellerName, { color: colors.homeInk }]} accessibilityRole="header">{sellerName(row.seller)}</Text>
       <View style={liveStyles.wrap}>
         {STATES.map(([s, label, key]) => (
-          <FilterChip key={s} label={`${label} · ${row[key].toLocaleString()}`} on={state === s}
+          <FilterChip key={s} label={`${label} · ${row[key].toLocaleString()}`} on={grid === s}
             onPress={() => setState(s)} testID={`seller-state-${s}`} />
         ))}
+        {renderWaiting && (
+          <FilterChip label={`Waiting · ${(row.waiting ?? 0).toLocaleString()}`} on={waitingOpen}
+            onPress={() => setState('waiting')} testID="seller-state-waiting" />
+        )}
       </View>
+      {waitingOpen && renderWaiting ? renderWaiting(row.seller, onChanged) : <>
       {state === 'to_review' && visible.length > 0 && (
         <View style={liveStyles.wrap}>
           {selecting ? (
@@ -345,6 +364,7 @@ function SellerGrid({ row, api, undo, onBack, onChanged }: {
           onRemove={remove}
           onBackToCheck={backToCheck} />
       )}
+      </>}
     </View>
   );
 }

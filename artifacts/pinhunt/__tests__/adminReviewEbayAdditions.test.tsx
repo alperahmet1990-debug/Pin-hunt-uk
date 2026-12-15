@@ -42,7 +42,7 @@ beforeEach(() => {
       return Promise.resolve({ ok: false, status: f.status, json: () => Promise.resolve(f.body) });
     }
     const body = u.includes('/review/summary') ? SUMMARY
-      : u.includes('/review/sellers') ? { sellers: [{ seller: 'SampleSellerA', to_review: 1, confirmed: 1, removed: 0, samples: [] }, { seller: 'SampleSellerB', to_review: 1, confirmed: 0, removed: 0, samples: [] }] }
+      : u.includes('/review/sellers') ? { sellers: [{ seller: 'SampleSellerA', to_review: 1, confirmed: 1, removed: 0, waiting: 1, samples: [] }, { seller: 'SampleSellerB', to_review: 1, confirmed: 0, removed: 0, samples: [] }] }
       : u.includes('/review/photos?state=to_review') ? { total: 2, nextOffset: null, photos: [photo('a'), photo('b', { seller: 'SampleSellerB', hasEarlierPhoto: true })] }
       : u.includes('/review/photos?state=confirmed') ? { total: 1, nextOffset: null, photos: [photo('c', { state: 'confirmed', note: null, reviewedAt: '2026-12-09T10:00:00Z' })] }
       : u.includes('/review/waiting') ? { total: 1, photos: [{ itemId: 'w', batchId: 'B', seller: 'SampleSellerA', status: 'cleaned', pinhuntId: 'PHUK-W', pinTitle: 'Pin w', pinHasPhoto: true, listingTitle: null, listingUrl: null, confirmedAt: null, originalUrl: 'https://signed/w.jpg', cleanedUrl: 'https://signed/w-clean.jpg' }] }
@@ -67,6 +67,44 @@ describe('Live photos · eBay, to check', () => {
     expect(screen.getByText('Waiting to go live · 1')).toBeTruthy();
     expect(screen.getByText('New pins · 1')).toBeTruthy();
     expect(screen.getByTestId('review-paused')).toBeTruthy();
+  });
+
+  it("a seller's page also lists that seller's photos waiting to go live", async () => {
+    await render(<EbayReviewPanel />);
+    expect(await screen.findByText('1 to check · 1 kept · 0 removed · 1 waiting to go live')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('seller-row-SampleSellerA'));
+    await fireEvent.press(await screen.findByText('Waiting · 1'));
+    expect(await screen.findByText('Pin w')).toBeTruthy();
+    expect(calls('/review/waiting?seller=SampleSellerA')).toHaveLength(1);
+    // Publishing refreshes the seller rows and the counts once each.
+    const sellers = calls('/review/sellers').length;
+    const summary = calls('/review/summary').length;
+    await fireEvent.press(screen.getByText('Publish'));
+    await waitFor(() => expect(calls('/items/w/publish')).toHaveLength(1));
+    await waitFor(() => expect(calls('/review/sellers')).toHaveLength(sellers + 1));
+    expect(calls('/review/summary')).toHaveLength(summary + 1);
+  });
+
+  it('a seller whose photos are all waiting to go live opens on Waiting', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => (String(url).includes('/review/sellers')
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ sellers: [{ seller: 'SampleSellerA', to_review: 0, confirmed: 0, removed: 0, waiting: 1, samples: [] }] }) })
+      : base(url)));
+    await render(<EbayReviewPanel />);
+    await fireEvent.press(await screen.findByTestId('seller-row-SampleSellerA'));
+    expect(await screen.findByText('Pin w')).toBeTruthy();
+    expect(screen.getByTestId('seller-state-waiting').props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it("photos with no seller: their page asks for the waiting list with noSeller=1, not every seller's", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => (String(url).includes('/review/sellers')
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ sellers: [{ seller: null, to_review: 0, confirmed: 0, removed: 0, waiting: 1, samples: [] }] }) })
+      : base(url)));
+    await render(<EbayReviewPanel />);
+    await fireEvent.press(await screen.findByTestId('seller-row-none'));
+    expect(await screen.findByText('Pin w')).toBeTruthy();
+    expect(calls('/review/waiting?noSeller=1')).toHaveLength(1);
   });
 
   it('publishes a waiting photo, asking before replacing a photo the pin already has', async () => {

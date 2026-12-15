@@ -102,6 +102,13 @@ describe("review eBay additions routes", () => {
     res = await get("/review/waiting");
     expect(res.body).toMatchObject({ total: 1, photos: [{ itemId: "w", originalUrl: "https://signed/B1/w/original.jpg", cleanedUrl: "https://signed/B1/w/cleaned.jpg" }] });
     expect(res.body.photos[0].originalPath).toBeUndefined();
+    // One seller's waiting photos, for that seller's page.
+    res = await get("/review/waiting?seller=DisneyPinLocators23");
+    expect(res.body).toMatchObject({ total: 1, photos: [{ itemId: "w" }] });
+    res = await get("/review/waiting?seller=QualityPins4U");
+    expect(res.body).toMatchObject({ total: 0, photos: [] });
+    res = await get("/review/waiting?noSeller=1");
+    expect(res.body).toMatchObject({ total: 0, photos: [] });
 
     res = await get("/review/pins?state=to_review");
     expect(res.body).toMatchObject({ total: 1, pins: [{ pinhuntId: "PHUK-N1" }] });
@@ -148,6 +155,18 @@ describe("review eBay additions routes", () => {
     res = await get("/review/sellers");
     expect(res.status).toBe(200);
     expect(res.body.sellers.map((s: { seller: string; to_review: number }) => [s.seller, s.to_review])).toEqual([["DisneyPinLocators23", 1], ["QualityPins4U", 1]]);
+
+    // Waiting photos are counted per seller, and a seller with only waiting photos still gets a row.
+    state.loadPhotoQueue.mockResolvedValueOnce({
+      published: [photo("x", { seller: "SampleSellerA" })],
+      waiting: [
+        { itemId: "w1", batchId: "B1", seller: "SampleSellerA", status: "cleaned", pinhuntId: "PHUK-W1", pinTitle: "w1", pinHasPhoto: false, listingTitle: null, listingUrl: null, confirmedAt: null, cleanedPath: null, originalPath: "B1/w1/original.jpg" },
+        { itemId: "w2", batchId: "B2", seller: "SampleSellerB", status: "cleaned", pinhuntId: "PHUK-W2", pinTitle: "w2", pinHasPhoto: false, listingTitle: null, listingUrl: null, confirmedAt: null, cleanedPath: null, originalPath: "B2/w2/original.jpg" },
+      ],
+    });
+    res = await get("/review/sellers");
+    expect(res.body.sellers.map((s: { seller: string; to_review: number; waiting: number }) => [s.seller, s.to_review, s.waiting]))
+      .toEqual([["SampleSellerA", 1, 1], ["SampleSellerB", 0, 1]]);
   });
 
   it("Keep N sends the ids to the service with the admin, and refuses anything but a short list of photo ids", async () => {

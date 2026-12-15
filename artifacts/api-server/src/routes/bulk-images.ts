@@ -46,6 +46,7 @@
  * eBay, to check by seller (#1062; services/bulkImages/additionsReview.ts)
  *   GET  /admin/bulk-images/review/sellers          per-seller counts and sample photos (seller null = no seller)
  *   GET  /admin/bulk-images/review/photos           ?state=&seller=|noSeller=1&offset=  one page, with photoUrl
+ *   GET  /admin/bulk-images/review/waiting          ?seller=|noSeller=1  confirmed seller photos not published yet (first 100)
  *   POST /admin/bulk-images/review/photos/confirm-many  { itemIds } keep up to 100 seller photos
  * Search
  *   GET  /admin/bulk-images/search?q=&set=&offset=  manual catalogue search; with set, browse it 30 at a time
@@ -1449,12 +1450,17 @@ router.get("/admin/bulk-images/review/summary", guard, async (_req, res) => {
   } catch (err) { reviewFail(res, err); }
 });
 
+// Which seller a review list is for, from the query (/review/photos #1062, /review/waiting):
+// ?seller=<name> one seller; ?noSeller=1 photos with no seller; neither: every seller.
+function sellerOf(query: Request["query"]): string | null | undefined {
+  return query.noSeller === "1" ? null
+    : typeof query.seller === "string" && query.seller ? query.seller : undefined;
+}
+
 router.get("/admin/bulk-images/review/photos", guard, async (req, res) => {
   try {
     const db = getServiceClient();
-    // ?seller=<name> one seller; ?noSeller=1 photos with no seller (#1062); neither: all.
-    const seller = req.query.noSeller === "1" ? null
-      : typeof req.query.seller === "string" && req.query.seller ? req.query.seller : undefined;
+    const seller = sellerOf(req.query);
     const page = pagePhotos(await loadPhotoQueue(db), { state: reviewState(req.query.state), seller, offset: offsetOf(req.query.offset) });
     // photoUrl: the seller photo itself. While it is live that is the pin's photo; once it
     // is off the pin (removed), a short-lived signed link to the stored file (#1062).
@@ -1476,10 +1482,12 @@ router.get("/admin/bulk-images/review/sellers", guard, async (_req, res) => {
   } catch (err) { reviewFail(res, err); }
 });
 
-router.get("/admin/bulk-images/review/waiting", guard, async (_req, res) => {
+router.get("/admin/bulk-images/review/waiting", guard, async (req, res) => {
   try {
     const db = getServiceClient();
-    const { waiting } = await loadPhotoQueue(db);
+    const seller = sellerOf(req.query);
+    const all = (await loadPhotoQueue(db)).waiting;
+    const waiting = seller === undefined ? all : all.filter((w) => (w.seller ?? null) === seller);
     const page = waiting.slice(0, 100);
     const urls = await signed(db, page.flatMap((w) => [w.originalPath, w.cleanedPath ?? ""]));
     res.json({

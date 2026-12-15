@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import EbaySellerPhotosScreen from '../app/admin/ebay-photos';
 import { normTurn, turnedSize } from '../components/admin/BulkCropModal';
-import { OUTLINE_R, strokeFor } from '../components/admin/KeepModal';
+import { OUTLINE_R, shapeStroke, strokeFor } from '../components/admin/KeepModal';
 
 // Admin → eBay Seller Photos: its own page for the eBay seller photo review.
 jest.mock('expo-router', () => ({
@@ -42,6 +42,22 @@ describe('straighten maths', () => {
 });
 
 describe('keep brush strokes', () => {
+  it('a shape is a filled outline: square corners, equal-sided circle, oval fits the drag', () => {
+    const sq = shapeStroke('square', [0.1, 0.1], [0.5, 0.3], 400, 200)!;
+    expect(sq).toMatchObject({ r: OUTLINE_R, fill: true });
+    // 160 px wide drag, 40 px tall: a square of 160 px, but only 180 px of room below → 160.
+    expect(sq.points).toEqual([[0.1, 0.1], [0.5, 0.1], [0.5, 0.9], [0.1, 0.9], [0.1, 0.1]]);
+    const c = shapeStroke('circle', [0.5, 0.5], [0.9, 0.9], 400, 200)!;
+    const xs = c.points.map((p) => p[0] * 400), ys = c.points.map((p) => p[1] * 200);
+    // Only 100 px of room below the start, so the circle is 100 px across both ways.
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(100, 0);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(100, 0);
+    const o = shapeStroke('oval', [0.9, 0.8], [0.1, 0.2], 400, 200)!;
+    expect(Math.min(...o.points.map((p) => p[0]))).toBeCloseTo(0.1, 3);
+    expect(Math.max(...o.points.map((p) => p[1]))).toBeCloseTo(0.8, 3);
+    expect(o.points.length).toBeGreaterThan(40);
+    expect(shapeStroke('oval', [0.5, 0.5], [0.505, 0.9], 400, 200)).toBeNull();
+  });
   it('an outline is thin and filled inside; paint keeps; unpaint takes away', () => {
     const pts: Array<[number, number]> = [[0, 0], [1, 0], [1, 1]];
     expect(strokeFor('outline', 0.05, pts)).toEqual({ r: OUTLINE_R, points: pts, fill: true });

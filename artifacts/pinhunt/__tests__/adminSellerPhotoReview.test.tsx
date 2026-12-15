@@ -64,6 +64,8 @@ beforeEach(() => {
     else if (u.endsWith('/publish')) body = { publicUrl: 'https://cdn.test/new.jpg' };
     else if (/\/admin\/bulk-images\/items\/[^/]+$/.test(u)) body = { item: { cleanedUrl: 'https://signed/B/a/cleaned-1.jpg', originalUrl: 'https://signed/B/a/cropped-5.jpg' }, erased: true, crop: { sourceUrl: 'https://signed/B/a/original.jpg', box: null, saved: false, rotate: 0 } };
     else if (u.endsWith('/crop')) body = JSON.parse(String(init?.body)).clean === false ? { status: 'cleaned', canRematch: false } : { status: 'confirmed', canRematch: false };
+    else if (u.endsWith('/addback') && init?.method === 'POST') body = { status: 'cleaned', cleanedUrl: 'https://signed/B/a/addback-1.jpg', erased: true };
+    else if (u.endsWith('/addback')) body = { cleanedUrl: 'https://signed/B/a/cleaned-1.jpg', behindUrl: 'https://signed/B/a/addback-behind.jpg', score: 0.9, erased: false };
     else if (u.endsWith('/keep')) body = { status: 'cleaned', cleanedUrl: 'https://signed/B/a/kept-1.jpg', erased: true };
     else if (u.endsWith('/erase')) body = { status: 'cleaned', cleanedUrl: 'https://signed/B/a/erased-1.jpg', erased: true };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
@@ -441,6 +443,7 @@ describe('checking a photo against Pin & Pop, and fixing it', () => {
     expect(img.props.source).toEqual({ uri: 'https://signed/B/a/cropped-5.jpg' });
     const surface = screen.getByTestId('keep-surface');
     const at = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
+    await fireEvent.press(screen.getByLabelText('Outline'));
     // A tap with Outline keeps nothing.
     await fireEvent(surface, 'responderGrant', at(10, 10));
     await fireEvent(surface, 'responderRelease', at(10, 10));
@@ -470,6 +473,68 @@ describe('checking a photo against Pin & Pop, and fixing it', () => {
     jest.restoreAllMocks();
   });
 
+  it('Paint what to keep starts with a shape: drag a circle, then paint inside it', async () => {
+    jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(400, 400));
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    await fireEvent.press(screen.getByTestId('viewer-keep-brush'));
+    await screen.findByTestId('keep-photo');
+    expect(screen.getByLabelText('Oval').props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByLabelText('Circle'));
+    const surface = screen.getByTestId('keep-surface');
+    const at = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
+    await fireEvent(surface, 'responderGrant', at(100, 100));
+    await fireEvent(surface, 'responderMove', at(300, 250));
+    await fireEvent(surface, 'responderRelease', at(300, 250));
+    await fireEvent.press(screen.getByLabelText('Paint'));
+    await fireEvent(surface, 'responderGrant', at(200, 200));
+    await fireEvent(surface, 'responderRelease', at(200, 200));
+    await fireEvent.press(screen.getByLabelText('Save'));
+    await waitFor(() => expect(calls('/items/a/keep')).toHaveLength(1));
+    const [{ strokes }] = bodies('/items/a/keep');
+    expect(strokes).toHaveLength(2);
+    expect(strokes[0]).toMatchObject({ r: 0.004, fill: true });
+    const xs = strokes[0].points.map((q: number[]) => q[0]);
+    const ys = strokes[0].points.map((q: number[]) => q[1]);
+    // Dragged 200 across and 150 down: a circle as wide as it is tall.
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(Math.max(...ys) - Math.min(...ys), 2);
+    expect(strokes[1]).toEqual({ r: 0.025, points: [[expect.any(Number), expect.any(Number)]] });
+    jest.restoreAllMocks();
+  });
+
+  it('Add back what was cut: paints on the clean-up with the photo behind it, Save sends the strokes', async () => {
+    jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(400, 400));
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    await fireEvent.press(screen.getByTestId('viewer-add-back'));
+    const img = await screen.findByTestId('addback-cleaned');
+    expect(img.props.source).toEqual({ uri: 'https://signed/B/a/cleaned-1.jpg' });
+    expect(screen.queryByLabelText("Back to Pixian's clean-up")).toBeNull();
+    expect(screen.getByLabelText('Save').props.accessibilityState).toMatchObject({ disabled: true });
+    const surface = screen.getByTestId('addback-surface');
+    const at = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
+    await fireEvent(surface, 'responderGrant', at(100, 60));
+    await fireEvent(surface, 'responderMove', at(160, 60));
+    await fireEvent(surface, 'responderRelease', at(160, 60));
+    await fireEvent.press(screen.getByLabelText('Remove leftovers'));
+    await fireEvent(surface, 'responderGrant', at(380, 380));
+    await fireEvent(surface, 'responderRelease', at(380, 380));
+    await fireEvent.press(screen.getByLabelText('Save'));
+    await waitFor(() => expect(calls('/items/a/addback').filter(([, i]) => i?.method === 'POST')).toHaveLength(1));
+    const { strokes } = JSON.parse(calls('/items/a/addback').find(([, i]) => i?.method === 'POST')![1].body);
+    expect(strokes).toEqual([
+      { r: 0.025, points: [[expect.any(Number), expect.any(Number)], [expect.any(Number), expect.any(Number)]] },
+      { r: 0.025, cut: true, points: [[expect.any(Number), expect.any(Number)]] },
+    ]);
+    // Added back along the top, removed near the far corner, at the clean-up's scale.
+    const [[x0, y0], [x1]] = strokes[0].points;
+    expect(x1 / x0).toBeCloseTo(1.6, 1);
+    expect(strokes[1].points[0][0] / x0).toBeCloseTo(3.8, 1);
+    expect(strokes[1].points[0][1] / y0).toBeCloseTo(380 / 60, 1);
+    expect(await screen.findByText(/Added back what you painted\. Check the new photo, then Publish new crop/)).toBeTruthy();
+    jest.restoreAllMocks();
+  });
+
   it("Paint what to keep can go back to Pixian's clean-up", async () => {
     jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(400, 400));
     await openSeller();
@@ -489,6 +554,7 @@ describe('checking a photo against Pin & Pop, and fixing it', () => {
     expect(screen.queryByTestId('viewer-crop')).toBeNull();
     expect(screen.queryByTestId('viewer-erase')).toBeNull();
     expect(screen.queryByTestId('viewer-keep-brush')).toBeNull();
+    expect(screen.queryByTestId('viewer-add-back')).toBeNull();
   });
 
   it('a new crop being cleaned says so; once ready, Publish new crop puts it on the pin', async () => {

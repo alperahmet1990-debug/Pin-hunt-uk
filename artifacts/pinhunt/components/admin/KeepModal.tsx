@@ -9,9 +9,11 @@
  * new cleaned photo: the pin keeps its live photo until "Publish new crop",
  * and "Back to Pixian's clean-up" undoes it.
  *
- * Tools: Outline (draw round the pin; the inside is kept), Paint (keep where
- * painted) and Unpaint (take back what was painted by mistake). Strokes apply
- * in order. What won't be kept is shown faded.
+ * Tools: Shape (drag a square, circle or oval over the pin; the inside is
+ * kept, sent as a filled outline), Outline (draw round the pin; the inside is
+ * kept), Paint (keep where painted) and Unpaint (take back what was painted by
+ * mistake). Strokes apply in order, so start with a shape, then paint or
+ * unpaint the edges. What won't be kept is shown faded.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -25,7 +27,8 @@ import { WithReference, sheetMaxWidth } from '@/components/admin/ReferencePane';
 import { BRUSHES, Chip, addPoint, eraseStyles as styles, strokePath, type EraseStroke } from '@/components/admin/EraseModal';
 
 export interface KeepStroke extends EraseStroke { fill?: boolean; cut?: boolean }
-export type KeepTool = 'outline' | 'paint' | 'unpaint';
+export type KeepTool = 'shape' | 'outline' | 'paint' | 'unpaint';
+export type KeepShape = 'square' | 'circle' | 'oval';
 
 /** The outline's line: thin, so drawing round the hair keeps it close. */
 export const OUTLINE_R = 0.004;
@@ -36,7 +39,38 @@ export function strokeFor(tool: KeepTool, brush: number, points: Array<[number, 
   return tool === 'unpaint' ? { r: brush, points, cut: true } : { r: brush, points };
 }
 
-const TOOLS: Array<[KeepTool, string]> = [['outline', 'Outline'], ['paint', 'Paint'], ['unpaint', 'Unpaint']];
+const TOOLS: Array<[KeepTool, string]> = [['shape', 'Shape'], ['outline', 'Outline'], ['paint', 'Paint'], ['unpaint', 'Unpaint']];
+const SHAPES: Array<[KeepShape, string]> = [['square', 'Square'], ['circle', 'Circle'], ['oval', 'Oval']];
+const round4 = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 10_000) / 10_000;
+
+/**
+ * The shape dragged from a to b (0…1 of a w×h photo) as a filled outline, or
+ * null when it is too small to mean anything. A square or circle has equal
+ * sides on screen and stays inside the photo.
+ */
+export function shapeStroke(kind: KeepShape, a: [number, number], b: [number, number], w: number, h: number): KeepStroke | null {
+  let dx = (b[0] - a[0]) * w;
+  let dy = (b[1] - a[1]) * h;
+  if (kind !== 'oval') {
+    const room = Math.min(dx >= 0 ? (1 - a[0]) * w : a[0] * w, dy >= 0 ? (1 - a[1]) * h : a[1] * h);
+    const side = Math.min(Math.max(Math.abs(dx), Math.abs(dy)), room);
+    dx = Math.sign(dx || 1) * side;
+    dy = Math.sign(dy || 1) * side;
+  }
+  if (Math.abs(dx) < 0.02 * Math.min(w, h) || Math.abs(dy) < 0.02 * Math.min(w, h)) return null;
+  const x0 = a[0] * w, y0 = a[1] * h, x1 = x0 + dx, y1 = y0 + dy;
+  let pts: Array<[number, number]>;
+  if (kind === 'square') {
+    pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+  } else {
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.abs(dx) / 2, ry = Math.abs(dy) / 2;
+    pts = Array.from({ length: 73 }, (_, i) => {
+      const t = (i / 72) * 2 * Math.PI;
+      return [cx + rx * Math.cos(t), cy + ry * Math.sin(t)] as [number, number];
+    });
+  }
+  return { r: OUTLINE_R, points: pts.map(([x, y]) => [round4(x / w), round4(y / h)]), fill: true };
+}
 
 export function KeepModal({ itemId, onClose, onDone, reference = null }: {
   itemId: string; onClose: () => void;
@@ -52,7 +86,9 @@ export function KeepModal({ itemId, onClose, onDone, reference = null }: {
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [strokes, setStrokes] = useState<KeepStroke[]>([]);
   const [drawing, setDrawing] = useState<KeepStroke | null>(null);
-  const [tool, setTool] = useState<KeepTool>('outline');
+  const [tool, setTool] = useState<KeepTool>('shape');
+  const [shapeKind, setShapeKind] = useState<KeepShape>('oval');
+  const start = useRef<[number, number] | null>(null);
   const [brush, setBrush] = useState(BRUSHES[1][1]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,10 +121,21 @@ export function KeepModal({ itemId, onClose, onDone, reference = null }: {
     Math.max(0, Math.min(1, e.nativeEvent.locationY / H)),
   ];
   const begin = (e: GestureResponderEvent) => {
+    if (tool === 'shape') {
+      start.current = at(e);
+      current.current = null;
+      setDrawing(null);
+      return;
+    }
     current.current = strokeFor(tool, brush, addPoint([], at(e)));
     setDrawing(current.current);
   };
   const move = (e: GestureResponderEvent) => {
+    if (start.current) {
+      current.current = shapeStroke(shapeKind, start.current, at(e), W, H);
+      setDrawing(current.current);
+      return;
+    }
     const s = current.current;
     if (!s) return;
     const points = addPoint(s.points, at(e));
@@ -99,6 +146,7 @@ export function KeepModal({ itemId, onClose, onDone, reference = null }: {
   const end = () => {
     const s = current.current;
     current.current = null;
+    start.current = null;
     setDrawing(null);
     // A tap with the outline tool keeps nothing: leave it out.
     if (s && !(s.fill && s.points.length < 3)) setStrokes((all) => [...all, s]);
@@ -137,7 +185,7 @@ export function KeepModal({ itemId, onClose, onDone, reference = null }: {
           <View style={[styles.sheet, { backgroundColor: colors.homeSurface, maxWidth: sheetMaxWidth(reference, win.width) }]} testID="keep-modal">
             <Text style={[styles.h3, { color: colors.homeInk }]}>Paint what to keep</Text>
             <Text style={[styles.meta, { color: colors.homeMuted }]}>
-              For pins the clean-up cut too much from (black hair on a black card). Draw round the pin with Outline, or Paint over it. Everything faded turns white. Unpaint takes back a mistake. No clean-up is used: what you keep stays exactly as photographed.
+              For pins the clean-up cut too much from (black hair on a black card). Start with a Shape (drag a square, circle or oval over the pin), or draw round it with Outline, then Paint or Unpaint the edges. Everything faded turns white. Unpaint takes back a mistake. No clean-up is used: what you keep stays exactly as photographed.
             </Text>
             <WithReference url={reference}>
             <View style={{ width: W, height: H, alignSelf: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: colors.homeLine }}>
@@ -156,7 +204,7 @@ export function KeepModal({ itemId, onClose, onDone, reference = null }: {
                   </Defs>
                   <Rect x="0" y="0" width={W} height={H} fill="#ffffff" opacity={0.72} mask={`url(#keep-${itemId})`} />
                   {drawing?.fill && (
-                    <Path d={strokePath(drawing.points, W, H)} stroke={colors.homeCoral} strokeWidth={2}
+                    <Path d={`${strokePath(drawing.points, W, H)}${start.current ? 'Z' : ''}`} stroke={colors.homeCoral} strokeWidth={2}
                       strokeLinecap="round" strokeLinejoin="round" fill="none" />
                   )}
                 </Svg>
@@ -176,7 +224,13 @@ export function KeepModal({ itemId, onClose, onDone, reference = null }: {
               <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Tool</Text>
               {TOOLS.map(([t, label]) => <Chip key={t} label={label} on={tool === t} onPress={() => setTool(t)} />)}
             </View>
-            {tool !== 'outline' && (
+            {tool === 'shape' && (
+              <View style={styles.row} testID="keep-shape">
+                <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Shape</Text>
+                {SHAPES.map(([k, label]) => <Chip key={k} label={label} on={shapeKind === k} onPress={() => setShapeKind(k)} />)}
+              </View>
+            )}
+            {(tool === 'paint' || tool === 'unpaint') && (
               <View style={styles.row} testID="keep-brush">
                 <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Brush</Text>
                 {BRUSHES.map(([label, r]) => <Chip key={label} label={label} on={brush === r} onPress={() => setBrush(r)} />)}

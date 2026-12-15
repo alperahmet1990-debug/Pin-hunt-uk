@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
-import { composeBox, cropFromSource, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "./adminCrop";
+import { composeBox, cropFromSource, parseRotate, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "./adminCrop";
 import type { BulkMatchResult } from "./match";
 import { BUCKET, matchItem } from "./pipeline";
 import { createFakeDb } from "./fakeDb.test-helper";
@@ -42,6 +42,33 @@ describe("admin crop box", () => {
     const out = await sharp(await cropFromSource(src, [0.25, 0.5, 0.75, 1])).metadata();
     expect([out.width, out.height]).toEqual([200, 100]);
     expect(sourcePathFor({ id: "a", batch_id: "B" })).toBe("B/a/original.jpg");
+  });
+
+  it("reads a turn in degrees: none is 0, rubbish is refused, the rest wraps to -180…180", () => {
+    expect(parseRotate(undefined)).toBe(0);
+    expect(parseRotate(null)).toBe(0);
+    expect(parseRotate("x")).toBeUndefined();
+    expect(parseRotate(Infinity)).toBeUndefined();
+    expect(parseRotate(270)).toBe(-90);
+    expect(parseRotate(-3.14159)).toBe(-3.1);
+  });
+
+  it("straightens the first upload before cutting the box", async () => {
+    const src = await sharp({ create: { width: 400, height: 200, channels: 3, background: "#0a0" } }).jpeg().toBuffer();
+    const out = await sharp(await cropFromSource(src, [0, 0, 1, 1], 90)).metadata();
+    expect([out.width, out.height]).toEqual([200, 400]);
+  });
+
+  it("grows the canvas for a small turn as the app's crop editor draws it (w·cos + h·sin)", async () => {
+    // The editor (BulkCropModal turnedSize) shows the turned photo at this size, so a box drawn
+    // on it is the same fraction of what the server cuts from.
+    const src = await sharp({ create: { width: 400, height: 200, channels: 3, background: "#0a0" } }).jpeg().toBuffer();
+    for (const deg of [7, 30, -12]) {
+      const r = (Math.abs(deg) * Math.PI) / 180;
+      const out = await sharp(await cropFromSource(src, [0, 0, 1, 1], deg)).metadata();
+      expect(Math.abs(out.width! - (400 * Math.cos(r) + 200 * Math.sin(r)))).toBeLessThanOrEqual(1);
+      expect(Math.abs(out.height! - (400 * Math.sin(r) + 200 * Math.cos(r)))).toBeLessThanOrEqual(1);
+    }
   });
 
   it("is kept when the photo is matched again", async () => {

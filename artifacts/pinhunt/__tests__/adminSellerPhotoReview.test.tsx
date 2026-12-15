@@ -1,9 +1,9 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { Linking } from 'react-native';
+import { Image, Linking } from 'react-native';
 import { SellerPhotoReview } from '../components/admin/live/SellerPhotoReview';
 import { UNDO_MS } from '../components/admin/bulkMatcher';
-import { gridLayout, sellerCounts, sellerProgress, viewerKey } from '../components/admin/live/sellerReview';
+import { gridLayout, listingLine, matchLine, recropState, sellerCounts, sellerProgress, viewerKey } from '../components/admin/live/sellerReview';
 
 jest.setTimeout(20_000);
 
@@ -61,6 +61,9 @@ beforeEach(() => {
       body = keepAnswer ? keepAnswer(ids) : { confirmed: ids, failed: [] };
     } else if (u.endsWith('/undo')) body = { state: 'to_review' };
     else if (u.endsWith('/remove')) body = { state: 'removed', restoredImageUrl: null };
+    else if (u.endsWith('/publish')) body = { publicUrl: 'https://cdn.test/new.jpg' };
+    else if (/\/admin\/bulk-images\/items\/[^/]+$/.test(u)) body = { crop: { sourceUrl: 'https://signed/B/a/original.jpg', box: null, saved: false, rotate: 0 } };
+    else if (u.endsWith('/crop')) body = { status: 'confirmed', canRematch: false };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
   });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -118,7 +121,7 @@ describe('eBay seller photos, by seller', () => {
     await fireEvent.press(screen.getByTestId('viewer-next'));
     expect(screen.getByText('SampleSellerA · 2 of 3')).toBeTruthy();
     // No earlier photo: says so.
-    expect(screen.getByText('The pin had no photo before this one.')).toBeTruthy();
+    expect(screen.getByText('The pin had no photo before this one, so Remove leaves it with none.')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('viewer-previous'));
     expect(screen.getByText('SampleSellerA · 1 of 3')).toBeTruthy();
     expect(screen.getByTestId('viewer-previous').props.accessibilityState).toEqual({ disabled: true });
@@ -307,7 +310,111 @@ describe('eBay seller photos, by seller', () => {
   });
 });
 
+describe('checking a photo against Pin & Pop, and fixing it', () => {
+  const PP = { externalId: '12345', pageUrl: 'https://pinandpop.com/pins/12345', imageUrl: 'https://pinandpop.test/12345.jpg' };
+
+  it('the large view shows the Pin & Pop picture beside the seller photo, how it was matched and what the listing said', async () => {
+    toCheck = [photo('a', {
+      pinSet: 'Paris Castle Classics', pinYear: 2019, pinEdition: 'Limited Edition 500', pinAndPop: PP,
+      match: { confidence: 96, band: 'confident', verified: true, method: 'suggested_top', confirmedAt: null },
+      listing: { pinName: 'Castle spinner', year: 2019, edition: 'LE 500' },
+    }), photo('b')];
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    await openSeller();
+    // A small Pin & Pop picture on the tile too.
+    expect(await screen.findByTestId('seller-tile-pp-a', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByTestId('seller-tile-pp-b', { includeHiddenElements: true })).toBeNull();
+    await fireEvent.press(screen.getByTestId('seller-tile-a'));
+    expect(screen.getByLabelText('Pin & Pop picture of Pin a').props.source).toEqual({ uri: PP.imageUrl });
+    expect(screen.getByText('Pin & Pop: what the pin should look like')).toBeTruthy();
+    expect(screen.getByText('Paris Castle Classics · 2019 · Limited Edition 500')).toBeTruthy();
+    expect(screen.getByTestId('viewer-match').props.children).toBe("Matched 96% · confident · checked against a picture · the matcher’s first pick");
+    expect(screen.getByTestId('viewer-listing-says').props.children).toBe('Listing says: Castle spinner · 2019 · LE 500');
+    await fireEvent.press(screen.getByTestId('viewer-pinandpop-link'));
+    expect(open).toHaveBeenCalledWith(PP.pageUrl);
+    open.mockRestore();
+    // The next photo has no Pin & Pop picture: says so rather than leaving a gap.
+    await fireEvent.press(screen.getByTestId('viewer-next'));
+    expect(screen.getByText('No Pin & Pop picture for this pin')).toBeTruthy();
+    expect(screen.queryByTestId('viewer-pinandpop-link')).toBeNull();
+  });
+
+  it('the seller page says what to do, and Crop / straighten opens the crop editor with Straighten', async () => {
+    jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(1000, 800));
+    await openSeller();
+    expect(await screen.findByTestId('how-to-check')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('seller-tile-a'));
+    await fireEvent.press(screen.getByTestId('viewer-crop'));
+    expect(await screen.findByTestId('straighten')).toBeTruthy();
+    // Turn it 1° and save the whole photo: the turn goes with the crop, on the first upload.
+    await fireEvent.press(screen.getByText('+1°'));
+    await fireEvent.press(screen.getByText('Whole photo'));
+    await fireEvent.press(screen.getByText('Crop & clean'));
+    await waitFor(() => expect(calls('/items/a/crop')).toHaveLength(1));
+    expect(bodies('/items/a/crop')).toEqual([{ box: [0, 0, 1, 1], on: 'source', rotate: 1 }]);
+    expect(await screen.findByText(/Crop saved\. It is being cleaned now/)).toBeTruthy();
+    jest.restoreAllMocks();
+  });
+
+  it('a removed photo cannot be cropped from here', async () => {
+    await openSeller();
+    await fireEvent.press(await screen.findByText('Removed · 1'));
+    await fireEvent.press(await screen.findByTestId('seller-tile-r'));
+    expect(screen.queryByTestId('viewer-crop')).toBeNull();
+  });
+
+  it('a new crop being cleaned says so; once ready, Publish new crop puts it on the pin', async () => {
+    toCheck = [
+      photo('a', { status: 'confirmed', newCleanUrl: null }),
+      photo('b', { status: 'cleaned', newCleanUrl: 'https://signed/B/b/cleaned-2.png' }),
+    ];
+    await openSeller();
+    expect(screen.getByText('Cleaning new crop')).toBeTruthy();
+    expect(screen.getByText('New crop ready')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('seller-tile-a'));
+    expect(screen.getByTestId('viewer-recrop-cleaning')).toBeTruthy();
+    expect(screen.queryByTestId('viewer-crop')).toBeNull();
+    const before = calls('/review/photos?state=to_review').length;
+    await fireEvent.press(screen.getByTestId('viewer-check-again'));
+    await waitFor(() => expect(calls('/review/photos?state=to_review').length).toBe(before + 1));
+
+    await fireEvent.press(screen.getByTestId('viewer-next'));
+    expect(screen.getByLabelText('New crop of Pin b').props.source).toEqual({ uri: 'https://signed/B/b/cleaned-2.png' });
+    await fireEvent.press(screen.getByTestId('viewer-publish-new'));
+    await waitFor(() => expect(calls('/admin/bulk-images/items/b/publish')).toHaveLength(1));
+    expect(bodies('/admin/bulk-images/items/b/publish')).toEqual([{}]);
+  });
+
+  it('chips layout (its own page): a chip per seller, the first seller open, no seller list to go back to', async () => {
+    await render(<SellerPhotoReview onChanged={jest.fn()} layout="chips" />);
+    expect(await screen.findByTestId('seller-chip-SampleSellerA')).toBeTruthy();
+    expect(screen.getByTestId('seller-chip-SampleSellerB')).toBeTruthy();
+    expect(await screen.findByTestId('seller-grid')).toBeTruthy();
+    expect(screen.queryByTestId('seller-back')).toBeNull();
+    expect(screen.queryByTestId('seller-row-SampleSellerA')).toBeNull();
+    await fireEvent.press(screen.getByTestId('seller-chip-SampleSellerB'));
+    expect(await screen.findByText('Kept · 2')).toBeTruthy();
+  });
+});
+
 describe('seller review helpers', () => {
+  it('says how a photo was matched and what its listing said, or nothing', () => {
+    expect(matchLine(null)).toBeNull();
+    expect(matchLine({ confidence: null, band: null, verified: false, method: null, confirmedAt: null })).toBeNull();
+    expect(matchLine({ confidence: null, band: null, verified: false, method: 'manual_search', confirmedAt: null })).toBe('Match: picked by hand (search)');
+    expect(listingLine({ pinName: null, year: null, edition: null })).toBeNull();
+    expect(listingLine({ pinName: 'Stitch', year: null, edition: null })).toBe('Listing says: Stitch');
+  });
+
+  it('a re-cropped live photo is cleaning, then ready; anything else is neither', () => {
+    expect(recropState({ live: true })).toBeNull();
+    expect(recropState({ live: true, status: 'published' })).toBeNull();
+    expect(recropState({ live: true, status: 'confirmed' })).toBe('cleaning');
+    expect(recropState({ live: true, status: 'cleaning' })).toBe('cleaning');
+    expect(recropState({ live: true, status: 'cleaned', newCleanUrl: 'https://x' })).toBe('ready');
+    expect(recropState({ live: false, status: 'confirmed' })).toBeNull();
+  });
+
   it('fits as many tiles of at least 170 pt as the width allows, never fewer than 2', () => {
     expect(gridLayout(358)).toEqual({ columns: 2, tile: 173 });
     expect(gridLayout(288)).toEqual({ columns: 2, tile: 138 });

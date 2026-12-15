@@ -76,3 +76,61 @@ export function viewerKey(key: string, reasons: boolean, reasonCount: number): V
   if (reasons && /^[1-9]$/.test(k) && Number(k) <= reasonCount) return { do: 'reason', index: Number(k) - 1 };
   return null;
 }
+
+// ── What the large view says about a photo ───────────────────────────────────
+
+/** How the photo's pin was picked (from the matcher item). */
+export interface MatchInfo {
+  /** 0–100 for the picked pin; null when it was picked by search. */
+  confidence: number | null;
+  band: string | null;
+  /** Checked against a reference picture. */
+  verified: boolean;
+  /** suggested_top | suggested_alternative | manual_search */
+  method: string | null;
+  confirmedAt: string | null;
+}
+/** What the eBay listing itself said about the pin. */
+export interface ListingInfo { pinName: string | null; year: number | null; edition: string | null }
+/** The pin's admin-only Pin & Pop reference, to compare the photo against. */
+export interface PinAndPopRef { externalId?: string; pageUrl?: string; imageUrl?: string }
+
+/** Extra detail the server sends with each seller photo. All optional: an older server sends none. */
+export interface PhotoDetails {
+  pinEdition?: string | null;
+  match?: MatchInfo | null;
+  listing?: ListingInfo | null;
+  pinAndPop?: PinAndPopRef | null;
+}
+
+const METHOD: Record<string, string> = {
+  suggested_top: 'the matcher’s first pick',
+  suggested_alternative: 'another of the matcher’s picks',
+  manual_search: 'picked by hand (search)',
+};
+
+/** "Matched 96% · confident · checked against a picture · the matcher's first pick", or null with nothing to say. */
+export function matchLine(m: MatchInfo | null | undefined): string | null {
+  if (!m) return null;
+  const parts = [
+    m.confidence !== null ? `Matched ${Math.round(m.confidence)}%` : null,
+    m.band,
+    m.verified ? 'checked against a picture' : null,
+    m.method ? METHOD[m.method] ?? m.method.replace(/_/g, ' ') : null,
+  ].filter(Boolean) as string[];
+  return parts.length ? (m.confidence === null ? `Match: ${parts.join(' · ')}` : parts.join(' · ')) : null;
+}
+
+/** "Listing says: Spinner · 2016 · Limited Edition 500", or null. */
+export function listingLine(l: ListingInfo | null | undefined): string | null {
+  if (!l) return null;
+  const parts = [l.pinName, l.year ? String(l.year) : null, l.edition].filter(Boolean);
+  return parts.length ? `Listing says: ${parts.join(' · ')}` : null;
+}
+
+/** Where a re-cropped live photo is: null when it isn't being re-cropped. */
+export function recropState(p: { live: boolean; status?: string; newCleanUrl?: string | null }): 'ready' | 'cleaning' | null {
+  if (!p.live || !p.status || p.status === 'published') return null;
+  if (p.newCleanUrl) return 'ready';
+  return p.status === 'confirmed' || p.status === 'cleaning' ? 'cleaning' : null;
+}

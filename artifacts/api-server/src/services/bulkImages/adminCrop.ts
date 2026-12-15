@@ -17,8 +17,13 @@ import type { PinBox } from "./match";
 import { isManualCrop } from "./pipeline";
 
 export interface AdminCrop {
-  /** [left, top, right, bottom] as fractions of the first upload. */
+  /**
+   * [left, top, right, bottom] as fractions of the first upload, after it is
+   * turned by `rotate` (sharp's rotate: about the centre, the canvas grown to fit).
+   */
   box: PinBox;
+  /** Degrees clockwise the first upload is turned before the box is cut (0: not turned). */
+  rotate?: number;
   by: string | null;
   at: string;
 }
@@ -41,7 +46,22 @@ export function savedAdminCrop(description: unknown): AdminCrop | null {
   const c = (description as { adminCrop?: { box?: unknown; by?: unknown; at?: unknown } } | null | undefined)?.adminCrop;
   const box = asPinBox(c?.box);
   if (!box) return null;
-  return { box, by: typeof c?.by === "string" ? c.by : null, at: typeof c?.at === "string" ? c.at : "" };
+  const rotate = parseRotate((c as { rotate?: unknown }).rotate) ?? 0;
+  return { box, by: typeof c?.by === "string" ? c.by : null, at: typeof c?.at === "string" ? c.at : "", ...(rotate ? { rotate } : {}) };
+}
+
+/**
+ * A turn in degrees from the request: a finite number, kept within -180…180
+ * and rounded to a tenth of a degree. 0 for none; undefined for nonsense.
+ */
+export function parseRotate(v: unknown): number | undefined {
+  if (v === undefined || v === null || v === "") return 0;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return undefined;
+  let d = ((n % 360) + 360) % 360;
+  if (d > 180) d -= 360;
+  const r = Math.round(d * 10) / 10;
+  return r === 0 || Object.is(r, -0) ? 0 : r;
 }
 
 /**
@@ -64,13 +84,20 @@ export function sameCropBox(a: PinBox | null, b: PinBox | null): boolean {
 }
 
 /** The description with the new crop recorded (everything else kept). */
-export function withAdminCrop(description: unknown, box: PinBox, by: string | null, at: string): Record<string, unknown> {
+export function withAdminCrop(description: unknown, box: PinBox, by: string | null, at: string, rotate = 0): Record<string, unknown> {
   const base = description && typeof description === "object" ? (description as Record<string, unknown>) : {};
-  return { ...base, adminCrop: { box, by, at } satisfies AdminCrop };
+  return { ...base, adminCrop: { box, by, at, ...(rotate ? { rotate } : {}) } satisfies AdminCrop };
 }
 
-/** Cut the box out of the first upload (no padding: the admin drew it), as a JPEG. */
-export async function cropFromSource(source: Buffer, box: PinBox): Promise<Buffer> {
+/**
+ * Cut the box out of the first upload (no padding: the admin drew it), as a JPEG.
+ * With `rotate`, the upload is turned first (white fills the new corners) and the
+ * box is on the turned photo, as the editor showed it.
+ */
+export async function cropFromSource(source: Buffer, box: PinBox, rotate = 0): Promise<Buffer> {
+  if (rotate) {
+    source = await sharp(source).rotate(rotate, { background: { r: 255, g: 255, b: 255 } }).jpeg({ quality: 92 }).toBuffer();
+  }
   const { width = 0, height = 0 } = await sharp(source).metadata();
   if (!width || !height) throw new Error("The first upload couldn't be read.");
   const [l, t, r, b] = box;

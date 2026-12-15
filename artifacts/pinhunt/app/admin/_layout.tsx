@@ -24,7 +24,7 @@ import { IconButton } from '@/components/ui/Button';
 // First path segment under /admin that only the App Creator may open.
 const APP_CREATOR_ROUTES = new Set([
   'catalogue', 'pin', 'import', 'catalogue-validation', 'image-backfill',
-  'ebay-image-dryrun', 'vision-test', 'research-review', 'bulk-images', 'board-scans', 'board-scan',
+  'ebay-image-dryrun', 'vision-test', 'research-review', 'bulk-images', 'board-scans', 'board-scan', 'ebay-photos',
 ]);
 
 export default function AdminLayout() {

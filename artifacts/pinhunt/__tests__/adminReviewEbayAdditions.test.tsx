@@ -122,6 +122,28 @@ describe('Live photos · eBay, to check', () => {
     expect(publishes).toEqual([{ replaceExisting: false }, { replaceExisting: true }]);
   });
 
+  it('a waiting photo shows the Pin & Pop picture beside it and how it was matched', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      const u = String(url);
+      const body = u.includes('/review/summary') ? SUMMARY
+        : u.includes('/review/waiting') ? { total: 1, photos: [{ itemId: 'w', batchId: 'B', seller: 'SampleSellerA', status: 'cleaned', pinhuntId: 'PHUK-W', pinTitle: 'Pin w', pinHasPhoto: false, listingTitle: null, listingUrl: null, confirmedAt: null, originalUrl: 'https://signed/w.jpg', cleanedUrl: 'https://signed/w-clean.jpg',
+          pinAndPop: { imageUrl: 'https://pinandpop.test/w.jpg' }, match: { confidence: 88, band: 'likely', verified: false, method: 'suggested_top', confirmedAt: null } }] }
+        : { sellers: [], total: 0, nextOffset: null, photos: [], pins: [] };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    await render(<EbayReviewPanel />);
+    await fireEvent.press(await screen.findByText('Waiting to go live · 1'));
+    expect(await screen.findByLabelText('Pin & Pop picture of this pin')).toBeTruthy();
+    expect(screen.getByText('Pin & Pop')).toBeTruthy();
+    expect(screen.getByText("Matched 88% · likely · the matcher’s first pick")).toBeTruthy();
+  });
+
+  it('its own page (chips): a chip per seller with the first seller open', async () => {
+    await render(<EbayReviewPanel sellerLayout="chips" />);
+    expect(await screen.findByTestId('seller-chip-SampleSellerA')).toBeTruthy();
+    expect(await screen.findByTestId('seller-grid')).toBeTruthy();
+  });
+
   it('rejects a waiting photo', async () => {
     await render(<EbayReviewPanel />);
     await screen.findByText('SampleSellerA');

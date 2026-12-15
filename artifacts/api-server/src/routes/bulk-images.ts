@@ -1068,7 +1068,9 @@ router.post("/admin/bulk-images/items/:id/reclean", guard, async (req, res) => {
  * pins in frame that Pixian can't separate. The box is drawn on the first
  * upload (services/bulkImages/adminCrop.ts), which is kept; the crop becomes
  * the photo that is cleaned and published, and the box is saved so the editor
- * reopens on it and it can be widened or moved later.
+ * reopens on it and it can be widened or moved later. With { clean: false }
+ * ("Crop & watermark") the crop itself becomes the cleaned photo: no Pixian
+ * call, ready to publish (publish.ts burns in the watermark).
  */
 const CROPPABLE = ["suggested", "unmatched", "flagged", "skipped", "confirmed", "cleaned", "failed", "published"];
 
@@ -1091,9 +1093,16 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
     const shape = parseShape(req.body?.shape);
     if (!shape) { res.status(400).json({ error: "The crop shape must be box or oval." }); return; }
     if (shape === "oval" && req.body?.on !== "source") { res.status(400).json({ error: "Update the app to crop to an oval." }); return; }
+    // "Crop & watermark": the crop is the finished photo, with no clean-up (a pin in a
+    // clear case, on a card worth keeping). Published as any cleaned photo is (with the watermark).
+    const noClean = req.body?.clean === false;
+    if (noClean && (!item.matched_pinhunt_id || !["confirmed", "cleaned", "failed", "published"].includes(item.status))) {
+      res.status(409).json({ error: "Match this photo to a pin first, then crop it without clean-up." });
+      return;
+    }
     const maxCalls = Number(process.env.BULK_PIXIAN_MAX_PER_ITEM) > 0 ? Number(process.env.BULK_PIXIAN_MAX_PER_ITEM) : 4;
     const pixianCalls = Number(item.pixian_calls ?? 0);
-    if (pixianCalls >= maxCalls) {
+    if (!noClean && pixianCalls >= maxCalls) {
       res.status(409).json({ error: `This photo has used its ${maxCalls} clean-ups. Crop it on your computer and upload it again.` });
       return;
     }
@@ -1112,7 +1121,7 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
     const saved = savedAdminCrop(item.description);
     if (saved?.rotate && req.body?.on !== "source") { res.status(400).json({ error: "This photo was straightened: update the app to crop it again." }); return; }
     if (sourceBox && saved && isManualCrop(item.original_path) && sameCropBox(sourceBox, saved.box) && (saved.rotate ?? 0) === rotate
-      && (saved.shape ?? "box") === shape) {
+      && (saved.shape ?? "box") === shape && !noClean) {
       res.status(409).json({ error: "That's the crop already. Move a corner to change it." });
       return;
     }
@@ -1127,15 +1136,16 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
 
     // Matched photos go straight back to clean-up; unmatched ones keep their review state.
     // A published photo goes back to clean-up too; its pin keeps the old photo until the new one is published.
-    const needsClean = ["confirmed", "cleaned", "failed", "published"].includes(item.status) && !!item.matched_pinhunt_id;
+    const needsClean = !noClean && ["confirmed", "cleaned", "failed", "published"].includes(item.status) && !!item.matched_pinhunt_id;
     // Only if nothing changed the photo meanwhile (e.g. another crop saved at the
     // same moment), since the photo the row pointed at is deleted below.
     const { data: updated, error } = await db.from("bulk_image_items").update({
       original_path: croppedPath,
-      cleaned_path: null,
-      cleaned_sha256: null,
+      cleaned_path: noClean ? croppedPath : null,
+      cleaned_sha256: noClean ? createHash("sha256").update(cropped).digest("hex") : null,
       ...(sourceBox ? { description: withoutEraseBase(withAdminCrop(item.description, sourceBox, req.adminId ?? null, new Date().toISOString(), rotate, shape)) } : {}),
       ...(needsClean ? { status: "confirmed", failed_stage: null, error: null } : {}),
+      ...(noClean ? { status: "cleaned", failed_stage: null, error: null } : {}),
     }).eq("id", item.id).eq("status", item.status).eq("original_path", item.original_path).select("id");
     if (error) throw new Error(error.message);
     if (!updated?.length) {
@@ -1150,7 +1160,7 @@ router.post("/admin/bulk-images/items/:id/crop", guard, async (req: AdminRequest
       if (rmErr) console.warn(`[bulk-images] could not remove item ${item.id}'s previous crop: ${rmErr.message}`);
     }
     if (needsClean) void kick(item.batch_id, ["clean"]).catch(() => {});
-    const status = needsClean ? "confirmed" : item.status;
+    const status = noClean ? "cleaned" : needsClean ? "confirmed" : item.status;
     // An undecided photo can be matched again from the new crop (POST /rematch); the editor offers it.
     res.json({ status, canRematch: REMATCHABLE.includes(status) });
   } catch (err) { fail(res, err); }

@@ -29,6 +29,7 @@ import { radius } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE } from '@/lib/apiBase';
 import { DragHandle, adjustBox, type Box, type BoxHandle } from '@/components/admin/BoxAdjust';
+import { WithReference, sheetMaxWidth } from '@/components/admin/ReferencePane';
 
 export interface CropItem {
   id: string;
@@ -100,14 +101,15 @@ export function useAdminFetch() {
   }, [token]);
 }
 
-function Btn({ label, onPress, primary, disabled, icon }: {
+function Btn({ label, onPress, primary, disabled, icon, accessibilityLabel, testID }: {
   label: string; onPress: () => void; primary?: boolean; disabled?: boolean;
   icon?: React.ComponentProps<typeof Feather>['name'];
+  accessibilityLabel?: string; testID?: string;
 }) {
   const colors = useColors();
   const fg = primary ? colors.homeSurface : colors.homeInk;
   return (
-    <TouchableOpacity onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
+    <TouchableOpacity onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} testID={testID}
       style={[styles.btn, {
         backgroundColor: primary ? colors.homeCoral : 'transparent',
         borderColor: primary ? colors.homeCoral : colors.homeLine,
@@ -124,8 +126,15 @@ const CHANGED = '#E0A100';
 /** What saving reported: the photo's status, and whether it can be matched again from the new crop. */
 export interface CropResult { status: string; canRematch?: boolean }
 
-export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current match' }: {
+export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current match', noClean = false, reference = null }: {
   item: CropItem; onClose: () => void; onDone: (result?: CropResult) => void;
+  /**
+   * Offer "Crop & watermark": the crop is the finished photo with no clean-up (a pin in
+   * a clear case, a card worth keeping). Only for a matched photo; it is watermarked on publishing.
+   */
+  noClean?: boolean;
+  /** The Pin & Pop picture, shown beside the photo to compare against. */
+  reference?: string | null;
   /** The button that closes after saving without matching again (the batch screen says "Use the same match"). */
   keepLabel?: string;
 }) {
@@ -200,9 +209,11 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
   const ok = canSaveCrop(box, start?.box ?? null, !!start?.saved && !turnChanged && !shapeChanged);
   // Why Save is off for a box drawn too small (not for a tap that hasn't been dragged yet).
   const tooSmall = !!box && box.w > 0 && box.h > 0 && (box.w < MIN_CROP_SIDE || box.h < MIN_CROP_SIDE);
+  // Crop & watermark can keep the crop as it is (only the clean-up is left out).
+  const canCropOnly = !!box && box.w >= MIN_CROP_SIDE && box.h >= MIN_CROP_SIDE;
 
-  const submit = async () => {
-    if (!box || !ok) return;
+  const submit = async (clean = true) => {
+    if (!box || (clean ? !ok : !canCropOnly)) return;
     setBusy(true);
     setError(null);
     try {
@@ -212,6 +223,7 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
         ...(start?.source ? {
           on: 'source', ...(turn || start.rotate ? { rotate: turn } : {}), ...(shape === 'oval' || start.shape === 'oval' ? { shape } : {}),
         } : {}),
+        ...(clean ? {} : { clean: false }),
       })) as CropResult;
       if (r?.canRematch) { setSaved(r); setBusy(false); return; }
       onDone(r);
@@ -251,7 +263,7 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.cropBackdrop}>
-        <View style={[styles.cropSheet, { backgroundColor: colors.homeSurface }]}>
+        <View style={[styles.cropSheet, { backgroundColor: colors.homeSurface, maxWidth: sheetMaxWidth(reference, win.width) }]}>
           {saved ? (
             <>
               <Text style={[styles.h3, { color: colors.homeInk }]}>Crop saved</Text>
@@ -271,6 +283,7 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
               ? 'Drag a corner to resize, or the middle to move it. Drag elsewhere on the photo to draw a new box. Leave out neighbouring pins and the board — only the box is sent to Pixian.'
               : 'Drag a box around just this pin — leave out neighbouring pins and the board. Only the box is sent to Pixian.'}
           </Text>
+          <WithReference url={reference}>
           <View style={{ width: dispW, height: dispH, alignSelf: 'center', backgroundColor: turn ? '#ffffff' : colors.homeAqua, overflow: 'hidden' }}>
             {start?.url && natural ? (
               <Image source={{ uri: start.url }} testID="crop-photo"
@@ -306,6 +319,7 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
               </>
             )}
           </View>
+          </WithReference>
           {start?.source && (
             <View style={styles.rowWrap} testID="crop-shape">
               <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Shape</Text>
@@ -344,6 +358,11 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
           <Text style={[styles.meta, { color: colors.homeMuted }]}>
             {start?.saved && !changed ? 'This is the crop now. ' : ''}Pixian calls used: {item.pixian_calls}
           </Text>
+          {noClean && (
+            <Text style={[styles.meta, { color: colors.homeMuted }]}>
+              Pin in a clear case, or a card worth keeping? Crop &amp; watermark uses the crop as it is, with no clean-up and no Pixian call. Then Publish new crop.
+            </Text>
+          )}
           <View style={styles.rowWrap}>
             <Btn label="Cancel" onPress={onClose} disabled={busy} />
             {start?.source && (
@@ -352,7 +371,11 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
             {start?.box && changed && (
               <Btn label="Undo changes" icon="rotate-ccw" onPress={() => { setBox(start.box); setTurn(start.rotate); setShape(start.shape); }} disabled={busy} />
             )}
-            <Btn primary icon="crop" label={busy ? 'Cropping…' : start?.saved ? 'Save crop & clean' : 'Crop & clean'} onPress={submit} disabled={busy || !ok} />
+            {noClean && (
+              <Btn icon="droplet" label={busy ? 'Cropping…' : 'Crop & watermark'} accessibilityLabel="Crop and watermark, without clean-up"
+                onPress={() => submit(false)} disabled={busy || !canCropOnly} testID="crop-no-clean" />
+            )}
+            <Btn primary icon="crop" label={busy ? 'Cropping…' : start?.saved ? 'Save crop & clean' : 'Crop & clean'} onPress={() => submit()} disabled={busy || !ok} />
           </View>
           </>)}
         </View>

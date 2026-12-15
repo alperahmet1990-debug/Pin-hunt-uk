@@ -69,6 +69,7 @@ export const HOW_TO_CHECK = [
   'Right pin but crooked or badly cut → Crop / straighten (Oval for round pins on a card), then Publish new crop when it is ready.',
   'Bits of card or a stand left after clean-up → Erase leftovers, then Publish new crop.',
   'Clean-up cut part of the pin away (black hair on a black card) → Paint what to keep, then Publish new crop.',
+  'Pin in a clear case, or a card worth keeping → Crop / straighten → Crop & watermark (no clean-up), then Publish new crop.',
 ];
 
 type Api = ReturnType<typeof useApi>;
@@ -656,7 +657,7 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
           </View>
         </ScrollView>
         {erasing && (
-          <EraseModal itemId={p.itemId} onClose={() => setErasing(false)}
+          <EraseModal itemId={p.itemId} reference={p.pinAndPop?.imageUrl ?? null} onClose={() => setErasing(false)}
             onDone={({ erased }) => {
               setErasing(false);
               setNotice(erased
@@ -666,7 +667,7 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
             }} />
         )}
         {keeping && (
-          <KeepModal itemId={p.itemId} onClose={() => setKeeping(false)}
+          <KeepModal itemId={p.itemId} reference={p.pinAndPop?.imageUrl ?? null} onClose={() => setKeeping(false)}
             onDone={({ kept }) => {
               setKeeping(false);
               setNotice(kept
@@ -677,10 +678,13 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
         )}
         {cropping && (
           <CropModal item={{ id: p.itemId, originalUrl: p.photoUrl, pixian_calls: p.pixianCalls ?? 0 }}
+            noClean reference={p.pinAndPop?.imageUrl ?? null}
             onClose={() => setCropping(false)}
-            onDone={() => {
+            onDone={(r) => {
               setCropping(false);
-              setNotice('Crop saved. It is being cleaned now; the pin keeps its photo until you publish the new crop.');
+              setNotice(r?.status === 'cleaned'
+                ? 'Cropped, no clean-up. Check the new crop, then Publish new crop to put it on the pin with the watermark.'
+                : 'Crop saved. It is being cleaned now; the pin keeps its photo until you publish the new crop.');
               onRefresh();
             }} />
         )}

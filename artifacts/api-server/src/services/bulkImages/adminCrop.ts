@@ -24,8 +24,18 @@ export interface AdminCrop {
   box: PinBox;
   /** Degrees clockwise the first upload is turned before the box is cut (0: not turned). */
   rotate?: number;
+  /** "oval": everything outside the oval that fits the box is made white before clean-up. Absent: the box. */
+  shape?: CropShape;
   by: string | null;
   at: string;
+}
+
+export type CropShape = "box" | "oval";
+
+/** The crop shape from the request: "box" when left out, undefined for anything else. */
+export function parseShape(v: unknown): CropShape | undefined {
+  if (v === undefined || v === null || v === "" || v === "box") return "box";
+  return v === "oval" ? "oval" : undefined;
 }
 
 /** Largest side kept for a crop: bulk uploads are stored at most 2400 px, so nothing is lost. */
@@ -47,7 +57,11 @@ export function savedAdminCrop(description: unknown): AdminCrop | null {
   const box = asPinBox(c?.box);
   if (!box) return null;
   const rotate = parseRotate((c as { rotate?: unknown }).rotate) ?? 0;
-  return { box, by: typeof c?.by === "string" ? c.by : null, at: typeof c?.at === "string" ? c.at : "", ...(rotate ? { rotate } : {}) };
+  const shape = parseShape((c as { shape?: unknown }).shape);
+  return {
+    box, by: typeof c?.by === "string" ? c.by : null, at: typeof c?.at === "string" ? c.at : "",
+    ...(rotate ? { rotate } : {}), ...(shape === "oval" ? { shape } : {}),
+  };
 }
 
 /**
@@ -84,17 +98,21 @@ export function sameCropBox(a: PinBox | null, b: PinBox | null): boolean {
 }
 
 /** The description with the new crop recorded (everything else kept). */
-export function withAdminCrop(description: unknown, box: PinBox, by: string | null, at: string, rotate = 0): Record<string, unknown> {
+export function withAdminCrop(
+  description: unknown, box: PinBox, by: string | null, at: string, rotate = 0, shape: CropShape = "box",
+): Record<string, unknown> {
   const base = description && typeof description === "object" ? (description as Record<string, unknown>) : {};
-  return { ...base, adminCrop: { box, by, at, ...(rotate ? { rotate } : {}) } satisfies AdminCrop };
+  return { ...base, adminCrop: { box, by, at, ...(rotate ? { rotate } : {}), ...(shape === "oval" ? { shape } : {}) } satisfies AdminCrop };
 }
 
 /**
  * Cut the box out of the first upload (no padding: the admin drew it), as a JPEG.
  * With `rotate`, the upload is turned first (white fills the new corners) and the
- * box is on the turned photo, as the editor showed it.
+ * box is on the turned photo, as the editor showed it. With shape "oval",
+ * everything outside the oval that fits the box is made white, so a backing
+ * card behind a round pin never reaches the clean-up.
  */
-export async function cropFromSource(source: Buffer, box: PinBox, rotate = 0): Promise<Buffer> {
+export async function cropFromSource(source: Buffer, box: PinBox, rotate = 0, shape: CropShape = "box"): Promise<Buffer> {
   if (rotate) {
     source = await sharp(source).rotate(rotate, { background: { r: 255, g: 255, b: 255 } }).jpeg({ quality: 92 }).toBuffer();
   }
@@ -102,7 +120,19 @@ export async function cropFromSource(source: Buffer, box: PinBox, rotate = 0): P
   if (!width || !height) throw new Error("The first upload couldn't be read.");
   const [l, t, r, b] = box;
   const asBox: Box = { x: l, y: t, w: r - l, h: b - t };
-  return cropBox(source, width, height, asBox, 0, ADMIN_CROP_MAX_SIDE);
+  const cut = await cropBox(source, width, height, asBox, 0, ADMIN_CROP_MAX_SIDE);
+  return shape === "oval" ? whiteOutsideOval(cut) : cut;
+}
+
+/** White over everything outside the oval that fills the photo (a JPEG back). */
+export async function whiteOutsideOval(photo: Buffer): Promise<Buffer> {
+  const { width = 0, height = 0 } = await sharp(photo).metadata();
+  if (!width || !height) throw new Error("The crop couldn't be read.");
+  const rx = width / 2; const ry = height / 2;
+  // The whole frame, minus the oval (even-odd), filled white.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`
+    + `<path fill="#fff" fill-rule="evenodd" d="M0 0H${width}V${height}H0Z M${rx} 0A${rx} ${ry} 0 1 0 ${rx} ${height}A${rx} ${ry} 0 1 0 ${rx} 0Z"/></svg>`;
+  return sharp(photo).composite([{ input: Buffer.from(svg) }]).jpeg({ quality: 92 }).toBuffer();
 }
 
 /** `inner` (fractions of a crop) as fractions of the photo that crop was cut from with `outer`. */

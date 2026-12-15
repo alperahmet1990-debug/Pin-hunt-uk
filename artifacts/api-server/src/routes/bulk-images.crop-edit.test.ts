@@ -63,7 +63,7 @@ describe("editing a bulk photo's crop", () => {
   it("opens the editor on the first upload, starting from the describe box", async () => {
     const res = await request(app).get("/api/admin/bulk-images/items/a").set("Authorization", "Bearer t");
     expect(res.status).toBe(200);
-    expect(res.body.crop).toEqual({ sourceUrl: `https://signed.test/${BUCKET}/B1/a/original.jpg`, box: [0.1, 0.1, 0.6, 0.6], saved: false, rotate: 0 });
+    expect(res.body.crop).toEqual({ sourceUrl: `https://signed.test/${BUCKET}/B1/a/original.jpg`, box: [0.1, 0.1, 0.6, 0.6], saved: false, rotate: 0, shape: "box" });
   });
 
   it("saves the box, clears the old clean-up and sends the photo back to be cleaned", async () => {

@@ -40,6 +40,7 @@ const BOARD_DISPLAY_VIEW_KEY = '@pinhunt_board_display_view_v1';
 const ON_DARK_SCRIM = '#fff';
 import { CollectionSummary } from '@/components/CollectionSummary';
 import { pinTileLabel } from '@/components/ui/PinTile';
+import { splitForTrade } from '@/utils/holding';
 import { radius, spacing } from '@/constants/theme';
 import type { CataloguePin } from '@workspace/pin-repository';
 import { PinImage } from '@/components/ui/PinImage';
@@ -482,7 +483,7 @@ export default function BoardDetailScreen() {
                   activeOpacity={editMode ? 1 : 0.85}
                   accessibilityRole={selecting ? 'checkbox' : 'button'}
                   accessibilityState={selecting ? { checked: selection.has(item.id) } : undefined}
-                  accessibilityLabel={pinTileLabel({ title: item.title, status: entry?.status === 'for_trade' ? 'for_trade' : undefined, copies: editMode ? undefined : copies })}
+                  accessibilityLabel={pinTileLabel({ title: item.title, status: entry?.status === 'for_trade' ? 'for_trade' : undefined, copies: editMode ? undefined : copies, splitCopies: splitForTrade(entry) })}
                   {...(editMode || selecting ? {} : pinActions.a11y(item))}
                   style={styles.pinRowMain}
                 >
@@ -500,7 +501,7 @@ export default function BoardDetailScreen() {
                       {entry?.status === 'for_trade' && (
                         <View style={[styles.rowChip, { backgroundColor: colors.forTrade }]}>
                           <Feather name="repeat" size={10} color={colors.homeSurface} />
-                          <Text style={[styles.rowChipText, { color: colors.homeSurface }]}>For Trade</Text>
+                          <Text style={[styles.rowChipText, { color: colors.homeSurface }]}>{splitForTrade(entry) ? `${splitForTrade(entry)} For Trade` : 'For Trade'}</Text>
                         </View>
                       )}
                       {!editMode && copies > 1 && (
@@ -557,6 +558,7 @@ export default function BoardDetailScreen() {
                   framed
                   status={collection[item.id]?.status === 'for_trade' ? 'for_trade' : undefined}
                   copies={editMode ? undefined : collection[item.id]?.quantity}
+                  splitCopies={splitForTrade(collection[item.id])}
                   // Edit mode only acts through the two controls below, never the tile.
                   selected={selection.active ? selection.has(item.id) : undefined}
                   onPress={() => openOrToggle(item)}

@@ -2,7 +2,8 @@
  * PinTile — the one pin tile for every pin grid (UX-043, #126): square image,
  * one-line title, and optional corner slots:
  *   top-left     ×N copies, or a camera badge when the pin has no catalogue photo
- *   top-right    collection status (Owned ✓, For Trade ⇄, ISO bookmark)
+ *   top-right    collection status (Owned ✓, For Trade ⇄, ISO bookmark);
+ *                ⇄ N when only N of the copies are For Trade (#1098)
  *   bottom-right selection tick (select mode) or the quick-add "+"
  *   bottom-left  "Missing" tag on a set's pins you don't have (with a dashed outline)
  * `onTitlePress` makes the name its own "View details" link, so a tile
@@ -47,6 +48,8 @@ export interface PinTileProps {
   status?: CollectionStatus;
   /** Copies owned; ×N top-left when above 1. */
   copies?: number;
+  /** For Trade copies when only some are (splitForTrade): shown next to the ⇄. */
+  splitCopies?: number;
   /**
    * Tile-within-a-tile (UX-067b, #342): the photo sits on a white inner square
    * inside the lilac frame, like the board cards on My Collection.
@@ -85,16 +88,20 @@ const VIEW_DETAILS = { name: 'viewDetails', label: 'View details' };
 const TITLE_HIT_SLOP = { top: 6, bottom: 10, left: 0, right: 0 };
 
 /** "Title, Owned, 2 copies, photo needed" — what VoiceOver reads for the tile. */
-export function pinTileLabel(p: Pick<PinTileProps, 'title' | 'status' | 'copies' | 'photoNeeded' | 'missing' | 'soldLabel'>): string {
-  const status = p.status && p.status !== 'none' ? STATUS_BADGE[p.status].label : null;
-  return [p.title, status, p.missing ? 'missing' : null, p.copies && p.copies > 1 ? `${p.copies} copies` : null, p.photoNeeded ? 'photo needed' : null, p.soldLabel ?? null]
+export function pinTileLabel(p: Pick<PinTileProps, 'title' | 'status' | 'copies' | 'splitCopies' | 'photoNeeded' | 'missing' | 'soldLabel'>): string {
+  const split = p.status === 'for_trade' && p.splitCopies;
+  const status = p.status && p.status !== 'none' && !split ? STATUS_BADGE[p.status].label : null;
+  const copies = split && p.copies ? `${p.splitCopies} of ${p.copies} copies for trade`
+    : split ? `${p.splitCopies} for trade`
+    : p.copies && p.copies > 1 ? `${p.copies} copies` : null;
+  return [p.title, status, p.missing ? 'missing' : null, copies, p.photoNeeded ? 'photo needed' : null, p.soldLabel ?? null]
     .filter(Boolean)
     .join(', ');
 }
 
 export function PinTile(props: PinTileProps) {
   const {
-    title, displayTitle, titleLines = 1, imageUrl, size, onPress, onLongPress, status, copies, framed, dimmed, missing, photoNeeded,
+    title, displayTitle, titleLines = 1, imageUrl, size, onPress, onLongPress, status, copies, splitCopies, framed, dimmed, missing, photoNeeded,
     selected, selectionDisabled, onQuickAdd, quickAddLabel, accessibilityActions, onAccessibilityAction, onTitlePress, soldLabel,
   } = props;
   const colors = useColors();
@@ -169,8 +176,11 @@ export function PinTile(props: PinTileProps) {
         </View>
         {selected && <View pointerEvents="none" style={[styles.selectedRing, { width: size, height: size, borderColor: colors.homeCoral }]} />}
         {marker && (
-          <View style={[styles.statusMarker, { backgroundColor: markerColor }]}>
+          <View style={[styles.statusMarker, marker === 'for_trade' && !!splitCopies && styles.splitMarker, { backgroundColor: markerColor }]}>
             <Feather name={STATUS_ICON[marker]} size={9} color={colors.homeSurface} />
+            {marker === 'for_trade' && !!splitCopies && (
+              <Text maxFontSizeMultiplier={fontScale.badge} style={[styles.copiesLabel, { color: colors.homeSurface }]}>{splitCopies}</Text>
+            )}
           </View>
         )}
         {copies != null && copies > 1 ? (
@@ -240,6 +250,7 @@ const styles = StyleSheet.create({
   inner: { width: '100%', height: '100%', borderRadius: radius.sm, padding: spacing.xs, overflow: 'hidden' },
   selectedRing: { position: 'absolute', top: 0, left: 0, borderWidth: 2.5, borderRadius: radius.md },
   statusMarker: { position: 'absolute', top: 5, right: 5, width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  splitMarker: { width: 'auto', height: 'auto', minHeight: 16, flexDirection: 'row', gap: 3, paddingHorizontal: 5, paddingVertical: 1 },
   copies: { position: 'absolute', top: 5, left: 5, borderRadius: radius.pill, paddingHorizontal: 5, paddingVertical: 1 },
   copiesLabel: { fontSize: 9.5, fontFamily: 'Inter_700Bold' },
   photoBadge: { position: 'absolute', top: 5, left: 5, width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },

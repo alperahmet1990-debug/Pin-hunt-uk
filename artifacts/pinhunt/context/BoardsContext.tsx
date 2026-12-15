@@ -34,6 +34,8 @@ import {
   type BoardChange,
   type BoardRow,
 } from '@/context/boards-sync';
+import { holdingOf, keptCopies } from '@/utils/holding';
+import type { CollectionEntry } from '@/types/collection';
 import type { Board } from '@/types/board';
 import type { CataloguePin } from '@workspace/pin-repository';
 
@@ -54,6 +56,9 @@ interface BoardsContextValue {
   getBoardById: (boardId: string) => Board | undefined;
   getBoardPins: (board: Board) => CataloguePin[];
 }
+
+/** Suggested boards hold pins you keep a copy of, split pins included (#1098). */
+const keepsACopy = (entry: CollectionEntry) => keptCopies(holdingOf(entry)) > 0;
 
 const BoardsContext = createContext<BoardsContextValue | null>(null);
 
@@ -267,7 +272,7 @@ export function BoardsProvider({ children }: { children: React.ReactNode }) {
 
   // Auto-suggested boards: one per unique collection among owned pins
   const suggestedBoards = useMemo<Board[]>(() => {
-    const ownedEntries = Object.values(collection).filter(e => e.status === 'owned');
+    const ownedEntries = Object.values(collection).filter(keepsACopy);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const byCollection = new Map<string, string[]>();
     for (const entry of ownedEntries) {
@@ -380,10 +385,10 @@ export function BoardsProvider({ children }: { children: React.ReactNode }) {
   const getBoardPins = useCallback(
     (board: Board): CataloguePin[] => {
       if (!board.isCustom && board.suggestedCollection) {
-        // Suggested: all owned pins from that collection
+        // Suggested: pins from that collection with a copy you keep
         const ownedIds = new Set(
           Object.values(collection)
-            .filter(e => e.status === 'owned')
+            .filter(keepsACopy)
             .map(e => e.pinId),
         );
         return pins.filter(

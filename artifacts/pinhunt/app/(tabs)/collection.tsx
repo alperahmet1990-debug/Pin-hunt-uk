@@ -57,7 +57,7 @@ import { getPinLocationService } from '@/lib/pinLocationService';
 import { DraggablePin, PinDragProvider } from '@/components/PinDrag';
 import { hasSidePanel, SIDE_PANEL_WIDTH } from '@/utils/deviceLayout';
 import { BOARD_NAME_MAX, BOARD_SORT_LABELS, COLLECTION_VIEW_KEY, boardNameProblem, buildBoardItems, type BoardSort, type CollectionView } from '@/utils/collectionBoards';
-import { copiesOf, isOnIso } from '@/utils/holding';
+import { copiesOf, isOnIso, splitForTrade } from '@/utils/holding';
 
 // Boards is the default (UX-067, #340): boards first, with "All pins" as its
 // first card. 'all' is the All pins view opened from that card, not a tab.
@@ -909,8 +909,10 @@ export default function CollectionScreen() {
                 imageUrl={pin.imageUrl}
                 size={tileSize}
                 // For Trade and ISO tabs already say the status; All marks only For Trade.
-                status={activeTab === 'all' && entry?.status === 'for_trade' ? 'for_trade' : undefined}
+                // A split pin is marked on the For Trade tab too: ×3 alone would read as 3 to trade.
+                status={entry?.status === 'for_trade' && (activeTab === 'all' || splitForTrade(entry)) ? 'for_trade' : undefined}
                 copies={entry?.quantity}
+                splitCopies={splitForTrade(entry)}
                 soldLabel={activeTab === 'traders' ? soldLabelFor(pin.id) : undefined}
                 selected={selection.active ? selection.has(pin.id) : undefined}
                 onPress={() => (selection.active

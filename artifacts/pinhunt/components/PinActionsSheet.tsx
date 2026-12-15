@@ -21,7 +21,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { CopyChoice } from '@/components/CopyChoice';
 import { dropsCopies, removalConsequence, statusChangeMessage } from '@/components/QuickAddSheet';
 import { radius, spacing } from '@/constants/theme';
-import { perCopySplitsEnabled } from '@/utils/holding';
+import { keptCopies, holdingOf, perCopySplitsEnabled, splitForTrade } from '@/utils/holding';
 import type { CollectionStatus } from '@/types/pin';
 import type { CataloguePin } from '@workspace/pin-repository';
 
@@ -165,7 +165,12 @@ function PinActionsSheet({ pin, onClose, onApply }: {
 
           {kept && (
             <View style={[styles.row, { borderBottomColor: colors.homeLine }]}>
-              <Text style={[styles.rowLabel, { color: colors.homeInk, flex: 1 }]}>Copies</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.rowLabel, { color: colors.homeInk }]}>Copies</Text>
+                {splitForTrade(entry) !== undefined && (
+                  <Text style={[styles.rowMeta, { color: colors.homeMuted }]}>{splitForTrade(entry)} for trade · {keptCopies(holdingOf(entry))} kept</Text>
+                )}
+              </View>
               <TouchableOpacity
                 onPress={() => { if (isSplit) setCopyChoice(true); else adjustQuantity(pin.id, -1); }}
                 disabled={copies <= 1}

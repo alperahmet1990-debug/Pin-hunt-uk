@@ -166,6 +166,15 @@ export function copiesOf(entry: (Partial<Holding> & { status?: string; quantity?
   return holdingOf(entry)?.owned ?? 0;
 }
 
+/**
+ * For Trade copies when only some of the copies are For Trade; undefined when
+ * all or none are. For showing "1 of 3 for trade" instead of a plain For Trade.
+ */
+export function splitForTrade(entry: Parameters<typeof holdingOf>[0]): number | undefined {
+  const h = holdingOf(entry);
+  return h && h.forTrade > 0 && h.forTrade < h.owned ? h.forTrade : undefined;
+}
+
 /** Builds an entry from a holding; status/quantity are derived from it. */
 export function entryFromHolding(
   pinId: string,

@@ -24,6 +24,7 @@ import { refreshCommunityPrice } from '@/hooks/useCommunityPrice';
 import { createPriceSaveQueue } from '@/utils/priceSaveQueue';
 import { parsePriceInput } from '@/components/YourPriceEditor';
 import { CURRENCY_SYMBOL, formatPrice } from '@/utils/priceFormat';
+import { splitForTrade } from '@/utils/holding';
 
 type RowState = { text: string; saved: number | null; status: 'idle' | 'saving' | 'saved' | 'error'; community?: CommunityPrice | null };
 
@@ -169,7 +170,7 @@ export default function PriceTradePinsScreen() {
                 <View style={styles.rowCopy}>
                   <Text numberOfLines={2} style={[styles.title, { color: colors.homeInk }]}>{pin.title}</Text>
                   <Text style={[styles.sub, { color: colors.homeMuted }]}>
-                    For Trade{entry.quantity > 1 ? ` · ${entry.quantity} copies` : ''}
+                    For Trade{entry.quantity > 1 ? ` · ${splitForTrade(entry) ? `${splitForTrade(entry)} of ` : ''}${entry.quantity} copies` : ''}
                   </Text>
                 </View>
                 <TextInput

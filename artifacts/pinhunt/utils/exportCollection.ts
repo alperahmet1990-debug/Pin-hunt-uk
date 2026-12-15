@@ -1,5 +1,5 @@
 import type { CollectionMap } from '@/types/collection';
-import { isOnIso } from '@/utils/holding';
+import { isOnIso, splitForTrade } from '@/utils/holding';
 
 type Titles = Record<string, string | undefined>;
 
@@ -22,7 +22,9 @@ export function buildCollectionExportText(collection: CollectionMap, titles: Tit
       .map(e => {
         const title = titles[e.pinId] ?? e.pinId;
         const qty = status !== 'wanted' && e.quantity > 1 ? ` x${e.quantity}` : '';
-        return `- ${title} (${e.pinId})${qty}`;
+        // A split pin is listed once, under For Trade, with how many are for trade.
+        const split = status === 'for_trade' ? splitForTrade(e) : undefined;
+        return `- ${title} (${e.pinId})${qty}${split ? `, ${split} for trade` : ''}`;
       })
       .sort((a, b) => a.localeCompare(b));
     if (lines.length) blocks.push(`${heading} (${lines.length})\n${lines.join('\n')}`);

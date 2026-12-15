@@ -21,6 +21,7 @@ import {
 import Svg, { Circle, Defs, Mask, Path, Rect } from 'react-native-svg';
 import { useColors } from '@/hooks/useColors';
 import { useAdminFetch } from '@/components/admin/BulkCropModal';
+import { WithReference, sheetMaxWidth } from '@/components/admin/ReferencePane';
 import { BRUSHES, Chip, addPoint, eraseStyles as styles, strokePath, type EraseStroke } from '@/components/admin/EraseModal';
 
 export interface KeepStroke extends EraseStroke { fill?: boolean; cut?: boolean }
@@ -37,8 +38,10 @@ export function strokeFor(tool: KeepTool, brush: number, points: Array<[number, 
 
 const TOOLS: Array<[KeepTool, string]> = [['outline', 'Outline'], ['paint', 'Paint'], ['unpaint', 'Unpaint']];
 
-export function KeepModal({ itemId, onClose, onDone }: {
+export function KeepModal({ itemId, onClose, onDone, reference = null }: {
   itemId: string; onClose: () => void;
+  /** The Pin & Pop picture, shown beside the photo to compare against. */
+  reference?: string | null;
   /** After saving (or going back to Pixian's clean-up): the photo now waits to be published again. */
   onDone: (result: { kept: boolean }) => void;
 }) {
@@ -131,11 +134,12 @@ export function KeepModal({ itemId, onClose, onDone }: {
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <ScrollView contentContainerStyle={styles.scroll} style={{ width: '100%' }}>
-          <View style={[styles.sheet, { backgroundColor: colors.homeSurface }]} testID="keep-modal">
+          <View style={[styles.sheet, { backgroundColor: colors.homeSurface, maxWidth: sheetMaxWidth(reference, win.width) }]} testID="keep-modal">
             <Text style={[styles.h3, { color: colors.homeInk }]}>Paint what to keep</Text>
             <Text style={[styles.meta, { color: colors.homeMuted }]}>
               For pins the clean-up cut too much from (black hair on a black card). Draw round the pin with Outline, or Paint over it. Everything faded turns white. Unpaint takes back a mistake. No clean-up is used: what you keep stays exactly as photographed.
             </Text>
+            <WithReference url={reference}>
             <View style={{ width: W, height: H, alignSelf: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: colors.homeLine }}>
               {photo?.url && natural ? (
                 <Image source={{ uri: photo.url }} style={{ width: W, height: H }} testID="keep-photo" accessibilityLabel="Photo before clean-up" />
@@ -166,6 +170,7 @@ export function KeepModal({ itemId, onClose, onDone }: {
                 onResponderRelease={end}
                 onResponderTerminate={end} />
             </View>
+            </WithReference>
 
             <View style={styles.row} testID="keep-tool">
               <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Tool</Text>

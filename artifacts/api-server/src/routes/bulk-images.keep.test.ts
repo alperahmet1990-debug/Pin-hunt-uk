@@ -101,6 +101,31 @@ describe("keep brush on the photo before clean-up", () => {
     expect(item().description).not.toHaveProperty("eraseBase");
   });
 
+  it("Crop & watermark: the crop is the cleaned photo at once, with no Pixian call; the pin keeps its photo", async () => {
+    const first = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#808080" } }).jpeg().toBuffer();
+    await state.fake!.db.storage.from(BUCKET).upload("B1/a/original.jpg", first);
+    const res = await post("a/crop", { box: [0.1, 0.1, 0.9, 0.9], on: "source", clean: false });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: "cleaned" });
+    const it0 = item();
+    expect(String(it0.original_path)).toMatch(/^B1\/a\/cropped-\d+\.jpg$/);
+    expect(it0).toMatchObject({ status: "cleaned", cleaned_path: it0.original_path, pixian_calls: 1, published_image_url: PIN_URL });
+    expect(it0.cleaned_sha256).not.toBe("abc");
+    const meta = await sharp(file(it0.cleaned_path)!).metadata();
+    expect([meta.width, meta.height]).toEqual([320, 240]);
+    expect(file("B1/a/cropped-5.jpg")).toBeUndefined();
+    expect(state.fake!.tables.pins[0]).toMatchObject({ image_url: PIN_URL });
+    // Even with every clean-up used, as Pixian isn't called.
+    seed({ pixian_calls: 9 });
+    await state.fake!.db.storage.from(BUCKET).upload("B1/a/original.jpg", first);
+    expect((await post("a/crop", { box: [0.2, 0.2, 0.8, 0.8], on: "source", clean: false })).status).toBe(200);
+    expect((await post("a/crop", { box: [0.2, 0.2, 0.7, 0.7], on: "source" })).status).toBe(409);
+    // An unmatched photo has no pin to publish to.
+    seed({ status: "suggested", matched_pinhunt_id: null });
+    await state.fake!.db.storage.from(BUCKET).upload("B1/a/original.jpg", first);
+    expect((await post("a/crop", { box: [0.2, 0.2, 0.8, 0.8], on: "source", clean: false })).status).toBe(409);
+  });
+
   it("refuses no strokes, nothing kept, a photo still being cleaned and an unmatched one", async () => {
     expect((await post("a/keep", { strokes: [] })).status).toBe(400);
     const none = await post("a/keep", { strokes: [{ r: 0.1, points: [[0.5, 0.5]], cut: true }] });

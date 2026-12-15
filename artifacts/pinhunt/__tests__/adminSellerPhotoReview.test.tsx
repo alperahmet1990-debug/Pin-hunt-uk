@@ -63,7 +63,7 @@ beforeEach(() => {
     else if (u.endsWith('/remove')) body = { state: 'removed', restoredImageUrl: null };
     else if (u.endsWith('/publish')) body = { publicUrl: 'https://cdn.test/new.jpg' };
     else if (/\/admin\/bulk-images\/items\/[^/]+$/.test(u)) body = { item: { cleanedUrl: 'https://signed/B/a/cleaned-1.jpg', originalUrl: 'https://signed/B/a/cropped-5.jpg' }, erased: true, crop: { sourceUrl: 'https://signed/B/a/original.jpg', box: null, saved: false, rotate: 0 } };
-    else if (u.endsWith('/crop')) body = { status: 'confirmed', canRematch: false };
+    else if (u.endsWith('/crop')) body = JSON.parse(String(init?.body)).clean === false ? { status: 'cleaned', canRematch: false } : { status: 'confirmed', canRematch: false };
     else if (u.endsWith('/keep')) body = { status: 'cleaned', cleanedUrl: 'https://signed/B/a/kept-1.jpg', erased: true };
     else if (u.endsWith('/erase')) body = { status: 'cleaned', cleanedUrl: 'https://signed/B/a/erased-1.jpg', erased: true };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
@@ -370,6 +370,37 @@ describe('checking a photo against Pin & Pop, and fixing it', () => {
     await fireEvent.press(screen.getByText('Crop & clean'));
     await waitFor(() => expect(calls('/items/a/crop')).toHaveLength(1));
     expect(bodies('/items/a/crop')).toEqual([{ box: [0, 0, 1, 1], on: 'source', shape: 'oval' }]);
+    jest.restoreAllMocks();
+  });
+
+  it('Crop & watermark sends the crop with no clean-up, and the Pin & Pop picture sits beside the photo', async () => {
+    jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(1000, 800));
+    toCheck = [photo('a', { pinAndPop: { externalId: '1', pageUrl: 'https://pinandpop.com/pins/1', imageUrl: 'https://pinandpop.test/1.jpg' } })];
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    await fireEvent.press(screen.getByTestId('viewer-crop'));
+    await screen.findByTestId('crop-shape');
+    expect(screen.getByLabelText('Pin & Pop picture of this pin').props.source).toEqual({ uri: 'https://pinandpop.test/1.jpg' });
+    await fireEvent.press(screen.getByText('Whole photo'));
+    await fireEvent.press(screen.getByTestId('crop-no-clean'));
+    await waitFor(() => expect(calls('/items/a/crop')).toHaveLength(1));
+    expect(bodies('/items/a/crop')).toEqual([{ box: [0, 0, 1, 1], on: 'source', clean: false }]);
+    expect(await screen.findByText(/Cropped, no clean-up\. Check the new crop, then Publish new crop/)).toBeTruthy();
+    jest.restoreAllMocks();
+  });
+
+  it('the eraser and keep brush show the Pin & Pop picture too', async () => {
+    jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(400, 400));
+    toCheck = [photo('a', { pinAndPop: { externalId: '1', pageUrl: 'https://pinandpop.com/pins/1', imageUrl: 'https://pinandpop.test/1.jpg' } })];
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    await fireEvent.press(screen.getByTestId('viewer-erase'));
+    await screen.findByTestId('erase-photo');
+    expect(screen.getByTestId('reference-pane')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Cancel'));
+    await fireEvent.press(screen.getByTestId('viewer-keep-brush'));
+    await screen.findByTestId('keep-photo');
+    expect(screen.getByTestId('reference-pane')).toBeTruthy();
     jest.restoreAllMocks();
   });
 

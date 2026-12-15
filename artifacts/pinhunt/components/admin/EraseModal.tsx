@@ -21,6 +21,7 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
 import { useAdminFetch } from '@/components/admin/BulkCropModal';
+import { WithReference, sheetMaxWidth } from '@/components/admin/ReferencePane';
 
 export interface EraseStroke { r: number; points: Array<[number, number]> }
 
@@ -41,8 +42,10 @@ export function strokePath(points: Array<[number, number]>, w: number, h: number
   return points.map(([x, y], i) => `${i ? 'L' : 'M'}${(x * w).toFixed(1)} ${(y * h).toFixed(1)}`).join('');
 }
 
-export function EraseModal({ itemId, onClose, onDone }: {
+export function EraseModal({ itemId, onClose, onDone, reference = null }: {
   itemId: string; onClose: () => void;
+  /** The Pin & Pop picture, shown beside the photo to compare against. */
+  reference?: string | null;
   /** After saving (or undoing all erasing): the photo now waits to be published again. */
   onDone: (result: { erased: boolean }) => void;
 }) {
@@ -121,11 +124,12 @@ export function EraseModal({ itemId, onClose, onDone }: {
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={eraseStyles.backdrop}>
         <ScrollView contentContainerStyle={eraseStyles.scroll} style={{ width: '100%' }}>
-          <View style={[eraseStyles.sheet, { backgroundColor: colors.homeSurface }]} testID="erase-modal">
+          <View style={[eraseStyles.sheet, { backgroundColor: colors.homeSurface, maxWidth: sheetMaxWidth(reference, win.width) }]} testID="erase-modal">
             <Text style={[eraseStyles.h3, { color: colors.homeInk }]}>Erase leftovers</Text>
             <Text style={[eraseStyles.meta, { color: colors.homeMuted }]}>
               Paint over anything that isn't the pin (a card edge, a stand, a sticker). It turns white. The pin keeps its current photo until you publish this one.
             </Text>
+            <WithReference url={reference}>
             <View style={{ width: W, height: H, alignSelf: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: colors.homeLine }}>
               {photo?.url && natural ? (
                 <Image source={{ uri: photo.url }} style={{ width: W, height: H }} testID="erase-photo" accessibilityLabel="Cleaned photo" />
@@ -149,6 +153,7 @@ export function EraseModal({ itemId, onClose, onDone }: {
                 onResponderRelease={end}
                 onResponderTerminate={end} />
             </View>
+            </WithReference>
 
             <View style={eraseStyles.row} testID="erase-brush">
               <Text style={[eraseStyles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Brush</Text>

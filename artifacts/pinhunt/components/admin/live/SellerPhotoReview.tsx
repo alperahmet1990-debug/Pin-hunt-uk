@@ -386,7 +386,8 @@ function SellerGrid({ row, api, undo, onBack, onChanged, renderWaiting }: {
               onPress={() => (selecting ? toggle(p.itemId) : setViewing(i))}
               accessibilityRole={selecting ? 'checkbox' : 'button'}
               accessibilityState={selecting ? { checked: on } : undefined}
-              accessibilityLabel={selecting ? titleOf(p) : `Open photo: ${titleOf(p)}`}
+              accessibilityLabel={`${selecting ? titleOf(p) : `Open photo: ${titleOf(p)}`}${p.pinAndPop?.imageUrl ? ', Pin & Pop picture in the corner' : ''}${
+                recropState(p) === 'ready' ? ', new crop ready' : recropState(p) === 'cleaning' ? ', cleaning new crop' : ''}`}
               style={{ width: tile, gap: 4 }}>
               <View style={[styles.tileImg, { width: tile, height: tile, backgroundColor: colors.homeAqua, borderColor: on ? colors.homeCoral : colors.homeLine, borderWidth: on ? 3 : 1 }]}>
                 {p.photoUrl ? <Image source={{ uri: p.photoUrl }} style={styles.fillImg} resizeMode="contain" /> : <Feather name="image" size={24} color={colors.homeMuted} />}

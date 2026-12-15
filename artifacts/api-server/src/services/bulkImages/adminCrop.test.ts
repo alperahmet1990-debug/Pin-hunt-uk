@@ -59,6 +59,18 @@ describe("admin crop box", () => {
     expect([out.width, out.height]).toEqual([200, 400]);
   });
 
+  it("grows the canvas for a small turn as the app's crop editor draws it (w·cos + h·sin)", async () => {
+    // The editor (BulkCropModal turnedSize) shows the turned photo at this size, so a box drawn
+    // on it is the same fraction of what the server cuts from.
+    const src = await sharp({ create: { width: 400, height: 200, channels: 3, background: "#0a0" } }).jpeg().toBuffer();
+    for (const deg of [7, 30, -12]) {
+      const r = (Math.abs(deg) * Math.PI) / 180;
+      const out = await sharp(await cropFromSource(src, [0, 0, 1, 1], deg)).metadata();
+      expect(Math.abs(out.width! - (400 * Math.cos(r) + 200 * Math.sin(r)))).toBeLessThanOrEqual(1);
+      expect(Math.abs(out.height! - (400 * Math.sin(r) + 200 * Math.cos(r)))).toBeLessThanOrEqual(1);
+    }
+  });
+
   it("is kept when the photo is matched again", async () => {
     const description = withAdminCrop({ characters: [] }, [0.2, 0.2, 0.8, 0.8], "admin-1", "2026-12-09T00:00:00Z");
     const fake = createFakeDb({

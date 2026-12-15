@@ -11678,5 +11678,7 @@
   {"name": "my-trades-deleted-account", "path": "/my-trades?demo_trades=1"},
   {"name": "admin-report-deleted-account", "path": "/admin/community-moderation?demo_admin=1&demo_trades=1"},
   {"name": "trade-counterparty-deleted", "path": "/trade/demo-trade-deleted?demo_trades=1", "storage": {"@pinhunt_trade_collection_update_v1:00000000-0000-4000-8000-00000000d3e0:demo-trade-deleted": "2026-12-01T10:00:00.000Z"}},
-  {"name": "delete-account", "path": "/delete-account", "scroll": "end"}
+  {"name": "delete-account", "path": "/delete-account", "scroll": "end"},
+  { "name": "pin-manage-split", "path": "/pin/dp-001?demo_splits=1", "click": ["Manage Collection", "More copies for trade"] },
+  { "name": "pin-manage-split-which-copy", "path": "/pin/dp-001?demo_splits=1", "click": ["Manage Collection", "More copies for trade", "Decrease quantity"] }
 ]

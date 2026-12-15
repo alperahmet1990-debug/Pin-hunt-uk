@@ -1450,6 +1450,13 @@ router.get("/admin/bulk-images/review/summary", guard, async (_req, res) => {
   } catch (err) { reviewFail(res, err); }
 });
 
+// Which seller a review list is for, from the query (/review/photos #1062, /review/waiting):
+// ?seller=<name> one seller; ?noSeller=1 photos with no seller; neither: every seller.
+function sellerOf(query: Request["query"]): string | null | undefined {
+  return query.noSeller === "1" ? null
+    : typeof query.seller === "string" && query.seller ? query.seller : undefined;
+}
+
 router.get("/admin/bulk-images/review/photos", guard, async (req, res) => {
   try {
     const db = getServiceClient();
@@ -1474,12 +1481,6 @@ router.get("/admin/bulk-images/review/sellers", guard, async (_req, res) => {
     res.json({ sellers: sellerSummaries(await loadPhotoQueue(getServiceClient())) });
   } catch (err) { reviewFail(res, err); }
 });
-
-// ?seller=<name> one seller; ?noSeller=1 photos with no seller (#1062); neither: all.
-function sellerOf(query: Request["query"]): string | null | undefined {
-  return query.noSeller === "1" ? null
-    : typeof query.seller === "string" && query.seller ? query.seller : undefined;
-}
 
 router.get("/admin/bulk-images/review/waiting", guard, async (req, res) => {
   try {

@@ -119,18 +119,18 @@ export function EraseModal({ itemId, onClose, onDone }: {
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <ScrollView contentContainerStyle={styles.scroll} style={{ width: '100%' }}>
-          <View style={[styles.sheet, { backgroundColor: colors.homeSurface }]} testID="erase-modal">
-            <Text style={[styles.h3, { color: colors.homeInk }]}>Erase leftovers</Text>
-            <Text style={[styles.meta, { color: colors.homeMuted }]}>
+      <View style={eraseStyles.backdrop}>
+        <ScrollView contentContainerStyle={eraseStyles.scroll} style={{ width: '100%' }}>
+          <View style={[eraseStyles.sheet, { backgroundColor: colors.homeSurface }]} testID="erase-modal">
+            <Text style={[eraseStyles.h3, { color: colors.homeInk }]}>Erase leftovers</Text>
+            <Text style={[eraseStyles.meta, { color: colors.homeMuted }]}>
               Paint over anything that isn't the pin (a card edge, a stand, a sticker). It turns white. The pin keeps its current photo until you publish this one.
             </Text>
             <View style={{ width: W, height: H, alignSelf: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: colors.homeLine }}>
               {photo?.url && natural ? (
                 <Image source={{ uri: photo.url }} style={{ width: W, height: H }} testID="erase-photo" accessibilityLabel="Cleaned photo" />
               ) : photo && !photo.url ? (
-                <Text style={[styles.meta, { color: colors.homeMuted, padding: 16 }]}>There's no cleaned photo to erase on yet.</Text>
+                <Text style={[eraseStyles.meta, { color: colors.homeMuted, padding: 16 }]}>There's no cleaned photo to erase on yet.</Text>
               ) : <ActivityIndicator style={{ marginTop: 40 }} color={colors.homeCoral} />}
               {natural && (
                 <Svg width={W} height={H} style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -150,14 +150,14 @@ export function EraseModal({ itemId, onClose, onDone }: {
                 onResponderTerminate={end} />
             </View>
 
-            <View style={styles.row} testID="erase-brush">
-              <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Brush</Text>
+            <View style={eraseStyles.row} testID="erase-brush">
+              <Text style={[eraseStyles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Brush</Text>
               {BRUSHES.map(([label, r]) => (
                 <Chip key={label} label={label} on={brush === r} onPress={() => setBrush(r)} />
               ))}
             </View>
             {error && <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text>}
-            <View style={styles.row}>
+            <View style={eraseStyles.row}>
               <Chip label="Cancel" onPress={onClose} disabled={busy} />
               <Chip label="Undo stroke" icon="corner-up-left" onPress={() => setStrokes((s) => s.slice(0, -1))} disabled={busy || !strokes.length} />
               <Chip label="Clear" onPress={() => setStrokes([])} disabled={busy || !strokes.length} />
@@ -174,7 +174,7 @@ export function EraseModal({ itemId, onClose, onDone }: {
   );
 }
 
-function Chip({ label, onPress, on, primary, disabled, icon }: {
+export function Chip({ label, onPress, on, primary, disabled, icon }: {
   label: string; onPress: () => void; on?: boolean; primary?: boolean; disabled?: boolean;
   icon?: React.ComponentProps<typeof Feather>['name'];
 }) {
@@ -184,14 +184,14 @@ function Chip({ label, onPress, on, primary, disabled, icon }: {
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled, ...(on !== undefined ? { selected: on } : {}) }}
-      style={[styles.chip, { backgroundColor: filled ? colors.homeCoral : 'transparent', borderColor: filled ? colors.homeCoral : colors.homeLine, opacity: disabled ? 0.5 : 1 }]}>
+      style={[eraseStyles.chip, { backgroundColor: filled ? colors.homeCoral : 'transparent', borderColor: filled ? colors.homeCoral : colors.homeLine, opacity: disabled ? 0.5 : 1 }]}>
       {icon && <Feather name={icon} size={14} color={fg} />}
       <Text style={{ color: fg, fontSize: 14, fontFamily: 'Inter_600SemiBold' }}>{label}</Text>
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+export const eraseStyles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   scroll: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
   sheet: { borderRadius: radius.lg, padding: 16, gap: 10, maxWidth: 680, width: '100%' },

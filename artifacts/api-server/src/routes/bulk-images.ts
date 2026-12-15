@@ -68,6 +68,7 @@ import { BUCKET, SMALL_PHOTO_ERROR, cropToBox, download, forMatching, isManualCr
 import { parseBox } from "../services/bulkImages/match";
 import { cropFromSource, parseRotate, parseShape, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "../services/bulkImages/adminCrop";
 import { eraseStrokes, parseStrokes } from "../services/bulkImages/erase";
+import { keepPainted, NothingKeptError, parseKeepStrokes } from "../services/bulkImages/keep";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { unconfirmItems } from "../services/bulkImages/unconfirm";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
@@ -1312,12 +1313,76 @@ router.post("/admin/bulk-images/items/:id/erase", guard, async (req: AdminReques
       res.status(409).json({ error: "This photo changed while you were erasing. Reload and try again." });
       return;
     }
-    // The previous erased file is no longer used (never the cleaned original). Best effort.
-    if (/\/erased-\d+\.jpg$/.test(item.cleaned_path)) {
+    // The previous hand-edited file is no longer used (never the photo as cleaned). Best effort.
+    if (HAND_EDITED.test(item.cleaned_path) && item.cleaned_path !== base && item.cleaned_path !== nextPath) {
       await db.storage.from(BUCKET).remove([item.cleaned_path]).catch(() => {});
     }
     const urls = await signed(db, [nextPath]);
     res.json({ status: "cleaned", cleanedUrl: urls.get(nextPath) ?? null, erased: req.body?.restore !== true });
+  } catch (err) { fail(res, err); }
+});
+
+/** Files made by the eraser or the keep brush (never Pixian's clean-up or the first upload). */
+const HAND_EDITED = /\/(erased|kept)-\d+\.jpg$/;
+
+// Keep brush: for pins Pixian over-cleans (black hair on a black backing card). The admin
+// paints over the pin on the photo before clean-up (original_path: the crop, or the first
+// upload); everything else is made white and it is framed like a clean-up
+// (services/bulkImages/keep.ts). Stored as a new cleaned file, as the eraser does, so
+// "Undo all erasing" ({ restore: true } on /erase) goes back to Pixian's clean-up, and a
+// live photo stays on its pin until it is published again. No Pixian call, so it also
+// rescues a photo whose clean-up failed.
+const KEEPABLE = ["cleaned", "published"];
+router.post("/admin/bulk-images/items/:id/keep", guard, async (req: AdminRequest, res) => {
+  try {
+    const db = getServiceClient();
+    const item = await loadItem(String(req.params.id));
+    if (!item) { res.status(404).json({ error: "Item not found" }); return; }
+    const failedClean = item.status === "failed" && item.failed_stage === "clean";
+    if (!KEEPABLE.includes(item.status) && !failedClean) {
+      res.status(409).json({ error: item.status === "confirmed" || item.status === "cleaning"
+        ? "This photo is still being cleaned. Try again in a minute."
+        : `This photo is ${item.status}: match it to a pin first.` });
+      return;
+    }
+    if (!item.matched_pinhunt_id) { res.status(409).json({ error: "Match this photo to a pin first." }); return; }
+    const strokes = parseKeepStrokes(req.body?.strokes);
+    if (!strokes) { res.status(400).json({ error: "Paint over the pin first." }); return; }
+    let kept: Buffer;
+    try {
+      kept = await keepPainted(await download(db, item.original_path), strokes);
+    } catch (e) {
+      if (e instanceof NothingKeptError) { res.status(400).json({ error: e.message }); return; }
+      throw e;
+    }
+    const nextPath = `${item.batch_id}/${item.id}/kept-${Date.now()}.jpg`;
+    const { error: upErr } = await db.storage.from(BUCKET).upload(nextPath, kept, { contentType: "image/jpeg", upsert: false });
+    if (upErr) throw new Error(`Could not store the photo: ${upErr.message}`);
+    const desc = (item.description && typeof item.description === "object" ? item.description : {}) as Record<string, unknown>;
+    // Pixian's clean-up, so "Undo all erasing" can go back to it (none after a failed clean-up).
+    const base = typeof desc.eraseBase === "string" ? desc.eraseBase
+      : item.cleaned_path && !HAND_EDITED.test(item.cleaned_path) ? item.cleaned_path : null;
+    let update = db.from("bulk_image_items").update({
+      cleaned_path: nextPath,
+      cleaned_sha256: createHash("sha256").update(kept).digest("hex"),
+      status: "cleaned",
+      failed_stage: null,
+      error: null,
+      description: base ? { ...desc, eraseBase: base } : withoutEraseBase(desc),
+    }).eq("id", item.id).eq("status", item.status).eq("original_path", item.original_path);
+    update = item.cleaned_path ? update.eq("cleaned_path", item.cleaned_path) : update.is("cleaned_path", null);
+    const { data: updated, error } = await update.select("id");
+    if (error) throw new Error(error.message);
+    if (!updated?.length) {
+      await db.storage.from(BUCKET).remove([nextPath]).catch(() => {});
+      res.status(409).json({ error: "This photo changed while you were painting. Reload and try again." });
+      return;
+    }
+    if (item.cleaned_path && HAND_EDITED.test(item.cleaned_path) && item.cleaned_path !== base) {
+      await db.storage.from(BUCKET).remove([item.cleaned_path]).catch(() => {});
+    }
+    const urls = await signed(db, [nextPath]);
+    res.json({ status: "cleaned", cleanedUrl: urls.get(nextPath) ?? null, erased: !!base });
   } catch (err) { fail(res, err); }
 });
 

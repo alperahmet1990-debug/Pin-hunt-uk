@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import EbaySellerPhotosScreen from '../app/admin/ebay-photos';
 import { normTurn, turnedSize } from '../components/admin/BulkCropModal';
+import { OUTLINE_R, strokeFor } from '../components/admin/KeepModal';
 
 // Admin → eBay Seller Photos: its own page for the eBay seller photo review.
 jest.mock('expo-router', () => ({
@@ -37,6 +38,15 @@ describe('straighten maths', () => {
     expect(normTurn(270)).toBe(-90);
     expect(normTurn(-190)).toBe(170);
     expect(normTurn(1.04)).toBe(1);
+  });
+});
+
+describe('keep brush strokes', () => {
+  it('an outline is thin and filled inside; paint keeps; unpaint takes away', () => {
+    const pts: Array<[number, number]> = [[0, 0], [1, 0], [1, 1]];
+    expect(strokeFor('outline', 0.05, pts)).toEqual({ r: OUTLINE_R, points: pts, fill: true });
+    expect(strokeFor('paint', 0.05, pts)).toEqual({ r: 0.05, points: pts });
+    expect(strokeFor('unpaint', 0.025, pts)).toEqual({ r: 0.025, points: pts, cut: true });
   });
 });
 

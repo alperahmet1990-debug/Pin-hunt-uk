@@ -112,6 +112,20 @@ describe('Board detail grid (UX-019)', () => {
     expect(await AsyncStorage.getItem('@pinhunt_collection_view_v1')).toBe('list');
   });
 
+  it('list view says how many copies of a split pin are For Trade (#1098)', async () => {
+    const original = mockCollection.p1;
+    mockCollection.p1 = { pinId: 'p1', status: 'for_trade', quantity: 3, owned: 3, forTrade: 1, iso: false } as typeof original;
+    try {
+      await render(<BoardDetailScreen />);
+      await fireEvent.press(screen.getByRole('radio', { name: 'List view' }));
+      expect(screen.getByText('1 For Trade')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Mickey, 1 of 3 copies for trade' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Dumbo, For Trade' })).toBeTruthy(); // one copy: as before
+    } finally {
+      mockCollection.p1 = original;
+    }
+  });
+
   it('opens in the view chosen on My Collection', async () => {
     await AsyncStorage.setItem('@pinhunt_collection_view_v1', 'list');
     await render(<BoardDetailScreen />);

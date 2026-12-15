@@ -475,6 +475,7 @@ export default function BoardDetailScreen() {
             const entry = collection[item.id];
             const selecting = selection.active;
             const copies = entry?.quantity ?? 0;
+            const splitCopies = splitForTrade(entry);
             return (
               <View style={[styles.pinRow, { backgroundColor: colors.homeSurface, borderColor: selecting && selection.has(item.id) ? colors.homeCoral : colors.homeLine }]}>
                 <TouchableOpacity
@@ -483,7 +484,7 @@ export default function BoardDetailScreen() {
                   activeOpacity={editMode ? 1 : 0.85}
                   accessibilityRole={selecting ? 'checkbox' : 'button'}
                   accessibilityState={selecting ? { checked: selection.has(item.id) } : undefined}
-                  accessibilityLabel={pinTileLabel({ title: item.title, status: entry?.status === 'for_trade' ? 'for_trade' : undefined, copies: editMode ? undefined : copies, splitCopies: splitForTrade(entry) })}
+                  accessibilityLabel={pinTileLabel({ title: item.title, status: entry?.status === 'for_trade' ? 'for_trade' : undefined, copies: editMode ? undefined : copies, splitCopies })}
                   {...(editMode || selecting ? {} : pinActions.a11y(item))}
                   style={styles.pinRowMain}
                 >
@@ -501,7 +502,7 @@ export default function BoardDetailScreen() {
                       {entry?.status === 'for_trade' && (
                         <View style={[styles.rowChip, { backgroundColor: colors.forTrade }]}>
                           <Feather name="repeat" size={10} color={colors.homeSurface} />
-                          <Text style={[styles.rowChipText, { color: colors.homeSurface }]}>{splitForTrade(entry) ? `${splitForTrade(entry)} For Trade` : 'For Trade'}</Text>
+                          <Text style={[styles.rowChipText, { color: colors.homeSurface }]}>{splitCopies ? `${splitCopies} For Trade` : 'For Trade'}</Text>
                         </View>
                       )}
                       {!editMode && copies > 1 && (

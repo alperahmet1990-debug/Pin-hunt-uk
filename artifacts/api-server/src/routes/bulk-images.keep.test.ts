@@ -120,6 +120,12 @@ describe("keep brush on the photo before clean-up", () => {
     await state.fake!.db.storage.from(BUCKET).upload("B1/a/original.jpg", first);
     expect((await post("a/crop", { box: [0.2, 0.2, 0.8, 0.8], on: "source", clean: false })).status).toBe(200);
     expect((await post("a/crop", { box: [0.2, 0.2, 0.7, 0.7], on: "source" })).status).toBe(409);
+    // The same crop again, unchanged: still allowed, as only the clean-up is left out.
+    await new Promise((r) => setTimeout(r, 2));
+    const again = await post("a/crop", { box: [0.2, 0.2, 0.8, 0.8], on: "source", clean: false });
+    expect(again.status).toBe(200);
+    expect(item()).toMatchObject({ status: "cleaned" });
+    expect(item().cleaned_path).toBe(item().original_path);
     // An unmatched photo has no pin to publish to.
     seed({ status: "suggested", matched_pinhunt_id: null });
     await state.fake!.db.storage.from(BUCKET).upload("B1/a/original.jpg", first);

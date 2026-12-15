@@ -102,6 +102,13 @@ describe("review eBay additions routes", () => {
     res = await get("/review/waiting");
     expect(res.body).toMatchObject({ total: 1, photos: [{ itemId: "w", originalUrl: "https://signed/B1/w/original.jpg", cleanedUrl: "https://signed/B1/w/cleaned.jpg" }] });
     expect(res.body.photos[0].originalPath).toBeUndefined();
+    // One seller's waiting photos, for that seller's page.
+    res = await get("/review/waiting?seller=DisneyPinLocators23");
+    expect(res.body).toMatchObject({ total: 1, photos: [{ itemId: "w" }] });
+    res = await get("/review/waiting?seller=QualityPins4U");
+    expect(res.body).toMatchObject({ total: 0, photos: [] });
+    res = await get("/review/waiting?noSeller=1");
+    expect(res.body).toMatchObject({ total: 0, photos: [] });
 
     res = await get("/review/pins?state=to_review");
     expect(res.body).toMatchObject({ total: 1, pins: [{ pinhuntId: "PHUK-N1" }] });

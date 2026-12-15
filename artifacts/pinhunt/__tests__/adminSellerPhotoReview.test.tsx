@@ -317,6 +317,9 @@ describe('seller review helpers', () => {
 
   it('counts and progress for a seller row', () => {
     expect(sellerCounts({ to_review: 1506, confirmed: 2, removed: 0 })).toBe('1,506 to check · 2 kept · 0 removed');
+    expect(sellerCounts({ to_review: 0, confirmed: 2, removed: 0, waiting: 3 })).toBe('0 to check · 2 kept · 0 removed · 3 waiting to go live');
+    // Waiting photos still need a decision.
+    expect(sellerProgress({ to_review: 0, confirmed: 1, removed: 0, waiting: 1 })).toBe(0.5);
     expect(sellerProgress({ to_review: 3, confirmed: 1, removed: 1 })).toBeCloseTo(0.4);
     expect(sellerProgress({ to_review: 0, confirmed: 0, removed: 0 })).toBe(1);
   });

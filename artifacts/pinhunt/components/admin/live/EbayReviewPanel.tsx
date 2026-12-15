@@ -8,7 +8,9 @@
  *   Photos             seller photos live on pin pages, by seller, as large
  *                      tiles (SellerPhotoReview.tsx, #1062). Keep confirms one
  *                      (or "Keep N" several); Remove takes it down (the pin
- *                      goes back to its earlier photo, or to none).
+ *                      goes back to its earlier photo, or to none). Each
+ *                      seller's page also lists that seller's photos waiting
+ *                      to go live, so one seller is all in one place.
  *   Waiting to go live seller photos confirmed but never published: publish
  *                      or reject each one (bulk publishing is paused).
  *   New pins           pins made from a seller listing. Keep confirms one;
@@ -30,7 +32,8 @@ import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { isSafeListingUrl } from '@/utils/safeListingUrl';
 import { openListingUrl } from '@/utils/openListingUrl';
 import { Btn, FilterChip, LiveRow, Tag, linkHitSlop, liveStyles } from './shared';
-import { SellerPhotoReview } from './SellerPhotoReview';
+import { SellerPhotoReview, type RenderWaiting } from './SellerPhotoReview';
+import { sellerQuery } from './sellerReview';
 
 type Tab = 'photos' | 'waiting' | 'pins';
 export type ReviewState = 'to_review' | 'confirmed' | 'removed';
@@ -102,6 +105,10 @@ export function EbayReviewPanel() {
     }
   }, [api]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
+  // A seller's page: their photos waiting to go live, with Publish / Reject.
+  const renderWaiting = useCallback<RenderWaiting>((seller, changed) => (
+    <WaitingTab api={api} seller={seller} onChanged={() => { changed(); loadSummary(); }} />
+  ), [api, loadSummary]);
 
   const tabs: Array<[Tab, string, number | undefined]> = [
     ['photos', 'Photos', summary?.photos.to_review],
@@ -127,7 +134,7 @@ export function EbayReviewPanel() {
         ))}
       </View>
 
-      {tab === 'photos' && <SellerPhotoReview onChanged={loadSummary} />}
+      {tab === 'photos' && <SellerPhotoReview onChanged={loadSummary} renderWaiting={renderWaiting} />}
       {tab === 'waiting' && <WaitingTab api={api} onChanged={loadSummary} />}
       {tab === 'pins' && <PinsTab api={api} summary={summary} onChanged={loadSummary} />}
     </View>
@@ -238,13 +245,15 @@ function useRun(onDone: () => void, onError?: (e: unknown) => void) {
 
 // ── Waiting to go live ───────────────────────────────────────────────────────
 
-function WaitingTab({ api, onChanged }: { api: Api; onChanged: () => void }) {
+/** Kept seller photos not on a pin yet. `seller`: one seller's (null = no seller); left out, every seller's. */
+function WaitingTab({ api, onChanged, seller }: { api: Api; onChanged: () => void; seller?: string | null }) {
   const colors = useColors();
   const router = useRouter();
   const list = usePaged<WaitingPhoto>(async () => {
-    const r = await api<{ photos: WaitingPhoto[]; total: number }>('/admin/bulk-images/review/waiting');
+    const q = seller === undefined ? '' : `?${sellerQuery(seller)}`;
+    const r = await api<{ photos: WaitingPhoto[]; total: number }>(`/admin/bulk-images/review/waiting${q}`);
     return { items: r.photos, nextOffset: null, total: r.total };
-  }, [api]);
+  }, [api, seller]);
   return (
     <View style={{ gap: 12 }}>
       <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>

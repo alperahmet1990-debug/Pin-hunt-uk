@@ -245,25 +245,32 @@ export interface SellerSummary {
   to_review: number;
   confirmed: number;
   removed: number;
+  /** Confirmed but never published: not on a pin yet (Publish or Reject them on the seller's page). */
+  waiting: number;
   /** Up to SELLER_SAMPLES public URLs of photos still to check (as shown on their pins). */
   samples: string[];
 }
 
 /**
- * One row per seller for "eBay, to check" (#1062): counts by state and a few
- * photos still to check. Sellers with the most left to check come first.
+ * One row per seller for "eBay, to check" (#1062): counts by state, photos
+ * waiting to go live, and a few photos still to check, so every seller photo
+ * is in one place per seller. Sellers with the most left to do come first.
  */
 export function sellerSummaries(q: PhotoQueue): SellerSummary[] {
   const bySeller = new Map<string | null, SellerSummary>();
+  const rowFor = (name: string | null) => {
+    const row = bySeller.get(name) ?? { seller: name, to_review: 0, confirmed: 0, removed: 0, waiting: 0, samples: [] };
+    bySeller.set(name, row);
+    return row;
+  };
   for (const p of q.published) {
-    const name = p.seller ?? null;
-    const row = bySeller.get(name) ?? { seller: name, to_review: 0, confirmed: 0, removed: 0, samples: [] };
+    const row = rowFor(p.seller ?? null);
     row[p.state]++;
     if (p.state === "to_review" && p.live && p.pinImageUrl && row.samples.length < SELLER_SAMPLES) row.samples.push(p.pinImageUrl);
-    bySeller.set(name, row);
   }
+  for (const w of q.waiting) rowFor(w.seller ?? null).waiting++;
   // The no-seller row goes last among equals.
-  return [...bySeller.values()].sort((a, b) => b.to_review - a.to_review
+  return [...bySeller.values()].sort((a, b) => (b.to_review + b.waiting) - (a.to_review + a.waiting)
     || (a.seller === null ? 1 : 0) - (b.seller === null ? 1 : 0) || (a.seller ?? "").localeCompare(b.seller ?? ""));
 }
 

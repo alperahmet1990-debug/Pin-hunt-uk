@@ -18,8 +18,10 @@ import { useCollection } from '@/context/CollectionContext';
 import { useBoards } from '@/context/BoardsContext';
 import { useToast } from '@/components/ui/Toast';
 import { Sheet } from '@/components/ui/Sheet';
+import { CopyChoice } from '@/components/CopyChoice';
 import { dropsCopies, removalConsequence, statusChangeMessage } from '@/components/QuickAddSheet';
 import { radius, spacing } from '@/constants/theme';
+import { perCopySplitsEnabled } from '@/utils/holding';
 import type { CollectionStatus } from '@/types/pin';
 import type { CataloguePin } from '@workspace/pin-repository';
 
@@ -89,13 +91,18 @@ function PinActionsSheet({ pin, onClose, onApply }: {
   onApply: (pin: PinLike, next: CollectionStatus) => void;
 }) {
   const colors = useColors();
-  const { getEntry, adjustQuantity } = useCollection();
+  const { getEntry, adjustQuantity, removeCopy, perCopy } = useCollection();
   const { customBoards, addPinToBoard, removePinFromBoard } = useBoards();
   const [confirm, setConfirm] = useState<null | 'remove' | 'toIso'>(null);
   const [boardsOpen, setBoardsOpen] = useState(false);
   useEffect(() => { setConfirm(null); setBoardsOpen(false); }, [pin?.id]);
 
   const entry = pin ? getEntry(pin.id) : undefined;
+  // Copies − on a pin with both kept and For Trade copies asks which one (#1098).
+  const [copyChoice, setCopyChoice] = useState(false);
+  useEffect(() => { setCopyChoice(false); }, [pin?.id, entry?.owned, entry?.forTrade]);
+  const isSplit = perCopySplitsEnabled() && perCopy
+    && (entry?.forTrade ?? 0) > 0 && (entry?.forTrade ?? 0) < (entry?.owned ?? 0);
   const current: CollectionStatus = entry?.status ?? 'none';
   const kept = current === 'owned' || current === 'for_trade';
   const copies = entry?.quantity ?? 1;
@@ -160,7 +167,7 @@ function PinActionsSheet({ pin, onClose, onApply }: {
             <View style={[styles.row, { borderBottomColor: colors.homeLine }]}>
               <Text style={[styles.rowLabel, { color: colors.homeInk, flex: 1 }]}>Copies</Text>
               <TouchableOpacity
-                onPress={() => adjustQuantity(pin.id, -1)}
+                onPress={() => { if (isSplit) setCopyChoice(true); else adjustQuantity(pin.id, -1); }}
                 disabled={copies <= 1}
                 accessibilityRole="button"
                 accessibilityLabel="One fewer copy"
@@ -178,6 +185,10 @@ function PinActionsSheet({ pin, onClose, onApply }: {
                 <Feather name="plus" size={16} color={colors.homeInk} />
               </TouchableOpacity>
             </View>
+          )}
+
+          {isSplit && copyChoice && (
+            <CopyChoice onChoose={kind => { removeCopy(pin.id, kind); setCopyChoice(false); }} />
           )}
 
           {kept && customBoards.length > 0 && (

@@ -27,6 +27,8 @@ import type { Board } from '@/types/board';
 import type { CataloguePin } from '@workspace/pin-repository';
 import { PinImage } from '@/components/ui/PinImage';
 import { YourPriceEditor } from '@/components/YourPriceEditor';
+import { CopyChoice } from '@/components/CopyChoice';
+import { ISO_NOTE_MAX, perCopySplitsEnabled } from '@/utils/holding';
 
 const STATUS_CONFIG: Array<{
   status: CollectionStatus;
@@ -63,7 +65,13 @@ export function QuickAddSheet({ pin, onClose, onAdded }: QuickAddSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { getEntry, setStatus, adjustQuantity, restoreEntry, setIso, perCopy } = useCollection();
+  const { getEntry, setStatus, adjustQuantity, restoreEntry, setIso, setForTrade, removeCopy, perCopy } = useCollection();
+  // Split counts (#1098 part 2b): only when this build and the server allow them.
+  const splits = perCopySplitsEnabled() && perCopy;
+  // Copies − on a pin with both kept and For Trade copies asks which one.
+  const [copyChoice, setCopyChoice] = useState(false);
+  // Private ISO note (never shown publicly; maintainer decision, 11 Dec).
+  const [noteDraft, setNoteDraft] = useState('');
   const { customBoards, createBoard, addPinToBoard, removePinFromBoard, getBoardPins } = useBoards();
 
   const [creatingBoard, setCreatingBoard] = useState(false);
@@ -90,6 +98,13 @@ export function QuickAddSheet({ pin, onClose, onAdded }: QuickAddSheetProps) {
   // against what was just chosen (collection-mutation-ordering.md).
   const statusRef = useRef(currentStatus);
   useEffect(() => { statusRef.current = currentStatus; }, [currentStatus, pin?.id]);
+  useEffect(() => { setCopyChoice(false); }, [pin?.id, entry?.owned, entry?.forTrade]);
+  useEffect(() => { setNoteDraft(entry?.isoNote ?? ''); }, [pin?.id, entry?.isoNote]);
+  const saveNote = () => {
+    if (!pin || !entry?.iso) return;
+    if (noteDraft.trim() === (entry.isoNote ?? '')) return;
+    setIso(pin.id, true, noteDraft);
+  };
 
   // In-sheet confirmation (not Alert: its callbacks don't run on Expo web).
   const [confirm, setConfirm] = useState<null | 'remove' | 'toIso'>(null);
@@ -303,7 +318,13 @@ export function QuickAddSheet({ pin, onClose, onAdded }: QuickAddSheetProps) {
                 </View>
                 <View style={styles.quantityControls}>
                   <TouchableOpacity
-                    onPress={() => pin && adjustQuantity(pin.id, -1)}
+                    onPress={() => {
+                      if (!pin) return;
+                      const ft = entry?.forTrade ?? 0;
+                      const owned = entry?.owned ?? entry?.quantity ?? 1;
+                      if (splits && ft > 0 && ft < owned) { setCopyChoice(true); return; }
+                      adjustQuantity(pin.id, -1);
+                    }}
                     disabled={(entry?.quantity ?? 1) <= 1}
                     accessibilityLabel="Decrease quantity"
                     style={[styles.quantityButton, { backgroundColor: t.secondary }]}
@@ -319,6 +340,42 @@ export function QuickAddSheet({ pin, onClose, onAdded }: QuickAddSheetProps) {
                     style={[styles.quantityButton, { backgroundColor: t.secondary }]}
                   >
                     <Feather name="plus" size={16} color={t.fg} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            {/* Which copy goes (#1098 part 2b): inline, two taps, no modal. */}
+            {splits && copyChoice && pin && (
+              <CopyChoice onChoose={kind => { removeCopy(pin.id, kind); setCopyChoice(false); }} />
+            )}
+
+            {/* For Trade copies (#1098 part 2b): 0..copies; the rest are kept. */}
+            {splits && isKept && pin && (
+              <View style={[styles.quantityRow, { borderColor: t.border }]}>
+                <View style={styles.quantityCopy}>
+                  <Text style={[styles.quantityTitle, { color: t.fg }]}>For Trade</Text>
+                  <Text style={[styles.quantityHint, { color: t.muted }]}>
+                    {`Copies you'd trade · ${Math.max(0, (entry?.owned ?? 1) - (entry?.forTrade ?? 0))} kept`}
+                  </Text>
+                </View>
+                <View style={styles.quantityControls}>
+                  <TouchableOpacity
+                    onPress={() => setForTrade(pin.id, (entry?.forTrade ?? 0) - 1)}
+                    disabled={(entry?.forTrade ?? 0) <= 0}
+                    accessibilityLabel="Fewer copies for trade"
+                    style={[styles.quantityButton, { backgroundColor: t.secondary }]}
+                  >
+                    <Feather name="minus" size={16} color={(entry?.forTrade ?? 0) <= 0 ? t.muted : t.fg} />
+                  </TouchableOpacity>
+                  <Text style={[styles.quantityValue, { color: t.fg }]}>{entry?.forTrade ?? 0}</Text>
+                  <TouchableOpacity
+                    onPress={() => setForTrade(pin.id, (entry?.forTrade ?? 0) + 1)}
+                    disabled={(entry?.forTrade ?? 0) >= (entry?.owned ?? 1)}
+                    accessibilityLabel="More copies for trade"
+                    style={[styles.quantityButton, { backgroundColor: t.secondary }]}
+                  >
+                    <Feather name="plus" size={16} color={(entry?.forTrade ?? 0) >= (entry?.owned ?? 1) ? t.muted : t.fg} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -340,6 +397,27 @@ export function QuickAddSheet({ pin, onClose, onAdded }: QuickAddSheetProps) {
                   accessibilityLabel="Also on your ISO"
                   trackColor={{ false: colors.homeAqua, true: colors.homeCoral }}
                   thumbColor={colors.homeSurface}
+                />
+              </View>
+            )}
+
+            {/* Private ISO note, e.g. the upgrade being hunted (#1098). */}
+            {pin && perCopy && entry?.iso && (
+              <View style={[styles.quantityRow, styles.noteRow, { borderColor: t.border }]}>
+                <Text style={[styles.quantityTitle, { color: t.fg }]}>ISO note</Text>
+                <Text style={[styles.quantityHint, { color: t.muted }]}>Only you see this</Text>
+                <TextInput
+                  value={noteDraft}
+                  onChangeText={setNoteDraft}
+                  onEndEditing={saveNote}
+                  onSubmitEditing={saveNote}
+                  onBlur={saveNote}
+                  maxLength={ISO_NOTE_MAX}
+                  placeholder="e.g. the LE version"
+                  placeholderTextColor={t.muted}
+                  returnKeyType="done"
+                  accessibilityLabel="ISO note, only you see this"
+                  style={[styles.noteInput, { color: t.fg, backgroundColor: t.secondary, borderRadius: t.radius }]}
                 />
               </View>
             )}
@@ -625,6 +703,8 @@ const styles = StyleSheet.create({
   },
   priceRow: { flexDirection: 'column', alignItems: 'stretch' },
   quantityCopy: { flex: 1 },
+  noteRow: { flexDirection: 'column', alignItems: 'stretch', gap: 2 },
+  noteInput: { marginTop: 8, minHeight: 44, paddingHorizontal: 12, fontSize: 14, fontFamily: 'Inter_400Regular' },
   quantityTitle: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   quantityHint: { fontSize: 11, fontFamily: 'Inter_400Regular', marginTop: 2 },
   quantityControls: { flexDirection: 'row', alignItems: 'center', gap: 12 },

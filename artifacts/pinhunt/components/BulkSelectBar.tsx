@@ -22,14 +22,16 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { radius, spacing } from '@/constants/theme';
 import type { CollectionStatus } from '@/types/pin';
 import { WEB_TAB_BAR_HEIGHT } from '@/utils/tabBarSpace';
+import { Button } from '@/components/ui/Button';
+import { EMPTY_HOLDING, holdingOf, isOnIso, perCopySplitsEnabled, sameHolding, type Holding } from '@/utils/holding';
 
 type BulkStatus = 'owned' | 'for_trade' | 'wanted';
 
 const pinsWord = (n: number) => `${n} ${n === 1 ? 'pin' : 'pins'}`;
 
 /** Toast copy for a bulk status change (glossary: Owned / ISO / For Trade). */
-export function bulkStatusMessage(status: BulkStatus, n: number): string {
-  if (status === 'wanted') return `Moved ${pinsWord(n)} to your ISO`;
+export function bulkStatusMessage(status: BulkStatus, n: number, keepsCopies = false): string {
+  if (status === 'wanted') return `${keepsCopies ? 'Added' : 'Moved'} ${pinsWord(n)} to your ISO`;
   return `Marked ${pinsWord(n)} as ${status === 'owned' ? 'Owned' : 'For Trade'}`;
 }
 
@@ -64,10 +66,10 @@ interface BulkSelectBarProps {
  */
 export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone: () => void; boardId?: string }) {
   const colors = useColors();
-  const { getEntry, setStatuses, restoreEntries } = useCollection();
+  const { getEntry, setStatuses, setHoldings, restoreEntries, perCopy } = useCollection();
   const { customBoards, addPinsToBoard, removePinsFromBoard } = useBoards();
   const toast = useToast();
-  const [confirm, setConfirm] = useState<null | 'iso' | 'remove'>(null);
+  const [confirm, setConfirm] = useState<null | 'iso' | 'remove' | 'for_trade_copies'>(null);
 
   const n = ids.length;
   const disabled = n === 0;
@@ -91,14 +93,79 @@ export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone
 
   // Only pins whose status would change: "Marked 3 as For Trade" on pins
   // that were already For Trade would be noise, and Undo would have nothing to do.
-  const changing = (status: BulkStatus) => ids.filter(id => getEntry(id)?.status !== status);
+  // With per-copy holdings, ISO means "on the ISO" (Owned + ISO included).
+  // With split counts, a pin is For Trade already only when every copy is.
+  const splits = perCopySplitsEnabled() && perCopy;
+  const changing = (status: BulkStatus) => ids.filter(id => {
+    if (status === 'wanted' && perCopy) return !isOnIso(getEntry(id));
+    if (status === 'for_trade' && splits) {
+      const h = holdingOf(getEntry(id));
+      return !h || h.forTrade === 0 || h.forTrade < h.owned;
+    }
+    return getEntry(id)?.status !== status;
+  });
+
+  /** Holdings with Undo: the per-copy counterpart of applyStatus. */
+  const applyHoldings = (items: Array<[string, Holding]>, message: string) => {
+    const before = snapshot();
+    setHoldings(items);
+    toast.show({ message, action: { label: 'Undo', onPress: () => restoreEntries(before) } });
+    setConfirm(null);
+    onDone();
+  };
+
+  // Per-copy ISO (#1098): pins keep their copies. For Trade copies come off
+  // For Trade first (ISO + For Trade on one pin isn't allowed).
+  const isoTargets = () => changing('wanted');
+  const onTradeCount = () => isoTargets().filter(id => (holdingOf(getEntry(id))?.forTrade ?? 0) > 0).length;
+  const applyIsoKeepingCopies = () => {
+    const targets = isoTargets();
+    applyHoldings(
+      targets.map(id => [id, { ...(holdingOf(getEntry(id)) ?? EMPTY_HOLDING), forTrade: 0, iso: true }]),
+      bulkStatusMessage('wanted', targets.length, true),
+    );
+  };
+
+  const forTradeItems = (targets: string[], forTrade: (owned: number) => number) =>
+    targets.map((id): [string, Holding] => {
+      const owned = Math.max(1, holdingOf(getEntry(id))?.owned ?? 0);
+      return [id, { owned, forTrade: forTrade(owned), iso: false, isoNote: null }];
+    });
+
+  // "All copies": split pins too. Not setStatuses: its legacy rule keeps an
+  // existing split as it is.
+  const applyAllCopies = () => {
+    const items = forTradeItems(changing('for_trade'), owned => owned);
+    applyHoldings(items, bulkStatusMessage('for_trade', items.length));
+  };
+
+  // "One each": exactly one copy of every selected pin For Trade, the rest
+  // kept, also on pins that had more copies For Trade.
+  const applyOneEach = () => {
+    const items = forTradeItems(ids, () => 1).filter(([id, h]) => !sameHolding(h, holdingOf(getEntry(id))));
+    if (items.length === 0) {
+      toast.show({ message: n === 1 ? 'This pin already has one copy For Trade' : `All ${n} pins already have one copy For Trade` });
+      setConfirm(null);
+      return;
+    }
+    applyHoldings(items, `Marked one copy each of ${pinsWord(items.length)} as For Trade`);
+  };
 
   const chooseStatus = (status: BulkStatus) => {
     if (disabled) return;
     const targets = changing(status);
     if (targets.length === 0) { toast.show({ message: bulkAlreadyMessage(status, n) }); return; }
+    if (status === 'wanted' && perCopy) {
+      // Copies are kept; ask only when pins would come off For Trade.
+      if (onTradeCount() > 0) { setConfirm('iso'); return; }
+      applyIsoKeepingCopies();
+      return;
+    }
     // Owned/For Trade → ISO drops ownership and copies: ask first.
     if (status === 'wanted' && keptCount > 0) { setConfirm('iso'); return; }
+    // Split counts: with more than one copy, all of them or one each?
+    if (status === 'for_trade' && splits
+      && ids.some(id => (holdingOf(getEntry(id))?.owned ?? 0) > 1)) { setConfirm('for_trade_copies'); return; }
     applyStatus(status, bulkStatusMessage(status, targets.length), targets);
   };
 
@@ -132,17 +199,43 @@ export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone
 
   const dialogs = (
     <>
-      <ConfirmDialog
-        visible={confirm === 'iso'}
-        title={`Move ${pinsWord(n)} to your ISO?`}
-        message={`You'll no longer own ${keptCount === 1 ? 'one of them' : `${keptCount} of them`}, and their copies and boards go with it. You can undo this.`}
-        confirmLabel="Move to ISO"
-        onConfirm={() => {
-          const targets = changing('wanted');
-          applyStatus('wanted', bulkStatusMessage('wanted', targets.length), targets);
-        }}
-        onCancel={() => setConfirm(null)}
-      />
+      {perCopy ? (
+        <ConfirmDialog
+          visible={confirm === 'iso'}
+          title={`Add ${pinsWord(isoTargets().length)} to your ISO?`}
+          message={`${onTradeCount() === 1 ? 'One is' : `${onTradeCount()} are`} For Trade and will come off For Trade. You keep all your copies. You can undo this.`}
+          confirmLabel="Add to ISO"
+          onConfirm={applyIsoKeepingCopies}
+          onCancel={() => setConfirm(null)}
+        />
+      ) : (
+        <ConfirmDialog
+          visible={confirm === 'iso'}
+          title={`Move ${pinsWord(n)} to your ISO?`}
+          message={`You'll no longer own ${keptCount === 1 ? 'one of them' : `${keptCount} of them`}, and their copies and boards go with it. You can undo this.`}
+          confirmLabel="Move to ISO"
+          onConfirm={() => {
+            const targets = changing('wanted');
+            applyStatus('wanted', bulkStatusMessage('wanted', targets.length), targets);
+          }}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+      <Sheet
+        visible={confirm === 'for_trade_copies'}
+        onClose={() => setConfirm(null)}
+        title={`Mark ${pinsWord(n)} For Trade`}
+        footer={
+          <View style={{ gap: spacing.sm }}>
+            <Button label="All copies" onPress={applyAllCopies} />
+            <Button label="One each" variant="secondary" onPress={applyOneEach} />
+          </View>
+        }
+      >
+        <Text style={{ color: colors.homeMuted, fontSize: 13, lineHeight: 18, fontFamily: 'Inter_500Medium' }}>
+          Some of these pins have more than one copy. Trade all of them, or keep the rest and trade one of each?
+        </Text>
+      </Sheet>
       <ConfirmDialog
         visible={confirm === 'remove'}
         title={boardId ? `Remove ${pinsWord(n)} from this board?` : `Remove ${pinsWord(n)}?`}

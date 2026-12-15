@@ -7,6 +7,7 @@ import type { CollectionEntry, CollectionMap } from '@/types/collection';
 import { collectionUpdateRows, planCollectionUpdate } from '../tradeCollectionUpdate';
 import { buildSetGroups, indexBySet, partitionByStatus } from '../collectionDerive';
 import { ukAskingLine } from '@/hooks/useMarketValue';
+jest.mock('@/constants/clientApi', () => ({ ...jest.requireActual('@/constants/clientApi'), PER_COPY_SPLITS: false })); // splits controlled per test
 
 const entry = (pinId: string, status: CollectionEntry['status'], quantity = 1): CollectionEntry =>
   ({ pinId, status, quantity, notes: 'kept', dateAdded: '2026-01-01T00:00:00Z' });
@@ -107,6 +108,13 @@ describe('per-copy trade completion (#1098)', () => {
     const rows = collectionUpdateRows([item('1', 'offered', 'P')], true, collection);
     expect(rows[0].action).toBe('Keep 2 copies');
     expect(planCollectionUpdate(rows, all(rows), collection, NOW).apply[0][1]).toMatchObject({ owned: 2, forTrade: 2 });
+  });
+
+  it('sent from a split pin (×3, 1 For Trade): the For Trade copy leaves first, ×2 kept, 0 For Trade (#1098)', () => {
+    const collection: CollectionMap = { P: held('P', 3, 1) };
+    const rows = collectionUpdateRows([item('1', 'offered', 'P')], true, collection);
+    expect(rows[0].action).toBe('Keep 2 copies');
+    expect(planCollectionUpdate(rows, all(rows), collection, NOW).apply[0][1]).toMatchObject({ owned: 2, forTrade: 0 });
   });
 
   it('received onto an all-For-Trade pin: stays all For Trade while splits are off', () => {

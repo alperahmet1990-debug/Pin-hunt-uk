@@ -79,6 +79,17 @@ describe('Live photos · eBay, to check', () => {
     expect(screen.getByText('Publish')).toBeTruthy();
   });
 
+  it('a seller whose photos are all waiting to go live opens on Waiting', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => (String(url).includes('/review/sellers')
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ sellers: [{ seller: 'SampleSellerA', to_review: 0, confirmed: 0, removed: 0, waiting: 1, samples: [] }] }) })
+      : base(url)));
+    await render(<EbayReviewPanel />);
+    await fireEvent.press(await screen.findByTestId('seller-row-SampleSellerA'));
+    expect(await screen.findByText('Pin w')).toBeTruthy();
+    expect(screen.getByTestId('seller-state-waiting').props.accessibilityState).toMatchObject({ selected: true });
+  });
+
   it('publishes a waiting photo, asking before replacing a photo the pin already has', async () => {
     failNext = { suffix: '/items/w/publish', status: 409, body: { error: 'This pin already has a photo.', code: 'has_image' } };
     await render(<EbayReviewPanel />);

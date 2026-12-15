@@ -23,10 +23,10 @@ import { useColors } from '@/hooks/useColors';
 import { useAdminFetch } from '@/components/admin/BulkCropModal';
 import { WithReference, sheetMaxWidth } from '@/components/admin/ReferencePane';
 import { BRUSHES, Chip, addPoint, eraseStyles as styles, strokePath } from '@/components/admin/EraseModal';
-import { shapeStroke, strokeFor, type KeepShape, type KeepStroke, type KeepTool } from '@/components/admin/KeepModal';
+import { strokeFor, type KeepStroke, type KeepTool } from '@/components/admin/KeepModal';
+import { SHAPES, shapeStroke, type KeepShape } from '@/components/admin/shapes';
 
 const TOOLS: Array<[KeepTool, string]> = [['paint', 'Add back'], ['unpaint', 'Remove leftovers'], ['shape', 'Shape'], ['outline', 'Outline']];
-const SHAPES: Array<[KeepShape, string]> = [['square', 'Square'], ['circle', 'Circle'], ['oval', 'Oval']];
 
 interface Loaded { cleanedUrl: string | null; behindUrl: string | null; erased: boolean }
 

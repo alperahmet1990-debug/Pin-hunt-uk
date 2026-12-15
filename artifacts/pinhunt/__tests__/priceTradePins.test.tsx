@@ -87,6 +87,19 @@ beforeEach(() => {
 const field = (title: string) => screen.getByLabelText(`Price for ${title}, in pounds`);
 
 describe('Price my trade pins (CV-05)', () => {
+  it('a split pin says how many of its copies are For Trade (#1098)', async () => {
+    const original = mockCollection.p3;
+    mockCollection.p3 = { pinId: 'p3', status: 'for_trade', quantity: 3, owned: 3, forTrade: 1, iso: false } as typeof original;
+    try {
+      await render(<PriceTradePinsScreen />);
+      expect(await screen.findByText('For Trade · 1 of 3 copies')).toBeTruthy();
+      expect(screen.getByText('For Trade · 2 copies')).toBeTruthy(); // p1: all For Trade
+      expect(screen.getByText('For Trade')).toBeTruthy(); // p2: one copy
+    } finally {
+      mockCollection.p3 = original;
+    }
+  });
+
   it('lists only For Trade pins with their saved prices and a progress count', async () => {
     await render(<PriceTradePinsScreen />);
     await waitFor(() => expect(field('Stitch Aloha').props.value).toBe('8'));

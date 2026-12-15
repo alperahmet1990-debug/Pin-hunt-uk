@@ -26,6 +26,7 @@ import { usePinSelection } from '@/hooks/usePinSelection';
 import { useToast } from '@/components/ui/Toast';
 import { pinsToAddToIso } from '@/utils/setTraders';
 import { variantTitle } from '@/utils/variantTitle';
+import { splitForTrade } from '@/utils/holding';
 import { usePinActions } from '@/components/PinActionsSheet';
 import { Button } from '@/components/ui/Button';
 import { useFeature } from '@/hooks/useFeature';
@@ -340,6 +341,7 @@ export default function SetDetailScreen() {
                 owned={isOwned}
                 status={entry?.status}
                 copies={isOwned ? entry?.quantity : undefined}
+                splitCopies={splitForTrade(entry)}
                 soldLabel={soldLabelFor(item.id)}
                 size={size}
                 // In select mode only missing pins can be ticked; owned ones stay put.

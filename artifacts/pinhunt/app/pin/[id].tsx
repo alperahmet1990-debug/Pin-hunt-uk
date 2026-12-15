@@ -47,7 +47,7 @@ import { editionTypeAddsInfo } from '@/utils/editionRow';
 import { formatDate as formatMarketDate, type HomeMarket } from '@/utils/format';
 import { useFormatMarket } from '@/hooks/useFormatMarket';
 import { pinCharacterNames } from '@/utils/pinCharacters';
-import { isOnIso } from '@/utils/holding';
+import { isOnIso, splitForTrade } from '@/utils/holding';
 
 const SET_TILE = 78;
 
@@ -206,9 +206,8 @@ export default function PinDetailScreen() {
   const myPrice = canPrice && myPrices.status === 'ready' ? myPrices.priceIn(shownCurrency) : null;
   const personal = myPrice ? { amount: myPrice.amount, currency: myPrice.currency, source: 'own' as const } : null;
   const quantity = entry?.quantity ?? 1;
-  // Owned and For Trade are mutually exclusive in the current data model (one
-  // status + one quantity per pin); For Trade copies still count as owned.
-  const statusLine = collectionStatusLine(currentStatus, quantity, !!entry?.iso);
+  // For Trade copies still count as owned; some or all of them can be For Trade.
+  const statusLine = collectionStatusLine(currentStatus, quantity, !!entry?.iso, splitForTrade(entry));
   // "Be the first" only makes sense to someone who has the pin to offer.
   const tradersMeta = traderCount > 0
     ? `${traderCount} collector${traderCount !== 1 ? 's' : ''} offering this for trade`

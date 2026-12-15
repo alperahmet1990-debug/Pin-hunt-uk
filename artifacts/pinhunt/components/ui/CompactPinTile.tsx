@@ -26,6 +26,8 @@ interface CompactPinTileProps {
   status?: CollectionStatus;
   /** Copies owned; shown as ×N in the top-left corner when above 1. */
   copies?: number;
+  /** For Trade copies when only some are (splitForTrade). */
+  splitCopies?: number;
   /**
    * Select mode: true/false shows a selection circle and makes the tile a
    * checkbox (UX-022). Leave undefined outside select mode.
@@ -39,7 +41,7 @@ interface CompactPinTileProps {
   soldLabel?: string;
 }
 
-export function CompactPinTile({ pin, displayTitle, titleLines, owned, size, onPress, onQuickAdd, status, copies, selected, onLongPress, accessibilityActions, onAccessibilityAction, soldLabel }: CompactPinTileProps) {
+export function CompactPinTile({ pin, displayTitle, titleLines, owned, size, onPress, onQuickAdd, status, copies, splitCopies, selected, onLongPress, accessibilityActions, onAccessibilityAction, soldLabel }: CompactPinTileProps) {
   return (
     <PinTile
       title={pin.title}
@@ -53,6 +55,7 @@ export function CompactPinTile({ pin, displayTitle, titleLines, owned, size, onP
       onAccessibilityAction={onAccessibilityAction}
       status={status && status !== 'none' ? status : owned ? 'owned' : undefined}
       copies={copies}
+      splitCopies={splitCopies}
       missing={!owned}
       selected={selected}
       onQuickAdd={!owned ? onQuickAdd : undefined}

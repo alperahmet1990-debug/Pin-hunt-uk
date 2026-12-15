@@ -26,7 +26,8 @@ const REQUIRED_SECTIONS = [
 
 /** Section text under "## Heading", with HTML comments removed. */
 export function prSection(body, heading) {
-  const clean = String(body ?? '').replace(/<!--[\s\S]*?-->/g, '');
+   // A description edited in the browser is saved with CRLF line endings: match headings either way.
+  const clean = String(body ?? '').replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
   const match = clean.split(/^## /m).find(part => part.startsWith(`${heading}\n`) || part.trim() === heading);
   if (match === undefined) return null;
   return match.slice(heading.length).trim();

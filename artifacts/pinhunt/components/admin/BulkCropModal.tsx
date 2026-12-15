@@ -45,7 +45,11 @@ export interface CropStart {
   saved: boolean;
   /** Degrees clockwise the first upload is turned (straightened); the box is on the turned photo. Older API: absent. */
   rotate?: number;
+  /** "oval": white outside the oval that fits the box before clean-up. Older API: absent (box). */
+  shape?: CropShape;
 }
+
+export type CropShape = 'box' | 'oval';
 
 /** Size of a w×h photo turned by `deg` (about its centre, the canvas grown to fit, as the server's sharp rotate). */
 export function turnedSize(w: number, h: number, deg: number) {
@@ -81,7 +85,7 @@ export function canSaveCrop(box: Box | null, start: Box | null, saved: boolean):
   return !(saved && sameCrop(box, start));
 }
 
-function useAdminFetch() {
+export function useAdminFetch() {
   const { session } = useAuth();
   const token = session?.access_token;
   return useCallback(async (path: string, body?: object) => {
@@ -129,7 +133,9 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
   const api = useAdminFetch();
   const win = useWindowDimensions();
   /** null while loading; `source: false` = the older flow (current photo, box as drawn on it). */
-  const [start, setStart] = useState<{ url: string | null; box: Box | null; saved: boolean; source: boolean; rotate: number } | null>(null);
+  const [start, setStart] = useState<{ url: string | null; box: Box | null; saved: boolean; source: boolean; rotate: number; shape: CropShape } | null>(null);
+  /** Oval: for round and oval pins, so a backing card in the corners never reaches the clean-up (only with `source`). */
+  const [shape, setShape] = useState<CropShape>('box');
   /** Straighten: degrees clockwise (only with the first upload, `source`). */
   const [turn, setTurn] = useState(0);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -150,12 +156,14 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
         if (c?.sourceUrl) {
           const b = c.box ? toBox(c.box) : null;
           const r = normTurn(Number(c.rotate) || 0);
-          setStart({ url: c.sourceUrl, box: b, saved: !!c.saved && !!b, source: true, rotate: r });
+          const sh: CropShape = c.shape === 'oval' ? 'oval' : 'box';
+          setStart({ url: c.sourceUrl, box: b, saved: !!c.saved && !!b, source: true, rotate: r, shape: sh });
           setBox(b);
           setTurn(r);
-        } else setStart({ url: item.originalUrl, box: null, saved: false, source: false, rotate: 0 });
+          setShape(sh);
+        } else setStart({ url: item.originalUrl, box: null, saved: false, source: false, rotate: 0, shape: 'box' });
       })
-      .catch(() => { if (live) setStart({ url: item.originalUrl, box: null, saved: false, source: false, rotate: 0 }); });
+      .catch(() => { if (live) setStart({ url: item.originalUrl, box: null, saved: false, source: false, rotate: 0, shape: 'box' }); });
     return () => { live = false; };
   }, [api, item.id, item.originalUrl]);
 
@@ -187,8 +195,9 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
   };
 
   const turnChanged = turn !== (start?.rotate ?? 0);
-  const changed = (!!box && !sameCrop(box, start?.box ?? null)) || turnChanged;
-  const ok = canSaveCrop(box, start?.box ?? null, !!start?.saved && !turnChanged);
+  const shapeChanged = shape !== (start?.shape ?? 'box');
+  const changed = (!!box && !sameCrop(box, start?.box ?? null)) || turnChanged || shapeChanged;
+  const ok = canSaveCrop(box, start?.box ?? null, !!start?.saved && !turnChanged && !shapeChanged);
   // Why Save is off for a box drawn too small (not for a tap that hasn't been dragged yet).
   const tooSmall = !!box && box.w > 0 && box.h > 0 && (box.w < MIN_CROP_SIDE || box.h < MIN_CROP_SIDE);
 
@@ -200,7 +209,9 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
       const r = (await api(`/items/${item.id}/crop`, {
         box: fromBox(box),
         // The turn goes only when there is one (or one to take off), so a plain crop is the same request as before.
-        ...(start?.source ? { on: 'source', ...(turn || start.rotate ? { rotate: turn } : {}) } : {}),
+        ...(start?.source ? {
+          on: 'source', ...(turn || start.rotate ? { rotate: turn } : {}), ...(shape === 'oval' || start.shape === 'oval' ? { shape } : {}),
+        } : {}),
       })) as CropResult;
       if (r?.canRematch) { setSaved(r); setBusy(false); return; }
       onDone(r);
@@ -282,6 +293,12 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
                     position: 'absolute', left: L, top: T, width: W, height: H, borderRadius: 4,
                     borderWidth: 2, borderColor: colour, backgroundColor: 'rgba(255,255,255,0.15)',
                   }, Platform.OS === 'web' ? ({ cursor: 'move' } as object) : null]} />
+                {shape === 'oval' && (
+                  // What is kept: everything outside this oval is made white before clean-up.
+                  <View testID="crop-oval" pointerEvents="none"
+                    style={{ position: 'absolute', left: L, top: T, width: W, height: H, borderRadius: '50%' as unknown as number,
+                      borderWidth: 2, borderStyle: 'dashed', borderColor: colour }} />
+                )}
                 {corner('tl', L, T, 'Drag the top-left corner')}
                 {corner('tr', L + W, T, 'Drag the top-right corner')}
                 {corner('bl', L, T + H, 'Drag the bottom-left corner')}
@@ -289,6 +306,18 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
               </>
             )}
           </View>
+          {start?.source && (
+            <View style={styles.rowWrap} testID="crop-shape">
+              <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Shape</Text>
+              <Btn label="Box" icon="square" primary={shape === 'box'} onPress={() => setShape('box')} disabled={busy} />
+              <Btn label="Oval" icon="circle" primary={shape === 'oval'} onPress={() => setShape('oval')} disabled={busy} />
+            </View>
+          )}
+          {shape === 'oval' && (
+            <Text style={[styles.meta, { color: colors.homeMuted }]}>
+              Fit the box to the pin's edge: everything outside the oval is made white before clean-up, so a card behind a round pin is left out.
+            </Text>
+          )}
           {start?.source && (
             <View style={styles.rowWrap} testID="straighten">
               <Text style={[styles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>
@@ -321,7 +350,7 @@ export function CropModal({ item, onClose, onDone, keepLabel = 'Keep current mat
               <Btn label="Whole photo" icon="maximize" onPress={() => setBox({ x: 0, y: 0, w: 1, h: 1 })} disabled={busy || !natural} />
             )}
             {start?.box && changed && (
-              <Btn label="Undo changes" icon="rotate-ccw" onPress={() => { setBox(start.box); setTurn(start.rotate); }} disabled={busy} />
+              <Btn label="Undo changes" icon="rotate-ccw" onPress={() => { setBox(start.box); setTurn(start.rotate); setShape(start.shape); }} disabled={busy} />
             )}
             <Btn primary icon="crop" label={busy ? 'Cropping…' : start?.saved ? 'Save crop & clean' : 'Crop & clean'} onPress={submit} disabled={busy || !ok} />
           </View>

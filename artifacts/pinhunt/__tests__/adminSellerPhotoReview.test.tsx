@@ -62,8 +62,9 @@ beforeEach(() => {
     } else if (u.endsWith('/undo')) body = { state: 'to_review' };
     else if (u.endsWith('/remove')) body = { state: 'removed', restoredImageUrl: null };
     else if (u.endsWith('/publish')) body = { publicUrl: 'https://cdn.test/new.jpg' };
-    else if (/\/admin\/bulk-images\/items\/[^/]+$/.test(u)) body = { crop: { sourceUrl: 'https://signed/B/a/original.jpg', box: null, saved: false, rotate: 0 } };
+    else if (/\/admin\/bulk-images\/items\/[^/]+$/.test(u)) body = { item: { cleanedUrl: 'https://signed/B/a/cleaned-1.jpg' }, erased: false, crop: { sourceUrl: 'https://signed/B/a/original.jpg', box: null, saved: false, rotate: 0 } };
     else if (u.endsWith('/crop')) body = { status: 'confirmed', canRematch: false };
+    else if (u.endsWith('/erase')) body = { status: 'cleaned', cleanedUrl: 'https://signed/B/a/erased-1.jpg', erased: true };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
   });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -356,11 +357,55 @@ describe('checking a photo against Pin & Pop, and fixing it', () => {
     jest.restoreAllMocks();
   });
 
+  it('Oval in the crop editor is sent with the crop', async () => {
+    jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(1000, 800));
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    await fireEvent.press(screen.getByTestId('viewer-crop'));
+    await screen.findByTestId('crop-shape');
+    await fireEvent.press(screen.getByText('Whole photo'));
+    await fireEvent.press(screen.getByText('Oval'));
+    expect(screen.getByTestId('crop-oval')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Crop & clean'));
+    await waitFor(() => expect(calls('/items/a/crop')).toHaveLength(1));
+    expect(bodies('/items/a/crop')).toEqual([{ box: [0, 0, 1, 1], on: 'source', shape: 'oval' }]);
+    jest.restoreAllMocks();
+  });
+
+  it('Erase leftovers: paint over the cleaned photo, Save sends the strokes, and says to publish', async () => {
+    jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(400, 400));
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    await fireEvent.press(screen.getByTestId('viewer-erase'));
+    expect(await screen.findByTestId('erase-photo')).toBeTruthy();
+    const surface = screen.getByTestId('erase-surface');
+    const at = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
+    await fireEvent(surface, 'responderGrant', at(0, 0));
+    await fireEvent(surface, 'responderMove', at(1, 0));
+    expect(screen.getByLabelText('Save').props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent(surface, 'responderMove', at(100, 0));
+    await fireEvent(surface, 'responderRelease', at(100, 0));
+    await fireEvent.press(screen.getByLabelText('Large'));
+    await fireEvent(surface, 'responderGrant', at(50, 50));
+    await fireEvent(surface, 'responderRelease', at(50, 50));
+    await fireEvent.press(screen.getByLabelText('Save'));
+    await waitFor(() => expect(calls('/items/a/erase')).toHaveLength(1));
+    const [{ strokes }] = bodies('/items/a/erase');
+    expect(strokes).toHaveLength(2);
+    expect(strokes[0].r).toBe(0.025);
+    expect(strokes[0].points[0]).toEqual([0, 0]);
+    expect(strokes[0].points).toHaveLength(2); // the 1px move was too small to keep
+    expect(strokes[1]).toEqual({ r: 0.05, points: [[expect.any(Number), expect.any(Number)]] });
+    expect(await screen.findByText(/Erased\. Check the new photo, then Publish new crop/)).toBeTruthy();
+    jest.restoreAllMocks();
+  });
+
   it('a removed photo cannot be cropped from here', async () => {
     await openSeller();
     await fireEvent.press(await screen.findByText('Removed · 1'));
     await fireEvent.press(await screen.findByTestId('seller-tile-r'));
     expect(screen.queryByTestId('viewer-crop')).toBeNull();
+    expect(screen.queryByTestId('viewer-erase')).toBeNull();
   });
 
   it('a new crop being cleaned says so; once ready, Publish new crop puts it on the pin', async () => {

@@ -39,3 +39,18 @@ describe('straighten maths', () => {
     expect(normTurn(1.04)).toBe(1);
   });
 });
+
+describe('eraser strokes', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { addPoint, strokePath } = require('../components/admin/EraseModal') as typeof import('../components/admin/EraseModal');
+  it('keeps a point only when it has moved, rounded to a ten-thousandth', () => {
+    let pts = addPoint([], [0.123456, 0.5]);
+    expect(pts).toEqual([[0.1235, 0.5]]);
+    expect(addPoint(pts, [0.124, 0.5])).toBe(pts);
+    pts = addPoint(pts, [0.2, 0.5]);
+    expect(pts).toHaveLength(2);
+  });
+  it('draws a stroke as a path at the size shown', () => {
+    expect(strokePath([[0, 0], [0.5, 1]], 200, 100)).toBe('M0.0 0.0L100.0 100.0');
+  });
+});

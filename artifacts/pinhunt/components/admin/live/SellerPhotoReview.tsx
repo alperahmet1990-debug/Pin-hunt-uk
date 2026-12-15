@@ -47,6 +47,7 @@ import {
   TILE_GAP, viewerKey, type SellerRow,
 } from './sellerReview';
 import { CropModal } from '@/components/admin/BulkCropModal';
+import { EraseModal } from '@/components/admin/EraseModal';
 import type { ReviewPhoto, ReviewState } from './EbayReviewPanel';
 
 export interface SellerPhoto extends ReviewPhoto {
@@ -64,7 +65,8 @@ export const HOW_TO_CHECK = [
   'Compare the seller’s photo with the Pin & Pop picture: is it the same pin?',
   'Same pin, good photo → Keep (it stays on the pin).',
   'Wrong pin, backing card, blurry → Remove (the pin goes back to its earlier photo).',
-  'Right pin but crooked or badly cut → Crop / straighten, then Publish new crop when it is ready.',
+  'Right pin but crooked or badly cut → Crop / straighten (Oval for round pins on a card), then Publish new crop when it is ready.',
+  'Bits of card or a stand left after clean-up → Erase leftovers, then Publish new crop.',
 ];
 
 type Api = ReturnType<typeof useApi>;
@@ -459,6 +461,7 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
   const p = photos[index];
   const [reasons, setReasons] = useState(false);
   const [cropping, setCropping] = useState(false);
+  const [erasing, setErasing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => { setReasons(false); setNotice(null); }, [p.itemId]);
@@ -467,6 +470,9 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
   /** A photo still on its pin (not removed) can be cropped again; not while a new crop is being cleaned. */
   const canCrop = p.live && state !== 'removed' && recrop !== 'cleaning';
   const crop = useCallback(() => { if (canCrop) setCropping(true); }, [canCrop]);
+  /** Erase works on the cleaned photo: the live one, or a new crop once it is cleaned. */
+  const canErase = canCrop;
+  const erase = useCallback(() => { if (canErase) setErasing(true); }, [canErase]);
   const publishNew = async () => {
     setBusy(true);
     try { await onPublishNew(p); setNotice('New crop published. It is on the pin now.'); } finally { setBusy(false); }
@@ -481,8 +487,9 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e) || cropping) return;
+      if (isTyping(e) || cropping || erasing) return;
       if (!reasons && e.key.toLowerCase() === 'c') { e.preventDefault(); crop(); return; }
+      if (!reasons && e.key.toLowerCase() === 'e') { e.preventDefault(); erase(); return; }
       const a = viewerKey(e.key, reasons, PHOTO_REMOVE_REASONS.length);
       if (!a) return;
       e.preventDefault();
@@ -496,7 +503,7 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [reasons, cropping, canDecide, keep, pick, crop, undo, next, previous, onClose]);
+  }, [reasons, cropping, erasing, canDecide, keep, pick, crop, erase, undo, next, previous, onClose]);
 
   const swipe = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy),
@@ -626,13 +633,30 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
               <View style={liveStyles.wrap}>
                 <Btn icon="crop" label={Platform.OS === 'web' ? 'Crop / straighten  C' : 'Crop / straighten'} accessibilityLabel="Crop or straighten this photo"
                   onPress={crop} testID="viewer-crop" />
+                <Btn icon="edit-3" label={Platform.OS === 'web' ? 'Erase leftovers  E' : 'Erase leftovers'}
+                  accessibilityLabel="Erase leftovers such as a card edge" onPress={erase} testID="viewer-erase" />
               </View>
             )}
+            {canCrop && !reasons && (
+              <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>
+                Round or oval pin on a card? Crop / straighten → Oval leaves the card corners out. Bits still left after clean-up? Erase leftovers.
+              </Text>
+            )}
             {Platform.OS === 'web' && canDecide && (
-              <Text style={[liveStyles.meta, { color: colors.homeMuted, marginTop: 4 }]}>Keys: K keep · R remove, then 1–4 · C crop · U undo · ← → previous / next</Text>
+              <Text style={[liveStyles.meta, { color: colors.homeMuted, marginTop: 4 }]}>Keys: K keep · R remove, then 1–4 · C crop · E erase · U undo · ← → previous / next</Text>
             )}
           </View>
         </ScrollView>
+        {erasing && (
+          <EraseModal itemId={p.itemId} onClose={() => setErasing(false)}
+            onDone={({ erased }) => {
+              setErasing(false);
+              setNotice(erased
+                ? 'Erased. Check the new photo, then Publish new crop to put it on the pin.'
+                : 'Erasing undone. Publish new crop puts the photo back as it was cleaned.');
+              onRefresh();
+            }} />
+        )}
         {cropping && (
           <CropModal item={{ id: p.itemId, originalUrl: p.photoUrl, pixian_calls: p.pixianCalls ?? 0 }}
             onClose={() => setCropping(false)}

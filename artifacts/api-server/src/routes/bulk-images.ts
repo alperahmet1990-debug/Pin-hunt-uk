@@ -69,6 +69,7 @@ import { parseBox } from "../services/bulkImages/match";
 import { cropFromSource, parseRotate, parseShape, sameCropBox, savedAdminCrop, sourceBoxFor, sourcePathFor, startingBox, withAdminCrop } from "../services/bulkImages/adminCrop";
 import { eraseStrokes, parseStrokes } from "../services/bulkImages/erase";
 import { keepPainted, NothingKeptError, parseKeepStrokes } from "../services/bulkImages/keep";
+import { addBack, alignToCleaned, AlignError, MIN_ALIGN_SCORE, photoBehind } from "../services/bulkImages/addBack";
 import { publishItem, PublishBlockedError } from "../services/bulkImages/publish";
 import { unconfirmItems } from "../services/bulkImages/unconfirm";
 import { publishProgress, recordPublished, startPublishAll } from "../services/bulkImages/publishQueue";
@@ -1333,7 +1334,7 @@ router.post("/admin/bulk-images/items/:id/erase", guard, async (req: AdminReques
 });
 
 /** Files made by the eraser or the keep brush (never Pixian's clean-up or the first upload). */
-const HAND_EDITED = /\/(erased|kept)-\d+\.jpg$/;
+const HAND_EDITED = /\/(erased|kept|addback)-\d+\.jpg$/;
 
 // Keep brush: for pins Pixian over-cleans (black hair on a black backing card). The admin
 // paints over the pin on the photo before clean-up (original_path: the crop, or the first
@@ -1393,6 +1394,103 @@ router.post("/admin/bulk-images/items/:id/keep", guard, async (req: AdminRequest
     }
     const urls = await signed(db, [nextPath]);
     res.json({ status: "cleaned", cleanedUrl: urls.get(nextPath) ?? null, erased: !!base });
+  } catch (err) { fail(res, err); }
+});
+
+// Add back: start from Pixian's clean-up and paint back what it removed (a black hat on a
+// black card) from the photo it was cleaned from, or paint away leftovers. The photo is
+// lined up with the clean-up first (services/bulkImages/addBack.ts). GET gives the editor
+// the clean-up and the lined-up photo to show behind it; POST saves a new cleaned file, as
+// the eraser does ("Undo all erasing" goes back to Pixian's clean-up). No Pixian call.
+type AddBackItem = { id: string; batch_id: string; status: string; original_path: string; cleaned_path: string | null; description?: unknown };
+
+/** Pixian's clean-up and the picture to start from (the current one unless it was redone with the keep brush). */
+function addBackPaths(item: AddBackItem): { pixian: string; start: string } | { error: string } {
+  if (!KEEPABLE.includes(item.status) || !item.cleaned_path) {
+    return { error: item.status === "confirmed" || item.status === "cleaning"
+      ? "This photo is still being cleaned. Try again in a minute."
+      : "This photo has no clean-up to add back to." };
+  }
+  const desc = (item.description && typeof item.description === "object" ? item.description : {}) as Record<string, unknown>;
+  const base = typeof desc.eraseBase === "string" ? desc.eraseBase : null;
+  const pixian = base ?? (HAND_EDITED.test(item.cleaned_path) ? null : item.cleaned_path);
+  if (!pixian || pixian === item.original_path) {
+    return { error: "This photo wasn't cleaned up by Pixian, so there is nothing to add back to. Use Paint what to keep." };
+  }
+  // The keep brush frames its result afresh, so it doesn't line up: start from Pixian's again.
+  return { pixian, start: /\/kept-\d+\.jpg$/.test(item.cleaned_path) ? pixian : item.cleaned_path };
+}
+
+async function lineUp(db: SupabaseClient, item: AddBackItem, pixianPath: string) {
+  const [photo, pixian] = await Promise.all([download(db, item.original_path), download(db, pixianPath)]);
+  const al = await alignToCleaned(photo, pixian);
+  return { photo, al };
+}
+
+const NOT_LINED_UP = "The clean-up couldn't be lined up with the photo it came from. Use Paint what to keep instead.";
+
+router.get("/admin/bulk-images/items/:id/addback", guard, async (req, res) => {
+  try {
+    const db = getServiceClient();
+    const item = await loadItem(String(req.params.id));
+    if (!item) { res.status(404).json({ error: "Item not found" }); return; }
+    const paths = addBackPaths(item as AddBackItem);
+    if ("error" in paths) { res.status(409).json({ error: paths.error }); return; }
+    let lined;
+    try { lined = await lineUp(db, item as AddBackItem, paths.pixian); } catch (e) {
+      if (e instanceof AlignError) { res.status(422).json({ error: NOT_LINED_UP }); return; }
+      throw e;
+    }
+    if (lined.al.score < MIN_ALIGN_SCORE) { res.status(422).json({ error: NOT_LINED_UP, score: lined.al.score }); return; }
+    const start = await download(db, paths.start);
+    const meta = await sharp(start).metadata();
+    const behind = await photoBehind(lined.photo, lined.al, meta.width ?? 1200, meta.height ?? 1200);
+    const behindPath = `${item.batch_id}/${item.id}/addback-behind.jpg`;
+    const { error: upErr } = await db.storage.from(BUCKET).upload(behindPath, behind, { contentType: "image/jpeg", upsert: true });
+    if (upErr) throw new Error(`Could not store the lined-up photo: ${upErr.message}`);
+    const urls = await signed(db, [paths.start, behindPath]);
+    res.json({ cleanedUrl: urls.get(paths.start) ?? null, behindUrl: urls.get(behindPath) ?? null, score: lined.al.score,
+      erased: typeof ((item.description ?? {}) as Record<string, unknown>).eraseBase === "string" });
+  } catch (err) { fail(res, err); }
+});
+
+router.post("/admin/bulk-images/items/:id/addback", guard, async (req, res) => {
+  try {
+    const db = getServiceClient();
+    const item = await loadItem(String(req.params.id));
+    if (!item) { res.status(404).json({ error: "Item not found" }); return; }
+    const paths = addBackPaths(item as AddBackItem);
+    if ("error" in paths) { res.status(409).json({ error: paths.error }); return; }
+    const strokes = parseKeepStrokes(req.body?.strokes);
+    if (!strokes) { res.status(400).json({ error: "Paint what to add back first." }); return; }
+    let lined;
+    try { lined = await lineUp(db, item as AddBackItem, paths.pixian); } catch (e) {
+      if (e instanceof AlignError) { res.status(422).json({ error: NOT_LINED_UP }); return; }
+      throw e;
+    }
+    if (lined.al.score < MIN_ALIGN_SCORE) { res.status(422).json({ error: NOT_LINED_UP }); return; }
+    const out = await addBack(await download(db, paths.start), lined.photo, lined.al, strokes);
+    const nextPath = `${item.batch_id}/${item.id}/addback-${Date.now()}.jpg`;
+    const { error: upErr } = await db.storage.from(BUCKET).upload(nextPath, out, { contentType: "image/jpeg", upsert: false });
+    if (upErr) throw new Error(`Could not store the photo: ${upErr.message}`);
+    const desc = (item.description && typeof item.description === "object" ? item.description : {}) as Record<string, unknown>;
+    const { data: updated, error } = await db.from("bulk_image_items").update({
+      cleaned_path: nextPath,
+      cleaned_sha256: createHash("sha256").update(out).digest("hex"),
+      status: "cleaned",
+      description: { ...desc, eraseBase: paths.pixian },
+    }).eq("id", item.id).eq("status", item.status).eq("cleaned_path", item.cleaned_path!).select("id");
+    if (error) throw new Error(error.message);
+    if (!updated?.length) {
+      await db.storage.from(BUCKET).remove([nextPath]).catch(() => {});
+      res.status(409).json({ error: "This photo changed while you were painting. Reload and try again." });
+      return;
+    }
+    if (item.cleaned_path && HAND_EDITED.test(item.cleaned_path) && item.cleaned_path !== paths.pixian) {
+      await db.storage.from(BUCKET).remove([item.cleaned_path]).catch(() => {});
+    }
+    const urls = await signed(db, [nextPath]);
+    res.json({ status: "cleaned", cleanedUrl: urls.get(nextPath) ?? null, erased: true });
   } catch (err) { fail(res, err); }
 });
 

@@ -49,6 +49,7 @@ import {
 import { CropModal } from '@/components/admin/BulkCropModal';
 import { EraseModal } from '@/components/admin/EraseModal';
 import { KeepModal } from '@/components/admin/KeepModal';
+import { AddBackModal } from '@/components/admin/AddBackModal';
 import type { ReviewPhoto, ReviewState } from './EbayReviewPanel';
 
 export interface SellerPhoto extends ReviewPhoto {
@@ -68,7 +69,8 @@ export const HOW_TO_CHECK = [
   'Wrong pin, backing card, blurry → Remove (the pin goes back to its earlier photo).',
   'Right pin but crooked or badly cut → Crop / straighten (Oval for round pins on a card), then Publish new crop when it is ready.',
   'Bits of card or a stand left after clean-up → Erase leftovers, then Publish new crop.',
-  'Clean-up cut part of the pin away (black hair on a black card) → Paint what to keep, then Publish new crop.',
+  'Clean-up good but cut one part away (a black hat on a black card) → Add back what was cut, then Publish new crop.',
+  'Clean-up cut a lot of the pin away (black hair on a black card) → Paint what to keep (start with a Shape), then Publish new crop.',
   'Pin in a clear case, or a card worth keeping → Crop / straighten → Crop & watermark (no clean-up), then Publish new crop.',
 ];
 
@@ -466,6 +468,7 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
   const [cropping, setCropping] = useState(false);
   const [erasing, setErasing] = useState(false);
   const [keeping, setKeeping] = useState(false);
+  const [addingBack, setAddingBack] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => { setReasons(false); setNotice(null); }, [p.itemId]);
@@ -479,6 +482,8 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
   const erase = useCallback(() => { if (canErase) setErasing(true); }, [canErase]);
   /** Keep brush: paints on the photo before clean-up, so it doesn't need a cleaned one. */
   const paintKeep = useCallback(() => { if (canErase) setKeeping(true); }, [canErase]);
+  /** Add back: paints on Pixian's clean-up, bringing back what it cut from the photo. */
+  const addBack = useCallback(() => { if (canErase) setAddingBack(true); }, [canErase]);
   const publishNew = async () => {
     setBusy(true);
     try { await onPublishNew(p); setNotice('New crop published. It is on the pin now.'); } finally { setBusy(false); }
@@ -493,10 +498,11 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e) || cropping || erasing || keeping) return;
+      if (isTyping(e) || cropping || erasing || keeping || addingBack) return;
       if (!reasons && e.key.toLowerCase() === 'c') { e.preventDefault(); crop(); return; }
       if (!reasons && e.key.toLowerCase() === 'e') { e.preventDefault(); erase(); return; }
       if (!reasons && e.key.toLowerCase() === 'p') { e.preventDefault(); paintKeep(); return; }
+      if (!reasons && e.key.toLowerCase() === 'a') { e.preventDefault(); addBack(); return; }
       const a = viewerKey(e.key, reasons, PHOTO_REMOVE_REASONS.length);
       if (!a) return;
       e.preventDefault();
@@ -510,7 +516,7 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [reasons, cropping, erasing, keeping, canDecide, keep, pick, crop, erase, paintKeep, undo, next, previous, onClose]);
+  }, [reasons, cropping, erasing, keeping, addingBack, canDecide, keep, pick, crop, erase, paintKeep, addBack, undo, next, previous, onClose]);
 
   const swipe = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy),
@@ -644,15 +650,17 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
                   accessibilityLabel="Erase leftovers such as a card edge" onPress={erase} testID="viewer-erase" />
                 <Btn icon="feather" label={Platform.OS === 'web' ? 'Paint what to keep  P' : 'Paint what to keep'}
                   accessibilityLabel="Paint what to keep, when the clean-up cut part of the pin away" onPress={paintKeep} testID="viewer-keep-brush" />
+                <Btn icon="plus-circle" label={Platform.OS === 'web' ? 'Add back what was cut  A' : 'Add back what was cut'}
+                  accessibilityLabel="Add back a part the clean-up cut away" onPress={addBack} testID="viewer-add-back" />
               </View>
             )}
             {canCrop && !reasons && (
               <Text style={[liveStyles.meta, { color: colors.homeMuted }]}>
-                Round or oval pin on a card? Crop / straighten → Oval leaves the card corners out. Bits still left after clean-up? Erase leftovers. Clean-up cut part of the pin away (black hair on a black card)? Paint what to keep.
+                Round or oval pin on a card? Crop / straighten → Oval leaves the card corners out. Bits still left after clean-up? Erase leftovers. Clean-up good but cut one part away (a black hat)? Add back what was cut. Cut a lot away (black hair on a black card)? Paint what to keep.
               </Text>
             )}
             {Platform.OS === 'web' && canDecide && (
-              <Text style={[liveStyles.meta, { color: colors.homeMuted, marginTop: 4 }]}>Keys: K keep · R remove, then 1–4 · C crop · E erase · P paint what to keep · U undo · ← → previous / next</Text>
+              <Text style={[liveStyles.meta, { color: colors.homeMuted, marginTop: 4 }]}>Keys: K keep · R remove, then 1–4 · C crop · E erase · P paint what to keep · A add back · U undo · ← → previous / next</Text>
             )}
           </View>
         </ScrollView>
@@ -672,6 +680,16 @@ function PhotoViewer({ photos, index, state, undo, onIndex, onClose, onKeep, onR
               setKeeping(false);
               setNotice(kept
                 ? 'Saved what you painted. Check the new photo, then Publish new crop to put it on the pin.'
+                : "Back to Pixian's clean-up. Publish new crop puts that photo on the pin.");
+              onRefresh();
+            }} />
+        )}
+        {addingBack && (
+          <AddBackModal itemId={p.itemId} reference={p.pinAndPop?.imageUrl ?? null} onClose={() => setAddingBack(false)}
+            onDone={({ added }) => {
+              setAddingBack(false);
+              setNotice(added
+                ? 'Added back what you painted. Check the new photo, then Publish new crop to put it on the pin.'
                 : "Back to Pixian's clean-up. Publish new crop puts that photo on the pin.");
               onRefresh();
             }} />

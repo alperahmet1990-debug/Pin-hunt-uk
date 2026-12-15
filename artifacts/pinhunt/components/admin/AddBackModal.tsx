@@ -147,7 +147,7 @@ export function AddBackModal({ itemId, onClose, onDone, reference = null }: {
           <View style={[styles.sheet, { backgroundColor: colors.homeSurface, maxWidth: sheetMaxWidth(reference, win.width) }]} testID="addback-modal">
             <Text style={[styles.h3, { color: colors.homeInk }]}>Add back what was cut</Text>
             <Text style={[styles.meta, { color: colors.homeMuted }]}>
-              For a clean-up that is right except for a part it cut away (a black hat on a black card). The photo shows faintly: Add back over the missing part to bring it back from the photo, or drag a Shape round it. Remove leftovers whitens bits of card. No clean-up is used.
+              For a clean-up that is right except for a part it cut away (a black hat on a black card). The photo shows faintly: Add back over the missing part to bring it back from the photo, or drag a Shape round it. Remove leftovers whitens bits of card. No new Pixian clean-up is run.
             </Text>
             <WithReference url={reference}>
             <View style={{ width: W, height: H, alignSelf: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: colors.homeLine }}>

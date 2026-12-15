@@ -27,6 +27,7 @@ import type { Board } from '@/types/board';
 import type { CataloguePin } from '@workspace/pin-repository';
 import { PinImage } from '@/components/ui/PinImage';
 import { YourPriceEditor } from '@/components/YourPriceEditor';
+import { CopyChoice } from '@/components/CopyChoice';
 import { ISO_NOTE_MAX, perCopySplitsEnabled } from '@/utils/holding';
 
 const STATUS_CONFIG: Array<{
@@ -346,20 +347,7 @@ export function QuickAddSheet({ pin, onClose, onAdded }: QuickAddSheetProps) {
 
             {/* Which copy goes (#1098 part 2b): inline, two taps, no modal. */}
             {splits && copyChoice && pin && (
-              <View style={[styles.copyChoice, { borderColor: t.border }]} accessibilityRole="radiogroup" accessibilityLabel="Which copy to remove">
-                <Text style={[styles.quantityHint, { color: t.muted }]}>Which copy?</Text>
-                {([['kept', 'A kept copy'], ['for_trade', 'A For Trade copy']] as const).map(([kind, label]) => (
-                  <TouchableOpacity
-                    key={kind}
-                    onPress={() => { removeCopy(pin.id, kind); setCopyChoice(false); }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove ${label.toLowerCase()}`}
-                    style={[styles.choiceBtn, { backgroundColor: t.secondary, borderRadius: t.radius }]}
-                  >
-                    <Text style={[styles.choiceLabel, { color: t.fg }]}>{label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              <CopyChoice onChoose={kind => { removeCopy(pin.id, kind); setCopyChoice(false); }} />
             )}
 
             {/* For Trade copies (#1098 part 2b): 0..copies; the rest are kept. */}
@@ -717,9 +705,6 @@ const styles = StyleSheet.create({
   quantityCopy: { flex: 1 },
   noteRow: { flexDirection: 'column', alignItems: 'stretch', gap: 2 },
   noteInput: { marginTop: 8, minHeight: 44, paddingHorizontal: 12, fontSize: 14, fontFamily: 'Inter_400Regular' },
-  copyChoice: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderBottomWidth: 1, flexWrap: 'wrap' },
-  choiceBtn: { paddingHorizontal: 12, paddingVertical: 8, minHeight: 44, justifyContent: 'center' },
-  choiceLabel: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   quantityTitle: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   quantityHint: { fontSize: 11, fontFamily: 'Inter_400Regular', marginTop: 2 },
   quantityControls: { flexDirection: 'row', alignItems: 'center', gap: 12 },

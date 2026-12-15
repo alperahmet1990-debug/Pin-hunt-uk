@@ -23,7 +23,7 @@ import { radius, spacing } from '@/constants/theme';
 import type { CollectionStatus } from '@/types/pin';
 import { WEB_TAB_BAR_HEIGHT } from '@/utils/tabBarSpace';
 import { Button } from '@/components/ui/Button';
-import { EMPTY_HOLDING, holdingOf, isOnIso, perCopySplitsEnabled, type Holding } from '@/utils/holding';
+import { EMPTY_HOLDING, holdingOf, isOnIso, perCopySplitsEnabled, sameHolding, type Holding } from '@/utils/holding';
 
 type BulkStatus = 'owned' | 'for_trade' | 'wanted';
 
@@ -94,8 +94,16 @@ export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone
   // Only pins whose status would change: "Marked 3 as For Trade" on pins
   // that were already For Trade would be noise, and Undo would have nothing to do.
   // With per-copy holdings, ISO means "on the ISO" (Owned + ISO included).
-  const changing = (status: BulkStatus) => ids.filter(id =>
-    status === 'wanted' && perCopy ? !isOnIso(getEntry(id)) : getEntry(id)?.status !== status);
+  // With split counts, a pin is For Trade already only when every copy is.
+  const splits = perCopySplitsEnabled() && perCopy;
+  const changing = (status: BulkStatus) => ids.filter(id => {
+    if (status === 'wanted' && perCopy) return !isOnIso(getEntry(id));
+    if (status === 'for_trade' && splits) {
+      const h = holdingOf(getEntry(id));
+      return !h || h.forTrade === 0 || h.forTrade < h.owned;
+    }
+    return getEntry(id)?.status !== status;
+  });
 
   /** Holdings with Undo: the per-copy counterpart of applyStatus. */
   const applyHoldings = (items: Array<[string, Holding]>, message: string) => {
@@ -118,17 +126,29 @@ export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone
     );
   };
 
-  // "One each": one copy of every selected pin For Trade, the rest kept.
+  const forTradeItems = (targets: string[], forTrade: (owned: number) => number) =>
+    targets.map((id): [string, Holding] => {
+      const owned = Math.max(1, holdingOf(getEntry(id))?.owned ?? 0);
+      return [id, { owned, forTrade: forTrade(owned), iso: false, isoNote: null }];
+    });
+
+  // "All copies": split pins too. Not setStatuses: its legacy rule keeps an
+  // existing split as it is.
+  const applyAllCopies = () => {
+    const items = forTradeItems(changing('for_trade'), owned => owned);
+    applyHoldings(items, bulkStatusMessage('for_trade', items.length));
+  };
+
+  // "One each": exactly one copy of every selected pin For Trade, the rest
+  // kept, also on pins that had more copies For Trade.
   const applyOneEach = () => {
-    const targets = ids;
-    applyHoldings(
-      targets.map(id => {
-        const h = holdingOf(getEntry(id));
-        const owned = Math.max(1, h?.owned ?? 0);
-        return [id, { owned, forTrade: Math.max(1, Math.min(owned, h?.forTrade ?? 0)), iso: false, isoNote: null }];
-      }),
-      `Marked one copy each of ${pinsWord(targets.length)} as For Trade`,
-    );
+    const items = forTradeItems(ids, () => 1).filter(([id, h]) => !sameHolding(h, holdingOf(getEntry(id))));
+    if (items.length === 0) {
+      toast.show({ message: n === 1 ? 'This pin already has one copy For Trade' : `All ${n} pins already have one copy For Trade` });
+      setConfirm(null);
+      return;
+    }
+    applyHoldings(items, `Marked one copy each of ${pinsWord(items.length)} as For Trade`);
   };
 
   const chooseStatus = (status: BulkStatus) => {
@@ -144,7 +164,7 @@ export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone
     // Owned/For Trade → ISO drops ownership and copies: ask first.
     if (status === 'wanted' && keptCount > 0) { setConfirm('iso'); return; }
     // Split counts: with more than one copy, all of them or one each?
-    if (status === 'for_trade' && perCopySplitsEnabled() && perCopy
+    if (status === 'for_trade' && splits
       && ids.some(id => (holdingOf(getEntry(id))?.owned ?? 0) > 1)) { setConfirm('for_trade_copies'); return; }
     applyStatus(status, bulkStatusMessage(status, targets.length), targets);
   };
@@ -207,10 +227,7 @@ export function useBulkActions({ ids, onDone, boardId }: { ids: string[]; onDone
         title={`Mark ${pinsWord(n)} For Trade`}
         footer={
           <View style={{ gap: spacing.sm }}>
-            <Button label="All copies" onPress={() => {
-              const targets = changing('for_trade');
-              applyStatus('for_trade', bulkStatusMessage('for_trade', targets.length), targets);
-            }} />
+            <Button label="All copies" onPress={applyAllCopies} />
             <Button label="One each" variant="secondary" onPress={applyOneEach} />
           </View>
         }

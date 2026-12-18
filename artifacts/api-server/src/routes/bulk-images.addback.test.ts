@@ -164,9 +164,14 @@ describe("add back on Pixian's clean-up", () => {
       <rect width="1200" height="1200" fill="#fff"/>${Array.from({ length: 12 }, (_, i) =>
         `<rect x="${200 + i * 66}" y="200" width="30" height="800" fill="${i % 2 ? "#e02020" : "#20a040"}"/>`).join("")}</svg>`)).jpeg().toBuffer();
     await state.fake!.db.storage.from(BUCKET).upload("B1/a/cleaned-1.jpg", other);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const res = await get("a/addback");
     expect(res.status).toBe(422);
     expect(res.body.error).toMatch(/couldn't be lined up/);
-    expect(res.body.error).toMatch(/Best match -?\d+ of 100\./);
+    expect(res.body.error).toMatch(/\(Best match \d+ of 100\.\)$/);
+    // The server log says what was tried and how close each came.
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(
+      /^\[addback\] a: not lined up; photo 600x500 orientation 1, clean-up 1200x1200, box no, tried whole -?\d\.\d\d$/));
+    warn.mockRestore();
   }, 60_000);
 });

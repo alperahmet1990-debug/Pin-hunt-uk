@@ -1421,6 +1421,9 @@ function addBackPaths(item: AddBackItem): { pixian: string; start: string } | { 
   return { pixian, start: /\/kept-\d+\.jpg$/.test(item.cleaned_path) ? pixian : item.cleaned_path };
 }
 
+/** A match this good is taken without trying other versions of the photo. */
+const SURE_ALIGN_SCORE = 0.85;
+
 /**
  * The photo Pixian was sent, lined up with its clean-up. An auto-cropped photo
  * (the first upload, with the matcher's box) was cut round the pin before
@@ -1431,21 +1434,39 @@ async function lineUp(db: SupabaseClient, item: AddBackItem, pixianPath: string)
   const [full, pixian] = await Promise.all([download(db, item.original_path), download(db, pixianPath)]);
   const box = (item.description as { box?: Parameters<typeof cropToBox>[1] } | null | undefined)?.box;
   const autoCropped = !!box && !isManualCrop(item.original_path) && (process.env.BULK_AUTO_CROP ?? "true").toLowerCase() !== "false";
-  const tries = autoCropped ? [await cropToBox(full, box!), full] : [full];
+  // In the order Pixian most likely saw it: the auto-crop (made without the camera turn), the photo
+  // turned as its camera said (EXIF, which Pixian applies when it wasn't applied on storing), the whole photo.
+  const turned = ((await sharp(full).metadata()).orientation ?? 1) > 1;
+  const tries: Array<[string, () => Promise<Buffer>]> = [
+    ...(autoCropped ? [["crop", () => cropToBox(full, box!)] as [string, () => Promise<Buffer>]] : []),
+    ...(turned ? [["turned", () => sharp(full).rotate().jpeg({ quality: 95 }).toBuffer()] as [string, () => Promise<Buffer>]] : []),
+    ["whole", async () => full],
+  ];
   let best: { photo: Buffer; al: Awaited<ReturnType<typeof alignToCleaned>> } | null = null;
   let lastError: unknown = null;
-  for (const photo of tries) {
+  const tried: string[] = [];
+  for (const [name, make] of tries) {
     try {
+      const photo = await make();
       const al = await alignToCleaned(photo, pixian);
+      tried.push(`${name} ${al.score.toFixed(2)}`);
       if (!best || al.score > best.al.score) best = { photo, al };
-      if (al.score >= MIN_ALIGN_SCORE) break;
-    } catch (e) { lastError = e; }
+      if (al.score >= SURE_ALIGN_SCORE) break; // a clear match: no need to try the rest
+    } catch (e) { lastError = e; tried.push(`${name} ${e instanceof Error ? e.message : "failed"}`); }
+  }
+  if (!best || best.al.score < MIN_ALIGN_SCORE) {
+    const [pm, cm] = await Promise.all([sharp(full).metadata(), sharp(pixian).metadata()]);
+    console.warn(`[addback] ${item.id}: not lined up; photo ${pm.width}x${pm.height} orientation ${pm.orientation ?? 1}, `
+      + `clean-up ${cm.width}x${cm.height}, box ${box ? "yes" : "no"}, tried ${tried.join("; ")}`);
   }
   if (!best) throw lastError;
   return best;
 }
 
 const NOT_LINED_UP = "The clean-up couldn't be lined up with the photo it came from. Use Paint what to keep instead.";
+/** The message, with how close the best match came (out of 100), to tell a near miss from a different photo. */
+const notLinedUp = (score?: number) => score === undefined ? NOT_LINED_UP
+  : `${NOT_LINED_UP} (Best match ${Math.max(0, Math.round(score * 100))} of 100.)`;
 
 router.get("/admin/bulk-images/items/:id/addback", guard, async (req, res) => {
   try {
@@ -1459,7 +1480,7 @@ router.get("/admin/bulk-images/items/:id/addback", guard, async (req, res) => {
       if (e instanceof AlignError) { res.status(422).json({ error: NOT_LINED_UP }); return; }
       throw e;
     }
-    if (lined.al.score < MIN_ALIGN_SCORE) { res.status(422).json({ error: NOT_LINED_UP, score: lined.al.score }); return; }
+    if (lined.al.score < MIN_ALIGN_SCORE) { res.status(422).json({ error: notLinedUp(lined.al.score), score: lined.al.score }); return; }
     const start = await download(db, paths.start);
     const meta = await sharp(start).metadata();
     const behind = await photoBehind(lined.photo, lined.al, meta.width ?? 1200, meta.height ?? 1200);
@@ -1486,7 +1507,7 @@ router.post("/admin/bulk-images/items/:id/addback", guard, async (req, res) => {
       if (e instanceof AlignError) { res.status(422).json({ error: NOT_LINED_UP }); return; }
       throw e;
     }
-    if (lined.al.score < MIN_ALIGN_SCORE) { res.status(422).json({ error: NOT_LINED_UP }); return; }
+    if (lined.al.score < MIN_ALIGN_SCORE) { res.status(422).json({ error: notLinedUp(lined.al.score), score: lined.al.score }); return; }
     const out = await addBack(await download(db, paths.start), lined.photo, lined.al, strokes);
     const nextPath = `${item.batch_id}/${item.id}/addback-${Date.now()}.jpg`;
     const { error: upErr } = await db.storage.from(BUCKET).upload(nextPath, out, { contentType: "image/jpeg", upsert: false });

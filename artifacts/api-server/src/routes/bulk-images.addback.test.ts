@@ -139,6 +139,18 @@ describe("add back on Pixian's clean-up", () => {
     expect(eye.every((c) => c < 80)).toBe(true);
   }, 60_000);
 
+  it("lines up a photo stored with its camera turn (EXIF) not yet applied, as Pixian applies it", async () => {
+    // Stored sideways with orientation 6 (turn 90° clockwise to view); Pixian cleaned the upright photo.
+    const sideways = await sharp(photo).rotate(-90).withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer();
+    expect((await sharp(sideways).metadata()).orientation).toBe(6);
+    await state.fake!.db.storage.from(BUCKET).upload("B1/a/cropped-5.jpg", sideways);
+    const res = await get("a/addback");
+    expect(res.status).toBe(200);
+    expect(res.body.score).toBeGreaterThan(0.8);
+    const behind = file("B1/a/addback-behind.jpg")!;
+    expect((await pixel(behind, Math.round(HAT[0] * 1200), Math.round(HAT[1] * 1200))).every((c) => c < 60)).toBe(true);
+  }, 60_000);
+
   it("refuses a photo with no Pixian clean-up, one still cleaning, no strokes, and one that doesn't line up", async () => {
     expect((await post("a/addback", { strokes: [] })).status).toBe(400);
     seed({ cleaned_path: "B1/a/cropped-5.jpg" }); // Crop & watermark: the crop is the cleaned photo
@@ -152,8 +164,14 @@ describe("add back on Pixian's clean-up", () => {
       <rect width="1200" height="1200" fill="#fff"/>${Array.from({ length: 12 }, (_, i) =>
         `<rect x="${200 + i * 66}" y="200" width="30" height="800" fill="${i % 2 ? "#e02020" : "#20a040"}"/>`).join("")}</svg>`)).jpeg().toBuffer();
     await state.fake!.db.storage.from(BUCKET).upload("B1/a/cleaned-1.jpg", other);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const res = await get("a/addback");
     expect(res.status).toBe(422);
     expect(res.body.error).toMatch(/couldn't be lined up/);
+    expect(res.body.error).toMatch(/\(Best match \d+ of 100\.\)$/);
+    // The server log says what was tried and how close each came.
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(
+      /^\[addback\] a: not lined up; photo 600x500 orientation 1, clean-up 1200x1200, box no, tried whole -?\d\.\d\d$/));
+    warn.mockRestore();
   }, 60_000);
 });

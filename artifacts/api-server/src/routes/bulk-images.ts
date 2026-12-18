@@ -1421,10 +1421,28 @@ function addBackPaths(item: AddBackItem): { pixian: string; start: string } | { 
   return { pixian, start: /\/kept-\d+\.jpg$/.test(item.cleaned_path) ? pixian : item.cleaned_path };
 }
 
+/**
+ * The photo Pixian was sent, lined up with its clean-up. An auto-cropped photo
+ * (the first upload, with the matcher's box) was cut round the pin before
+ * Pixian (pipeline.ts), so the same cut is made here; otherwise a pin that is
+ * small in a big photo isn't found. The whole photo is tried if that fails.
+ */
 async function lineUp(db: SupabaseClient, item: AddBackItem, pixianPath: string) {
-  const [photo, pixian] = await Promise.all([download(db, item.original_path), download(db, pixianPath)]);
-  const al = await alignToCleaned(photo, pixian);
-  return { photo, al };
+  const [full, pixian] = await Promise.all([download(db, item.original_path), download(db, pixianPath)]);
+  const box = (item.description as { box?: Parameters<typeof cropToBox>[1] } | null | undefined)?.box;
+  const autoCropped = !!box && !isManualCrop(item.original_path) && (process.env.BULK_AUTO_CROP ?? "true").toLowerCase() !== "false";
+  const tries = autoCropped ? [await cropToBox(full, box!), full] : [full];
+  let best: { photo: Buffer; al: Awaited<ReturnType<typeof alignToCleaned>> } | null = null;
+  let lastError: unknown = null;
+  for (const photo of tries) {
+    try {
+      const al = await alignToCleaned(photo, pixian);
+      if (!best || al.score > best.al.score) best = { photo, al };
+      if (al.score >= MIN_ALIGN_SCORE) break;
+    } catch (e) { lastError = e; }
+  }
+  if (!best) throw lastError;
+  return best;
 }
 
 const NOT_LINED_UP = "The clean-up couldn't be lined up with the photo it came from. Use Paint what to keep instead.";

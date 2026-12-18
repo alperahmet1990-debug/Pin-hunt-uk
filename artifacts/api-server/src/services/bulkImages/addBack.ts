@@ -134,9 +134,9 @@ export async function alignToCleaned(photoIn: Buffer, cleaned: Buffer): Promise<
   if (!box || box.w < 8 || box.h < 8) throw new AlignError("The clean-up is empty, so there is nothing to line up.");
   const cleanedFlat = await sharp(cleaned).flatten({ background: "#ffffff" }).png().toBuffer();
 
-  // Coarse: the content at 32 px, as 20%–100% of the photo's long side.
+  // Coarse: the content at 32 px, as 10%–100% of the photo's long side.
   const coarse: number[] = [];
-  for (let f = 0.2; f <= 1.0001; f *= 1.06) coarse.push(f);
+  for (let f = 0.1; f <= 1.0001; f *= 1.06) coarse.push(f);
   const first = await search(photo, pw, ph, cleanedFlat, box, 32, coarse);
   if (!first) throw new AlignError("The clean-up has too little in it to line up.");
   // Where that is on the photo, and how big.

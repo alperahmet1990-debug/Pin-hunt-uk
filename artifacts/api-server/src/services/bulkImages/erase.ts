@@ -9,11 +9,13 @@
  *
  * Strokes come as fractions of the photo, so they don't depend on the size it
  * was shown at: { r, points: [[x, y], ...] }, r being the brush radius as a
- * fraction of the photo's shorter side.
+ * fraction of the photo's shorter side. A shape (square, circle…) comes as a
+ * closed outline with `fill: true`, whitening its inside; with `outside: true`
+ * too, everything outside it turns white instead, for clean edges round a pin.
  */
 import sharp from "sharp";
 
-export interface EraseStroke { r: number; points: Array<[number, number]> }
+export interface EraseStroke { r: number; points: Array<[number, number]>; fill?: boolean; outside?: boolean }
 
 export const MAX_STROKES = 300;
 export const MAX_POINTS = 20_000;
@@ -38,7 +40,9 @@ export function parseStrokes(v: unknown): EraseStroke[] | null {
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < -0.1 || x > 1.1 || y < -0.1 || y > 1.1) return null;
       points.push([round(x), round(y)]);
     }
-    out.push({ r, points });
+    const fill = (s as { fill?: unknown }).fill === true && points.length >= 3;
+    const outside = fill && (s as { outside?: unknown }).outside === true;
+    out.push({ r, points, ...(fill ? { fill } : {}), ...(outside ? { outside } : {}) });
   }
   return out;
 }
@@ -49,13 +53,15 @@ const round = (n: number) => Math.round(n * 10_000) / 10_000;
 export function strokesSvg(strokes: EraseStroke[], width: number, height: number): string {
   const side = Math.min(width, height);
   const px = (n: number) => Math.round(n * 10) / 10;
-  const shapes = strokes.map(({ r, points }) => {
+  const shapes = strokes.map(({ r, points, fill, outside }) => {
     const w = px(r * 2 * side);
     if (points.length === 1) {
       const [x, y] = points[0];
       return `<circle cx="${px(x * width)}" cy="${px(y * height)}" r="${px(r * side)}" fill="#fff"/>`;
     }
     const d = points.map(([x, y], i) => `${i ? "L" : "M"}${px(x * width)} ${px(y * height)}`).join("");
+    if (outside) return `<path d="M0 0H${width}V${height}H0Z${d}Z" fill="#fff" fill-rule="evenodd"/>`;
+    if (fill) return `<path d="${d}Z" fill="#fff"/>`;
     return `<path d="${d}" fill="none" stroke="#fff" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${shapes.join("")}</svg>`;

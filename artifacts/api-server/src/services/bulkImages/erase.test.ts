@@ -36,6 +36,25 @@ describe("eraser strokes", () => {
   });
 });
 
+describe("eraser shapes", () => {
+  const box = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75], [0.25, 0.25]] as Array<[number, number]>;
+  it("keeps fill and outside only on a closed shape", () => {
+    expect(parseStrokes([{ r: 0.004, points: box, fill: true, outside: true }])).toEqual([{ r: 0.004, points: box, fill: true, outside: true }]);
+    expect(parseStrokes([{ r: 0.004, points: [[0.1, 0.1], [0.2, 0.2]], fill: true, outside: true }])).toEqual([{ r: 0.004, points: [[0.1, 0.1], [0.2, 0.2]] }]);
+    expect(parseStrokes([{ r: 0.004, points: box, outside: true }])).toEqual([{ r: 0.004, points: box }]);
+  });
+  it("whitens inside a shape, or everything outside it, with straight edges", async () => {
+    const inside = await eraseStrokes(await red(), [{ r: 0.004, points: box, fill: true }]);
+    expect(isWhite(await pixel(inside, 100, 50))).toBe(true);
+    expect(isRed(await pixel(inside, 20, 10))).toBe(true);
+    const outside = await eraseStrokes(await red(), [{ r: 0.004, points: box, fill: true, outside: true }]);
+    expect(isRed(await pixel(outside, 100, 50))).toBe(true);
+    expect(isRed(await pixel(outside, 53, 28))).toBe(true);
+    expect(isWhite(await pixel(outside, 20, 10))).toBe(true);
+    expect(isWhite(await pixel(outside, 46, 50))).toBe(true);
+  });
+});
+
 describe("oval crop", () => {
   it("reads the shape: box when left out, oval, nothing else", () => {
     expect(parseShape(undefined)).toBe("box");

@@ -434,6 +434,38 @@ describe('checking a photo against Pin & Pop, and fixing it', () => {
     jest.restoreAllMocks();
   });
 
+  it('Erase leftovers with a shape: drag a rectangle round the pin and whiten everything outside it', async () => {
+    jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(400, 400));
+    await openSeller();
+    await fireEvent.press(await screen.findByTestId('seller-tile-a'));
+    await fireEvent.press(screen.getByTestId('viewer-erase'));
+    await screen.findByTestId('erase-photo');
+    await fireEvent.press(screen.getByLabelText('Shape'));
+    expect(screen.getByLabelText('Rectangle').props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByLabelText('Outside'));
+    const surface = screen.getByTestId('erase-surface');
+    const at = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
+    await fireEvent(surface, 'responderGrant', at(100, 50));
+    await fireEvent(surface, 'responderMove', at(300, 350));
+    await fireEvent(surface, 'responderRelease', at(300, 350));
+    await fireEvent.press(screen.getByLabelText('Inside'));
+    await fireEvent(surface, 'responderGrant', at(120, 300));
+    await fireEvent(surface, 'responderMove', at(200, 340));
+    await fireEvent(surface, 'responderRelease', at(200, 340));
+    await fireEvent.press(screen.getByLabelText('Save'));
+    await waitFor(() => expect(calls('/items/a/erase')).toHaveLength(1));
+    const [{ strokes }] = bodies('/items/a/erase');
+    expect(strokes).toHaveLength(2);
+    expect(strokes[0]).toMatchObject({ r: 0.004, fill: true, outside: true });
+    expect(strokes[1]).toMatchObject({ r: 0.004, fill: true });
+    expect(strokes[1].outside).toBeUndefined();
+    // A rectangle: four corners, closed, as wide and tall as the drag (2 : 3 here).
+    const [p0, p1, p2] = strokes[0].points;
+    expect(strokes[0].points).toHaveLength(5);
+    expect((p1[0] - p0[0]) / (p2[1] - p1[1])).toBeCloseTo(2 / 3, 2);
+    jest.restoreAllMocks();
+  });
+
   it('Paint what to keep: outline the pin on the photo before clean-up, Save sends the strokes', async () => {
     jest.spyOn(Image, 'getSize').mockImplementation((_uri, ok) => ok(400, 400));
     await openSeller();

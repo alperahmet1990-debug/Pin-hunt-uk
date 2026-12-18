@@ -57,6 +57,7 @@ describe('keep brush strokes', () => {
     expect(Math.max(...o.points.map((p) => p[1]))).toBeCloseTo(0.8, 3);
     expect(o.points.length).toBeGreaterThan(40);
     expect(shapeStroke('oval', [0.5, 0.5], [0.505, 0.9], 400, 200)).toBeNull();
+    expect(shapeStroke('rect', [0.1, 0.1], [0.5, 0.3], 400, 200)!.points).toEqual([[0.1, 0.1], [0.5, 0.1], [0.5, 0.3], [0.1, 0.3], [0.1, 0.1]]);
   });
   it('an outline is thin and filled inside; paint keeps; unpaint takes away', () => {
     const pts: Array<[number, number]> = [[0, 0], [1, 0], [1, 1]];

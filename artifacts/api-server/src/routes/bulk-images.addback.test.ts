@@ -113,6 +113,32 @@ describe("add back on Pixian's clean-up", () => {
     expect(item().cleaned_path).toBe("B1/a/cleaned-1.jpg");
   }, 60_000);
 
+  it("lines up a small pin in a big photo that was cut round the pin before Pixian", async () => {
+    // A 2400×2000 photo on brown card; the pin (disc R=120 at 1500,1100) is a tenth of it, with a black hat.
+    const R = 120, cx = 1500, cy = 1100;
+    const pin = (bg: string, hat: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="2000">
+      <rect width="2400" height="2000" fill="${bg}"/>${bg === "#fff" ? "" : Array.from({ length: 40 }, (_, i) =>
+        `<rect x="${(i * 157) % 2400}" y="${(i * 263) % 2000}" width="300" height="6" fill="#7a5a3a"/>`).join("")}
+      <circle cx="${cx}" cy="${cy}" r="${R}" fill="#f0c020"/><rect x="${cx - 60}" y="${cy - 50}" width="120" height="110" rx="25" fill="#e06020"/>
+      <circle cx="${cx - 30}" cy="${cy - 10}" r="12" fill="#111"/><circle cx="${cx + 30}" cy="${cy - 10}" r="12" fill="#111"/>
+      <rect x="${cx - 72}" y="${cy - 156}" width="144" height="72" fill="${hat}"/></svg>`;
+    const full = await sharp(Buffer.from(pin("#8a6a48", "#111"))).jpeg({ quality: 92 }).toBuffer();
+    const cleanFull = await sharp(Buffer.from(pin("#fff", "#fff"))).png().toBuffer();
+    const pixian = await sharp(await sharp(cleanFull).extract({ left: cx - R, top: cy - R, width: 2 * R, height: 2 * R }).resize(912, 912).png().toBuffer())
+      .extend({ left: 144, right: 144, top: 144, bottom: 144, background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
+    seed({ original_path: "B1/a/original.jpg", description: { box: [(cx - R) / 2400, (cy - 1.5 * R) / 2000, (cx + R) / 2400, (cy + R) / 2000] } });
+    await state.fake!.db.storage.from(BUCKET).upload("B1/a/original.jpg", full);
+    await state.fake!.db.storage.from(BUCKET).upload("B1/a/cleaned-1.jpg", pixian);
+    const res = await get("a/addback");
+    expect(res.status).toBe(200);
+    expect(res.body.score).toBeGreaterThan(0.8);
+    const behind = file("B1/a/addback-behind.jpg")!;
+    // The hat (white on the clean-up) is black behind it; the face is where it is on the clean-up.
+    expect((await pixel(behind, 600, 150)).every((c) => c < 60)).toBe(true);
+    const eye = await pixel(behind, Math.round(600 - 30 * 3.8), Math.round(144 + (R - 10) * 3.8));
+    expect(eye.every((c) => c < 80)).toBe(true);
+  }, 60_000);
+
   it("refuses a photo with no Pixian clean-up, one still cleaning, no strokes, and one that doesn't line up", async () => {
     expect((await post("a/addback", { strokes: [] })).status).toBe(400);
     seed({ cleaned_path: "B1/a/cropped-5.jpg" }); // Crop & watermark: the crop is the cleaned photo

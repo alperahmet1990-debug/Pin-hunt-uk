@@ -22,8 +22,10 @@ import { useColors } from '@/hooks/useColors';
 import { radius } from '@/constants/theme';
 import { useAdminFetch } from '@/components/admin/BulkCropModal';
 import { WithReference, sheetMaxWidth } from '@/components/admin/ReferencePane';
+import { SHAPES, shapeStroke, type KeepShape } from '@/components/admin/shapes';
 
-export interface EraseStroke { r: number; points: Array<[number, number]> }
+export interface EraseStroke { r: number; points: Array<[number, number]>; fill?: boolean; outside?: boolean }
+type EraseTool = 'brush' | 'shape';
 
 /** Brush sizes: radius as a fraction of the photo's shorter side. */
 export const BRUSHES: Array<[string, number]> = [['Small', 0.012], ['Medium', 0.025], ['Large', 0.05]];
@@ -57,9 +59,13 @@ export function EraseModal({ itemId, onClose, onDone, reference = null }: {
   const [strokes, setStrokes] = useState<EraseStroke[]>([]);
   const [drawing, setDrawing] = useState<EraseStroke | null>(null);
   const [brush, setBrush] = useState(BRUSHES[1][1]);
+  const [tool, setTool] = useState<EraseTool>('brush');
+  const [shapeKind, setShapeKind] = useState<KeepShape>('rect');
+  const [outside, setOutside] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const current = useRef<EraseStroke | null>(null);
+  const start = useRef<[number, number] | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -88,10 +94,17 @@ export function EraseModal({ itemId, onClose, onDone, reference = null }: {
     Math.max(0, Math.min(1, e.nativeEvent.locationY / H)),
   ];
   const begin = (e: GestureResponderEvent) => {
+    if (tool === 'shape') { start.current = at(e); current.current = null; setDrawing(null); return; }
     current.current = { r: brush, points: [at(e)] };
     setDrawing(current.current);
   };
   const move = (e: GestureResponderEvent) => {
+    if (start.current) {
+      const s = shapeStroke(shapeKind, start.current, at(e), W, H);
+      current.current = s && (outside ? { ...s, outside: true } : s);
+      setDrawing(current.current);
+      return;
+    }
     const s = current.current;
     if (!s) return;
     const points = addPoint(s.points, at(e));
@@ -102,6 +115,7 @@ export function EraseModal({ itemId, onClose, onDone, reference = null }: {
   const end = () => {
     const s = current.current;
     current.current = null;
+    start.current = null;
     setDrawing(null);
     if (s) setStrokes((all) => [...all, s]);
   };
@@ -118,7 +132,14 @@ export function EraseModal({ itemId, onClose, onDone, reference = null }: {
     }
   };
 
-  const shown = drawing ? [...strokes, drawing] : strokes;
+  const shown = drawing && !drawing.fill ? [...strokes, drawing] : strokes;
+  const paint = (s: EraseStroke, i: number) => {
+    if (s.points.length === 1) return <Circle key={i} cx={s.points[0][0] * W} cy={s.points[0][1] * H} r={s.r * side} fill="#ffffff" />;
+    const d = strokePath(s.points, W, H);
+    if (s.outside) return <Path key={i} d={`M0 0H${W}V${H}H0Z${d}Z`} fill="#ffffff" fillRule="evenodd" />;
+    if (s.fill) return <Path key={i} d={`${d}Z`} fill="#ffffff" />;
+    return <Path key={i} d={d} stroke="#ffffff" strokeWidth={s.r * 2 * side} strokeLinecap="round" strokeLinejoin="round" fill="none" />;
+  };
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -127,7 +148,7 @@ export function EraseModal({ itemId, onClose, onDone, reference = null }: {
           <View style={[eraseStyles.sheet, { backgroundColor: colors.homeSurface, maxWidth: sheetMaxWidth(reference, win.width) }]} testID="erase-modal">
             <Text style={[eraseStyles.h3, { color: colors.homeInk }]}>Erase leftovers</Text>
             <Text style={[eraseStyles.meta, { color: colors.homeMuted }]}>
-              Paint over anything that isn't the pin (a card edge, a stand, a sticker). It turns white. The pin keeps its current photo until you publish this one.
+              Paint over anything that isn't the pin (a card edge, a stand, a sticker). It turns white. For clean straight or round edges, use Shape: drag a rectangle, square, circle or oval to whiten inside it, or pick Outside and drag round the pin to whiten everything else. The pin keeps its current photo until you publish this one.
             </Text>
             <WithReference url={reference}>
             <View style={{ width: W, height: H, alignSelf: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: colors.homeLine }}>
@@ -138,10 +159,10 @@ export function EraseModal({ itemId, onClose, onDone, reference = null }: {
               ) : <ActivityIndicator style={{ marginTop: 40 }} color={colors.homeCoral} />}
               {natural && (
                 <Svg width={W} height={H} style={StyleSheet.absoluteFill} pointerEvents="none">
-                  {shown.map((s, i) => (s.points.length === 1
-                    ? <Circle key={i} cx={s.points[0][0] * W} cy={s.points[0][1] * H} r={s.r * side} fill="#ffffff" />
-                    : <Path key={i} d={strokePath(s.points, W, H)} stroke="#ffffff" strokeWidth={s.r * 2 * side}
-                        strokeLinecap="round" strokeLinejoin="round" fill="none" />))}
+                  {shown.map(paint)}
+                  {drawing?.fill && (
+                    <Path d={`${strokePath(drawing.points, W, H)}Z`} stroke={colors.homeCoral} strokeWidth={2} fill="none" />
+                  )}
                 </Svg>
               )}
               <View testID="erase-surface"
@@ -155,12 +176,31 @@ export function EraseModal({ itemId, onClose, onDone, reference = null }: {
             </View>
             </WithReference>
 
-            <View style={eraseStyles.row} testID="erase-brush">
-              <Text style={[eraseStyles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Brush</Text>
-              {BRUSHES.map(([label, r]) => (
-                <Chip key={label} label={label} on={brush === r} onPress={() => setBrush(r)} />
-              ))}
+            <View style={eraseStyles.row} testID="erase-tool">
+              <Text style={[eraseStyles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Tool</Text>
+              <Chip label="Brush" on={tool === 'brush'} onPress={() => setTool('brush')} />
+              <Chip label="Shape" on={tool === 'shape'} onPress={() => setTool('shape')} />
             </View>
+            {tool === 'brush' ? (
+              <View style={eraseStyles.row} testID="erase-brush">
+                <Text style={[eraseStyles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Brush</Text>
+                {BRUSHES.map(([label, r]) => (
+                  <Chip key={label} label={label} on={brush === r} onPress={() => setBrush(r)} />
+                ))}
+              </View>
+            ) : (
+              <>
+                <View style={eraseStyles.row} testID="erase-shape">
+                  <Text style={[eraseStyles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Shape</Text>
+                  {SHAPES.map(([k, label]) => <Chip key={k} label={label} on={shapeKind === k} onPress={() => setShapeKind(k)} />)}
+                </View>
+                <View style={eraseStyles.row} testID="erase-side">
+                  <Text style={[eraseStyles.meta, { color: colors.homeInk, fontFamily: 'Inter_600SemiBold' }]}>Whiten</Text>
+                  <Chip label="Inside" on={!outside} onPress={() => setOutside(false)} />
+                  <Chip label="Outside" on={outside} onPress={() => setOutside(true)} />
+                </View>
+              </>
+            )}
             {error && <Text style={{ color: colors.destructive, fontSize: 13 }}>{error}</Text>}
             <View style={eraseStyles.row}>
               <Chip label="Cancel" onPress={onClose} disabled={busy} />

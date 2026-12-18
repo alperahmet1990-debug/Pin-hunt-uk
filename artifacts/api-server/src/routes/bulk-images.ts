@@ -1421,15 +1421,15 @@ function addBackPaths(item: AddBackItem): { pixian: string; start: string } | { 
   return { pixian, start: /\/kept-\d+\.jpg$/.test(item.cleaned_path) ? pixian : item.cleaned_path };
 }
 
+/** A match this good is taken without trying other versions of the photo. */
+const SURE_ALIGN_SCORE = 0.85;
+
 /**
  * The photo Pixian was sent, lined up with its clean-up. An auto-cropped photo
  * (the first upload, with the matcher's box) was cut round the pin before
  * Pixian (pipeline.ts), so the same cut is made here; otherwise a pin that is
  * small in a big photo isn't found. The whole photo is tried if that fails.
  */
-/** A match this good is taken without trying other versions of the photo. */
-const SURE_ALIGN_SCORE = 0.85;
-
 async function lineUp(db: SupabaseClient, item: AddBackItem, pixianPath: string) {
   const [full, pixian] = await Promise.all([download(db, item.original_path), download(db, pixianPath)]);
   const box = (item.description as { box?: Parameters<typeof cropToBox>[1] } | null | undefined)?.box;
